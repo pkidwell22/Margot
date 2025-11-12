@@ -1,0 +1,160 @@
+"""Main FastAPI application entry point."""
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Response, Request
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.config import settings
+from app.routers import health, chat, search
+
+# Configure logging
+logging.basicConfig(
+    level=logging.DEBUG if settings.debug else logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+)
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Lifecycle manager for FastAPI application."""
+    logger.info("Starting Margot backend server...")
+    logger.info(f"Server: {settings.api_host}:{settings.api_port}")
+    logger.info(f"Environment: {settings.environment}")
+    logger.info(f"Coordinator Model: {settings.coordinator_model}")
+    logger.info("[CORS] CORS Configuration:")
+    for origin in settings.cors_origins:
+        logger.info(f"   {origin}")
+    if settings.allow_all_localhost:
+        logger.info(f"   All localhost/* origins (allow_all_localhost=True)")
+
+    # Initialize MCP clients
+    logger.info("[MCP] Initializing MCP clients...")
+
+    # Initialize Desktop Commander
+    try:
+        from app.mcp.desktop_commander_client import get_desktop_commander_client
+        dc_client = await get_desktop_commander_client()
+        logger.info(f"[MCP] Desktop Commander initialized ({len(dc_client.available_tools)} tools)")
+    except Exception as e:
+        logger.warning(f"[MCP] Desktop Commander failed: {e}")
+
+    # Initialize GitHub MCP
+    try:
+        from app.mcp.github_client import get_github_client
+        github_client = await get_github_client()
+        logger.info(f"[MCP] GitHub MCP initialized ({len(github_client.available_tools)} tools)")
+    except Exception as e:
+        logger.warning(f"[MCP] GitHub MCP failed: {e}")
+
+    yield
+
+    # Cleanup on shutdown
+    logger.info("Shutting down Margot backend server...")
+
+    # Close MCP connections
+    try:
+        from app.mcp.desktop_commander_client import close_desktop_commander_client
+        await close_desktop_commander_client()
+        logger.info("[MCP] Desktop Commander closed")
+    except Exception as e:
+        logger.warning(f"[MCP] Desktop Commander cleanup error: {e}")
+
+    try:
+        from app.mcp.github_client import close_github_client
+        await close_github_client()
+        logger.info("[MCP] GitHub MCP closed")
+    except Exception as e:
+        logger.warning(f"[MCP] GitHub MCP cleanup error: {e}")
+
+
+# Create FastAPI application
+app = FastAPI(
+    title="Margot AI Assistant API",
+    description="Backend API for Margot - Your AI Desktop Assistant",
+    version="0.1.0",
+    lifespan=lifespan
+)
+
+
+# Raw logging middleware - runs BEFORE CORS (add this middleware LAST so it runs FIRST)
+from starlette.middleware.base import BaseHTTPMiddleware
+
+class RawLogMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        if request.method == "OPTIONS":
+            origin = request.headers.get('origin', 'NOT SET')
+            logger.info(f"[DEBUG] CORS PREFLIGHT: {request.method} {request.url.path}")
+            logger.info(f"   Origin: {origin}")
+            
+            # Check if origin is allowed
+            if origin and origin not in settings.cors_origins:
+                if settings.allow_all_localhost and ('localhost' in origin or '127.0.0.1' in origin):
+                    logger.info(f"   [OK] Allowing localhost origin (allow_all_localhost=True)")
+                else:
+                    logger.warning(f"   [WARNING]  Origin NOT in allowed list!")
+                    logger.warning(f"   Allowed origins: {settings.cors_origins}")
+        
+        response = await call_next(request)
+        
+        if request.method == "OPTIONS":
+            logger.info(f"   Response: {response.status_code}")
+            if response.status_code != 200:
+                logger.error(f"   [ERROR] CORS PREFLIGHT FAILED - Check origin configuration!")
+        
+        return response
+
+
+# Configure CORS (this processes OPTIONS automatically)
+# In development, allow all localhost origins for flexibility
+cors_origins = settings.cors_origins
+if settings.allow_all_localhost and settings.environment == "development":
+    # Add wildcard for localhost development (FastAPI will handle specific origins)
+    logger.info("[CORS] CORS: Development mode - allowing all localhost origins")
+    
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["*"],
+)
+
+
+# Add raw logging middleware LAST (so it runs FIRST)
+app.add_middleware(RawLogMiddleware)
+
+# Include routers
+app.include_router(health.router, prefix="/api", tags=["health"])
+app.include_router(chat.router, prefix="/api", tags=["chat"])
+app.include_router(search.router, prefix="/api", tags=["search"])
+
+
+# Log all registered routes for debugging
+logger.info("[ROUTES] Registered routes:")
+for route in app.routes:
+    if hasattr(route, 'methods') and hasattr(route, 'path'):
+        methods = ', '.join(sorted(route.methods)) if route.methods else 'N/A'
+        logger.info(f"   {methods:30} {route.path}")
+
+
+@app.get("/")
+async def root():
+    """Root endpoint."""
+    return {
+        "app": "Margot AI Assistant",
+        "version": "0.1.0",
+        "status": "running"
+    }
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(
+        "main:app",
+        host=settings.api_host,
+        port=settings.api_port,
+        reload=settings.debug
+    )

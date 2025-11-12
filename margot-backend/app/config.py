@@ -1,0 +1,92 @@
+"""Configuration management for Margot backend."""
+from pydantic_settings import BaseSettings
+from pydantic import field_validator, ValidationInfo
+from typing import Literal
+import logging
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment variables."""
+    
+    # Environment
+    environment: Literal["development", "production", "test"] = "development"
+    
+    # OpenRouter Configuration
+    openrouter_api_key: str = ""
+    openrouter_site_url: str = "https://margot.app"
+    openrouter_app_name: str = "Margot AI Assistant"
+
+    # Firecrawl Configuration
+    firecrawl_api_key: str = ""
+
+    # GitHub Configuration
+    github_token: str = ""
+
+    # Model Configuration
+    coordinator_model: str = "openrouter/polaris-alpha"  # Main orchestrator
+    writer_model: str = "openrouter/anthropic/claude-sonnet-4-20250514"
+    fast_model: str = "openrouter/polaris-alpha"
+    
+    # Generation Defaults
+    default_temperature: float = 0.3  # Lower = more deterministic tool calling
+    default_max_tokens: int = 4096
+    
+    # Server Configuration
+    debug: bool = False
+    api_host: str = "127.0.0.1"
+    api_port: int = 8000
+    
+    # CORS Settings
+    # Development: Allow all localhost/127.0.0.1 ports for easier dev workflow
+    # Production: Should be restricted to specific origins
+    cors_origins: list[str] = [
+        # Tauri dev server (changes ports sometimes)
+        "http://localhost:1420",
+        "http://localhost:1430",
+        "http://localhost:1421",
+        # Vite dev servers
+        "http://localhost:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:5173",
+        "http://127.0.0.1:1420",
+        # Tauri production
+        "tauri://localhost",
+        "https://tauri.localhost",
+    ]
+    
+    # Allow all localhost origins in development
+    allow_all_localhost: bool = True  # Set to False in production
+    
+    @field_validator("openrouter_api_key", "firecrawl_api_key", "github_token")
+    @classmethod
+    def validate_api_keys(cls, v: str, info: ValidationInfo) -> str:
+        """Validate that API keys are present and warn if missing."""
+        if not v or v.strip() == "":
+            field_name = info.field_name
+            logging.warning(
+                f"[WARNING]  {field_name} is not set! "
+                f"Set {field_name.upper()} in .env file for full functionality."
+            )
+            # Allow empty in development, but warn
+        return v
+    
+    @field_validator("default_max_tokens")
+    @classmethod
+    def validate_max_tokens(cls, v: int) -> int:
+        """Validate max_tokens is within reasonable bounds."""
+        if v < 1:
+            raise ValueError("default_max_tokens must be >= 1")
+        if v > 8192:
+            logging.warning(
+                f"[WARNING]  default_max_tokens ({v}) exceeds typical model limits (8192). "
+                "This may cause errors with some models."
+            )
+        return v
+    
+    class Config:
+        env_file = ".env"
+        case_sensitive = False
+
+
+settings = Settings()
