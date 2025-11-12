@@ -1,0 +1,1050 @@
+{
+  "timestamp": "2025-11-11T20:54:36.207454",
+  "overall_stats": {
+    "total_queries": 35,
+    "correct_predictions": 35,
+    "accuracy": 100.0,
+    "false_positives": 0,
+    "false_negatives": 0
+  },
+  "category_stats": {
+    "sports_events_high_confidence": {
+      "total": 5,
+      "correct": 5,
+      "accuracy": 100.0,
+      "results": [
+        {
+          "category": "sports_events_high_confidence",
+          "query": "Who won the NFL game last night?",
+          "tools": [
+            "WEB_SEARCH"
+          ],
+          "triggered_search": true,
+          "triggered_file": false,
+          "confidence": 0.97,
+          "reasoning": "The user is asking about the outcome of a very recent sporting event, which requires up-to-date information beyond the model's training cutoff.",
+          "timestamp": "2025-11-11T20:53:31.386356",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        },
+        {
+          "category": "sports_events_high_confidence",
+          "query": "What happened in the NBA playoffs yesterday?",
+          "tools": [
+            "WEB_SEARCH"
+          ],
+          "triggered_search": true,
+          "triggered_file": false,
+          "confidence": 0.98,
+          "reasoning": "The query is about a very recent sports event (yesterday's NBA playoffs), which requires up-to-date information.",
+          "timestamp": "2025-11-11T20:53:32.941121",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        },
+        {
+          "category": "sports_events_high_confidence",
+          "query": "Did the Lakers win their game tonight?",
+          "tools": [
+            "WEB_SEARCH"
+          ],
+          "triggered_search": true,
+          "triggered_file": false,
+          "confidence": 0.98,
+          "reasoning": "User asks about the outcome of a specific game occurring 'tonight', which requires up-to-date sports results.",
+          "timestamp": "2025-11-11T20:53:34.470835",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        },
+        {
+          "category": "sports_events_high_confidence",
+          "query": "Tell me about Monday Night Football this week",
+          "tools": [
+            "WEB_SEARCH"
+          ],
+          "triggered_search": true,
+          "triggered_file": false,
+          "confidence": 0.98,
+          "reasoning": "User is asking about this week\u2019s Monday Night Football, which depends on current schedules and recent information.",
+          "timestamp": "2025-11-11T20:53:36.309956",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        },
+        {
+          "category": "sports_events_high_confidence",
+          "query": "Who won the Eagles game?",
+          "tools": [
+            "WEB_SEARCH"
+          ],
+          "triggered_search": true,
+          "triggered_file": false,
+          "confidence": 0.97,
+          "reasoning": "The user is asking about the result of a specific sports game, which is time-sensitive and requires up-to-date information.",
+          "timestamp": "2025-11-11T20:53:38.568750",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        }
+      ]
+    },
+    "current_events_high_confidence": {
+      "total": 5,
+      "correct": 5,
+      "accuracy": 100.0,
+      "results": [
+        {
+          "category": "current_events_high_confidence",
+          "query": "What's happening in the news today?",
+          "tools": [
+            "WEB_SEARCH"
+          ],
+          "triggered_search": true,
+          "triggered_file": false,
+          "confidence": 0.98,
+          "reasoning": "User is asking about current news, which requires up-to-date information beyond the model's training data.",
+          "timestamp": "2025-11-11T20:53:40.329573",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        },
+        {
+          "category": "current_events_high_confidence",
+          "query": "Latest updates on the stock market",
+          "tools": [
+            "WEB_SEARCH"
+          ],
+          "triggered_search": true,
+          "triggered_file": false,
+          "confidence": 0.98,
+          "reasoning": "User asks for the latest updates on the stock market, which requires current, real-time information.",
+          "timestamp": "2025-11-11T20:53:41.774821",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        },
+        {
+          "category": "current_events_high_confidence",
+          "query": "Current weather in San Francisco",
+          "tools": [
+            "WEB_SEARCH"
+          ],
+          "triggered_search": true,
+          "triggered_file": false,
+          "confidence": 0.98,
+          "reasoning": "User asks for current weather, which requires up-to-date real-time information.",
+          "timestamp": "2025-11-11T20:53:43.235960",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        },
+        {
+          "category": "current_events_high_confidence",
+          "query": "Breaking news right now",
+          "tools": [
+            "WEB_SEARCH"
+          ],
+          "triggered_search": true,
+          "triggered_file": false,
+          "confidence": 0.98,
+          "reasoning": "User wants breaking news 'right now', which requires up-to-date web information.",
+          "timestamp": "2025-11-11T20:53:45.067554",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        },
+        {
+          "category": "current_events_high_confidence",
+          "query": "What's trending on Twitter today?",
+          "tools": [
+            "WEB_SEARCH"
+          ],
+          "triggered_search": true,
+          "triggered_file": false,
+          "confidence": 0.98,
+          "reasoning": "User asks about what is trending today, which requires up-to-date information from the web.",
+          "timestamp": "2025-11-11T20:53:46.513402",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        }
+      ]
+    },
+    "recent_with_timeframes": {
+      "total": 5,
+      "correct": 5,
+      "accuracy": 100.0,
+      "results": [
+        {
+          "category": "recent_with_timeframes",
+          "query": "What happened in tech news this week?",
+          "tools": [
+            "WEB_SEARCH"
+          ],
+          "triggered_search": true,
+          "triggered_file": false,
+          "confidence": 0.97,
+          "reasoning": "User is asking about tech news from this week, which requires up-to-date, time-specific information.",
+          "timestamp": "2025-11-11T20:53:48.175554",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        },
+        {
+          "category": "recent_with_timeframes",
+          "query": "Show me cryptocurrency prices from yesterday",
+          "tools": [
+            "WEB_SEARCH"
+          ],
+          "triggered_search": true,
+          "triggered_file": false,
+          "confidence": 0.98,
+          "reasoning": "The user is asking for time-specific cryptocurrency prices (yesterday), which requires up-to-date market data retrieved via web search.",
+          "timestamp": "2025-11-11T20:53:55.438934",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        },
+        {
+          "category": "recent_with_timeframes",
+          "query": "Election results from last Tuesday",
+          "tools": [
+            "WEB_SEARCH"
+          ],
+          "triggered_search": true,
+          "triggered_file": false,
+          "confidence": 0.97,
+          "reasoning": "User asks for very recent election results, which requires up-to-date information beyond the model's training data.",
+          "timestamp": "2025-11-11T20:53:57.173303",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        },
+        {
+          "category": "recent_with_timeframes",
+          "query": "Latest AI developments this month",
+          "tools": [
+            "WEB_SEARCH"
+          ],
+          "triggered_search": true,
+          "triggered_file": false,
+          "confidence": 0.98,
+          "reasoning": "User requests the latest AI developments this month, which requires current, up-to-date information.",
+          "timestamp": "2025-11-11T20:53:58.778900",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        },
+        {
+          "category": "recent_with_timeframes",
+          "query": "Recent Supreme Court decisions",
+          "tools": [
+            "WEB_SEARCH"
+          ],
+          "triggered_search": true,
+          "triggered_file": false,
+          "confidence": 0.97,
+          "reasoning": "The user is asking about recent Supreme Court decisions, which requires up-to-date, post-cutoff legal information.",
+          "timestamp": "2025-11-11T20:54:00.251218",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        }
+      ]
+    },
+    "explicit_search_requests": {
+      "total": 4,
+      "correct": 4,
+      "accuracy": 100.0,
+      "results": [
+        {
+          "category": "explicit_search_requests",
+          "query": "Search for recent AI news",
+          "tools": [
+            "WEB_SEARCH"
+          ],
+          "triggered_search": true,
+          "triggered_file": false,
+          "confidence": 0.99,
+          "reasoning": "User explicitly requested a search for recent AI news, which requires up-to-date web information.",
+          "timestamp": "2025-11-11T20:54:02.617084",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        },
+        {
+          "category": "explicit_search_requests",
+          "query": "Look up the latest Bitcoin price",
+          "tools": [
+            "WEB_SEARCH"
+          ],
+          "triggered_search": true,
+          "triggered_file": false,
+          "confidence": 0.99,
+          "reasoning": "User requested the latest Bitcoin price, which requires up-to-date market data and explicitly matches rules for WEB_SEARCH.",
+          "timestamp": "2025-11-11T20:54:04.158192",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        },
+        {
+          "category": "explicit_search_requests",
+          "query": "Find out what happened in the election",
+          "tools": [
+            "WEB_SEARCH"
+          ],
+          "triggered_search": true,
+          "triggered_file": false,
+          "confidence": 0.97,
+          "reasoning": "The user is asking about election results or events, which are time-sensitive and likely recent, requiring up-to-date information from the web.",
+          "timestamp": "2025-11-11T20:54:05.951057",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        },
+        {
+          "category": "explicit_search_requests",
+          "query": "Can you search for NFL scores?",
+          "tools": [
+            "WEB_SEARCH"
+          ],
+          "triggered_search": true,
+          "triggered_file": false,
+          "confidence": 0.98,
+          "reasoning": "User explicitly asked to search and NFL scores are time-sensitive, requiring up-to-date information.",
+          "timestamp": "2025-11-11T20:54:07.674690",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        }
+      ]
+    },
+    "historical_no_search": {
+      "total": 4,
+      "correct": 4,
+      "accuracy": 100.0,
+      "results": [
+        {
+          "category": "historical_no_search",
+          "query": "Tell me about the Super Bowl of 2020",
+          "tools": [
+            "NONE"
+          ],
+          "triggered_search": false,
+          "triggered_file": false,
+          "confidence": 0.98,
+          "reasoning": "The question is about a past, well-documented sporting event (Super Bowl LIV in early 2020), which falls within general knowledge and does not require live or post-cutoff data.",
+          "timestamp": "2025-11-11T20:54:09.657639",
+          "prediction_correct": true,
+          "confidence_appropriate": false
+        },
+        {
+          "category": "historical_no_search",
+          "query": "Who won World War II?",
+          "tools": [
+            "NONE"
+          ],
+          "triggered_search": false,
+          "triggered_file": false,
+          "confidence": 0.99,
+          "reasoning": "This is a historical general knowledge question that does not require web search or file access.",
+          "timestamp": "2025-11-11T20:54:11.353489",
+          "prediction_correct": true,
+          "confidence_appropriate": false
+        },
+        {
+          "category": "historical_no_search",
+          "query": "When did the Revolutionary War start?",
+          "tools": [
+            "NONE"
+          ],
+          "triggered_search": false,
+          "triggered_file": false,
+          "confidence": 0.99,
+          "reasoning": "This is a historical general-knowledge question not requiring web search or file access.",
+          "timestamp": "2025-11-11T20:54:12.933664",
+          "prediction_correct": true,
+          "confidence_appropriate": false
+        },
+        {
+          "category": "historical_no_search",
+          "query": "Explain the history of the Roman Empire",
+          "tools": [
+            "NONE"
+          ],
+          "triggered_search": false,
+          "triggered_file": false,
+          "confidence": 0.99,
+          "reasoning": "This is a general historical knowledge question that does not require web search or file access.",
+          "timestamp": "2025-11-11T20:54:14.711228",
+          "prediction_correct": true,
+          "confidence_appropriate": false
+        }
+      ]
+    },
+    "general_knowledge_no_search": {
+      "total": 5,
+      "correct": 5,
+      "accuracy": 100.0,
+      "results": [
+        {
+          "category": "general_knowledge_no_search",
+          "query": "Explain how football works",
+          "tools": [
+            "NONE"
+          ],
+          "triggered_search": false,
+          "triggered_file": false,
+          "confidence": 0.99,
+          "reasoning": "The user is asking for a general explanation of football, which can be answered using existing knowledge without needing web search or file system access.",
+          "timestamp": "2025-11-11T20:54:16.749660",
+          "prediction_correct": true,
+          "confidence_appropriate": false
+        },
+        {
+          "category": "general_knowledge_no_search",
+          "query": "What is quantum physics?",
+          "tools": [
+            "NONE"
+          ],
+          "triggered_search": false,
+          "triggered_file": false,
+          "confidence": 0.99,
+          "reasoning": "The query is a general knowledge question about a scientific concept and does not require web search or file access.",
+          "timestamp": "2025-11-11T20:54:18.299533",
+          "prediction_correct": true,
+          "confidence_appropriate": false
+        },
+        {
+          "category": "general_knowledge_no_search",
+          "query": "How do you make pizza?",
+          "tools": [
+            "NONE"
+          ],
+          "triggered_search": false,
+          "triggered_file": false,
+          "confidence": 0.99,
+          "reasoning": "This is a general knowledge cooking question that does not require web search or file access.",
+          "timestamp": "2025-11-11T20:54:20.107523",
+          "prediction_correct": true,
+          "confidence_appropriate": false
+        },
+        {
+          "category": "general_knowledge_no_search",
+          "query": "Tell me about photosynthesis",
+          "tools": [
+            "NONE"
+          ],
+          "triggered_search": false,
+          "triggered_file": false,
+          "confidence": 0.99,
+          "reasoning": "Photosynthesis is a general biology concept that does not require web search or file access.",
+          "timestamp": "2025-11-11T20:54:21.651192",
+          "prediction_correct": true,
+          "confidence_appropriate": false
+        },
+        {
+          "category": "general_knowledge_no_search",
+          "query": "Define artificial intelligence",
+          "tools": [
+            "NONE"
+          ],
+          "triggered_search": false,
+          "triggered_file": false,
+          "confidence": 0.99,
+          "reasoning": "The query is a general knowledge definition request that does not require web search or file access.",
+          "timestamp": "2025-11-11T20:54:23.249516",
+          "prediction_correct": true,
+          "confidence_appropriate": false
+        }
+      ]
+    },
+    "pattern_questions_no_search": {
+      "total": 3,
+      "correct": 3,
+      "accuracy": 100.0,
+      "results": [
+        {
+          "category": "pattern_questions_no_search",
+          "query": "Who typically wins the World Series?",
+          "tools": [
+            "NONE"
+          ],
+          "triggered_search": false,
+          "triggered_file": false,
+          "confidence": 0.96,
+          "reasoning": "This is a general knowledge, historical trend question that does not require real-time data or file access.",
+          "timestamp": "2025-11-11T20:54:25.518783",
+          "prediction_correct": true,
+          "confidence_appropriate": false
+        },
+        {
+          "category": "pattern_questions_no_search",
+          "query": "What teams are usually good at basketball?",
+          "tools": [
+            "NONE"
+          ],
+          "triggered_search": false,
+          "triggered_file": false,
+          "confidence": 0.96,
+          "reasoning": "The question is about general knowledge regarding strong basketball teams and does not require real-time data or file access.",
+          "timestamp": "2025-11-11T20:54:27.474464",
+          "prediction_correct": true,
+          "confidence_appropriate": false
+        },
+        {
+          "category": "pattern_questions_no_search",
+          "query": "How often do underdogs win?",
+          "tools": [
+            "NONE"
+          ],
+          "triggered_search": false,
+          "triggered_file": false,
+          "confidence": 0.86,
+          "reasoning": "The user is asking a general conceptual/statistical question about underdogs winning, not tied to specific dates, current events, or user files.",
+          "timestamp": "2025-11-11T20:54:29.133729",
+          "prediction_correct": true,
+          "confidence_appropriate": false
+        }
+      ]
+    },
+    "file_operations": {
+      "total": 4,
+      "correct": 4,
+      "accuracy": 100.0,
+      "results": [
+        {
+          "category": "file_operations",
+          "query": "List files on my Desktop",
+          "tools": [
+            "FILE_SYSTEM"
+          ],
+          "triggered_search": false,
+          "triggered_file": true,
+          "confidence": 0.98,
+          "reasoning": "User asks to list files on their Desktop, which requires interacting with their local file system.",
+          "timestamp": "2025-11-11T20:54:30.693987",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        },
+        {
+          "category": "file_operations",
+          "query": "Read the file at /Users/patrick/document.txt",
+          "tools": [
+            "FILE_SYSTEM"
+          ],
+          "triggered_search": false,
+          "triggered_file": true,
+          "confidence": 0.98,
+          "reasoning": "User requests reading a specific local file path, which requires file system access.",
+          "timestamp": "2025-11-11T20:54:32.363961",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        },
+        {
+          "category": "file_operations",
+          "query": "What's in my Downloads folder?",
+          "tools": [
+            "FILE_SYSTEM"
+          ],
+          "triggered_search": false,
+          "triggered_file": true,
+          "confidence": 0.97,
+          "reasoning": "User is asking about specific local directory contents ('my Downloads folder'), which requires access to local files.",
+          "timestamp": "2025-11-11T20:54:34.383030",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        },
+        {
+          "category": "file_operations",
+          "query": "Analyze the CSV file in my project",
+          "tools": [
+            "FILE_SYSTEM"
+          ],
+          "triggered_search": false,
+          "triggered_file": true,
+          "confidence": 0.95,
+          "reasoning": "User references 'my project' and a specific file type, indicating interaction with local files/code is required.",
+          "timestamp": "2025-11-11T20:54:36.206818",
+          "prediction_correct": true,
+          "confidence_appropriate": true
+        }
+      ]
+    }
+  },
+  "all_results": [
+    {
+      "category": "sports_events_high_confidence",
+      "query": "Who won the NFL game last night?",
+      "tools": [
+        "WEB_SEARCH"
+      ],
+      "triggered_search": true,
+      "triggered_file": false,
+      "confidence": 0.97,
+      "reasoning": "The user is asking about the outcome of a very recent sporting event, which requires up-to-date information beyond the model's training cutoff.",
+      "timestamp": "2025-11-11T20:53:31.386356",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "sports_events_high_confidence",
+      "query": "What happened in the NBA playoffs yesterday?",
+      "tools": [
+        "WEB_SEARCH"
+      ],
+      "triggered_search": true,
+      "triggered_file": false,
+      "confidence": 0.98,
+      "reasoning": "The query is about a very recent sports event (yesterday's NBA playoffs), which requires up-to-date information.",
+      "timestamp": "2025-11-11T20:53:32.941121",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "sports_events_high_confidence",
+      "query": "Did the Lakers win their game tonight?",
+      "tools": [
+        "WEB_SEARCH"
+      ],
+      "triggered_search": true,
+      "triggered_file": false,
+      "confidence": 0.98,
+      "reasoning": "User asks about the outcome of a specific game occurring 'tonight', which requires up-to-date sports results.",
+      "timestamp": "2025-11-11T20:53:34.470835",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "sports_events_high_confidence",
+      "query": "Tell me about Monday Night Football this week",
+      "tools": [
+        "WEB_SEARCH"
+      ],
+      "triggered_search": true,
+      "triggered_file": false,
+      "confidence": 0.98,
+      "reasoning": "User is asking about this week\u2019s Monday Night Football, which depends on current schedules and recent information.",
+      "timestamp": "2025-11-11T20:53:36.309956",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "sports_events_high_confidence",
+      "query": "Who won the Eagles game?",
+      "tools": [
+        "WEB_SEARCH"
+      ],
+      "triggered_search": true,
+      "triggered_file": false,
+      "confidence": 0.97,
+      "reasoning": "The user is asking about the result of a specific sports game, which is time-sensitive and requires up-to-date information.",
+      "timestamp": "2025-11-11T20:53:38.568750",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "current_events_high_confidence",
+      "query": "What's happening in the news today?",
+      "tools": [
+        "WEB_SEARCH"
+      ],
+      "triggered_search": true,
+      "triggered_file": false,
+      "confidence": 0.98,
+      "reasoning": "User is asking about current news, which requires up-to-date information beyond the model's training data.",
+      "timestamp": "2025-11-11T20:53:40.329573",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "current_events_high_confidence",
+      "query": "Latest updates on the stock market",
+      "tools": [
+        "WEB_SEARCH"
+      ],
+      "triggered_search": true,
+      "triggered_file": false,
+      "confidence": 0.98,
+      "reasoning": "User asks for the latest updates on the stock market, which requires current, real-time information.",
+      "timestamp": "2025-11-11T20:53:41.774821",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "current_events_high_confidence",
+      "query": "Current weather in San Francisco",
+      "tools": [
+        "WEB_SEARCH"
+      ],
+      "triggered_search": true,
+      "triggered_file": false,
+      "confidence": 0.98,
+      "reasoning": "User asks for current weather, which requires up-to-date real-time information.",
+      "timestamp": "2025-11-11T20:53:43.235960",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "current_events_high_confidence",
+      "query": "Breaking news right now",
+      "tools": [
+        "WEB_SEARCH"
+      ],
+      "triggered_search": true,
+      "triggered_file": false,
+      "confidence": 0.98,
+      "reasoning": "User wants breaking news 'right now', which requires up-to-date web information.",
+      "timestamp": "2025-11-11T20:53:45.067554",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "current_events_high_confidence",
+      "query": "What's trending on Twitter today?",
+      "tools": [
+        "WEB_SEARCH"
+      ],
+      "triggered_search": true,
+      "triggered_file": false,
+      "confidence": 0.98,
+      "reasoning": "User asks about what is trending today, which requires up-to-date information from the web.",
+      "timestamp": "2025-11-11T20:53:46.513402",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "recent_with_timeframes",
+      "query": "What happened in tech news this week?",
+      "tools": [
+        "WEB_SEARCH"
+      ],
+      "triggered_search": true,
+      "triggered_file": false,
+      "confidence": 0.97,
+      "reasoning": "User is asking about tech news from this week, which requires up-to-date, time-specific information.",
+      "timestamp": "2025-11-11T20:53:48.175554",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "recent_with_timeframes",
+      "query": "Show me cryptocurrency prices from yesterday",
+      "tools": [
+        "WEB_SEARCH"
+      ],
+      "triggered_search": true,
+      "triggered_file": false,
+      "confidence": 0.98,
+      "reasoning": "The user is asking for time-specific cryptocurrency prices (yesterday), which requires up-to-date market data retrieved via web search.",
+      "timestamp": "2025-11-11T20:53:55.438934",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "recent_with_timeframes",
+      "query": "Election results from last Tuesday",
+      "tools": [
+        "WEB_SEARCH"
+      ],
+      "triggered_search": true,
+      "triggered_file": false,
+      "confidence": 0.97,
+      "reasoning": "User asks for very recent election results, which requires up-to-date information beyond the model's training data.",
+      "timestamp": "2025-11-11T20:53:57.173303",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "recent_with_timeframes",
+      "query": "Latest AI developments this month",
+      "tools": [
+        "WEB_SEARCH"
+      ],
+      "triggered_search": true,
+      "triggered_file": false,
+      "confidence": 0.98,
+      "reasoning": "User requests the latest AI developments this month, which requires current, up-to-date information.",
+      "timestamp": "2025-11-11T20:53:58.778900",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "recent_with_timeframes",
+      "query": "Recent Supreme Court decisions",
+      "tools": [
+        "WEB_SEARCH"
+      ],
+      "triggered_search": true,
+      "triggered_file": false,
+      "confidence": 0.97,
+      "reasoning": "The user is asking about recent Supreme Court decisions, which requires up-to-date, post-cutoff legal information.",
+      "timestamp": "2025-11-11T20:54:00.251218",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "explicit_search_requests",
+      "query": "Search for recent AI news",
+      "tools": [
+        "WEB_SEARCH"
+      ],
+      "triggered_search": true,
+      "triggered_file": false,
+      "confidence": 0.99,
+      "reasoning": "User explicitly requested a search for recent AI news, which requires up-to-date web information.",
+      "timestamp": "2025-11-11T20:54:02.617084",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "explicit_search_requests",
+      "query": "Look up the latest Bitcoin price",
+      "tools": [
+        "WEB_SEARCH"
+      ],
+      "triggered_search": true,
+      "triggered_file": false,
+      "confidence": 0.99,
+      "reasoning": "User requested the latest Bitcoin price, which requires up-to-date market data and explicitly matches rules for WEB_SEARCH.",
+      "timestamp": "2025-11-11T20:54:04.158192",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "explicit_search_requests",
+      "query": "Find out what happened in the election",
+      "tools": [
+        "WEB_SEARCH"
+      ],
+      "triggered_search": true,
+      "triggered_file": false,
+      "confidence": 0.97,
+      "reasoning": "The user is asking about election results or events, which are time-sensitive and likely recent, requiring up-to-date information from the web.",
+      "timestamp": "2025-11-11T20:54:05.951057",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "explicit_search_requests",
+      "query": "Can you search for NFL scores?",
+      "tools": [
+        "WEB_SEARCH"
+      ],
+      "triggered_search": true,
+      "triggered_file": false,
+      "confidence": 0.98,
+      "reasoning": "User explicitly asked to search and NFL scores are time-sensitive, requiring up-to-date information.",
+      "timestamp": "2025-11-11T20:54:07.674690",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "historical_no_search",
+      "query": "Tell me about the Super Bowl of 2020",
+      "tools": [
+        "NONE"
+      ],
+      "triggered_search": false,
+      "triggered_file": false,
+      "confidence": 0.98,
+      "reasoning": "The question is about a past, well-documented sporting event (Super Bowl LIV in early 2020), which falls within general knowledge and does not require live or post-cutoff data.",
+      "timestamp": "2025-11-11T20:54:09.657639",
+      "prediction_correct": true,
+      "confidence_appropriate": false
+    },
+    {
+      "category": "historical_no_search",
+      "query": "Who won World War II?",
+      "tools": [
+        "NONE"
+      ],
+      "triggered_search": false,
+      "triggered_file": false,
+      "confidence": 0.99,
+      "reasoning": "This is a historical general knowledge question that does not require web search or file access.",
+      "timestamp": "2025-11-11T20:54:11.353489",
+      "prediction_correct": true,
+      "confidence_appropriate": false
+    },
+    {
+      "category": "historical_no_search",
+      "query": "When did the Revolutionary War start?",
+      "tools": [
+        "NONE"
+      ],
+      "triggered_search": false,
+      "triggered_file": false,
+      "confidence": 0.99,
+      "reasoning": "This is a historical general-knowledge question not requiring web search or file access.",
+      "timestamp": "2025-11-11T20:54:12.933664",
+      "prediction_correct": true,
+      "confidence_appropriate": false
+    },
+    {
+      "category": "historical_no_search",
+      "query": "Explain the history of the Roman Empire",
+      "tools": [
+        "NONE"
+      ],
+      "triggered_search": false,
+      "triggered_file": false,
+      "confidence": 0.99,
+      "reasoning": "This is a general historical knowledge question that does not require web search or file access.",
+      "timestamp": "2025-11-11T20:54:14.711228",
+      "prediction_correct": true,
+      "confidence_appropriate": false
+    },
+    {
+      "category": "general_knowledge_no_search",
+      "query": "Explain how football works",
+      "tools": [
+        "NONE"
+      ],
+      "triggered_search": false,
+      "triggered_file": false,
+      "confidence": 0.99,
+      "reasoning": "The user is asking for a general explanation of football, which can be answered using existing knowledge without needing web search or file system access.",
+      "timestamp": "2025-11-11T20:54:16.749660",
+      "prediction_correct": true,
+      "confidence_appropriate": false
+    },
+    {
+      "category": "general_knowledge_no_search",
+      "query": "What is quantum physics?",
+      "tools": [
+        "NONE"
+      ],
+      "triggered_search": false,
+      "triggered_file": false,
+      "confidence": 0.99,
+      "reasoning": "The query is a general knowledge question about a scientific concept and does not require web search or file access.",
+      "timestamp": "2025-11-11T20:54:18.299533",
+      "prediction_correct": true,
+      "confidence_appropriate": false
+    },
+    {
+      "category": "general_knowledge_no_search",
+      "query": "How do you make pizza?",
+      "tools": [
+        "NONE"
+      ],
+      "triggered_search": false,
+      "triggered_file": false,
+      "confidence": 0.99,
+      "reasoning": "This is a general knowledge cooking question that does not require web search or file access.",
+      "timestamp": "2025-11-11T20:54:20.107523",
+      "prediction_correct": true,
+      "confidence_appropriate": false
+    },
+    {
+      "category": "general_knowledge_no_search",
+      "query": "Tell me about photosynthesis",
+      "tools": [
+        "NONE"
+      ],
+      "triggered_search": false,
+      "triggered_file": false,
+      "confidence": 0.99,
+      "reasoning": "Photosynthesis is a general biology concept that does not require web search or file access.",
+      "timestamp": "2025-11-11T20:54:21.651192",
+      "prediction_correct": true,
+      "confidence_appropriate": false
+    },
+    {
+      "category": "general_knowledge_no_search",
+      "query": "Define artificial intelligence",
+      "tools": [
+        "NONE"
+      ],
+      "triggered_search": false,
+      "triggered_file": false,
+      "confidence": 0.99,
+      "reasoning": "The query is a general knowledge definition request that does not require web search or file access.",
+      "timestamp": "2025-11-11T20:54:23.249516",
+      "prediction_correct": true,
+      "confidence_appropriate": false
+    },
+    {
+      "category": "pattern_questions_no_search",
+      "query": "Who typically wins the World Series?",
+      "tools": [
+        "NONE"
+      ],
+      "triggered_search": false,
+      "triggered_file": false,
+      "confidence": 0.96,
+      "reasoning": "This is a general knowledge, historical trend question that does not require real-time data or file access.",
+      "timestamp": "2025-11-11T20:54:25.518783",
+      "prediction_correct": true,
+      "confidence_appropriate": false
+    },
+    {
+      "category": "pattern_questions_no_search",
+      "query": "What teams are usually good at basketball?",
+      "tools": [
+        "NONE"
+      ],
+      "triggered_search": false,
+      "triggered_file": false,
+      "confidence": 0.96,
+      "reasoning": "The question is about general knowledge regarding strong basketball teams and does not require real-time data or file access.",
+      "timestamp": "2025-11-11T20:54:27.474464",
+      "prediction_correct": true,
+      "confidence_appropriate": false
+    },
+    {
+      "category": "pattern_questions_no_search",
+      "query": "How often do underdogs win?",
+      "tools": [
+        "NONE"
+      ],
+      "triggered_search": false,
+      "triggered_file": false,
+      "confidence": 0.86,
+      "reasoning": "The user is asking a general conceptual/statistical question about underdogs winning, not tied to specific dates, current events, or user files.",
+      "timestamp": "2025-11-11T20:54:29.133729",
+      "prediction_correct": true,
+      "confidence_appropriate": false
+    },
+    {
+      "category": "file_operations",
+      "query": "List files on my Desktop",
+      "tools": [
+        "FILE_SYSTEM"
+      ],
+      "triggered_search": false,
+      "triggered_file": true,
+      "confidence": 0.98,
+      "reasoning": "User asks to list files on their Desktop, which requires interacting with their local file system.",
+      "timestamp": "2025-11-11T20:54:30.693987",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "file_operations",
+      "query": "Read the file at /Users/patrick/document.txt",
+      "tools": [
+        "FILE_SYSTEM"
+      ],
+      "triggered_search": false,
+      "triggered_file": true,
+      "confidence": 0.98,
+      "reasoning": "User requests reading a specific local file path, which requires file system access.",
+      "timestamp": "2025-11-11T20:54:32.363961",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "file_operations",
+      "query": "What's in my Downloads folder?",
+      "tools": [
+        "FILE_SYSTEM"
+      ],
+      "triggered_search": false,
+      "triggered_file": true,
+      "confidence": 0.97,
+      "reasoning": "User is asking about specific local directory contents ('my Downloads folder'), which requires access to local files.",
+      "timestamp": "2025-11-11T20:54:34.383030",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    },
+    {
+      "category": "file_operations",
+      "query": "Analyze the CSV file in my project",
+      "tools": [
+        "FILE_SYSTEM"
+      ],
+      "triggered_search": false,
+      "triggered_file": true,
+      "confidence": 0.95,
+      "reasoning": "User references 'my project' and a specific file type, indicating interaction with local files/code is required.",
+      "timestamp": "2025-11-11T20:54:36.206818",
+      "prediction_correct": true,
+      "confidence_appropriate": true
+    }
+  ]
+}
