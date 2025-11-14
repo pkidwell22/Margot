@@ -11,10 +11,13 @@ class Settings(BaseSettings):
     # Environment
     environment: Literal["development", "production", "test"] = "development"
     
-    # OpenRouter Configuration
+    # OpenRouter Configuration (Deprecated - using Kimi Direct now)
     openrouter_api_key: str = ""
     openrouter_site_url: str = "https://margot.app"
     openrouter_app_name: str = "Margot AI Assistant"
+
+    # Moonshot/Kimi API Configuration
+    moonshot_api_key: str = ""
 
     # Firecrawl Configuration
     firecrawl_api_key: str = ""
@@ -22,10 +25,13 @@ class Settings(BaseSettings):
     # GitHub Configuration
     github_token: str = ""
 
+    # Google Cloud Configuration
+    google_client_secret_path: str = "/Users/user/Desktop/Margot/client_secret_2_265267513550-g2hf69ehts3bafmbjtj7me504ebtaqne.apps.googleusercontent.com.json"
+
     # Model Configuration
-    coordinator_model: str = "openrouter/polaris-alpha"  # Main orchestrator
-    writer_model: str = "openrouter/anthropic/claude-sonnet-4-20250514"
-    fast_model: str = "openrouter/polaris-alpha"
+    coordinator_model: str = "moonshot-v1-32k"  # Kimi K2 - Main orchestrator
+    writer_model: str = "moonshot-v1-32k"  # Using Kimi for writing too
+    fast_model: str = "moonshot-v1-32k"  # Kimi K2 for fast queries
     
     # Generation Defaults
     default_temperature: float = 0.3  # Lower = more deterministic tool calling
@@ -58,7 +64,7 @@ class Settings(BaseSettings):
     # Allow all localhost origins in development
     allow_all_localhost: bool = True  # Set to False in production
     
-    @field_validator("openrouter_api_key", "firecrawl_api_key", "github_token")
+    @field_validator("openrouter_api_key", "moonshot_api_key", "firecrawl_api_key", "github_token")
     @classmethod
     def validate_api_keys(cls, v: str, info: ValidationInfo) -> str:
         """Validate that API keys are present and warn if missing."""

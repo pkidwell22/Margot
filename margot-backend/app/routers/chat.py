@@ -5,7 +5,6 @@ from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 from app.services.llm_service import LLMService
 from app.services.firecrawl_service import FirecrawlService
-from app.services.meta_router import MetaRouter
 from app.mcp.desktop_commander_client import get_desktop_commander_client
 import json
 import logging
@@ -47,17 +46,6 @@ MAX_TOOL_ITERATIONS = 7  # Pattern: N tool calls + 1 text response
                          # Medium: 3 tools + response = 4 iterations
                          # Complex: 5 tools + response = 6 iterations
                          # Prevents infinite loops while allowing complex workflows
-
-# Initialize meta-router with diagnostic logging
-try:
-    meta_router = MetaRouter()
-    logger.info("[OK] Meta-router initialized successfully")
-    logger.info(f"   Meta-router type: {type(meta_router)}")
-except Exception as e:
-    logger.error(f"[ERROR] Meta-router initialization failed: {e}")
-    import traceback
-    traceback.print_exc()
-    raise
 
 
 # Define search tool for function calling
@@ -119,7 +107,8 @@ async def get_tools_for_query(
     conversation_history: List[Dict[str, str]]
 ) -> tuple[List[Dict], Optional[str]]:
     """
-    Use meta-router to intelligently select tools for a query.
+    Load relevant tools based on simple keyword detection.
+    No meta-router needed - let Kimi K2 self-route.
 
     Args:
         query: Current user query
@@ -128,35 +117,39 @@ async def get_tools_for_query(
     Returns:
         (tools_list, tool_choice_param)
     """
-    # DIAGNOSTIC: Entry logging
     logger.info(f"[CALL] get_tools_for_query() CALLED with query: {query[:80]}...")
-    logger.info(f"   Conversation history: {len(conversation_history)} messages")
 
-    # Get routing decision from LLM meta-router
-    try:
-        logger.info("[META] Calling meta_router.select_tools()...")
-        decision = await meta_router.select_tools(query, conversation_history)
-        logger.info(f"[OK] meta_router.select_tools() returned: {decision}")
-    except Exception as e:
-        logger.error(f"[ERROR] meta_router.select_tools() FAILED: {e}")
-        import traceback
-        traceback.print_exc()
-        raise
-    
     tools = []
-    tool_categories = decision["tools"]
-    confidence = decision["confidence"]
-    reasoning = decision["reasoning"]
-    
-    logger.info(f"[META] Meta-router decision: {tool_categories} | Confidence: {confidence:.2f}")
-    logger.info(f"   Reasoning: {reasoning}")
+    query_lower = query.lower()
 
-    # Load requested tool categories
-    if "WEB_SEARCH" in tool_categories:
+    # Simple keyword-based tool loading
+    needs_search = any(kw in query_lower for kw in [
+        '2024', '2025', 'latest', 'recent', 'current',
+        'today', 'now', 'election', 'stock', 'price'
+    ])
+
+    needs_files = any(kw in query_lower for kw in [
+        '/users/', '~/', 'file', 'directory', 'my code',
+        'my project', 'my desktop'
+    ])
+
+    needs_github = any(kw in query_lower for kw in [
+        'github', 'repo', 'repository', 'pull request', 'pr'
+    ])
+
+    needs_gcloud = any(kw in query_lower for kw in [
+        'revenue', 'analytics', 'traffic', 'conversions',
+        'search console', 'merchant center', 'ga4', 'gsc', 'gmc',
+        'gate depot', 'light exports'
+    ])
+
+    # Load web search tool
+    if needs_search:
         tools.append(SEARCH_TOOL)
-        logger.info("   Loaded: Web Search tool")
-    
-    if "FILE_SYSTEM" in tool_categories:
+        logger.info(f"   - Loaded: 1 web search tool")
+
+    # Load Desktop Commander tools
+    if needs_files:
         try:
             dc_client = await get_desktop_commander_client()
             dc_tools = dc_client.get_tools_for_llm()
@@ -165,8 +158,8 @@ async def get_tools_for_query(
         except Exception as e:
             logger.warning(f"Could not load Desktop Commander tools: {e}")
 
-    # Load GitHub tools if requested
-    if "GITHUB" in tool_categories:
+    # Load GitHub tools
+    if needs_github:
         try:
             from app.mcp.github_client import get_github_client
             github_client = await get_github_client()
@@ -176,18 +169,54 @@ async def get_tools_for_query(
         except Exception as e:
             logger.warning(f"Could not load GitHub tools: {e}")
 
-    # Determine tool_choice based on confidence and category
-    if "NONE" in tool_categories:
-        tool_choice = None
-    elif confidence > 0.8:
-        tool_choice = "required"  # Force tool use - high confidence
-    elif confidence > 0.5:
-        tool_choice = "auto"  # Let model decide - medium confidence
+    # Load Google Cloud tools (with smart filtering)
+    if needs_gcloud:
+        try:
+            from app.mcp.google_cloud_client import get_google_cloud_client
+            gcloud_client = await get_google_cloud_client()
+            all_gcloud_tools = gcloud_client.get_tools_for_llm()
+
+            # Detect specific service
+            is_gsc = any(kw in query_lower for kw in [
+                'search console', 'gsc', 'search queries',
+                'search performance', 'top queries'
+            ])
+            is_ga4 = any(kw in query_lower for kw in [
+                'analytics', 'ga4', 'traffic', 'revenue',
+                'conversions', 'sessions', 'users'
+            ])
+            is_gmc = any(kw in query_lower for kw in [
+                'merchant', 'gmc', 'products', 'product feed'
+            ])
+
+            # Filter tools by service
+            filtered_tools = []
+            for tool in all_gcloud_tools:
+                tool_name = tool["function"]["name"]
+
+                if (is_ga4 and "_ga4_" in tool_name) or \
+                   (is_gsc and "_gsc_" in tool_name) or \
+                   (is_gmc and "_gmc_" in tool_name) or \
+                   tool_name in ["gcloud_summary", "gcloud_find_ga4_property",
+                                "gcloud_find_gsc_site", "gcloud_find_gmc_account"]:
+                    filtered_tools.append(tool)
+
+            tools.extend(filtered_tools if filtered_tools else all_gcloud_tools)
+            logger.info(f"   - Loaded: {len(filtered_tools)}/{len(all_gcloud_tools)} Google Cloud tools")
+
+        except RuntimeError as e:
+            logger.warning(f"Google Cloud not authenticated: {e}")
+        except Exception as e:
+            logger.warning(f"Could not load Google Cloud tools: {e}")
+
+    # Determine tool_choice
+    if not tools:
+        tool_choice = None  # No tools loaded
     else:
-        tool_choice = "auto"  # Let model decide - low confidence
-    
+        # Let Kimi K2 decide when to use tools (smart model!)
+        tool_choice = "auto"
+
     logger.info(f"[TARGET] Tools selected: {len(tools)} total | tool_choice: {tool_choice}")
-    
     return tools, tool_choice
 
 
@@ -486,6 +515,36 @@ RESULTS:
                 "content": f"GitHub error: {str(e)}"
             }
 
+    # Route to Google Cloud
+    elif function_name.startswith("gcloud_"):
+        logger.info(f"Google Cloud tool call: {function_name}({arguments})")
+
+        try:
+            from app.mcp.google_cloud_client import get_google_cloud_client
+            gcloud_client = await get_google_cloud_client()
+
+            result = await gcloud_client.call_tool(
+                function_name,
+                arguments
+            )
+
+            tool_output = result.get("content", json.dumps(result))
+
+            return {
+                "success": result.get("success", False),
+                "content": tool_output
+            }
+
+        except Exception as e:
+            logger.error(f"Google Cloud tool execution failed: {e}")
+            return {
+                "success": False,
+                "content": json.dumps({
+                    "error": str(e),
+                    "success": False
+                })
+            }
+
     # Route all other tools to Desktop Commander
     else:
         logger.info(f"Desktop Commander tool call: {function_name}({arguments})")
@@ -625,7 +684,7 @@ async def stream_with_tool_calling(
                             # Add tool call and result to messages
                             messages.append({
                                 "role": "assistant",
-                                "content": None,
+                                "content": "",  # Empty string for Kimi API compatibility
                                 "tool_calls": [{
                                     "id": tool_call["id"],
                                     "type": "function",
@@ -790,7 +849,7 @@ async def create_completion(request: ChatRequest):
                 # Add assistant message with tool call
                 messages.append({
                     "role": "assistant",
-                    "content": None,
+                    "content": "",  # Empty string for Kimi API compatibility
                     "tool_calls": [{
                         "id": tool_call.id,
                         "type": "function",

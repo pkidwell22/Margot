@@ -1,4 +1,4 @@
-"""LLM service using OpenRouter for provider-agnostic access."""
+"""LLM service using Kimi Direct API (Moonshot) for better cost efficiency."""
 from openai import AsyncOpenAI
 from typing import AsyncGenerator, Optional
 import asyncio
@@ -7,16 +7,14 @@ from app.config import settings
 
 
 class LLMService:
-    """Provider-agnostic LLM service using OpenRouter."""
+    """LLM service using Kimi Direct API (Moonshot) - OpenAI-compatible."""
 
     def __init__(self):
+        # Use Kimi Direct API - 2.5-4.7x cheaper than OpenRouter
+        # Moonshot API is OpenAI-compatible, so no other changes needed
         self.client = AsyncOpenAI(
-            base_url="https://openrouter.ai/api/v1",
-            api_key=settings.openrouter_api_key,
-            default_headers={
-                "HTTP-Referer": settings.openrouter_site_url,
-                "X-Title": settings.openrouter_app_name,
-            }
+            base_url="https://api.moonshot.ai/v1",
+            api_key=settings.moonshot_api_key,
         )
 
     async def stream_completion(
@@ -29,11 +27,11 @@ class LLMService:
         tool_choice: Optional[str] = None,
     ) -> AsyncGenerator[str, None]:
         """
-        Stream completion from any LLM provider via OpenRouter.
+        Stream completion from Kimi Direct API.
 
         Args:
             messages: List of message dicts with role and content
-            model: Model identifier (e.g., "openai/gpt-4", "anthropic/claude-3-5-sonnet")
+            model: Model identifier (e.g., "moonshot-v1-32k", "moonshot-v1-128k")
             temperature: Sampling temperature
             max_tokens: Maximum tokens to generate
             tools: List of tool definitions for function calling

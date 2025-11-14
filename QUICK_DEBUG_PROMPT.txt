@@ -1,0 +1,25 @@
+GIVE CURSOR THIS:
+
+Add detailed console logging to stream handling:
+/Users/user/Desktop/Margot/cursor_tickets/00-frontend-008-debug-stream.md
+
+**What to do:**
+Add console.log statements throughout the SSE stream handling code.
+
+**Key logs to add:**
+- When stream starts
+- Each chunk received  
+- When content appears
+- When tool calls detected
+- When stream completes
+- Any errors
+
+**After adding logs:**
+1. Open browser console (right-click → Inspect → Console)
+2. Send message: "Look at /Users/.../backend"
+3. Watch console logs to see WHERE stream breaks
+4. Share console output
+
+This will show us exactly where the frontend stops reading.
+
+Time: 5 minutes
