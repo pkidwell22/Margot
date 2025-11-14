@@ -6,7 +6,7 @@ from fastapi import FastAPI, Response, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routers import health, chat, search
+from app.routers import health, chat, search, auth
 
 # Configure logging
 logging.basicConfig(
@@ -48,6 +48,22 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"[MCP] GitHub MCP failed: {e}")
 
+    # Initialize Google Cloud MCP
+    try:
+        from app.mcp.google_cloud_client import get_google_cloud_client
+        from app.services.google_oauth import get_oauth_service
+
+        oauth_service = get_oauth_service()
+
+        if oauth_service.is_authenticated():
+            gcloud_client = await get_google_cloud_client()
+            logger.info(f"[MCP] Google Cloud initialized ({len(gcloud_client.available_tools)} tools)")
+        else:
+            logger.info("[MCP] Google Cloud not authenticated - run POST /api/auth/google/start")
+    except Exception as e:
+        logger.warning(f"[MCP] Google Cloud initialization failed: {e}")
+        logger.info("[MCP] Google Cloud will be available after OAuth authentication")
+
     yield
 
     # Cleanup on shutdown
@@ -67,6 +83,14 @@ async def lifespan(app: FastAPI):
         logger.info("[MCP] GitHub MCP closed")
     except Exception as e:
         logger.warning(f"[MCP] GitHub MCP cleanup error: {e}")
+
+    # Close Google Cloud MCP
+    try:
+        from app.mcp.google_cloud_client import close_google_cloud_client
+        await close_google_cloud_client()
+        logger.info("[MCP] Google Cloud MCP closed")
+    except Exception as e:
+        logger.warning(f"[MCP] Google Cloud cleanup error: {e}")
 
 
 # Create FastAPI application
@@ -130,6 +154,7 @@ app.add_middleware(RawLogMiddleware)
 app.include_router(health.router, prefix="/api", tags=["health"])
 app.include_router(chat.router, prefix="/api", tags=["chat"])
 app.include_router(search.router, prefix="/api", tags=["search"])
+app.include_router(auth.router, tags=["auth"])
 
 
 # Log all registered routes for debugging
