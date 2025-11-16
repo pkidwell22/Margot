@@ -142,7 +142,7 @@ class ShortTermMemory(BaseMemory):
                 "role": msg.role,
                 "content": msg.content,
                 "created_at": msg.created_at.isoformat(),
-                "metadata": msg.metadata,
+                "metadata": msg.meta,
                 "tool_calls": msg.tool_calls,
                 "tool_results": msg.tool_results,
             }
@@ -177,7 +177,7 @@ class ShortTermMemory(BaseMemory):
             "title": conversation.title,
             "created_at": conversation.created_at.isoformat(),
             "updated_at": conversation.updated_at.isoformat(),
-            "metadata": conversation.metadata,
+            "metadata": conversation.meta,
         }
 
     async def list_conversations(
@@ -217,7 +217,7 @@ class ShortTermMemory(BaseMemory):
                 "title": conv.title,
                 "created_at": conv.created_at.isoformat(),
                 "updated_at": conv.updated_at.isoformat(),
-                "metadata": conv.metadata,
+                "metadata": conv.meta,
             }
             for conv in conversations
         ]
