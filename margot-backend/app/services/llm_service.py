@@ -1,4 +1,4 @@
-"""LLM service using Kimi Direct API (Moonshot) for better cost efficiency."""
+"""LLM service using OpenRouter for model access."""
 from openai import AsyncOpenAI
 from typing import AsyncGenerator, Optional
 import asyncio
@@ -7,14 +7,18 @@ from app.config import settings
 
 
 class LLMService:
-    """LLM service using Kimi Direct API (Moonshot) - OpenAI-compatible."""
+    """LLM service using OpenRouter - OpenAI-compatible."""
 
     def __init__(self):
-        # Use Kimi Direct API - 2.5-4.7x cheaper than OpenRouter
-        # Moonshot API is OpenAI-compatible, so no other changes needed
+        # Use OpenRouter API - provides access to various models
+        # OpenRouter API is OpenAI-compatible
         self.client = AsyncOpenAI(
-            base_url="https://api.moonshot.ai/v1",
-            api_key=settings.moonshot_api_key,
+            base_url="https://openrouter.ai/api/v1",
+            api_key=settings.openrouter_api_key,
+            default_headers={
+                "HTTP-Referer": settings.openrouter_site_url,
+                "X-Title": settings.openrouter_app_name,
+            }
         )
 
     async def stream_completion(
@@ -27,11 +31,11 @@ class LLMService:
         tool_choice: Optional[str] = None,
     ) -> AsyncGenerator[str, None]:
         """
-        Stream completion from Kimi Direct API.
+        Stream completion from OpenRouter API.
 
         Args:
             messages: List of message dicts with role and content
-            model: Model identifier (e.g., "moonshot-v1-32k", "moonshot-v1-128k")
+            model: Model identifier (e.g., "openai/gpt-oss-120b", "anthropic/claude-3-opus")
             temperature: Sampling temperature
             max_tokens: Maximum tokens to generate
             tools: List of tool definitions for function calling
@@ -119,6 +123,14 @@ class LLMService:
                 await asyncio.sleep(0)
 
         except Exception as e:
+            import logging
+            logger = logging.getLogger(__name__)
+            logger.error(f"[LLM ERROR] Exception during completion:")
+            logger.error(f"  Model: {model}")
+            logger.error(f"  Error Type: {type(e).__name__}")
+            logger.error(f"  Error: {str(e)}")
+            if hasattr(e, '__dict__'):
+                logger.error(f"  Error details: {e.__dict__}")
             raise e
 
     async def get_completion(

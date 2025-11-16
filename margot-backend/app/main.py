@@ -6,7 +6,7 @@ from fastapi import FastAPI, Response, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routers import health, chat, search, auth
+from app.routers import health, chat, search, auth, tts
 
 # Configure logging
 logging.basicConfig(
@@ -19,10 +19,52 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifecycle manager for FastAPI application."""
-    logger.info("Starting Margot backend server...")
+    # Force print to console (uvicorn sometimes suppresses logger.info)
+    print("\n" + "=" * 80)
+    print("MARGOT BACKEND STARTING")
+    print("=" * 80)
+
+    logger.info("=" * 80)
+    logger.info("MARGOT BACKEND STARTING")
+    logger.info("=" * 80)
     logger.info(f"Server: {settings.api_host}:{settings.api_port}")
     logger.info(f"Environment: {settings.environment}")
-    logger.info(f"Coordinator Model: {settings.coordinator_model}")
+
+    # API Key Diagnostics
+    logger.info("[API] Checking API keys...")
+    if settings.openrouter_api_key:
+        masked_key = f"{settings.openrouter_api_key[:10]}...{settings.openrouter_api_key[-10:]}"
+        print(f"[OK] OpenRouter API key loaded: {masked_key}")
+        logger.info(f"   [OK] OpenRouter API key loaded: {masked_key}")
+    else:
+        print(f"[ERROR] OpenRouter API key is EMPTY!")
+        logger.error(f"   [ERROR] OpenRouter API key is EMPTY!")
+        logger.error(f"      Check .env file has OPENROUTER_API_KEY set")
+
+    print(f"[MODEL] Coordinator: {settings.coordinator_model}")
+    print(f"[MODEL] Writer: {settings.writer_model}")
+    print(f"[MODEL] Fast: {settings.fast_model}")
+    print("=" * 80 + "\n")
+
+    logger.info(f"[MODEL] Coordinator: {settings.coordinator_model}")
+    logger.info(f"[MODEL] Writer: {settings.writer_model}")
+    logger.info(f"[MODEL] Fast: {settings.fast_model}")
+
+    # ElevenLabs TTS Diagnostics
+    logger.info("[TTS] ElevenLabs Configuration:")
+    if settings.elevenlabs_api_key:
+        masked_key = f"{settings.elevenlabs_api_key[:10]}...{settings.elevenlabs_api_key[-10:]}" if len(settings.elevenlabs_api_key) > 20 else "***"
+        logger.info(f"   [OK] API key configured: {masked_key}")
+        print(f"[TTS] ElevenLabs API key configured: {masked_key}")
+    else:
+        logger.warning("   [WARNING] ElevenLabs API key not set (TTS will use browser fallback)")
+        print("[TTS] ElevenLabs API key not configured - browser TTS will be used")
+
+    if settings.elevenlabs_voice_id:
+        logger.info(f"   [OK] Voice ID: {settings.elevenlabs_voice_id}")
+    else:
+        logger.warning("   [WARNING] Voice ID not configured")
+
     logger.info("[CORS] CORS Configuration:")
     for origin in settings.cors_origins:
         logger.info(f"   {origin}")
@@ -63,6 +105,16 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"[MCP] Google Cloud initialization failed: {e}")
         logger.info("[MCP] Google Cloud will be available after OAuth authentication")
+
+    # Initialize tool schemas cache (PERFORMANCE OPTIMIZATION)
+    print("[CACHE] Initializing tool schemas cache...")
+    logger.info("[CACHE] Initializing tool schemas cache...")
+    try:
+        from app.routers.chat import initialize_tools_cache
+        await initialize_tools_cache()
+    except Exception as e:
+        print(f"[CACHE] Failed to initialize tool cache: {e}")
+        logger.error(f"[CACHE] Failed to initialize tool cache: {e}")
 
     yield
 
@@ -155,6 +207,7 @@ app.include_router(health.router, prefix="/api", tags=["health"])
 app.include_router(chat.router, prefix="/api", tags=["chat"])
 app.include_router(search.router, prefix="/api", tags=["search"])
 app.include_router(auth.router, tags=["auth"])
+app.include_router(tts.router, prefix="/api", tags=["tts"])
 
 
 # Log all registered routes for debugging

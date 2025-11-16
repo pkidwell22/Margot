@@ -8,6 +8,10 @@ import { TypingIndicator } from './components/TypingIndicator';
 import { SearchResults } from './components/SearchResults';
 import { setupKeyboardShortcuts } from './utils/keyboardShortcuts';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { useAudioPlayback } from './hooks/useAudioPlayback';
+import { TTSControls } from './components/TTSControls';
+import { VoiceInputButton } from './components/VoiceInputButton';
+import { loadVoiceSettings, saveVoiceSettings } from './services/voiceSettings';
 
 function App() {
   const { messages, sendMessage, isStreaming, clearMessages, toolStatus } = useChat();
@@ -16,9 +20,19 @@ function App() {
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const [showScrollButton, setShowScrollButton] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  
+
+  // Voice features
+  const [ttsEnabled, setTtsEnabled] = useState(false);
+  const { playAudioChunk, playWithBrowserTTS, stopPlayback, isPlaying } = useAudioPlayback();
+
   // Check if currently searching
   const isSearching = messages.some(m => m.isSearching);
+
+  // Load TTS settings on mount
+  useEffect(() => {
+    const settings = loadVoiceSettings();
+    setTtsEnabled(settings.ttsEnabled);
+  }, []);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -34,10 +48,26 @@ function App() {
 
   const handleSubmit = useCallback(() => {
     if (inputValue.trim() && !isStreaming && !isSearching) {
+      // Stop any playing audio when sending new message
+      stopPlayback();
       sendMessage(inputValue);
       setInputValue('');
     }
-  }, [inputValue, isStreaming, isSearching, sendMessage]);
+  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback]);
+
+  const handleTTSToggle = useCallback((enabled: boolean) => {
+    setTtsEnabled(enabled);
+    const settings = loadVoiceSettings();
+    saveVoiceSettings({ ...settings, ttsEnabled: enabled });
+    if (!enabled) {
+      stopPlayback();
+    }
+  }, [stopPlayback]);
+
+  const handleVoiceTranscript = useCallback((text: string) => {
+    setInputValue((prev) => prev + (prev ? ' ' : '') + text);
+    inputRef.current?.focus();
+  }, []);
 
   const handlePromptClick = useCallback((prompt: string) => {
     setInputValue(prompt);
@@ -94,14 +124,20 @@ function App() {
       <div className="chat-header">
         <h1 className="chat-header-title">Margot</h1>
         <div className="chat-header-actions">
-          <button 
+          <TTSControls
+            enabled={ttsEnabled}
+            onToggle={handleTTSToggle}
+            isPlaying={isPlaying}
+            onStop={stopPlayback}
+          />
+          <button
             className="chat-header-button"
             onClick={() => console.log('Settings')}
             title="Settings"
           >
             ⚙
           </button>
-          <button 
+          <button
             className="new-chat-button"
             onClick={handleNewChat}
             title="New Chat (Cmd+N)"
@@ -164,6 +200,12 @@ function App() {
           disabled={isStreaming || isSearching}
           placeholder={isSearching ? 'Searching...' : isStreaming ? 'Margot is typing...' : 'Ask Margot anything...'}
           inputRef={inputRef}
+          voiceButton={
+            <VoiceInputButton
+              onTranscript={handleVoiceTranscript}
+              disabled={isStreaming || isSearching}
+            />
+          }
         />
       </div>
     </div>

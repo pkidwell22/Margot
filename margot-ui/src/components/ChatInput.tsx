@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, KeyboardEvent } from 'react';
+import { useState, useRef, useEffect, KeyboardEvent, ReactNode } from 'react';
 
 interface ChatInputProps {
   value: string;
@@ -7,6 +7,7 @@ interface ChatInputProps {
   disabled?: boolean;
   placeholder?: string;
   inputRef?: React.RefObject<HTMLTextAreaElement>;
+  voiceButton?: ReactNode;
 }
 
 export const ChatInput = ({
@@ -15,7 +16,8 @@ export const ChatInput = ({
   onSubmit,
   disabled = false,
   placeholder = 'Ask Margot anything...',
-  inputRef
+  inputRef,
+  voiceButton
 }: ChatInputProps) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const actualRef = inputRef || textareaRef;
@@ -70,14 +72,17 @@ export const ChatInput = ({
           className="chat-input-textarea"
           rows={1}
         />
-        <button
-          type="submit"
-          disabled={isDisabled}
-          className="chat-input-send-button"
-          title="Send (Enter)"
-        >
-          Send
-        </button>
+        <div className="chat-input-actions">
+          <button
+            type="submit"
+            disabled={isDisabled}
+            className="chat-input-send-button"
+            title="Send (Enter)"
+          >
+            Send
+          </button>
+          {voiceButton}
+        </div>
       </div>
       <div className="chat-input-hint">
         Press Enter to send, Shift+Enter for new line

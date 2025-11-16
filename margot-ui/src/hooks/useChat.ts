@@ -1,12 +1,13 @@
 import { useState, useCallback, useRef } from 'react';
 import { Message } from '../types';
-import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
+// import { fetch as tauriFetch } from '@tauri-apps/plugin-http';  // Disabled - using browser fetch for better streaming support
 import { getToolMessage } from '../utils/toolMessages';
 
 const API_URL = 'http://127.0.0.1:8000/api/chat/completions';
 
-// Use Tauri fetch if available (in Tauri app), otherwise use browser fetch
-const fetchFn = typeof window !== 'undefined' && (window as any).__TAURI__ ? tauriFetch : fetch;
+// Always use browser fetch for better streaming support
+// Tauri's HTTP plugin may not fully support ReadableStream
+const fetchFn = fetch;
 
 export const useChat = () => {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -21,6 +22,10 @@ export const useChat = () => {
   };
 
   const sendMessage = useCallback(async (content: string) => {
+    console.log('[STREAM] ========== sendMessage called ==========');
+    console.log('[STREAM] Content:', content);
+    console.log('[STREAM] isStreaming:', isStreaming);
+
     if (!content.trim() || isStreaming) {
       console.log('[STREAM] Message rejected:', { reason: !content.trim() ? 'empty' : 'already streaming' });
       return;
@@ -46,7 +51,7 @@ export const useChat = () => {
 
     try {
       console.log('[STREAM] Fetching from:', API_URL);
-      console.log('[STREAM] Using fetch function:', fetchFn === tauriFetch ? 'Tauri' : 'Browser');
+      console.log('[STREAM] Using fetch function: Browser (native fetch)');
       const response = await fetchFn(API_URL, {
         method: 'POST',
         headers: {
@@ -62,13 +67,23 @@ export const useChat = () => {
       });
 
       console.log('[STREAM] Response status:', response.status, response.statusText);
+      console.log('[STREAM] Response headers:', response.headers);
+      console.log('[STREAM] Response body type:', typeof response.body);
+      console.log('[STREAM] Response body:', response.body);
+
       if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+        const errorText = await response.text();
+        console.error('[STREAM] Error response body:', errorText);
+        throw new Error(`HTTP error! status: ${response.status} - ${errorText}`);
       }
 
       const reader = response.body?.getReader();
       if (!reader) {
-        throw new Error('Response body is not readable');
+        console.error('[STREAM] Response body is not readable');
+        console.error('[STREAM] Attempting to read as text instead...');
+        const text = await response.text();
+        console.error('[STREAM] Got text response:', text.substring(0, 200));
+        throw new Error('Response body is not readable - streaming not supported');
       }
 
       console.log('[STREAM] Reader obtained, starting to read stream...');
@@ -89,7 +104,7 @@ export const useChat = () => {
           const { done, value } = await reader.read();
           
           if (done) {
-            console.log('[STREAM] ✅ Stream complete (done=true)');
+            console.log('[STREAM] [OK] Stream complete (done=true)');
             streamDone = true;
             break;
           }
@@ -111,7 +126,7 @@ export const useChat = () => {
               console.log(`[STREAM] Line #${lineCount} - data:`, data.substring(0, 100));
               
               if (data === '[DONE]') {
-                console.log('[STREAM] ✅ Received [DONE] signal');
+                console.log('[STREAM] [OK] Received [DONE] signal');
                 streamDone = true;
                 break;
               }
@@ -130,7 +145,7 @@ export const useChat = () => {
                   const toolName = parsed.tool || '';
                   const query = parsed.query || '';
                   const statusMessage = getToolMessage(toolName, query);
-                  console.log(`[STREAM] 🔧 Tool execution status: ${statusMessage}`);
+                  console.log(`[STREAM] [TOOL] Tool execution status: ${statusMessage}`);
                   setToolStatus(statusMessage);
                   continue;
                 }
@@ -174,7 +189,7 @@ export const useChat = () => {
                 // Handle tool calls (transparent - don't show to user, just keep loading)
                 const toolCalls = parsed.choices?.[0]?.delta?.tool_calls;
                 if (toolCalls) {
-                  console.log('[STREAM] 🔧 Tool call detected:', toolCalls);
+                  console.log('[STREAM] [TOOL] Tool call detected:', toolCalls);
                   
                   // Detect tool type from function name
                   const toolCall = toolCalls[0];
@@ -242,7 +257,7 @@ export const useChat = () => {
                   console.log(`[STREAM] Line #${lineCount} - No content in parsed data`);
                 }
               } catch (e) {
-                console.error(`[STREAM] ❌ Parse error on line #${lineCount}:`, e);
+                console.error(`[STREAM] [ERROR] Parse error on line #${lineCount}:`, e);
                 console.error(`[STREAM] Raw data that failed to parse:`, data);
                 // Continue, don't close stream
               }
@@ -257,7 +272,7 @@ export const useChat = () => {
             break;
           }
         }
-        console.log(`[STREAM] ✅ Stream reading loop completed. Total chunks: ${chunkCount}, Total lines: ${lineCount}`);
+        console.log(`[STREAM] [OK] Stream reading loop completed. Total chunks: ${chunkCount}, Total lines: ${lineCount}`);
       } finally {
         // CRITICAL: Always release reader lock and clear loading state
         console.log('[STREAM] Releasing reader lock...');
@@ -265,8 +280,24 @@ export const useChat = () => {
         console.log('[STREAM] Reader lock released');
       }
     } catch (error) {
-      console.error('[STREAM] ❌ Chat error:', error);
+      console.error('[STREAM] [ERROR] Chat error:', error);
+      console.error('[STREAM] Error type:', typeof error);
+      console.error('[STREAM] Error constructor:', error?.constructor?.name);
+      console.error('[STREAM] Error instanceof Error:', error instanceof Error);
       console.error('[STREAM] Error stack:', error instanceof Error ? error.stack : 'No stack trace');
+      console.error('[STREAM] Error keys:', error ? Object.keys(error) : 'null/undefined');
+      console.error('[STREAM] Error JSON:', JSON.stringify(error, null, 2));
+
+      // Determine error message with more detail
+      let errorMessage = 'Unknown error';
+      if (error instanceof Error) {
+        errorMessage = error.message;
+      } else if (error && typeof error === 'object') {
+        errorMessage = JSON.stringify(error);
+      } else if (error) {
+        errorMessage = String(error);
+      }
+
       // Clear tool status on error
       setToolStatus(null);
       // Add error message
@@ -275,13 +306,13 @@ export const useChat = () => {
       if (lastMsg?.role === 'assistant' && lastMsg.content === '') {
         current[current.length - 1] = {
           role: 'assistant',
-          content: `Error: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          content: `Error: ${errorMessage}`,
           timestamp: lastMsg.timestamp || new Date()
         };
       } else {
         current.push({
           role: 'assistant',
-          content: `Error: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          content: `Error: ${errorMessage}`,
           timestamp: new Date()
         });
       }
@@ -291,7 +322,7 @@ export const useChat = () => {
       setIsStreaming(false);
       // Clear tool status when stream completes
       setToolStatus(null);
-      console.log('[STREAM] ✅ Stream handling complete');
+      console.log('[STREAM] [OK] Stream handling complete');
     }
   }, [isStreaming]);
 
