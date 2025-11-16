@@ -6,6 +6,9 @@ from .semantic import SemanticMemory
 from .episodic import EpisodicMemory
 from .procedural import ProceduralMemory
 from .embeddings import generate_embedding, generate_embeddings
+from .base import BaseMemory
+from . import types
+from . import db_helpers
 
 __all__ = [
     "MemoryManager",
@@ -15,4 +18,7 @@ __all__ = [
     "ProceduralMemory",
     "generate_embedding",
     "generate_embeddings",
+    "BaseMemory",
+    "types",
+    "db_helpers",
 ]
