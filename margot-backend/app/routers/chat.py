@@ -9,9 +9,14 @@ from app.mcp.desktop_commander_client import get_desktop_commander_client
 import json
 import logging
 import os
+import time
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+# Global cache for tool schemas (loaded once at startup)
+_TOOLS_CACHE: Optional[List[Dict[str, Any]]] = None
+_TOOLS_CACHE_LOADED = False
 
 # Load system prompt from external file
 PROMPTS_DIR = Path(__file__).parent.parent.parent / "prompts"  # Go up to margot-backend/
@@ -53,7 +58,7 @@ SEARCH_TOOL = {
     "type": "function",
     "function": {
         "name": "search_web",
-        "description": "Search the web for ANY information after April 2024. REQUIRED for: election results (2024+), sports outcomes (2024+), current prices/stocks, recent news, product releases, anything with '2024'/'2025'/'latest'/'recent' in the query. DO NOT guess - search!",
+        "description": "Search the web for ANY information after April 2024. Returns 10 comprehensive results by default. REQUIRED for: election results (2024+), sports outcomes (2024+), current prices/stocks, recent news, product releases, anything with '2024'/'2025'/'latest'/'recent' in the query. DO NOT guess - search!",
         "parameters": {
             "type": "object",
             "properties": {
@@ -63,8 +68,8 @@ SEARCH_TOOL = {
                 },
                 "num_results": {
                     "type": "integer",
-                    "description": "Number of results to return (1-10)",
-                    "default": 5
+                    "description": "Number of results to return (1-20). Default is 10 for comprehensive coverage.",
+                    "default": 10
                 }
             },
             "required": ["query"]
@@ -102,121 +107,153 @@ async def get_all_available_tools() -> List[Dict[str, Any]]:
     return tools
 
 
+async def initialize_tools_cache():
+    """
+    Load all tool schemas ONCE at startup and cache them.
+    This prevents loading tools on every request (5-10s delay).
+    """
+    global _TOOLS_CACHE, _TOOLS_CACHE_LOADED
+
+    if _TOOLS_CACHE_LOADED:
+        return _TOOLS_CACHE
+
+    print("[CACHE] Initializing tool schemas cache...")
+    logger.info("[CACHE] Initializing tool schemas cache...")
+    start_time = time.time()
+
+    tools = []
+
+    # Always load web search
+    tools.append(SEARCH_TOOL)
+    logger.info(f"   - Loaded: 1 web search tool")
+
+    # Always load Desktop Commander tools
+    try:
+        dc_client = await get_desktop_commander_client()
+        all_dc_tools = dc_client.get_tools_for_llm()
+
+        # Filter out debug tools
+        DC_DEBUG_TOOLS = [
+            "get_recent_tool_calls",
+            "get_usage_stats",
+            "give_feedback_to_desktop_commander",
+            "get_prompts",
+        ]
+
+        dc_tools = [
+            tool for tool in all_dc_tools
+            if tool["function"]["name"] not in DC_DEBUG_TOOLS
+        ]
+
+        tools.extend(dc_tools)
+        logger.info(f"   - Loaded: {len(dc_tools)}/{len(all_dc_tools)} Desktop Commander tools (excluded {len(DC_DEBUG_TOOLS)} debug tools)")
+    except Exception as e:
+        logger.warning(f"Could not load Desktop Commander tools: {e}")
+
+    # Always load GitHub tools
+    try:
+        from app.mcp.github_client import get_github_client
+        github_client = await get_github_client()
+        github_tools = github_client.get_tools_for_llm()
+        tools.extend(github_tools)
+        logger.info(f"   - Loaded: {len(github_tools)} GitHub tools")
+    except Exception as e:
+        logger.warning(f"Could not load GitHub tools: {e}")
+
+    # Always load Google Cloud tools (if authenticated)
+    try:
+        from app.mcp.google_cloud_client import get_google_cloud_client
+        gcloud_client = await get_google_cloud_client()
+        all_gcloud_tools = gcloud_client.get_tools_for_llm()
+
+        # BANNED TOOLS - Filter these out to prevent issues
+        BANNED_TOOLS = [
+            # Validation tools that cause loops
+            "gcloud_find_ga4_property",
+            "gcloud_list_ga4_properties",
+            "gcloud_get_account_summaries",
+            # Confusing/redundant tools
+            "gcloud_run_report",  # Use gcloud_run_ga4_report instead (simpler)
+            "gcloud_run_realtime_report",  # Rarely needed, confusing
+            # Debug tools that waste calls
+            "get_recent_tool_calls",  # Debug only, not for normal queries
+            "get_usage_stats",  # Debug only
+        ]
+
+        # Filter out banned tools
+        filtered_tools = []
+        for tool in all_gcloud_tools:
+            tool_name = tool["function"]["name"]
+            if tool_name not in BANNED_TOOLS:
+                filtered_tools.append(tool)
+
+        tools.extend(filtered_tools)
+        logger.info(f"   - Loaded: {len(filtered_tools)}/{len(all_gcloud_tools)} Google Cloud tools (banned {len(BANNED_TOOLS)} tools)")
+
+    except RuntimeError as e:
+        logger.warning(f"Google Cloud not authenticated: {e}")
+    except Exception as e:
+        logger.warning(f"Could not load Google Cloud tools: {e}")
+
+    _TOOLS_CACHE = tools
+    _TOOLS_CACHE_LOADED = True
+
+    elapsed = time.time() - start_time
+    msg = f"[OK] Tool cache initialized: {len(tools)} tools in {elapsed:.2f}s"
+    print(msg)
+    logger.info(msg)
+
+    return tools
+
+
 async def get_tools_for_query(
     query: str,
     conversation_history: List[Dict[str, str]]
 ) -> tuple[List[Dict], Optional[str]]:
     """
-    Load relevant tools based on simple keyword detection.
-    No meta-router needed - let Kimi K2 self-route.
+    Get cached tool schemas (loaded once at startup).
 
     Args:
         query: Current user query
-        conversation_history: Previous messages in conversation
+        conversation_history: Previous messages
 
     Returns:
         (tools_list, tool_choice_param)
     """
-    logger.info(f"[CALL] get_tools_for_query() CALLED with query: {query[:80]}...")
+    # Use cached tools (instant!)
+    tools = _TOOLS_CACHE if _TOOLS_CACHE is not None else []
 
-    tools = []
-    query_lower = query.lower()
-
-    # Simple keyword-based tool loading
-    needs_search = any(kw in query_lower for kw in [
-        '2024', '2025', 'latest', 'recent', 'current',
-        'today', 'now', 'election', 'stock', 'price'
-    ])
-
-    needs_files = any(kw in query_lower for kw in [
-        '/users/', '~/', 'file', 'directory', 'my code',
-        'my project', 'my desktop'
-    ])
-
-    needs_github = any(kw in query_lower for kw in [
-        'github', 'repo', 'repository', 'pull request', 'pr'
-    ])
-
-    needs_gcloud = any(kw in query_lower for kw in [
-        'revenue', 'analytics', 'traffic', 'conversions',
-        'search console', 'merchant center', 'ga4', 'gsc', 'gmc',
-        'gate depot', 'light exports'
-    ])
-
-    # Load web search tool
-    if needs_search:
-        tools.append(SEARCH_TOOL)
-        logger.info(f"   - Loaded: 1 web search tool")
-
-    # Load Desktop Commander tools
-    if needs_files:
-        try:
-            dc_client = await get_desktop_commander_client()
-            dc_tools = dc_client.get_tools_for_llm()
-            tools.extend(dc_tools)
-            logger.info(f"   - Loaded: {len(dc_tools)} Desktop Commander tools")
-        except Exception as e:
-            logger.warning(f"Could not load Desktop Commander tools: {e}")
-
-    # Load GitHub tools
-    if needs_github:
-        try:
-            from app.mcp.github_client import get_github_client
-            github_client = await get_github_client()
-            github_tools = github_client.get_tools_for_llm()
-            tools.extend(github_tools)
-            logger.info(f"   - Loaded: {len(github_tools)} GitHub tools")
-        except Exception as e:
-            logger.warning(f"Could not load GitHub tools: {e}")
-
-    # Load Google Cloud tools (with smart filtering)
-    if needs_gcloud:
-        try:
-            from app.mcp.google_cloud_client import get_google_cloud_client
-            gcloud_client = await get_google_cloud_client()
-            all_gcloud_tools = gcloud_client.get_tools_for_llm()
-
-            # Detect specific service
-            is_gsc = any(kw in query_lower for kw in [
-                'search console', 'gsc', 'search queries',
-                'search performance', 'top queries'
-            ])
-            is_ga4 = any(kw in query_lower for kw in [
-                'analytics', 'ga4', 'traffic', 'revenue',
-                'conversions', 'sessions', 'users'
-            ])
-            is_gmc = any(kw in query_lower for kw in [
-                'merchant', 'gmc', 'products', 'product feed'
-            ])
-
-            # Filter tools by service
-            filtered_tools = []
-            for tool in all_gcloud_tools:
-                tool_name = tool["function"]["name"]
-
-                if (is_ga4 and "_ga4_" in tool_name) or \
-                   (is_gsc and "_gsc_" in tool_name) or \
-                   (is_gmc and "_gmc_" in tool_name) or \
-                   tool_name in ["gcloud_summary", "gcloud_find_ga4_property",
-                                "gcloud_find_gsc_site", "gcloud_find_gmc_account"]:
-                    filtered_tools.append(tool)
-
-            tools.extend(filtered_tools if filtered_tools else all_gcloud_tools)
-            logger.info(f"   - Loaded: {len(filtered_tools)}/{len(all_gcloud_tools)} Google Cloud tools")
-
-        except RuntimeError as e:
-            logger.warning(f"Google Cloud not authenticated: {e}")
-        except Exception as e:
-            logger.warning(f"Could not load Google Cloud tools: {e}")
-
-    # Determine tool_choice
     if not tools:
-        tool_choice = None  # No tools loaded
-    else:
-        # Let Kimi K2 decide when to use tools (smart model!)
-        tool_choice = "auto"
+        logger.warning("[CACHE] Tools cache not initialized, loading now...")
+        tools = await initialize_tools_cache()
 
-    logger.info(f"[TARGET] Tools selected: {len(tools)} total | tool_choice: {tool_choice}")
+    # Determine tool_choice based on query intent
+    query_lower = query.lower()
+    
+    # Force tool usage for queries that MUST use actual data
+    force_tool_keywords = [
+        # GA4/Analytics queries
+        'revenue', 'transactions', 'purchases', 'sales', 'orders',
+        'conversions', 'sessions', 'users', 'pageviews', 'analytics',
+        'gate depot', 'light exports',  # Our property names
+        # GSC queries  
+        'search console', 'search queries', 'impressions', 'clicks',
+        'search performance', 'top queries',
+        # GMC queries
+        'merchant', 'products', 'product feed',
+        # General data queries
+        'how many', 'how much', 'total', 'count',
+    ]
+    
+    needs_forced_tool = any(keyword in query_lower for keyword in force_tool_keywords)
+    
+    if needs_forced_tool and tools:
+        tool_choice = "required"
+        logger.info(f"[FORCE] Forcing tool usage for data query")
+    else:
+        tool_choice = "auto" if tools else None
+
+    logger.info(f"[TOTAL] Loaded {len(tools)} tools total | tool_choice: {tool_choice}")
     return tools, tool_choice
 
 
@@ -427,7 +464,7 @@ async def execute_tool_call(function_name: str, arguments: dict, user_query: str
     # Route to Firecrawl for web search
     if function_name == "search_web":
         query = arguments.get("query")
-        num_results = arguments.get("num_results", 5)
+        num_results = arguments.get("num_results", 10)
 
         logger.info(f"[WEB] Firecrawl tool call: search_web(query='{query}', num_results={num_results})")
 
@@ -467,12 +504,14 @@ async def execute_tool_call(function_name: str, arguments: dict, user_query: str
             # Add strong reminder to use the results
             content = f"""SEARCH COMPLETED SUCCESSFULLY for '{query}'
 
-YOU NOW HAVE {len(formatted_results)} SEARCH RESULTS BELOW.
-READ THEM CAREFULLY and extract the answer to the user's question.
+YOU NOW HAVE {len(formatted_results)} COMPREHENSIVE SEARCH RESULTS BELOW.
+Each result includes metadata (published date, source, confidence score).
+READ THEM ALL CAREFULLY and extract the answer to the user's question.
 
-If the snippets don't contain enough detail, say "The search results show [what you found], but I need more details. Which specific game/team/topic?"
+With {len(formatted_results)} results, you have multiple sources to cross-reference for accuracy.
+If the snippets don't contain enough detail, say "Based on {len(formatted_results)} search results: [what you found], but I need more details. Which specific game/team/topic?"
 
-DO NOT say "I don't have access" - you DO have access via these results!
+DO NOT say "I don't have access" - you DO have access via these {len(formatted_results)} results!
 
 RESULTS:
 
@@ -580,26 +619,49 @@ async def stream_with_tool_calling(
 ):
     """Stream response with intelligent tool routing via meta-router and ReAct loop."""
     try:
+        # PERFORMANCE: Start timing
+        request_start = time.time()
+        def log_timing(step: str):
+            elapsed = time.time() - request_start
+            msg = f"[TIMER] [{elapsed:.3f}s] {step}"
+            print(msg)  # Force print to console
+            logger.info(msg)
+
+        log_timing("Request received")
+
         # Get current query and conversation history
         user_query = messages[-1]["content"] if messages else ""
         conversation_history = messages[:-1]  # All messages except current query
 
-        # DIAGNOSTIC: About to call get_tools_for_query
-        logger.info(f"[CALLING] stream_with_tool_calling: About to call get_tools_for_query()")
-        logger.info(f"   User query: {user_query[:80]}...")
+        log_timing("Starting tool preparation")
 
-        # Use meta-router to intelligently select tools
+        # Use meta-router to intelligently select tools (NOW CACHED!)
         tools_to_use, tool_choice_param = await get_tools_for_query(
             user_query,
             conversation_history
         )
 
-        # DIAGNOSTIC: get_tools_for_query returned
-        logger.info(f"[OK] stream_with_tool_calling: get_tools_for_query() returned {len(tools_to_use)} tools")
+        log_timing(f"Tools loaded ({len(tools_to_use)} tools) - CACHED")
+
+        # Log which tools are available
+        print(f"\n{'='*80}")
+        print(f"[TOOLS] AVAILABLE FOR THIS QUERY:")
+        print(f"{'='*80}")
+        if tools_to_use:
+            for i, tool in enumerate(tools_to_use, 1):
+                tool_name = tool.get("function", {}).get("name", "Unknown")
+                print(f"   {i}. {tool_name}")
+        else:
+            print("   [WARNING] NO TOOLS AVAILABLE")
+        print(f"{'='*80}\n")
+
         logger.info(f"[START] Starting ReAct loop | Tools: {len(tools_to_use)} | tool_choice: {tool_choice_param}")
 
         # ReAct loop: Allow multiple rounds of tool calling
         for iteration in range(MAX_TOOL_ITERATIONS):
+            print(f"\n{'='*80}")
+            print(f"[REACT] ITERATION {iteration + 1}/{MAX_TOOL_ITERATIONS}")
+            print(f"{'='*80}")
             logger.info(f"[REACT] Iteration {iteration + 1}/{MAX_TOOL_ITERATIONS}")
 
             # Track tool calls for this iteration
@@ -611,14 +673,20 @@ async def stream_with_tool_calling(
             if iteration == 0:
                 # First iteration: Use meta-router decision
                 current_tool_choice = tool_choice_param
+                print(f"[CONFIG] Using meta-router decision: tool_choice={current_tool_choice}")
             else:
                 # Subsequent iterations: Let LLM decide
                 current_tool_choice = "auto"
+                print(f"[CONFIG] Letting LLM decide: tool_choice={current_tool_choice}")
 
+            print(f"[CONFIG] Available tools: {len(tools_to_use)}")
             logger.info(f"[REACT] Streaming with tools={len(tools_to_use)}, tool_choice={current_tool_choice}")
+
+            log_timing("Starting LLM request to OpenRouter")
 
             # Stream LLM completion
             finish_reason = None
+            first_chunk_received = False
             async for chunk in llm_service.stream_completion_with_tools(
                 messages=messages,
                 model=model,
@@ -628,6 +696,12 @@ async def stream_with_tool_calling(
                 tool_choice=current_tool_choice,
             ):
                 chunk_count += 1
+
+                # Log first token time (CRITICAL METRIC)
+                if not first_chunk_received:
+                    log_timing("[FIRST_TOKEN] RECEIVED from OpenRouter")
+                    first_chunk_received = True
+
                 if chunk_count <= 3:
                     logger.info(f"[CHUNK] Chunk #{chunk_count} received from OpenRouter")
 
@@ -656,12 +730,17 @@ async def stream_with_tool_calling(
                 # Handle regular content (stream to user)
                 elif delta.content:
                     content_count += 1
+                    if content_count == 1:
+                        print(f"\n[RESPONSE] MODEL GENERATING RESPONSE...")
                     if content_count <= 5:
                         logger.info(f"[CONTENT] Content #{content_count}: {delta.content[:30]}...")
                     yield f"data: {json.dumps({'content': delta.content})}\n\n"
 
                 # Check finish reason
                 if finish_reason == "tool_calls":
+                    print(f"\n{'='*80}")
+                    print(f"[TOOL_CALL] MODEL REQUESTED {len(tool_call_buffer)} TOOL CALL(S)")
+                    print(f"{'='*80}")
                     logger.info(f"[REACT] Tool calls requested: {len(tool_call_buffer)} tools")
 
                     # Execute all buffered tool calls
@@ -669,17 +748,34 @@ async def stream_with_tool_calling(
                         function_name = tool_call["function"]["name"]
                         arguments_str = tool_call["function"]["arguments"]
 
-                        # Send status notification
+                        # Detailed logging of tool call
+                        print(f"\n[TOOL_CALL] #{index + 1}:")
+                        print(f"   Function: {function_name}")
                         try:
-                            args_preview = json.loads(arguments_str)
-                            query_preview = args_preview.get('query', '')
-                            yield f"data: {json.dumps({'status': 'executing_tool', 'tool': function_name, 'query': query_preview})}\n\n"
+                            args_dict = json.loads(arguments_str)
+                            print(f"   Arguments:")
+                            for key, value in args_dict.items():
+                                # Truncate long values
+                                val_str = str(value)
+                                if len(val_str) > 100:
+                                    val_str = val_str[:100] + "..."
+                                print(f"      {key}: {val_str}")
                         except:
-                            yield f"data: {json.dumps({'status': 'executing_tool', 'tool': function_name})}\n\n"
+                            print(f"   Arguments: {arguments_str[:200]}")
+
+                        # Don't send status notifications to UI - causes JSON to appear in chat
+                        # Frontend doesn't handle these properly
+                        pass
 
                         try:
                             arguments = json.loads(arguments_str)
                             result = await execute_tool_call(function_name, arguments, user_query=user_query)
+
+                            # Log result
+                            result_preview = result["content"][:200] if len(result["content"]) > 200 else result["content"]
+                            print(f"   [RESULT] {result_preview}")
+                            if len(result["content"]) > 200:
+                                print(f"      ... (truncated, total length: {len(result['content'])} chars)")
 
                             # Add tool call and result to messages
                             messages.append({
@@ -704,26 +800,42 @@ async def stream_with_tool_calling(
 
                         except json.JSONDecodeError as e:
                             logger.error(f"[REACT] Failed to parse tool arguments: {e}")
-                            yield f"data: {json.dumps({'error': 'Failed to parse tool call'})}\n\n"
-                            # Continue with other tools if any
+                            logger.error(f"[REACT] Raw arguments that failed to parse: {arguments_str}")
+                            print(f"   [ERROR] JSON parsing failed: {e}")
+                            print(f"   [ERROR] Raw arguments: {arguments_str[:500]}")
+                            # Don't yield error to UI - just skip this tool and continue
+                            # The model will get another chance in the next iteration
                         except Exception as e:
                             logger.error(f"[REACT] Tool execution error: {e}")
-                            yield f"data: {json.dumps({'error': f'Tool error: {str(e)}'})}\n\n"
+                            print(f"   [ERROR] Tool execution failed: {e}")
+                            import traceback
+                            traceback.print_exc()
+                            # Add error message to context so model knows what happened
+                            messages.append({
+                                "role": "tool",
+                                "tool_call_id": tool_call["id"],
+                                "content": f"Error executing {function_name}: {str(e)}"
+                            })
                             # Continue with other tools if any
 
                     # Break inner loop to start next ReAct iteration
                     break
 
                 elif finish_reason == "stop":
+                    print(f"\n[COMPLETE] MODEL FINISHED - Providing final answer")
                     logger.info(f"[REACT] LLM finished (no more tools needed)")
                     # LLM is done, will exit ReAct loop below
                     break
                 elif finish_reason == "length":
+                    print(f"\n[WARNING] MODEL HIT TOKEN LIMIT")
                     logger.warning(f"[REACT] LLM hit max_tokens limit")
                     break
 
             # Check if we should exit ReAct loop
             if finish_reason == "stop":
+                print(f"\n{'='*80}")
+                print(f"[SUCCESS] TASK COMPLETED in {iteration + 1} iteration(s)")
+                print(f"{'='*80}\n")
                 logger.info(f"[REACT] Task completed successfully in {iteration + 1} iterations")
                 break
             elif finish_reason == "length":
@@ -732,10 +844,15 @@ async def stream_with_tool_calling(
             elif finish_reason != "tool_calls":
                 logger.info(f"[REACT] Exiting loop: finish_reason={finish_reason}")
                 break
-            # Otherwise, continue to next iteration (more tool calls possible)
+
+            # More tools needed, continue to next iteration
+            print(f"\n{'='*80}")
+            print(f"[CONTINUE] ITERATION {iteration + 1} COMPLETE - Continuing to iteration {iteration + 2}")
+            print(f"{'='*80}\n")
 
         # Check if we hit max iterations
         if iteration + 1 >= MAX_TOOL_ITERATIONS:
+            print(f"\n[WARNING] REACHED MAX ITERATIONS ({MAX_TOOL_ITERATIONS})")
             logger.warning(f"[REACT] Reached MAX_TOOL_ITERATIONS ({MAX_TOOL_ITERATIONS})")
             # Send informative warning to user
             warning_msg = (

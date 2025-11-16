@@ -197,7 +197,7 @@ class GoogleOAuthService:
                 <html>
                     <head><title>Authentication Failed</title></head>
                     <body style="font-family: system-ui; padding: 50px; text-align: center;">
-                        <h1>❌ Authentication Failed</h1>
+                        <h1>[ERROR] Authentication Failed</h1>
                         <p>Error: {}</p>
                         <p>You can close this window.</p>
                     </body>
@@ -233,7 +233,7 @@ class GoogleOAuthService:
             <html>
                 <head><title>Authentication Successful</title></head>
                 <body style="font-family: system-ui; padding: 50px; text-align: center;">
-                    <h1>✅ Authentication Successful!</h1>
+                    <h1>[SUCCESS] Authentication Successful!</h1>
                     <p>You can now close this window and return to Margot.</p>
                     <script>
                         setTimeout(() => window.close(), 3000);
