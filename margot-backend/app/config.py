@@ -34,6 +34,18 @@ class Settings(BaseSettings):
     elevenlabs_model: str = "eleven_turbo_v2_5"
     elevenlabs_api_url: str = "https://api.elevenlabs.io/v1"
 
+    # PostgreSQL Database Configuration
+    postgres_host: str = "localhost"
+    postgres_port: int = 5432
+    postgres_db: str = "margot"
+    postgres_user: str = "margot"
+    postgres_password: str = "margot_dev_password"
+
+    # OpenAI Configuration (for embeddings)
+    openai_api_key: str = ""
+    embedding_model: str = "text-embedding-3-small"
+    embedding_dimensions: int = 1536
+
     # Model Configuration (loaded from .env, these are fallback defaults)
     coordinator_model: str = "qwen/qwen3-235b-a22b-2507"  # Main orchestrator via OpenRouter
     writer_model: str = "gpt-oss-120b"  # Writing model via OpenRouter
@@ -70,7 +82,7 @@ class Settings(BaseSettings):
     # Allow all localhost origins in development
     allow_all_localhost: bool = True  # Set to False in production
     
-    @field_validator("openrouter_api_key", "moonshot_api_key", "firecrawl_api_key", "github_token", "elevenlabs_api_key")
+    @field_validator("openrouter_api_key", "moonshot_api_key", "firecrawl_api_key", "github_token", "elevenlabs_api_key", "openai_api_key")
     @classmethod
     def validate_api_keys(cls, v: str, info: ValidationInfo) -> str:
         """Validate that API keys are present and warn if missing."""
