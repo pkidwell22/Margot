@@ -28,7 +28,7 @@ class Conversation(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
     title = Column(String(500))
-    metadata = Column(JSONB, default=dict, nullable=False)
+    meta = Column('metadata', JSONB, default=dict, nullable=False)
 
     __table_args__ = (
         Index('idx_conversations_user_created', 'user_id', 'created_at'),
@@ -44,7 +44,7 @@ class Message(Base):
     role = Column(String(50), nullable=False)  # 'user', 'assistant', 'system', 'tool'
     content = Column(Text, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    metadata = Column(JSONB, default=dict, nullable=False)
+    meta = Column('metadata', JSONB, default=dict, nullable=False)
 
     # For tool calls
     tool_calls = Column(JSONB)
@@ -68,7 +68,7 @@ class SemanticMemory(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
     source_conversation_id = Column(UUID(as_uuid=True), ForeignKey('conversations.id'))
-    metadata = Column(JSONB, default=dict, nullable=False)
+    meta = Column('metadata', JSONB, default=dict, nullable=False)
 
     __table_args__ = (
         Index('idx_semantic_user', 'user_id'),
@@ -96,7 +96,7 @@ class EpisodicMemory(Base):
     key_topics = Column(ARRAY(Text))  # Array of main topics
     importance_score = Column(Float, default=0.5, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    metadata = Column(JSONB, default=dict, nullable=False)
+    meta = Column('metadata', JSONB, default=dict, nullable=False)
 
     __table_args__ = (
         Index('idx_episodic_user_created', 'user_id', 'created_at'),
@@ -128,7 +128,7 @@ class ProceduralMemory(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
     version = Column(Integer, default=1, nullable=False)
-    metadata = Column(JSONB, default=dict, nullable=False)
+    meta = Column('metadata', JSONB, default=dict, nullable=False)
 
     __table_args__ = (
         Index('idx_procedural_tags', 'tags', postgresql_using='gin'),
@@ -156,7 +156,7 @@ class MemoryOperation(Base):
     user_id = Column(String(255))
     conversation_id = Column(UUID(as_uuid=True))
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    metadata = Column(JSONB, default=dict, nullable=False)
+    meta = Column('metadata', JSONB, default=dict, nullable=False)
 
     __table_args__ = (
         Index('idx_memory_ops_user_created', 'user_id', 'created_at'),

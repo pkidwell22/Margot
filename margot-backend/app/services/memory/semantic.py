@@ -98,7 +98,7 @@ class SemanticMemory(BaseMemory):
                 category=category,
                 confidence=confidence,
                 source_conversation_id=uuid.UUID(source_conversation_id) if source_conversation_id else None,
-                metadata=metadata or {}
+                meta=metadata or {}
             )
 
             db.add(memory)
@@ -161,7 +161,7 @@ class SemanticMemory(BaseMemory):
             created_at=row.created_at,
             updated_at=row.updated_at,
             source_conversation_id=row.source_conversation_id,
-            metadata=row.metadata
+            meta=row.metadata
         )
 
         return memory

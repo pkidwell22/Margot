@@ -70,7 +70,7 @@ class EpisodicMemory(BaseMemory):
             embedding=embedding,
             key_topics=key_topics or [],
             importance_score=importance_score,
-            metadata=metadata or {}
+            meta=metadata or {}
         )
 
         db.add(memory)

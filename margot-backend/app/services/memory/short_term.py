@@ -49,7 +49,7 @@ class ShortTermMemory(BaseMemory):
         conversation = Conversation(
             user_id=user_id,
             title=title,
-            metadata=metadata or {}
+            meta=metadata or {}
         )
 
         db.add(conversation)
@@ -87,7 +87,7 @@ class ShortTermMemory(BaseMemory):
             conversation_id=uuid.UUID(conversation_id),
             role=role,
             content=content,
-            metadata=metadata or {},
+            meta=metadata or {},
             tool_calls=tool_calls,
             tool_results=tool_results
         )

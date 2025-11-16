@@ -72,7 +72,7 @@ class ProceduralMemory(BaseMemory):
             workflow_template=workflow_template,
             embedding=embedding,
             tags=tags or [],
-            metadata=metadata or {}
+            meta=metadata or {}
         )
 
         db.add(memory)

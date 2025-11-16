@@ -1,6 +1,6 @@
 """Embedding generation utilities for memory services."""
 import logging
-from typing import List, Union
+from typing import List, Union, Optional
 import asyncio
 from functools import lru_cache
 
@@ -12,7 +12,7 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 # Initialize OpenAI client
-_openai_client: AsyncOpenAI | None = None
+_openai_client: Optional[AsyncOpenAI] = None
 
 
 def get_openai_client() -> AsyncOpenAI:

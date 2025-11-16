@@ -1,6 +1,6 @@
 """Database connection and session management for Margot."""
 import logging
-from typing import AsyncGenerator
+from typing import AsyncGenerator, Optional
 from contextlib import asynccontextmanager
 
 from sqlalchemy.ext.asyncio import (
@@ -20,8 +20,8 @@ logger = logging.getLogger(__name__)
 Base = declarative_base()
 
 # Global engine and session maker
-_engine: AsyncEngine | None = None
-_async_session_maker: async_sessionmaker[AsyncSession] | None = None
+_engine: Optional[AsyncEngine] = None
+_async_session_maker: Optional[async_sessionmaker[AsyncSession]] = None
 
 
 def get_database_url() -> str:

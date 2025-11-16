@@ -18,3 +18,8 @@ asyncpg==0.29.0
 sqlalchemy==2.0.27
 alembic==1.13.1
 pgvector==0.2.5
+greenlet==3.2.4
+
+# Testing dependencies
+pytest==8.4.2
+pytest-asyncio==1.2.0
