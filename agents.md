@@ -211,34 +211,91 @@ preferences = await semantic.get_by_category(
 
 **Type**: Past conversation summaries
 
-**Storage**: PostgreSQL with pgvector
+**Storage**: PostgreSQL with pgvector (HNSW index)
 
 **Retention**: Persistent (with importance decay)
 
+**Status**: ✅ **FULLY IMPLEMENTED** (2025-01-16)
+
 **Key Features**:
-- Conversation summaries with vector embeddings
-- Key topic extraction
-- Importance scoring (0.0-1.0)
-- Related conversation discovery
-- Temporal organization
+- ✅ Conversation summaries with vector embeddings (OpenAI text-embedding-3-small)
+- ✅ Hybrid search (semantic + temporal + importance)
+- ✅ Time filtering (after/before/days_ago)
+- ✅ Importance scoring and management (0.1-1.0 scale)
+- ✅ Weighted score ranking (similarity * importance)
+- ✅ Topic-based retrieval (PostgreSQL array operators)
+- ✅ Importance boost mechanism (+0.2 when user references)
+- ✅ Importance decay for old conversations (-0.1/month)
+- ✅ HNSW vector index (m=16, ef_construction=64)
+- ✅ Composite indexes for temporal queries
 
 **Schema**:
-- id, user_id, conversation_id, summary, key_topics, importance_score, embedding (vector), created_at, metadata
+- id, user_id, conversation_id, summary, key_topics (ARRAY), importance_score (0.1-1.0), embedding (vector 1536), created_at, metadata (JSONB)
+
+**Importance Management**:
+- **Default**: 0.5 for new memories
+- **Minimum**: 0.1 (prevents deletion, low priority)
+- **Boost**: +0.2 when user references past conversation
+- **Decay**: -0.1 for conversations older than threshold (cron job)
+- **Range**: Automatically clamped to 0.1-1.0
 
 **Usage**:
 ```python
-# Add episodic memory
-await episodic.add(
+# Create episodic memory
+memory_id = await episodic.create_summary(
     db,
     conversation_id=conv_id,
-    summary="Discussed project architecture and database design",
-    key_topics=["architecture", "database", "PostgreSQL"],
+    summary="Discussed memory architecture and implementation patterns",
+    key_topics=["memory", "architecture", "implementation"],
     importance_score=0.8
 )
 
-# Retrieve related conversations
-related = await episodic.retrieve("database design", db, top_k=3)
+# Hybrid search (semantic + temporal + importance)
+results = await episodic.retrieve(
+    query="database design discussions",
+    db=db,
+    top_k=5,
+    time_filter={"days_ago": 30},  # Last month
+    min_importance=0.7  # High importance only
+)
+# Returns memories ranked by weighted_score (similarity * importance)
+
+# Retrieve by topic (fast exact-match)
+python_convs = await episodic.retrieve_by_topic(
+    topic="Python",
+    db=db,
+    limit=10
+)
+
+# Boost importance when user references
+# User: "Remember when we talked about Python last week?"
+await episodic.boost_importance(
+    memory_id=found_memory_id,
+    db=db,
+    boost=0.2  # 0.6 → 0.8
+)
+
+# Periodic importance decay (cron job)
+count = await episodic.decay_importance(
+    db=db,
+    days_threshold=30,  # Month-old conversations
+    decay_amount=0.1  # Reduce by 0.1
+)
+
+# Get recent important conversations
+recent = await episodic.retrieve_temporal(
+    db=db,
+    days_ago=7,  # Last week
+    min_importance=0.5,
+    limit=10
+)
 ```
+
+**Performance**:
+- Target: <100ms retrieval (p95)
+- HNSW index for semantic search
+- Composite index (user_id, created_at) for temporal queries
+- Importance index for fast filtering
 
 #### 4. Procedural Memory
 
@@ -589,10 +646,12 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Future Enhancements
 
+**Completed Recently**:
+1. ✅ Episodic memory implementation (ticket 006) - 2025-01-16
+
 **In Progress**:
 1. LLM-based memory extraction from conversations (placeholder implemented)
-2. Episodic memory implementation (ticket 006)
-3. Procedural memory implementation (ticket 007)
+2. Procedural memory implementation (ticket 007)
 
 **Planned Features**:
 1. Memory consolidation and pruning
@@ -626,7 +685,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Version
 
-**Current Version**: 1.0.1 (January 2025)
+**Current Version**: 1.0.2 (January 2025)
 
 **Status**:
 - ✅ Core architecture implemented
@@ -637,7 +696,13 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
   - ✅ Batch operations
   - ✅ Category and confidence filtering
   - ✅ 18 comprehensive tests
+- ✅ Episodic memory fully implemented (ticket 006)
+  - ✅ Hybrid search (semantic + temporal + importance)
+  - ✅ Time filtering (after/before/days_ago)
+  - ✅ Importance management (boost/decay mechanisms)
+  - ✅ Topic-based retrieval
+  - ✅ Weighted score ranking
+  - ✅ 18 comprehensive tests
 - 🟡 LLM-based memory extraction (pending)
-- 🟡 Episodic memory implementation (ticket 006)
 - 🟡 Procedural memory implementation (ticket 007)
 - 🟡 Cross-user workflows (pending)
