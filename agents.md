@@ -132,35 +132,80 @@ messages = await short_term.get_recent_messages(db, conversation_id, limit=20)
 
 **Retention**: Persistent (with confidence decay)
 
-**Categories**:
-- **Preferences**: User preferences and settings
-- **Facts**: Factual knowledge about user
-- **Context**: Work/project context
-- **Entities**: People, places, organizations
+**Status**: ✅ **FULLY IMPLEMENTED** (2025-01-16)
+
+**Categories** (MemoryCategory enum):
+- **PREFERENCE**: User preferences and settings
+- **FACT**: Factual knowledge about user
+- **CONTEXT**: Work/project context
+- **ENTITY**: People, places, organizations
 
 **Key Features**:
-- Vector embeddings for semantic search (OpenAI text-embedding-3-small, 1536 dims)
-- Confidence scoring (0.0-1.0)
-- Automatic fact extraction from conversations
-- Upsert logic (add/update/delete/noop)
-- HNSW vector similarity search (m=16, ef_construction=64)
+- ✅ Type-safe MemoryCategory enum (prevents typos, enables IDE autocomplete)
+- ✅ Vector embeddings for semantic search (OpenAI text-embedding-3-small, 1536 dims)
+- ✅ Confidence scoring (0.0-1.0) with filtering
+- ✅ Automatic metadata tracking (extracted_at, last_seen, source_conversation_id)
+- ✅ Deduplication via similarity threshold (>0.95 updates existing memory)
+- ✅ Batch upsert operations (efficient multi-fact insertion)
+- ✅ HNSW vector similarity search (m=16, ef_construction=64)
+- ✅ Category and confidence filtering
+- 🟡 Memory extraction placeholder (LLM-based extraction pending)
 
 **Schema**:
-- id, user_id, content, category, confidence, embedding (vector), created_at, updated_at, metadata
+- id, user_id, content, category, confidence, embedding (vector), created_at, updated_at, source_conversation_id, metadata
+
+**Metadata Auto-Tracking**:
+- `extracted_at`: When memory was created
+- `last_seen`: When memory was last reinforced
+- `source_conversation_id`: Origin conversation for provenance
 
 **Usage**:
 ```python
-# Add semantic memory
-await semantic.add(
+from app.services.memory.types import MemoryCategory
+
+# Add semantic memory (type-safe!)
+await semantic.upsert(
     db,
     content="User prefers concise responses",
-    category="preference",
-    confidence=0.95
+    category=MemoryCategory.PREFERENCE,  # Enum - IDE autocomplete works!
+    confidence=0.95,
+    source_conversation_id=conversation_id
 )
 
-# Search semantic memories
-results = await semantic.retrieve("user preferences", db, top_k=5)
+# Search with filters
+results = await semantic.retrieve(
+    query="user preferences",
+    db=db,
+    top_k=5,
+    category_filter=MemoryCategory.PREFERENCE,  # Only preferences
+    min_confidence=0.7  # Filter low-quality memories
+)
+
+# Batch insert (efficient for multi-fact extraction)
+memories = [
+    {"content": "User prefers dark mode", "category": MemoryCategory.PREFERENCE},
+    {"content": "User lives in Boston", "category": MemoryCategory.FACT}
+]
+ids = await semantic.upsert_batch(db, memories)  # Batch embedding generation
+
+# Get by category
+preferences = await semantic.get_by_category(
+    db=db,
+    category=MemoryCategory.PREFERENCE,
+    limit=50
+)
 ```
+
+**Deduplication**:
+- Similarity threshold: 0.95 (cosine similarity)
+- Similar facts update existing memory instead of creating duplicates
+- Confidence updated to max(old, new)
+- Example: "User likes Python" + "User loves Python" → Single memory updated
+
+**Performance**:
+- Target: <100ms retrieval (p95)
+- HNSW index parameters: m=16, ef_construction=64
+- Batch operations reduce API calls and latency
 
 #### 3. Episodic Memory
 
@@ -544,17 +589,22 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Future Enhancements
 
+**In Progress**:
+1. LLM-based memory extraction from conversations (placeholder implemented)
+2. Episodic memory implementation (ticket 006)
+3. Procedural memory implementation (ticket 007)
+
 **Planned Features**:
-1. Automatic memory extraction from conversations (LLM-based)
-2. Memory consolidation and pruning
-3. Confidence decay over time
-4. Cross-user procedural memory sharing
-5. Memory statistics dashboard
-6. Redis caching for embeddings (cross-instance)
-7. Memory compression for large histories
-8. Tool usage analytics and optimization
-9. Multi-agent collaboration (specialized sub-agents)
-10. Voice input integration
+1. Memory consolidation and pruning
+2. Confidence decay over time
+3. Cross-user procedural memory sharing
+4. Memory statistics dashboard
+5. Redis caching for embeddings (cross-instance)
+6. Memory compression for large histories
+7. Tool usage analytics and optimization
+8. Multi-agent collaboration (specialized sub-agents)
+9. Voice input integration
+10. Metadata-based filtering (JSONB queries)
 
 ---
 
@@ -576,11 +626,18 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Version
 
-**Current Version**: 1.0.0 (January 2025)
+**Current Version**: 1.0.1 (January 2025)
 
 **Status**:
 - ✅ Core architecture implemented
 - ✅ Memory system foundation complete (tickets 001-004)
-- 🟡 Memory extraction pipeline (pending)
-- 🟡 Semantic/Episodic/Procedural layers (pending full integration)
+- ✅ Semantic memory fully implemented (ticket 005)
+  - ✅ MemoryCategory enum with type safety
+  - ✅ Enhanced metadata tracking
+  - ✅ Batch operations
+  - ✅ Category and confidence filtering
+  - ✅ 18 comprehensive tests
+- 🟡 LLM-based memory extraction (pending)
+- 🟡 Episodic memory implementation (ticket 006)
+- 🟡 Procedural memory implementation (ticket 007)
 - 🟡 Cross-user workflows (pending)
