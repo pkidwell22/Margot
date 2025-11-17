@@ -1,15 +1,18 @@
 """Chat completion endpoints with tool calling support."""
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Response, BackgroundTasks
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 from app.services.llm_service import LLMService
 from app.services.firecrawl_service import FirecrawlService
+from app.services.memory import MemoryManager
+from app.database import get_db_session
 from app.mcp.desktop_commander_client import get_desktop_commander_client
 import json
 import logging
 import os
 import time
+import uuid
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -270,6 +273,9 @@ class ChatRequest(BaseModel):
     temperature: float = 0.3  # Lower for deterministic tool calling
     max_tokens: int = 4096
     stream: bool = True
+    user_id: Optional[str] = None  # User ID for memory personalization
+    conversation_id: Optional[str] = None  # Existing conversation ID (creates new if None)
+    enable_memory: bool = True  # Enable memory context and extraction
 
 
 def should_force_search(query: str, context: Optional[dict] = None) -> tuple[bool, str]:
@@ -902,21 +908,154 @@ async def stream_sse_response(
         yield f"data: {error_data}\n\n"
 
 
+async def inject_memory_context(
+    memory_manager: MemoryManager,
+    conversation_id: str,
+    current_query: str,
+    messages: List[Dict[str, Any]]
+) -> List[Dict[str, Any]]:
+    """
+    Inject memory context into conversation messages.
+
+    Args:
+        memory_manager: MemoryManager instance
+        conversation_id: Current conversation ID
+        current_query: User's current query
+        messages: Existing messages list
+
+    Returns:
+        Updated messages list with memory context in system prompt
+    """
+    async with get_db_session() as db:
+        # Get comprehensive context from all memory layers
+        context = await memory_manager.get_context(
+            db=db,
+            conversation_id=conversation_id,
+            query=current_query,
+            max_messages=20  # Last 20 messages for context
+        )
+
+        # Format context for LLM
+        memory_context = await memory_manager.format_context_for_llm(
+            context,
+            include_metadata=False  # Don't clutter with metadata
+        )
+
+        # If we have memory context, enhance the system prompt
+        if memory_context and memory_context.strip() and len(memory_context) > 50:
+            # Find system prompt message
+            system_idx = next(
+                (i for i, msg in enumerate(messages) if msg["role"] == "system"),
+                None
+            )
+
+            if system_idx is not None:
+                # Append memory context to existing system prompt
+                messages[system_idx]["content"] += f"\n\n{memory_context}"
+                logger.info(f"[MEMORY] Injected context: {context.get('total_items', 0)} items")
+            else:
+                # No system prompt exists, create one with memory context
+                messages.insert(0, {
+                    "role": "system",
+                    "content": f"{SYSTEM_PROMPT}\n\n{memory_context}"
+                })
+                logger.info(f"[MEMORY] Created system prompt with context: {context.get('total_items', 0)} items")
+        else:
+            logger.info("[MEMORY] No significant memory context to inject")
+
+    return messages
+
+
 @router.post("/completions")
-async def create_completion(request: ChatRequest):
-    """Create a chat completion with autonomous tool calling support."""
+async def create_completion(
+    request: ChatRequest,
+    background_tasks: BackgroundTasks
+):
+    """Create a chat completion with autonomous tool calling support and memory integration."""
     logger.info(f"[TARGET] POST handler called in chat.py with {len(request.messages)} messages")
 
     # Convert Pydantic models to dicts
     messages = [msg.model_dump() for msg in request.messages]
 
-    # Add system prompt if not present
+    # Memory integration (if enabled and user_id provided)
+    memory_manager = None
+    conv_id = None
+    user_message_content = messages[-1]["content"] if messages and messages[-1]["role"] == "user" else ""
+
+    if request.enable_memory and request.user_id:
+        try:
+            # Initialize memory manager for user
+            memory_manager = MemoryManager(user_id=request.user_id)
+            logger.info(f"[MEMORY] Initialized for user {request.user_id}")
+
+            # Get or create conversation
+            async with get_db_session() as db:
+                if request.conversation_id:
+                    conv_id = request.conversation_id
+                    logger.info(f"[MEMORY] Using existing conversation {conv_id}")
+                else:
+                    conv_id = await memory_manager.create_conversation(
+                        db,
+                        title=user_message_content[:50] + "..." if len(user_message_content) > 50 else user_message_content
+                    )
+                    logger.info(f"[MEMORY] Created new conversation {conv_id}")
+
+                # Store user message in short-term memory
+                await memory_manager.add_message(
+                    db,
+                    conv_id,
+                    role="user",
+                    content=user_message_content
+                )
+                logger.info(f"[MEMORY] Stored user message")
+
+            # Inject memory context into messages
+            messages = await inject_memory_context(
+                memory_manager,
+                conv_id,
+                user_message_content,
+                messages
+            )
+
+        except Exception as e:
+            logger.error(f"[MEMORY] Error during memory integration: {e}")
+            # Continue without memory if it fails
+            memory_manager = None
+            conv_id = None
+
+    # Add system prompt if not present (and memory didn't add it)
     if not messages or messages[0]["role"] != "system":
         messages.insert(0, {"role": "system", "content": SYSTEM_PROMPT})
 
     if request.stream:
+        # Schedule background memory extraction (if memory enabled)
+        if memory_manager and conv_id:
+            async def extract_memories_after_response():
+                """Extract memories from conversation after response completes."""
+                try:
+                    # Wait a bit for streaming to complete and messages to be stored
+                    import asyncio
+                    await asyncio.sleep(2)
+
+                    async with get_db_session() as db:
+                        stats = await memory_manager.extract_and_store_memories(
+                            db,
+                            conv_id
+                        )
+                        logger.info(
+                            f"[MEMORY] Background extraction complete for {conv_id}: "
+                            f"{stats['semantic_memories']} semantic, "
+                            f"{stats['episodic_created']} episodic, "
+                            f"{stats['procedural_created']} procedural"
+                        )
+                except Exception as e:
+                    logger.error(f"[MEMORY] Background extraction failed: {e}")
+
+            background_tasks.add_task(extract_memories_after_response)
+            logger.info(f"[MEMORY] Scheduled background extraction for conversation {conv_id}")
+
         # Use tool-enabled streaming
-        return StreamingResponse(
+        response = StreamingResponse(
             stream_with_tool_calling(
                 messages=messages,
                 model=request.model,
@@ -930,6 +1069,12 @@ async def create_completion(request: ChatRequest):
                 "X-Accel-Buffering": "no",
             }
         )
+
+        # Add conversation_id to response headers if memory enabled
+        if conv_id:
+            response.headers["X-Conversation-ID"] = str(conv_id)
+
+        return response
     else:
         # Non-streaming path - use meta-router for tool selection
         user_query = messages[-1]["content"] if messages else ""
@@ -995,4 +1140,305 @@ async def create_completion(request: ChatRequest):
                 tool_choice="auto",
             )
 
+        # Store assistant response in memory (if enabled)
+        if memory_manager and conv_id:
+            try:
+                async with get_db_session() as db:
+                    await memory_manager.add_message(
+                        db,
+                        conv_id,
+                        role="assistant",
+                        content=result.get("content", ""),
+                        metadata={
+                            "model": result.get("model", request.model),
+                            "tokens": result.get("usage", {})
+                        }
+                    )
+                    logger.info(f"[MEMORY] Stored assistant response")
+
+                # Schedule background memory extraction
+                background_tasks.add_task(
+                    memory_manager.process_conversation,
+                    conv_id
+                )
+                logger.info(f"[MEMORY] Scheduled background extraction for conversation {conv_id}")
+
+            except Exception as e:
+                logger.error(f"[MEMORY] Failed to store assistant response: {e}")
+
+        # Add conversation_id to result if memory enabled
+        if conv_id:
+            result["conversation_id"] = str(conv_id)
+
         return result
+
+
+# === Conversation Management Endpoints ===
+
+@router.get("/conversations")
+async def list_conversations(user_id: str, limit: int = 50):
+    """
+    List user's conversations.
+
+    Args:
+        user_id: User ID
+        limit: Maximum number of conversations to return
+
+    Returns:
+        List of conversation summaries
+    """
+    try:
+        memory_manager = MemoryManager(user_id=user_id)
+
+        async with get_db_session() as db:
+            # Get user's conversations from database
+            from sqlalchemy import select, desc
+            from app.models.memory import Conversation
+
+            stmt = (
+                select(Conversation)
+                .where(Conversation.user_id == user_id)
+                .order_by(desc(Conversation.created_at))
+                .limit(limit)
+            )
+
+            result = await db.execute(stmt)
+            conversations = result.scalars().all()
+
+            # Format response
+            return {
+                "conversations": [
+                    {
+                        "id": str(conv.id),
+                        "title": conv.title,
+                        "created_at": conv.created_at.isoformat() if conv.created_at else None,
+                        "updated_at": conv.updated_at.isoformat() if conv.updated_at else None,
+                        "metadata": conv.metadata
+                    }
+                    for conv in conversations
+                ],
+                "total": len(conversations)
+            }
+
+    except Exception as e:
+        logger.error(f"Error listing conversations: {e}")
+        return {"error": str(e), "conversations": [], "total": 0}
+
+
+@router.get("/conversations/{conversation_id}")
+async def get_conversation(conversation_id: str, user_id: str):
+    """
+    Get conversation details and messages.
+
+    Args:
+        conversation_id: Conversation ID
+        user_id: User ID
+
+    Returns:
+        Conversation details with messages
+    """
+    try:
+        memory_manager = MemoryManager(user_id=user_id)
+
+        async with get_db_session() as db:
+            # Get conversation summary
+            from sqlalchemy import select
+            from app.models.memory import Conversation
+
+            stmt = select(Conversation).where(
+                Conversation.id == uuid.UUID(conversation_id),
+                Conversation.user_id == user_id
+            )
+            result = await db.execute(stmt)
+            conversation = result.scalar_one_or_none()
+
+            if not conversation:
+                return {"error": "Conversation not found"}
+
+            # Get messages
+            messages = await memory_manager.short_term.get_recent_messages(
+                db,
+                conversation_id,
+                limit=100
+            )
+
+            return {
+                "conversation": {
+                    "id": str(conversation.id),
+                    "title": conversation.title,
+                    "created_at": conversation.created_at.isoformat() if conversation.created_at else None,
+                    "updated_at": conversation.updated_at.isoformat() if conversation.updated_at else None,
+                    "metadata": conversation.metadata
+                },
+                "messages": messages,
+                "message_count": len(messages)
+            }
+
+    except Exception as e:
+        logger.error(f"Error getting conversation: {e}")
+        return {"error": str(e)}
+
+
+@router.delete("/conversations/{conversation_id}")
+async def delete_conversation(conversation_id: str, user_id: str):
+    """
+    Delete a conversation.
+
+    Args:
+        conversation_id: Conversation ID
+        user_id: User ID
+
+    Returns:
+        Deletion status
+    """
+    try:
+        async with get_db_session() as db:
+            from sqlalchemy import delete
+            from app.models.memory import Conversation, Message
+
+            # Delete messages first (foreign key constraint)
+            stmt = delete(Message).where(Message.conversation_id == uuid.UUID(conversation_id))
+            await db.execute(stmt)
+
+            # Delete conversation
+            stmt = delete(Conversation).where(
+                Conversation.id == uuid.UUID(conversation_id),
+                Conversation.user_id == user_id
+            )
+            result = await db.execute(stmt)
+            await db.commit()
+
+            deleted = result.rowcount > 0
+
+            return {
+                "deleted": deleted,
+                "conversation_id": conversation_id
+            }
+
+    except Exception as e:
+        logger.error(f"Error deleting conversation: {e}")
+        return {"error": str(e), "deleted": False}
+
+
+# === Memory Management Endpoints ===
+
+@router.get("/memory/stats")
+async def get_memory_stats(user_id: str):
+    """
+    Get memory statistics for user.
+
+    Args:
+        user_id: User ID
+
+    Returns:
+        Memory statistics
+    """
+    try:
+        memory_manager = MemoryManager(user_id=user_id)
+
+        async with get_db_session() as db:
+            stats = await memory_manager.get_memory_stats(db)
+            return stats
+
+    except Exception as e:
+        logger.error(f"Error getting memory stats: {e}")
+        return {"error": str(e)}
+
+
+@router.get("/memory/semantic")
+async def get_semantic_memories(
+    user_id: str,
+    category: Optional[str] = None,
+    limit: int = 50
+):
+    """
+    Get user's semantic memories.
+
+    Args:
+        user_id: User ID
+        category: Optional category filter
+        limit: Maximum number of memories to return
+
+    Returns:
+        List of semantic memories
+    """
+    try:
+        memory_manager = MemoryManager(user_id=user_id)
+
+        async with get_db_session() as db:
+            from sqlalchemy import select, desc
+            from app.models.memory import SemanticMemory as SemanticMemoryModel
+            from app.services.memory.types import MemoryCategory
+
+            stmt = (
+                select(SemanticMemoryModel)
+                .where(SemanticMemoryModel.user_id == user_id)
+                .order_by(desc(SemanticMemoryModel.created_at))
+                .limit(limit)
+            )
+
+            # Add category filter if specified
+            if category:
+                try:
+                    cat_enum = MemoryCategory[category.upper()]
+                    stmt = stmt.where(SemanticMemoryModel.category == cat_enum)
+                except KeyError:
+                    return {"error": f"Invalid category: {category}"}
+
+            result = await db.execute(stmt)
+            memories = result.scalars().all()
+
+            return {
+                "memories": [
+                    {
+                        "id": str(mem.id),
+                        "content": mem.content,
+                        "category": mem.category.value if hasattr(mem.category, 'value') else str(mem.category),
+                        "confidence": mem.confidence,
+                        "created_at": mem.created_at.isoformat() if mem.created_at else None,
+                        "metadata": mem.metadata
+                    }
+                    for mem in memories
+                ],
+                "total": len(memories)
+            }
+
+    except Exception as e:
+        logger.error(f"Error getting semantic memories: {e}")
+        return {"error": str(e), "memories": [], "total": 0}
+
+
+@router.delete("/memory/semantic/{memory_id}")
+async def delete_semantic_memory(memory_id: str, user_id: str):
+    """
+    Delete a specific semantic memory.
+
+    Args:
+        memory_id: Memory ID
+        user_id: User ID
+
+    Returns:
+        Deletion status
+    """
+    try:
+        async with get_db_session() as db:
+            from sqlalchemy import delete
+            from app.models.memory import SemanticMemory as SemanticMemoryModel
+
+            stmt = delete(SemanticMemoryModel).where(
+                SemanticMemoryModel.id == uuid.UUID(memory_id),
+                SemanticMemoryModel.user_id == user_id
+            )
+            result = await db.execute(stmt)
+            await db.commit()
+
+            deleted = result.rowcount > 0
+
+            return {
+                "deleted": deleted,
+                "memory_id": memory_id
+            }
+
+    except Exception as e:
+        logger.error(f"Error deleting semantic memory: {e}")
+        return {"error": str(e), "deleted": False}
