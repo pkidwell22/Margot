@@ -2,6 +2,7 @@ import { useState, useCallback, useRef } from 'react';
 import { Message } from '../types';
 // import { fetch as tauriFetch } from '@tauri-apps/plugin-http';  // Disabled - using browser fetch for better streaming support
 import { getToolMessage } from '../utils/toolMessages';
+import { getUserId, generateConversationId } from '../utils/userManager';
 
 const API_URL = 'http://127.0.0.1:8000/api/chat/completions';
 
@@ -13,7 +14,9 @@ export const useChat = () => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [toolStatus, setToolStatus] = useState<string | null>(null);
+  const [conversationId, setConversationId] = useState<string>(() => generateConversationId());
   const messagesRef = useRef<Message[]>([]);
+  const userIdRef = useRef<string>(getUserId());
 
   // Keep ref in sync with state
   const updateMessages = (newMessages: Message[]) => {
@@ -52,6 +55,8 @@ export const useChat = () => {
     try {
       console.log('[STREAM] Fetching from:', API_URL);
       console.log('[STREAM] Using fetch function: Browser (native fetch)');
+      console.log('[STREAM] User ID:', userIdRef.current);
+      console.log('[STREAM] Conversation ID:', conversationId);
       const response = await fetchFn(API_URL, {
         method: 'POST',
         headers: {
@@ -62,7 +67,10 @@ export const useChat = () => {
             role: m.role,
             content: m.content
           })),
-          stream: true
+          stream: true,
+          user_id: userIdRef.current,
+          conversation_id: conversationId,
+          enable_memory: true
         })
       });
 
@@ -331,6 +339,22 @@ export const useChat = () => {
     setToolStatus(null);
   }, []);
 
-  return { messages, sendMessage, isStreaming, clearMessages, toolStatus };
+  const newConversation = useCallback(() => {
+    updateMessages([]);
+    setToolStatus(null);
+    const newConvId = generateConversationId();
+    setConversationId(newConvId);
+    console.log('[MEMORY] Started new conversation:', newConvId);
+  }, []);
+
+  return {
+    messages,
+    sendMessage,
+    isStreaming,
+    clearMessages,
+    newConversation,
+    conversationId,
+    toolStatus
+  };
 };
 

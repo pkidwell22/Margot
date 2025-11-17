@@ -14,7 +14,7 @@ import { VoiceInputButton } from './components/VoiceInputButton';
 import { loadVoiceSettings, saveVoiceSettings } from './services/voiceSettings';
 
 function App() {
-  const { messages, sendMessage, isStreaming, clearMessages, toolStatus } = useChat();
+  const { messages, sendMessage, isStreaming, clearMessages, newConversation, toolStatus } = useChat();
   const [inputValue, setInputValue] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
@@ -76,9 +76,9 @@ function App() {
 
   const handleNewChat = useCallback(() => {
     if (window.confirm('Start a new chat? This will clear your current conversation.')) {
-      clearMessages();
+      newConversation();
     }
-  }, [clearMessages]);
+  }, [newConversation]);
 
   useEffect(() => {
     scrollToBottom();
