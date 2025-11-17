@@ -301,36 +301,112 @@ recent = await episodic.retrieve_temporal(
 
 **Type**: Skills, workflows, and procedures
 
-**Storage**: PostgreSQL with pgvector
+**Storage**: PostgreSQL with pgvector (HNSW + GIN indexes)
 
 **Retention**: Persistent (usage-based ranking)
 
+**Status**: ✅ **FULLY IMPLEMENTED** (2025-01-16)
+
 **Key Features**:
-- Workflow templates (JSON)
-- Tag-based organization
-- Usage tracking and success rate
-- Version control
-- Vector search for applicable workflows
+- ✅ Workflow templates with JSONB (flexible structure)
+- ✅ Tag-based retrieval with AND/OR logic
+- ✅ Semantic search with success rate weighting
+- ✅ Usage tracking and running average success rate
+- ✅ Versioning for workflow evolution
+- ✅ Global workflows (user_id=None) for shared procedures
+- ✅ GIN index on tags for fast array operations
+- ✅ HNSW vector index for semantic search
+- ✅ Weighted scoring (similarity * success_rate)
 
 **Schema**:
-- id, user_id, name, description, workflow_template (JSONB), tags, usage_count, success_rate, version, embedding (vector), created_at, updated_at, metadata
+- id, user_id (nullable), name, description, workflow_template (JSONB), tags (ARRAY), usage_count, success_rate, version, embedding (vector 1536), created_at, updated_at, metadata (JSONB)
+
+**Success Rate Tracking**:
+- **Initial**: 1.0 (new workflows)
+- **Running Average**: Automatically calculated from usage
+- **Weighted Scoring**: `similarity * success_rate` prioritizes reliable workflows
 
 **Usage**:
 ```python
-# Add procedural memory
-await procedural.add(
-    db,
-    name="Deploy to Production",
-    description="Standard deployment workflow",
+# Create workflow
+workflow_id = await procedural.create_workflow(
+    db=db,
+    name="Research and Report Workflow",
+    description="Standard workflow for research tasks",
     workflow_template={
-        "steps": ["run tests", "build", "deploy", "verify"]
+        "steps": [
+            {
+                "action": "tool_call",
+                "tool": "web_search",
+                "parameters": {"query": "{topic}"}
+            },
+            {
+                "action": "analyze",
+                "description": "Extract key facts"
+            },
+            {
+                "action": "respond",
+                "format": "markdown_report"
+            }
+        ],
+        "variables": ["topic"],
+        "expected_duration": "30s"
     },
-    tags=["deployment", "production"]
+    tags=["research", "reports", "web_search"]
 )
 
-# Find applicable workflows
-workflows = await procedural.retrieve("deploy app", db, top_k=2)
+# Semantic search for workflows (ranked by similarity * success_rate)
+workflows = await procedural.retrieve_by_query(
+    query="deploy application to production",
+    db=db,
+    top_k=2
+)
+
+# Tag-based search with OR logic (match ANY tag)
+research_workflows = await procedural.retrieve_by_tags(
+    db=db,
+    tags=["research", "analysis"],
+    match_all=False  # OR logic
+)
+
+# Tag-based search with AND logic (match ALL tags)
+deploy_prod = await procedural.retrieve_by_tags(
+    db=db,
+    tags=["deployment", "production"],
+    match_all=True  # AND logic
+)
+
+# Track workflow usage and success
+await procedural.record_usage(
+    memory_id=workflow_id,
+    db=db,
+    success=True  # Updates usage_count and success_rate
+)
+
+# Update workflow with versioning
+await procedural.update_workflow(
+    memory_id=workflow_id,
+    db=db,
+    workflow_template=new_template,
+    increment_version=True  # Version 1 → 2
+)
+
+# Create global workflow (available to all users)
+global_proc = ProceduralMemory(user_id=None)
+await global_proc.create_workflow(
+    db=db,
+    name="Standard Code Review",
+    description="Standard PR review workflow",
+    workflow_template=review_template,
+    tags=["code_review", "github"]
+)
 ```
+
+**Performance**:
+- Target: <100ms retrieval (p95)
+- GIN index for tag searches (both AND/OR)
+- HNSW index for semantic search
+- Weighted scoring balances relevance and reliability
 
 ---
 
@@ -648,10 +724,10 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 **Completed Recently**:
 1. ✅ Episodic memory implementation (ticket 006) - 2025-01-16
+2. ✅ Procedural memory implementation (ticket 007) - 2025-01-16
 
 **In Progress**:
 1. LLM-based memory extraction from conversations (placeholder implemented)
-2. Procedural memory implementation (ticket 007)
 
 **Planned Features**:
 1. Memory consolidation and pruning
@@ -685,7 +761,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Version
 
-**Current Version**: 1.0.2 (January 2025)
+**Current Version**: 1.0.3 (January 2025)
 
 **Status**:
 - ✅ Core architecture implemented
@@ -703,6 +779,13 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
   - ✅ Topic-based retrieval
   - ✅ Weighted score ranking
   - ✅ 18 comprehensive tests
+- ✅ Procedural memory fully implemented (ticket 007)
+  - ✅ Workflow storage with JSONB templates
+  - ✅ Tag-based retrieval (AND/OR logic)
+  - ✅ Semantic search with success rate weighting
+  - ✅ Usage tracking and running average
+  - ✅ Versioning system
+  - ✅ Global workflows (user_id=None)
+  - ✅ 17 comprehensive tests
 - 🟡 LLM-based memory extraction (pending)
-- 🟡 Procedural memory implementation (ticket 007)
 - 🟡 Cross-user workflows (pending)
