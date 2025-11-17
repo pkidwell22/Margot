@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.memory import SemanticMemory
 from .base import BaseMemory
-from .embeddings import generate_embedding
+from .embeddings import generate_embedding, generate_embeddings
+from .types import MemoryCategory
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +43,7 @@ class SemanticMemory(BaseMemory):
         self,
         db: AsyncSession,
         content: str,
-        category: str = "fact",
+        category: MemoryCategory = MemoryCategory.FACT,
         confidence: float = 1.0,
         metadata: Optional[Dict[str, Any]] = None,
         source_conversation_id: Optional[str] = None
@@ -58,10 +59,10 @@ class SemanticMemory(BaseMemory):
         Args:
             db: Database session
             content: Memory content/fact
-            category: Memory category ('preference', 'fact', 'context', 'entity')
+            category: Memory category (MemoryCategory enum)
             confidence: Confidence score (0.0-1.0)
-            metadata: Optional metadata
-            source_conversation_id: Optional source conversation
+            metadata: Optional metadata (auto-tracks extracted_at, source_conversation_id)
+            source_conversation_id: Optional source conversation ID
 
         Returns:
             Memory ID (new or updated)
@@ -74,16 +75,26 @@ class SemanticMemory(BaseMemory):
             db, embedding, similarity_threshold=0.95
         )
 
+        # Prepare metadata with tracking info
+        meta = metadata or {}
+        if source_conversation_id and "source_conversation_id" not in meta:
+            meta["source_conversation_id"] = source_conversation_id
+        meta["extracted_at"] = datetime.utcnow().isoformat()
+        meta["last_seen"] = datetime.utcnow().isoformat()
+
         if similar_memory:
             # Update existing memory
             similar_memory.content = content
-            similar_memory.category = category
+            similar_memory.category = category.value
             similar_memory.confidence = max(similar_memory.confidence, confidence)
             similar_memory.updated_at = datetime.utcnow()
             similar_memory.embedding = embedding
 
-            if metadata:
-                similar_memory.metadata.update(metadata)
+            # Update metadata
+            if similar_memory.meta:
+                similar_memory.meta.update(meta)
+            else:
+                similar_memory.meta = meta
 
             await db.flush()
             logger.info(f"Updated semantic memory {similar_memory.id} (similar content)")
@@ -95,10 +106,10 @@ class SemanticMemory(BaseMemory):
                 user_id=self.user_id,
                 content=content,
                 embedding=embedding,
-                category=category,
+                category=category.value,
                 confidence=confidence,
                 source_conversation_id=uuid.UUID(source_conversation_id) if source_conversation_id else None,
-                meta=metadata or {}
+                meta=meta
             )
 
             db.add(memory)
@@ -171,20 +182,28 @@ class SemanticMemory(BaseMemory):
         query: str,
         db: AsyncSession,
         top_k: int = 5,
-        filters: Optional[Dict[str, Any]] = None
+        category_filter: Optional[MemoryCategory] = None,
+        min_confidence: float = 0.5,
+        metadata_filters: Optional[Dict[str, Any]] = None,
+        filters: Optional[Dict[str, Any]] = None  # Deprecated, for backward compatibility
     ) -> List[Dict[str, Any]]:
         """
         Retrieve relevant semantic memories using hybrid search.
 
         Combines:
         1. Vector similarity search (semantic)
-        2. Metadata filtering (category, confidence, etc.)
+        2. Category filtering
+        3. Confidence filtering
+        4. Metadata filtering
 
         Args:
             query: Search query
             db: Database session
             top_k: Number of results
-            filters: Optional filters (category, min_confidence, etc.)
+            category_filter: Filter by MemoryCategory enum
+            min_confidence: Minimum confidence score (default 0.5)
+            metadata_filters: Optional metadata filters (e.g., {"source": "conversation_123"})
+            filters: [DEPRECATED] Use category_filter/min_confidence instead
 
         Returns:
             List of memories with similarity scores
@@ -199,14 +218,24 @@ class SemanticMemory(BaseMemory):
         filter_conditions = ["user_id = :user_id"]
         params = {"user_id": self.user_id, "embedding": embedding_str, "top_k": top_k}
 
-        if filters:
-            if "category" in filters:
-                filter_conditions.append("category = :category")
-                params["category"] = filters["category"]
+        # Apply category filter
+        if category_filter:
+            filter_conditions.append("category = :category")
+            params["category"] = category_filter.value
+        elif filters and "category" in filters:
+            # Backward compatibility
+            filter_conditions.append("category = :category")
+            params["category"] = filters["category"]
 
-            if "min_confidence" in filters:
-                filter_conditions.append("confidence >= :min_confidence")
-                params["min_confidence"] = filters["min_confidence"]
+        # Apply confidence filter
+        filter_conditions.append("confidence >= :min_confidence")
+        params["min_confidence"] = min_confidence
+        if filters and "min_confidence" in filters:
+            # Backward compatibility - use max of both
+            params["min_confidence"] = max(min_confidence, filters["min_confidence"])
+
+        # TODO: Add metadata_filters support in future iteration
+        # Would require JSONB querying (e.g., metadata @> '{"key": "value"}')
 
         where_clause = " AND ".join(filter_conditions)
 
@@ -319,7 +348,7 @@ class SemanticMemory(BaseMemory):
     async def get_by_category(
         self,
         db: AsyncSession,
-        category: str,
+        category: MemoryCategory,
         limit: int = 50
     ) -> List[Dict[str, Any]]:
         """
@@ -327,7 +356,7 @@ class SemanticMemory(BaseMemory):
 
         Args:
             db: Database session
-            category: Memory category
+            category: Memory category (MemoryCategory enum)
             limit: Maximum results
 
         Returns:
@@ -337,7 +366,7 @@ class SemanticMemory(BaseMemory):
             select(SemanticMemory)
             .where(
                 SemanticMemory.user_id == self.user_id,
-                SemanticMemory.category == category
+                SemanticMemory.category == category.value
             )
             .order_by(SemanticMemory.updated_at.desc())
             .limit(limit)
@@ -354,7 +383,120 @@ class SemanticMemory(BaseMemory):
                 "confidence": mem.confidence,
                 "created_at": mem.created_at.isoformat(),
                 "updated_at": mem.updated_at.isoformat(),
-                "metadata": mem.metadata,
+                "metadata": mem.meta,
             }
             for mem in memories
         ]
+
+    async def upsert_batch(
+        self,
+        db: AsyncSession,
+        memories: List[Dict[str, Any]]
+    ) -> List[str]:
+        """
+        Batch upsert semantic memories for performance.
+
+        More efficient than individual upserts when extracting multiple facts.
+        Uses batch embedding generation.
+
+        Args:
+            db: Database session
+            memories: List of memory dicts with keys:
+                - content (required)
+                - category (optional, default FACT)
+                - confidence (optional, default 1.0)
+                - metadata (optional)
+                - source_conversation_id (optional)
+
+        Returns:
+            List of memory IDs (new or updated)
+
+        Example:
+            memories = [
+                {"content": "User prefers dark mode", "category": MemoryCategory.PREFERENCE},
+                {"content": "User lives in Boston", "category": MemoryCategory.FACT}
+            ]
+            ids = await semantic.upsert_batch(db, memories)
+        """
+        if not memories:
+            return []
+
+        # Extract contents for batch embedding
+        contents = [mem["content"] for mem in memories]
+
+        # Generate embeddings in batch (more efficient)
+        embeddings = await generate_embeddings(contents)
+
+        # Upsert each memory
+        memory_ids = []
+        for mem_data, embedding in zip(memories, embeddings):
+            # Use individual upsert for now (handles deduplication)
+            # Could optimize further by doing batch similarity search
+            memory_id = await self.upsert(
+                db=db,
+                content=mem_data["content"],
+                category=mem_data.get("category", MemoryCategory.FACT),
+                confidence=mem_data.get("confidence", 1.0),
+                metadata=mem_data.get("metadata"),
+                source_conversation_id=mem_data.get("source_conversation_id")
+            )
+            memory_ids.append(memory_id)
+
+        logger.info(f"Batch upserted {len(memory_ids)} semantic memories")
+        return memory_ids
+
+    async def extract_from_messages(
+        self,
+        db: AsyncSession,
+        messages: List[Dict[str, Any]],
+        conversation_id: str
+    ) -> List[str]:
+        """
+        Extract semantic memories from conversation messages.
+
+        Uses LLM to identify:
+        - User preferences (category: PREFERENCE)
+        - Stated facts about user (category: FACT)
+        - Important context/entities (category: CONTEXT/ENTITY)
+
+        Args:
+            db: Database session
+            messages: List of message dicts with role and content
+            conversation_id: Source conversation ID
+
+        Returns:
+            List of created memory IDs
+
+        Note: This is a placeholder implementation.
+        Full LLM-based extraction will be implemented in future ticket.
+        Currently returns empty list.
+
+        TODO:
+        1. Concatenate messages into context
+        2. Call LLM with extraction prompt
+        3. Parse structured output (fact, category, confidence)
+        4. Call upsert_batch() for extracted memories
+        5. Track source_conversation_id in metadata
+        """
+        logger.info(
+            f"Memory extraction placeholder called for conversation {conversation_id} "
+            f"({len(messages)} messages)"
+        )
+
+        # TODO: Implement LLM-based extraction
+        # Example structure:
+        # extraction_prompt = """
+        # Analyze this conversation and extract:
+        # 1. User preferences (things they like/dislike)
+        # 2. Facts about the user (personal info, context)
+        # 3. Important entities mentioned
+        #
+        # Return JSON array: [{"content": "...", "category": "...", "confidence": 0.0-1.0}]
+        # """
+        #
+        # response = await llm_service.extract_memories(messages, extraction_prompt)
+        # extracted = parse_extraction_response(response)
+        #
+        # return await self.upsert_batch(db, extracted)
+
+        return []

@@ -200,7 +200,7 @@ class MemoryManager:
         4. Identify workflow patterns for procedural memory
 
         Note: This is a placeholder implementation.
-        Full LLM-based extraction will be implemented in ticket 01-memory-002.
+        Full LLM-based extraction will be implemented in future ticket.
 
         Args:
             db: Database session
@@ -208,17 +208,22 @@ class MemoryManager:
             messages: List of messages to analyze
         """
         logger.info(
-            f"Memory extraction placeholder called for conversation {conversation_id} "
+            f"Memory extraction called for conversation {conversation_id} "
             f"({len(messages)} messages)"
         )
 
-        # TODO: Implement in 01-memory-002
-        # - Use LLM to extract facts/preferences from messages
-        # - Update semantic memory using upsert logic
-        # - Generate conversation summary
-        # - Create episodic memory
-        # - Detect workflow patterns
-        # - Update procedural memory if applicable
+        # Extract semantic memories (placeholder - currently returns empty)
+        semantic_ids = await self.semantic.extract_from_messages(
+            db, messages, conversation_id
+        )
+
+        if semantic_ids:
+            logger.info(f"Extracted {len(semantic_ids)} semantic memories")
+
+        # TODO: Implement remaining extraction
+        # - Generate conversation summary (episodic memory)
+        # - Detect workflow patterns (procedural memory)
+        # - Implement LLM-based extraction logic
 
         pass
 
