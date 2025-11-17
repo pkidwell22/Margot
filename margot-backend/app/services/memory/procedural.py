@@ -7,7 +7,7 @@ import uuid
 from sqlalchemy import select, text, or_, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.memory import ProceduralMemory
+from app.models.memory import ProceduralMemory as ProceduralMemoryModel
 from .base import BaseMemory
 from .embeddings import generate_embedding
 
@@ -65,7 +65,7 @@ class ProceduralMemory(BaseMemory):
         embed_text = f"{name}\n{description or ''}"
         embedding = await generate_embedding(embed_text)
 
-        memory = ProceduralMemory(
+        memory = ProceduralMemoryModel(
             user_id=self.user_id,
             name=name,
             description=description,
@@ -189,11 +189,11 @@ class ProceduralMemory(BaseMemory):
         # Build user filter
         if self.user_id:
             user_filter = or_(
-                ProceduralMemory.user_id == self.user_id,
-                ProceduralMemory.user_id.is_(None)
+                ProceduralMemoryModel.user_id == self.user_id,
+                ProceduralMemoryModel.user_id.is_(None)
             )
         else:
-            user_filter = ProceduralMemory.user_id.is_(None)
+            user_filter = ProceduralMemoryModel.user_id.is_(None)
 
         # Use PostgreSQL array overlap operator
         query_sql = text("""
@@ -246,7 +246,7 @@ class ProceduralMemory(BaseMemory):
         Returns:
             True if successful
         """
-        stmt = select(ProceduralMemory).where(ProceduralMemory.id == uuid.UUID(memory_id))
+        stmt = select(ProceduralMemoryModel).where(ProceduralMemoryModel.id == uuid.UUID(memory_id))
         result = await db.execute(stmt)
         memory = result.scalar_one_or_none()
 
@@ -302,7 +302,7 @@ class ProceduralMemory(BaseMemory):
         Returns:
             True if successful
         """
-        stmt = select(ProceduralMemory).where(ProceduralMemory.id == uuid.UUID(memory_id))
+        stmt = select(ProceduralMemoryModel).where(ProceduralMemoryModel.id == uuid.UUID(memory_id))
         result = await db.execute(stmt)
         memory = result.scalar_one_or_none()
 
@@ -343,7 +343,7 @@ class ProceduralMemory(BaseMemory):
         Returns:
             True if successful
         """
-        stmt = select(ProceduralMemory).where(ProceduralMemory.id == uuid.UUID(memory_id))
+        stmt = select(ProceduralMemoryModel).where(ProceduralMemoryModel.id == uuid.UUID(memory_id))
         result = await db.execute(stmt)
         memory = result.scalar_one_or_none()
 
@@ -355,3 +355,121 @@ class ProceduralMemory(BaseMemory):
 
         logger.info(f"Deleted procedural memory {memory_id}")
         return True
+
+    async def retrieve_by_tags(
+        self,
+        db: AsyncSession,
+        tags: List[str],
+        match_all: bool = False,
+        limit: int = 10
+    ) -> List[Dict[str, Any]]:
+        """
+        Find workflows by tags with AND/OR logic.
+
+        Args:
+            db: Database session
+            tags: List of tags to match
+            match_all: If True, match ALL tags (AND). If False, match ANY tag (OR)
+            limit: Maximum results
+
+        Returns:
+            List of workflows matching the tag criteria
+        """
+        # Build user filter
+        user_condition = "(user_id = :user_id OR user_id IS NULL)" if self.user_id else "user_id IS NULL"
+
+        # Build tag condition
+        if match_all:
+            # AND logic: all tags must be present
+            tag_condition = "tags @> :tags"  # PostgreSQL array contains operator
+        else:
+            # OR logic: any tag matches
+            tag_condition = "tags && :tags"  # PostgreSQL array overlap operator
+
+        query_sql = text(f"""
+            SELECT id, name, description, workflow_template, tags,
+                   usage_count, success_rate, version, created_at, updated_at, metadata
+            FROM procedural_memories
+            WHERE {user_condition}
+                AND {tag_condition}
+            ORDER BY success_rate DESC, usage_count DESC
+            LIMIT :limit
+        """)
+
+        result = await db.execute(
+            query_sql,
+            {"user_id": self.user_id, "tags": tags, "limit": limit}
+        )
+        rows = result.fetchall()
+
+        logger.debug(
+            f"Retrieved {len(rows)} workflows by tags (match_all={match_all})"
+        )
+
+        return [
+            {
+                "id": str(row.id),
+                "name": row.name,
+                "description": row.description,
+                "workflow_template": row.workflow_template,
+                "tags": row.tags,
+                "usage_count": row.usage_count,
+                "success_rate": row.success_rate,
+                "version": row.version,
+                "created_at": row.created_at.isoformat(),
+                "updated_at": row.updated_at.isoformat(),
+                "metadata": row.metadata,
+            }
+            for row in rows
+        ]
+
+    async def retrieve_by_query(
+        self,
+        query: str,
+        db: AsyncSession,
+        top_k: int = 2
+    ) -> List[Dict[str, Any]]:
+        """
+        Semantic search for applicable workflows.
+
+        Args:
+            query: Search query (e.g., "deploy application", "write report")
+            db: Database session
+            top_k: Number of results
+
+        Returns:
+            List of workflows ranked by weighted_score (similarity * success_rate)
+        """
+        return await self.retrieve(query, db, top_k=top_k)
+
+    async def update_workflow(
+        self,
+        memory_id: str,
+        db: AsyncSession,
+        workflow_template: Optional[Dict[str, Any]] = None,
+        increment_version: bool = True,
+        **kwargs
+    ) -> bool:
+        """
+        Update workflow and optionally increment version.
+
+        Args:
+            memory_id: Workflow ID
+            db: Database session
+            workflow_template: New workflow template (optional)
+            increment_version: Whether to increment version (default True)
+            **kwargs: Other fields to update (name, description, tags, etc.)
+
+        Returns:
+            True if successful
+        """
+        # Add workflow_template to kwargs if provided
+        if workflow_template is not None:
+            kwargs["workflow_template"] = workflow_template
+
+        return await self.update(
+            memory_id=memory_id,
+            db=db,
+            increment_version=increment_version,
+            **kwargs
+        )
