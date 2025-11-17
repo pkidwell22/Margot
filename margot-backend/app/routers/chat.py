@@ -44,6 +44,17 @@ def load_system_prompt(prompt_file: Path) -> str:
 SYSTEM_PROMPT = load_system_prompt(COORDINATOR_PROMPT_FILE)
 logger.info(f"System prompt ready: {len(SYSTEM_PROMPT)} characters")
 
+def get_system_prompt_with_date() -> str:
+    """
+    Get system prompt with current date injected.
+
+    Returns:
+        System prompt with {date} placeholder replaced with current date
+    """
+    from datetime import datetime
+    current_date = datetime.now().strftime("%A, %B %d, %Y")
+    return SYSTEM_PROMPT.format(date=current_date)
+
 router = APIRouter(prefix="/chat", tags=["chat"])
 llm_service = LLMService()
 search_service = FirecrawlService()
@@ -957,7 +968,7 @@ async def inject_memory_context(
                 # No system prompt exists, create one with memory context
                 messages.insert(0, {
                     "role": "system",
-                    "content": f"{SYSTEM_PROMPT}\n\n{memory_context}"
+                    "content": f"{get_system_prompt_with_date()}\n\n{memory_context}"
                 })
                 logger.info(f"[MEMORY] Created system prompt with context: {context.get('total_items', 0)} items")
         else:
@@ -1025,7 +1036,7 @@ async def create_completion(
 
     # Add system prompt if not present (and memory didn't add it)
     if not messages or messages[0]["role"] != "system":
-        messages.insert(0, {"role": "system", "content": SYSTEM_PROMPT})
+        messages.insert(0, {"role": "system", "content": get_system_prompt_with_date()})
 
     if request.stream:
         # Schedule background memory extraction (if memory enabled)
