@@ -102,7 +102,12 @@ General knowledge → Direct answer
 - ✅ `create_conversation()`: Create new conversation sessions
 - ✅ `add_message()`: Add messages to conversations
 - ✅ `get_memory_stats()`: Get memory statistics for user
-- 🟡 `extract_and_store_memories()`: Extract insights from conversations (placeholder - ticket 009)
+- ✅ `extract_and_store_memories()`: Extract insights from conversations
+  - LLM-based semantic memory extraction
+  - Episodic summary generation
+  - Procedural workflow pattern detection
+  - Returns extraction statistics
+- ✅ `process_conversation()`: Background task wrapper for extraction
 
 **Key Features**:
 - ✅ Orchestrates all four memory layers (short-term, semantic, episodic, procedural)
@@ -110,7 +115,20 @@ General knowledge → Direct answer
 - ✅ Configurable context assembly parameters
 - ✅ Well-formatted LLM prompts with structured sections
 - ✅ Memory statistics and monitoring
+- ✅ LLM-based memory extraction (MemoryExtractor)
+- ✅ Background processing support
 - ✅ 11 comprehensive tests (3 passing, 8 require DB environment)
+
+**MemoryExtractor**:
+- ✅ LLM-powered extraction using Qwen3-235B
+- ✅ Three extraction methods:
+  - `extract_semantic_memories()`: Extract facts, preferences, context, entities
+  - `create_episodic_summary()`: Generate conversation summaries with importance scoring
+  - `identify_workflow_patterns()`: Detect repeatable workflows from tool usage
+- ✅ Structured JSON output with validation
+- ✅ Robust error handling (invalid JSON, LLM failures)
+- ✅ Smart extraction (skips short conversations, checks for tool usage)
+- ✅ 15 comprehensive tests (all passing)
 
 **Memory Layers**:
 
@@ -746,9 +764,10 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 1. ✅ Episodic memory implementation (ticket 006) - 2025-01-16
 2. ✅ Procedural memory implementation (ticket 007) - 2025-01-16
 3. ✅ Memory Manager orchestration (ticket 008) - 2025-01-16
+4. ✅ Memory Extraction Pipeline (ticket 009) - 2025-01-16
 
 **In Progress**:
-1. LLM-based memory extraction from conversations (ticket 009 - placeholder implemented)
+1. Chat integration with memory system (ticket 010)
 
 **Planned Features**:
 1. Memory consolidation and pruning
@@ -782,7 +801,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Version
 
-**Current Version**: 1.0.4 (January 2025)
+**Current Version**: 1.0.5 (January 2025)
 
 **Status**:
 - ✅ Core architecture implemented
@@ -815,5 +834,14 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
   - ✅ Configurable relevance filtering
   - ✅ Memory statistics and monitoring
   - ✅ 11 comprehensive tests
-- 🟡 LLM-based memory extraction (ticket 009 - pending)
+- ✅ Memory Extraction Pipeline fully implemented (ticket 009)
+  - ✅ MemoryExtractor class with LLM-based extraction
+  - ✅ Semantic memory extraction (facts, preferences, context, entities)
+  - ✅ Episodic summary generation with importance scoring
+  - ✅ Procedural workflow pattern detection from tool usage
+  - ✅ Integrated with MemoryManager.extract_and_store_memories()
+  - ✅ Background processing support via process_conversation()
+  - ✅ Robust error handling (invalid JSON, LLM failures)
+  - ✅ 15 comprehensive tests (all passing)
+- 🟡 Chat integration with memory system (ticket 010 - pending)
 - 🟡 Cross-user workflows (pending)

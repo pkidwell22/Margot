@@ -8,6 +8,8 @@ from .short_term import ShortTermMemory
 from .semantic import SemanticMemory as SemanticMemoryService
 from .episodic import EpisodicMemory as EpisodicMemoryService
 from .procedural import ProceduralMemory as ProceduralMemoryService
+from .extractor import MemoryExtractor
+from .types import MemoryCategory
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +54,9 @@ class MemoryManager:
         self.semantic = SemanticMemoryService(user_id)
         self.episodic = EpisodicMemoryService(user_id)
         self.procedural = ProceduralMemoryService(user_id)
+
+        # Initialize memory extractor
+        self.extractor = MemoryExtractor()
 
         logger.info(f"MemoryManager initialized for user {user_id}")
 
@@ -211,50 +216,161 @@ class MemoryManager:
 
         return context
 
-    # === Memory Extraction (Placeholder) ===
+    # === Memory Extraction ===
 
     async def extract_and_store_memories(
         self,
         db: AsyncSession,
         conversation_id: str,
-        messages: List[Dict[str, Any]]
-    ):
+        messages: Optional[List[Dict[str, Any]]] = None
+    ) -> Dict[str, int]:
         """
         Extract memories from conversation and store in appropriate layers.
 
         This is the Mem0-style extraction pipeline:
-        1. Analyze conversation for facts, preferences, entities
-        2. Update semantic memory (add/update/delete/noop)
-        3. Create episodic summary
-        4. Identify workflow patterns for procedural memory
+        1. Analyze conversation for facts, preferences, entities (semantic)
+        2. Generate conversation summary (episodic)
+        3. Identify workflow patterns (procedural)
 
-        Note: This is a placeholder implementation.
-        Full LLM-based extraction will be implemented in future ticket.
+        Uses LLM (Qwen3-235B) for intelligent extraction.
 
         Args:
             db: Database session
             conversation_id: Source conversation ID
-            messages: List of messages to analyze
+            messages: Optional list of messages (fetched if not provided)
+
+        Returns:
+            Dict with extraction counts:
+                - semantic_memories: Number of semantic memories extracted
+                - episodic_created: 1 if episodic memory created, else 0
+                - procedural_created: 1 if procedural memory created, else 0
+
+        Example:
+            stats = await manager.extract_and_store_memories(db, conversation_id)
+            # Returns: {"semantic_memories": 3, "episodic_created": 1, "procedural_created": 0}
         """
+        # Fetch messages if not provided
+        if messages is None:
+            messages = await self.short_term.get_recent_messages(
+                db, conversation_id, limit=100
+            )
+
         logger.info(
-            f"Memory extraction called for conversation {conversation_id} "
+            f"Extracting memories from conversation {conversation_id} "
             f"({len(messages)} messages)"
         )
 
-        # Extract semantic memories (placeholder - currently returns empty)
-        semantic_ids = await self.semantic.extract_from_messages(
-            db, messages, conversation_id
+        stats = {
+            "semantic_memories": 0,
+            "episodic_created": 0,
+            "procedural_created": 0
+        }
+
+        # 1. Extract semantic memories (facts, preferences, context, entities)
+        try:
+            semantic_memories = await self.extractor.extract_semantic_memories(
+                messages,
+                conversation_id=conversation_id
+            )
+
+            # Store each semantic memory
+            for memory in semantic_memories:
+                try:
+                    # Convert category string to MemoryCategory enum
+                    category_str = memory.get("category", "fact")
+                    category = MemoryCategory[category_str.upper()]
+
+                    await self.semantic.upsert(
+                        db=db,
+                        content=memory["content"],
+                        category=category,
+                        confidence=memory.get("confidence", 0.8),
+                        source_conversation_id=conversation_id
+                    )
+                    stats["semantic_memories"] += 1
+
+                except Exception as e:
+                    logger.error(f"Failed to store semantic memory: {e}")
+                    continue
+
+            if stats["semantic_memories"] > 0:
+                logger.info(f"Stored {stats['semantic_memories']} semantic memories")
+
+        except Exception as e:
+            logger.error(f"Semantic memory extraction failed: {e}")
+
+        # 2. Create episodic summary (if conversation is substantial)
+        if len(messages) >= 5:
+            try:
+                summary_data = await self.extractor.create_episodic_summary(
+                    messages,
+                    conversation_id=conversation_id
+                )
+
+                if summary_data:
+                    await self.episodic.create_summary(
+                        db=db,
+                        conversation_id=conversation_id,
+                        summary=summary_data["summary"],
+                        key_topics=summary_data.get("key_topics", []),
+                        importance_score=summary_data.get("importance", 0.5)
+                    )
+                    stats["episodic_created"] = 1
+                    logger.info(
+                        f"Created episodic summary with importance "
+                        f"{summary_data.get('importance', 0.5):.2f}"
+                    )
+
+            except Exception as e:
+                logger.error(f"Episodic summary creation failed: {e}")
+
+        # 3. Identify workflow patterns (if conversation has tool usage)
+        try:
+            workflow = await self.extractor.identify_workflow_patterns(messages)
+
+            if workflow:
+                await self.procedural.create_workflow(
+                    db=db,
+                    name=workflow["name"],
+                    description=workflow.get("description", ""),
+                    workflow_template=workflow.get("workflow_template", {}),
+                    tags=workflow.get("tags", [])
+                )
+                stats["procedural_created"] = 1
+                logger.info(f"Created procedural workflow: {workflow['name']}")
+
+        except Exception as e:
+            logger.error(f"Workflow pattern detection failed: {e}")
+
+        # Log summary
+        logger.info(
+            f"Memory extraction complete for {conversation_id}: "
+            f"{stats['semantic_memories']} semantic, "
+            f"{stats['episodic_created']} episodic, "
+            f"{stats['procedural_created']} procedural"
         )
 
-        if semantic_ids:
-            logger.info(f"Extracted {len(semantic_ids)} semantic memories")
+        return stats
 
-        # TODO: Implement remaining extraction
-        # - Generate conversation summary (episodic memory)
-        # - Detect workflow patterns (procedural memory)
-        # - Implement LLM-based extraction logic
+    async def process_conversation(
+        self,
+        db: AsyncSession,
+        conversation_id: str
+    ) -> Dict[str, int]:
+        """
+        Background task to extract and store memories from a conversation.
 
-        pass
+        This is a convenience wrapper around extract_and_store_memories()
+        designed to be called as a background task (e.g., FastAPI BackgroundTasks).
+
+        Args:
+            db: Database session
+            conversation_id: Conversation ID to process
+
+        Returns:
+            Dict with extraction statistics
+        """
+        return await self.extract_and_store_memories(db, conversation_id)
 
     # === Utility Methods ===
 
