@@ -117,16 +117,19 @@ class MemoryManager:
         max_messages: int = 20,
         include_semantic: bool = True,
         include_episodic: bool = True,
-        include_procedural: bool = True
+        include_procedural: bool = True,
+        semantic_threshold: float = 0.7,
+        episodic_threshold: float = 0.6,
+        procedural_threshold: float = 0.5
     ) -> Dict[str, Any]:
         """
         Get comprehensive context for LLM.
 
         Assembles context from all memory layers:
         - Short-term: Recent messages from current conversation
-        - Semantic: Relevant facts and preferences
-        - Episodic: Related past conversations
-        - Procedural: Applicable workflows
+        - Semantic: Relevant facts and preferences (similarity >0.7)
+        - Episodic: Related past conversations (similarity >0.6)
+        - Procedural: Applicable workflows (similarity >0.5)
 
         Args:
             db: Database session
@@ -136,9 +139,12 @@ class MemoryManager:
             include_semantic: Include semantic memories
             include_episodic: Include episodic memories
             include_procedural: Include procedural memories
+            semantic_threshold: Minimum similarity for semantic memories (default 0.7)
+            episodic_threshold: Minimum similarity for episodic memories (default 0.6)
+            procedural_threshold: Minimum similarity for procedural memories (default 0.5)
 
         Returns:
-            Dict with all memory contexts
+            Dict with all memory contexts and metadata
 
         Performance target: <150ms total
         """
@@ -149,35 +155,58 @@ class MemoryManager:
             db, conversation_id, max_messages
         )
 
-        # 2. Get relevant semantic memories (if enabled)
+        # 2. Get relevant semantic memories (if enabled) with threshold filtering
         if include_semantic:
-            context["semantic"] = await self.semantic.retrieve(
+            semantic_results = await self.semantic.retrieve(
                 query, db, top_k=5
             )
+            # Filter by similarity threshold
+            context["semantic"] = [
+                mem for mem in semantic_results
+                if mem.get("similarity", 0) >= semantic_threshold
+            ]
         else:
             context["semantic"] = []
 
-        # 3. Get relevant episodic memories (if enabled)
+        # 3. Get relevant episodic memories (if enabled) with threshold filtering
         if include_episodic:
-            context["episodic"] = await self.episodic.retrieve(
+            episodic_results = await self.episodic.retrieve(
                 query, db, top_k=3
             )
+            # Filter by weighted_score threshold (similarity already weighted by importance)
+            context["episodic"] = [
+                mem for mem in episodic_results
+                if mem.get("similarity", 0) >= episodic_threshold
+            ]
         else:
             context["episodic"] = []
 
-        # 4. Get applicable workflows (if enabled)
+        # 4. Get applicable workflows (if enabled) with threshold filtering
         if include_procedural:
-            context["procedural"] = await self.procedural.retrieve(
+            procedural_results = await self.procedural.retrieve(
                 query, db, top_k=2
             )
+            # Filter by similarity threshold
+            context["procedural"] = [
+                mem for mem in procedural_results
+                if mem.get("similarity", 0) >= procedural_threshold
+            ]
         else:
             context["procedural"] = []
 
+        # Add metadata
+        context["total_items"] = (
+            len(context["short_term"]) +
+            len(context["semantic"]) +
+            len(context["episodic"]) +
+            len(context["procedural"])
+        )
+
         logger.debug(
             f"Assembled context: {len(context['short_term'])} messages, "
-            f"{len(context['semantic'])} semantic, "
-            f"{len(context['episodic'])} episodic, "
-            f"{len(context['procedural'])} procedural"
+            f"{len(context['semantic'])} semantic (>={semantic_threshold}), "
+            f"{len(context['episodic'])} episodic (>={episodic_threshold}), "
+            f"{len(context['procedural'])} procedural (>={procedural_threshold})"
         )
 
         return context
@@ -237,44 +266,85 @@ class MemoryManager:
         """
         Format assembled context for LLM prompt.
 
+        Creates a structured, well-formatted context string optimized for LLM consumption.
+        Follows best practices for prompt engineering:
+        - Clear section headers
+        - Hierarchical structure
+        - Relevance indicators (similarity scores)
+        - Concise yet informative
+
         Args:
             context: Context dict from get_context()
-            include_metadata: Include metadata in output
+            include_metadata: Include detailed metadata (similarity, confidence, etc.)
 
         Returns:
-            Formatted context string
+            Formatted context string ready for system prompt
         """
         parts = []
 
-        # Format short-term messages
-        if context.get("short_term"):
-            parts.append("## Recent Conversation\n")
-            for msg in context["short_term"]:
-                parts.append(f"{msg['role']}: {msg['content']}\n")
+        # Header
+        parts.append("# Memory Context\n\n")
 
-        # Format semantic memories
-        if context.get("semantic"):
-            parts.append("\n## Relevant Facts & Preferences\n")
-            for mem in context["semantic"]:
-                parts.append(f"- {mem['content']}")
+        # 1. Format semantic memories (facts & preferences)
+        semantic = context.get("semantic", [])
+        if semantic:
+            parts.append("## User Facts & Preferences\n\n")
+            parts.append("The following information has been learned about the user:\n\n")
+            for i, mem in enumerate(semantic, 1):
+                parts.append(f"{i}. {mem['content']}")
                 if include_metadata:
-                    parts.append(f" (category: {mem['category']}, confidence: {mem['confidence']:.2f})")
+                    parts.append(
+                        f" [{mem['category']}, "
+                        f"confidence: {mem['confidence']:.2f}, "
+                        f"similarity: {mem.get('similarity', 0):.2f}]"
+                    )
                 parts.append("\n")
+            parts.append("\n")
 
-        # Format episodic memories
-        if context.get("episodic"):
-            parts.append("\n## Related Past Conversations\n")
-            for mem in context["episodic"]:
-                parts.append(f"- {mem['summary']}")
+        # 2. Format episodic memories (past conversations)
+        episodic = context.get("episodic", [])
+        if episodic:
+            parts.append("## Related Past Conversations\n\n")
+            parts.append("The user has had these relevant past conversations:\n\n")
+            for i, mem in enumerate(episodic, 1):
+                parts.append(f"{i}. {mem['summary']}")
                 if mem.get("key_topics"):
-                    parts.append(f" (topics: {', '.join(mem['key_topics'])})")
-                parts.append("\n")
+                    parts.append(f"\n   Topics: {', '.join(mem['key_topics'])}")
+                if include_metadata:
+                    parts.append(
+                        f"\n   [importance: {mem.get('importance_score', 0):.2f}, "
+                        f"similarity: {mem.get('similarity', 0):.2f}]"
+                    )
+                parts.append("\n\n")
 
-        # Format procedural memories
-        if context.get("procedural"):
-            parts.append("\n## Applicable Workflows\n")
-            for mem in context["procedural"]:
-                parts.append(f"- {mem['name']}: {mem.get('description', 'No description')}\n")
+        # 3. Format procedural memories (workflows)
+        procedural = context.get("procedural", [])
+        if procedural:
+            parts.append("## Applicable Workflows\n\n")
+            parts.append("These learned workflows may be relevant:\n\n")
+            for i, mem in enumerate(procedural, 1):
+                parts.append(f"{i}. **{mem['name']}**")
+                if mem.get("description"):
+                    parts.append(f": {mem['description']}")
+                if include_metadata:
+                    parts.append(
+                        f"\n   [success rate: {mem.get('success_rate', 1.0):.0%}, "
+                        f"used {mem.get('usage_count', 0)} times, "
+                        f"similarity: {mem.get('similarity', 0):.2f}]"
+                    )
+                parts.append("\n\n")
+
+        # 4. Format short-term messages (recent conversation)
+        short_term = context.get("short_term", [])
+        if short_term:
+            parts.append("## Recent Conversation History\n\n")
+            for msg in short_term:
+                role = msg['role'].capitalize()
+                parts.append(f"**{role}**: {msg['content']}\n\n")
+
+        # Add summary if no context found
+        if not (semantic or episodic or procedural or short_term):
+            parts.append("No relevant memory context found.\n")
 
         return "".join(parts)
 
