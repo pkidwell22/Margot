@@ -87,7 +87,9 @@ class EpisodicMemory(BaseMemory):
         query: str,
         db: AsyncSession,
         top_k: int = 5,
-        filters: Optional[Dict[str, Any]] = None
+        time_filter: Optional[Dict[str, Any]] = None,
+        min_importance: float = 0.3,
+        filters: Optional[Dict[str, Any]] = None  # Deprecated, for backward compatibility
     ) -> List[Dict[str, Any]]:
         """
         Retrieve relevant episodic memories using hybrid search.
@@ -101,10 +103,12 @@ class EpisodicMemory(BaseMemory):
             query: Search query
             db: Database session
             top_k: Number of results
-            filters: Optional filters (days_ago, min_importance, etc.)
+            time_filter: Optional temporal filter {"after": date, "before": date, "days_ago": int}
+            min_importance: Minimum importance score (default 0.3)
+            filters: [DEPRECATED] Use time_filter and min_importance instead
 
         Returns:
-            List of episodic memories with similarity scores
+            List of episodic memories with similarity scores, ranked by weighted_score
         """
         # Generate query embedding
         query_embedding = await generate_embedding(query)
@@ -115,15 +119,33 @@ class EpisodicMemory(BaseMemory):
         params = {"user_id": self.user_id, "embedding": embedding_str, "top_k": top_k}
 
         # Temporal filter
-        if filters and "days_ago" in filters:
-            cutoff_date = datetime.utcnow() - timedelta(days=filters["days_ago"])
-            filter_conditions.append("created_at >= :cutoff_date")
-            params["cutoff_date"] = cutoff_date
+        if time_filter:
+            if "after" in time_filter:
+                filter_conditions.append("created_at >= :after_date")
+                params["after_date"] = time_filter["after"]
+
+            if "before" in time_filter:
+                filter_conditions.append("created_at <= :before_date")
+                params["before_date"] = time_filter["before"]
+
+            if "days_ago" in time_filter:
+                cutoff_date = datetime.utcnow() - timedelta(days=time_filter["days_ago"])
+                filter_conditions.append("created_at >= :cutoff_date")
+                params["cutoff_date"] = cutoff_date
+
+        # Backward compatibility with old filters parameter
+        elif filters:
+            if "days_ago" in filters:
+                cutoff_date = datetime.utcnow() - timedelta(days=filters["days_ago"])
+                filter_conditions.append("created_at >= :cutoff_date")
+                params["cutoff_date"] = cutoff_date
+
+            if "min_importance" in filters:
+                min_importance = filters["min_importance"]
 
         # Importance filter
-        if filters and "min_importance" in filters:
-            filter_conditions.append("importance_score >= :min_importance")
-            params["min_importance"] = filters["min_importance"]
+        filter_conditions.append("importance_score >= :min_importance")
+        params["min_importance"] = min_importance
 
         where_clause = " AND ".join(filter_conditions)
 
@@ -329,3 +351,127 @@ class EpisodicMemory(BaseMemory):
             }
             for row in rows
         ]
+
+    async def retrieve_by_topic(
+        self,
+        topic: str,
+        db: AsyncSession,
+        limit: int = 5
+    ) -> List[Dict[str, Any]]:
+        """
+        Find conversations by topic tag (alias for get_by_topic).
+
+        Args:
+            topic: Topic to search for
+            db: Database session
+            limit: Maximum results
+
+        Returns:
+            List of memories containing the topic
+        """
+        return await self.get_by_topic(db, topic, limit)
+
+    async def update_importance(
+        self,
+        memory_id: str,
+        db: AsyncSession,
+        new_importance: float
+    ) -> bool:
+        """
+        Update importance score for an episodic memory.
+
+        Args:
+            memory_id: Memory ID
+            db: Database session
+            new_importance: New importance score (0.1-1.0)
+
+        Returns:
+            True if successful
+        """
+        # Clamp importance to valid range
+        clamped_importance = max(0.1, min(1.0, new_importance))
+
+        return await self.update(
+            memory_id=memory_id,
+            db=db,
+            importance_score=clamped_importance
+        )
+
+    async def boost_importance(
+        self,
+        memory_id: str,
+        db: AsyncSession,
+        boost: float = 0.2
+    ) -> bool:
+        """
+        Boost importance score (e.g., when user references past conversation).
+
+        Args:
+            memory_id: Memory ID
+            db: Database session
+            boost: Amount to increase importance (default 0.2)
+
+        Returns:
+            True if successful
+        """
+        stmt = select(EpisodicMemory).where(EpisodicMemory.id == uuid.UUID(memory_id))
+        result = await db.execute(stmt)
+        memory = result.scalar_one_or_none()
+
+        if not memory:
+            return False
+
+        # Boost importance, clamped to max 1.0
+        new_importance = min(1.0, memory.importance_score + boost)
+        memory.importance_score = new_importance
+
+        await db.flush()
+        logger.info(f"Boosted episodic memory {memory_id} importance to {new_importance}")
+        return True
+
+    async def decay_importance(
+        self,
+        db: AsyncSession,
+        days_threshold: int = 30,
+        decay_amount: float = 0.1
+    ) -> int:
+        """
+        Decay importance scores for old, unused conversations.
+
+        Args:
+            db: Database session
+            days_threshold: Apply decay to memories older than N days
+            decay_amount: Amount to decrease importance (default 0.1)
+
+        Returns:
+            Number of memories updated
+
+        Note: This should be called periodically (e.g., daily cron job)
+        """
+        cutoff_date = datetime.utcnow() - timedelta(days=days_threshold)
+
+        # Find old memories with importance > 0.1
+        stmt = (
+            select(EpisodicMemory)
+            .where(
+                and_(
+                    EpisodicMemory.user_id == self.user_id,
+                    EpisodicMemory.created_at < cutoff_date,
+                    EpisodicMemory.importance_score > 0.1
+                )
+            )
+        )
+
+        result = await db.execute(stmt)
+        memories = result.scalars().all()
+
+        count = 0
+        for memory in memories:
+            # Decay importance, clamped to min 0.1
+            new_importance = max(0.1, memory.importance_score - decay_amount)
+            memory.importance_score = new_importance
+            count += 1
+
+        await db.flush()
+        logger.info(f"Decayed importance for {count} episodic memories")
+        return count
