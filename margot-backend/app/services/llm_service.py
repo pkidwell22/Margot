@@ -1,9 +1,14 @@
 """LLM service using OpenRouter for model access."""
 from openai import AsyncOpenAI
-from typing import AsyncGenerator, Optional
+from typing import AsyncGenerator, Optional, Dict, Any, Tuple
 import asyncio
 import json
+import hashlib
+from datetime import datetime, timedelta
 from app.config import settings
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class LLMService:
@@ -20,6 +25,70 @@ class LLMService:
                 "X-Title": settings.openrouter_app_name,
             }
         )
+
+        # Prompt caching configuration
+        self._prompt_cache: Dict[str, Tuple[Any, datetime]] = {}
+        self.cache_enabled = settings.enable_prompt_caching
+        self.cache_ttl = settings.prompt_cache_ttl
+        self._cache_hits = 0
+        self._cache_misses = 0
+
+        if self.cache_enabled:
+            logger.info(f"Prompt caching enabled (TTL: {self.cache_ttl}s)")
+
+    def _cache_key(self, messages: list, model: str, temperature: float) -> str:
+        """Generate cache key from request parameters."""
+        cache_data = {
+            "messages": messages,
+            "model": model,
+            "temperature": temperature
+        }
+        return hashlib.sha256(json.dumps(cache_data, sort_keys=True).encode()).hexdigest()
+
+    def _get_cached_response(self, cache_key: str) -> Optional[Any]:
+        """Retrieve cached response if valid."""
+        if not self.cache_enabled:
+            return None
+
+        if cache_key in self._prompt_cache:
+            response, timestamp = self._prompt_cache[cache_key]
+            if datetime.now() - timestamp < timedelta(seconds=self.cache_ttl):
+                self._cache_hits += 1
+                logger.debug(f"Cache hit for key {cache_key[:8]}...")
+                return response
+            else:
+                # Expired - remove from cache
+                del self._prompt_cache[cache_key]
+
+        self._cache_misses += 1
+        return None
+
+    def _cache_response(self, cache_key: str, response: Any):
+        """Cache a response with timestamp."""
+        if self.cache_enabled:
+            self._prompt_cache[cache_key] = (response, datetime.now())
+            logger.debug(f"Cached response for key {cache_key[:8]}...")
+
+    def get_cache_stats(self) -> Dict[str, Any]:
+        """Get cache performance statistics."""
+        total_entries = len(self._prompt_cache)
+        valid_entries = sum(
+            1 for _, (_, timestamp) in self._prompt_cache.items()
+            if datetime.now() - timestamp < timedelta(seconds=self.cache_ttl)
+        )
+
+        total_requests = self._cache_hits + self._cache_misses
+        hit_rate = (self._cache_hits / total_requests * 100) if total_requests > 0 else 0
+
+        return {
+            "enabled": self.cache_enabled,
+            "total_entries": total_entries,
+            "valid_entries": valid_entries,
+            "ttl_seconds": self.cache_ttl,
+            "cache_hits": self._cache_hits,
+            "cache_misses": self._cache_misses,
+            "hit_rate_percent": round(hit_rate, 2)
+        }
 
     async def stream_completion(
         self,
@@ -143,7 +212,7 @@ class LLMService:
         tool_choice: Optional[str] = None,
     ) -> dict:
         """
-        Get non-streaming completion with tool support.
+        Get non-streaming completion with prompt caching support.
 
         Returns:
             Dict with content, model, usage info, and tool_calls if any
@@ -154,6 +223,14 @@ class LLMService:
             temperature = settings.default_temperature
         if max_tokens is None:
             max_tokens = settings.default_max_tokens
+
+        # Check cache (only for non-tool calls to keep it simple)
+        cache_key = self._cache_key(messages, model, temperature)
+        if not tools:  # Only cache simple completions, not tool calls
+            cached = self._get_cached_response(cache_key)
+            if cached:
+                logger.info(f"Cache hit for model {model}")
+                return cached
 
         # Build request parameters
         params = {
@@ -186,4 +263,21 @@ class LLMService:
         if response.choices[0].message.tool_calls:
             result["tool_calls"] = response.choices[0].message.tool_calls
 
+        # Cache response (only for non-tool calls)
+        if not tools:
+            self._cache_response(cache_key, result)
+
         return result
+
+
+# Create shared singleton instance for use across the application
+# This ensures cache statistics are shared across all routers
+_llm_service_instance: Optional[LLMService] = None
+
+
+def get_llm_service() -> LLMService:
+    """Get the shared LLM service instance."""
+    global _llm_service_instance
+    if _llm_service_instance is None:
+        _llm_service_instance = LLMService()
+    return _llm_service_instance

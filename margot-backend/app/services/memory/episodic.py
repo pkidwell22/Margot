@@ -7,7 +7,7 @@ import uuid
 from sqlalchemy import select, text, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.memory import EpisodicMemory
+from app.models.memory import EpisodicMemory as EpisodicMemoryModel
 from .base import BaseMemory
 from .embeddings import generate_embedding
 
@@ -63,7 +63,7 @@ class EpisodicMemory(BaseMemory):
         # Generate embedding for semantic search
         embedding = await generate_embedding(summary)
 
-        memory = EpisodicMemory(
+        memory = EpisodicMemoryModel(
             user_id=self.user_id,
             conversation_id=uuid.UUID(conversation_id),
             summary=summary,
@@ -206,15 +206,15 @@ class EpisodicMemory(BaseMemory):
         cutoff_date = datetime.utcnow() - timedelta(days=days_ago)
 
         stmt = (
-            select(EpisodicMemory)
+            select(EpisodicMemoryModel)
             .where(
                 and_(
-                    EpisodicMemory.user_id == self.user_id,
-                    EpisodicMemory.created_at >= cutoff_date,
-                    EpisodicMemory.importance_score >= min_importance
+                    EpisodicMemoryModel.user_id == self.user_id,
+                    EpisodicMemoryModel.created_at >= cutoff_date,
+                    EpisodicMemoryModel.importance_score >= min_importance
                 )
             )
-            .order_by(EpisodicMemory.importance_score.desc(), EpisodicMemory.created_at.desc())
+            .order_by(EpisodicMemoryModel.importance_score.desc(), EpisodicMemoryModel.created_at.desc())
             .limit(limit)
         )
 
@@ -259,7 +259,7 @@ class EpisodicMemory(BaseMemory):
         Returns:
             True if successful
         """
-        stmt = select(EpisodicMemory).where(EpisodicMemory.id == uuid.UUID(memory_id))
+        stmt = select(EpisodicMemoryModel).where(EpisodicMemoryModel.id == uuid.UUID(memory_id))
         result = await db.execute(stmt)
         memory = result.scalar_one_or_none()
 
@@ -294,7 +294,7 @@ class EpisodicMemory(BaseMemory):
         Returns:
             True if successful
         """
-        stmt = select(EpisodicMemory).where(EpisodicMemory.id == uuid.UUID(memory_id))
+        stmt = select(EpisodicMemoryModel).where(EpisodicMemoryModel.id == uuid.UUID(memory_id))
         result = await db.execute(stmt)
         memory = result.scalar_one_or_none()
 
@@ -416,7 +416,7 @@ class EpisodicMemory(BaseMemory):
         Returns:
             True if successful
         """
-        stmt = select(EpisodicMemory).where(EpisodicMemory.id == uuid.UUID(memory_id))
+        stmt = select(EpisodicMemoryModel).where(EpisodicMemoryModel.id == uuid.UUID(memory_id))
         result = await db.execute(stmt)
         memory = result.scalar_one_or_none()
 
@@ -454,12 +454,12 @@ class EpisodicMemory(BaseMemory):
 
         # Find old memories with importance > 0.1
         stmt = (
-            select(EpisodicMemory)
+            select(EpisodicMemoryModel)
             .where(
                 and_(
-                    EpisodicMemory.user_id == self.user_id,
-                    EpisodicMemory.created_at < cutoff_date,
-                    EpisodicMemory.importance_score > 0.1
+                    EpisodicMemoryModel.user_id == self.user_id,
+                    EpisodicMemoryModel.created_at < cutoff_date,
+                    EpisodicMemoryModel.importance_score > 0.1
                 )
             )
         )

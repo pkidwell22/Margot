@@ -7,7 +7,7 @@ import uuid
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.memory import SemanticMemory
+from app.models.memory import SemanticMemory as SemanticMemoryModel
 from .base import BaseMemory
 from .embeddings import generate_embedding, generate_embeddings
 from .types import MemoryCategory
@@ -102,7 +102,7 @@ class SemanticMemory(BaseMemory):
 
         else:
             # Create new memory
-            memory = SemanticMemory(
+            memory = SemanticMemoryModel(
                 user_id=self.user_id,
                 content=content,
                 embedding=embedding,
@@ -122,7 +122,7 @@ class SemanticMemory(BaseMemory):
         db: AsyncSession,
         embedding: List[float],
         similarity_threshold: float = 0.95
-    ) -> Optional[SemanticMemory]:
+    ) -> Optional[SemanticMemoryModel]:
         """
         Find existing memory with high similarity.
 
@@ -163,7 +163,7 @@ class SemanticMemory(BaseMemory):
             return None
 
         # Convert to SemanticMemory object
-        memory = SemanticMemory(
+        memory = SemanticMemoryModel(
             id=row.id,
             user_id=row.user_id,
             content=row.content,
@@ -300,7 +300,7 @@ class SemanticMemory(BaseMemory):
         Returns:
             True if successful
         """
-        stmt = select(SemanticMemory).where(SemanticMemory.id == uuid.UUID(memory_id))
+        stmt = select(SemanticMemoryModel).where(SemanticMemoryModel.id == uuid.UUID(memory_id))
         result = await db.execute(stmt)
         memory = result.scalar_one_or_none()
 
@@ -337,7 +337,7 @@ class SemanticMemory(BaseMemory):
         Returns:
             True if successful
         """
-        stmt = select(SemanticMemory).where(SemanticMemory.id == uuid.UUID(memory_id))
+        stmt = select(SemanticMemoryModel).where(SemanticMemoryModel.id == uuid.UUID(memory_id))
         result = await db.execute(stmt)
         memory = result.scalar_one_or_none()
 
@@ -368,12 +368,12 @@ class SemanticMemory(BaseMemory):
             List of memories
         """
         stmt = (
-            select(SemanticMemory)
+            select(SemanticMemoryModel)
             .where(
-                SemanticMemory.user_id == self.user_id,
-                SemanticMemory.category == category.value
+                SemanticMemoryModel.user_id == self.user_id,
+                SemanticMemoryModel.category == category.value
             )
-            .order_by(SemanticMemory.updated_at.desc())
+            .order_by(SemanticMemoryModel.updated_at.desc())
             .limit(limit)
         )
 

@@ -47,14 +47,18 @@ class Settings(BaseSettings):
     embedding_dimensions: int = 1536
 
     # Model Configuration (loaded from .env, these are fallback defaults)
-    coordinator_model: str = "qwen/qwen3-235b-a22b-2507"  # Main orchestrator via OpenRouter
+    coordinator_model: str = "deepseek/deepseek-chat-v3.1"  # Main orchestrator via OpenRouter - DeepSeek V3.1 (671B params, 128K context, hybrid reasoning)
     writer_model: str = "gpt-oss-120b"  # Writing model via OpenRouter
     fast_model: str = "gpt-4o-mini"  # Fast queries via OpenRouter
     
     # Generation Defaults
     default_temperature: float = 0.3  # Lower = more deterministic tool calling
     default_max_tokens: int = 4096
-    
+
+    # Prompt Caching Configuration
+    enable_prompt_caching: bool = False
+    prompt_cache_ttl: int = 300  # 5 minutes
+
     # Server Configuration
     debug: bool = False
     api_host: str = "127.0.0.1"

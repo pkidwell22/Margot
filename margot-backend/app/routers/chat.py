@@ -3,7 +3,7 @@ from fastapi import APIRouter, Response, BackgroundTasks
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
-from app.services.llm_service import LLMService
+from app.services.llm_service import get_llm_service
 from app.services.firecrawl_service import FirecrawlService
 from app.services.memory import MemoryManager
 from app.database import get_db_session
@@ -56,7 +56,7 @@ def get_system_prompt_with_date() -> str:
     return SYSTEM_PROMPT.format(date=current_date)
 
 router = APIRouter(prefix="/chat", tags=["chat"])
-llm_service = LLMService()
+llm_service = get_llm_service()
 search_service = FirecrawlService()
 
 # ReAct loop configuration
