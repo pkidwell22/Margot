@@ -6,7 +6,7 @@ from fastapi import FastAPI, Response, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routers import health, chat, search, auth, tts
+from app.routers import health, chat, search, auth, tts, conversations
 
 # Configure logging
 logging.basicConfig(
@@ -208,6 +208,7 @@ app.include_router(chat.router, prefix="/api", tags=["chat"])
 app.include_router(search.router, prefix="/api", tags=["search"])
 app.include_router(auth.router, tags=["auth"])
 app.include_router(tts.router, prefix="/api", tags=["tts"])
+app.include_router(conversations.router, prefix="/api", tags=["conversations"])
 
 
 # Log all registered routes for debugging

@@ -9,6 +9,7 @@ from sqlalchemy import (
     Text,
     Integer,
     Float,
+    Boolean,
     DateTime,
     ForeignKey,
     Index,
@@ -28,10 +29,17 @@ class Conversation(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
     title = Column(String(500))
+    is_pinned = Column(Boolean, default=False, nullable=False)
+    last_message_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    message_count = Column(Integer, default=0, nullable=False)
+    token_count = Column(Integer, default=0, nullable=False)
+    preview_text = Column(Text)
     meta = Column('metadata', JSONB, default=dict, nullable=False)
 
     __table_args__ = (
         Index('idx_conversations_user_created', 'user_id', 'created_at'),
+        Index('idx_conversations_user_last_message', 'user_id', 'last_message_at'),
+        Index('idx_conversations_user_pinned', 'user_id', 'is_pinned', 'last_message_at'),
     )
 
 

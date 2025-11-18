@@ -111,7 +111,8 @@ class ProceduralMemory(BaseMemory):
 
         # Build filter conditions
         filter_conditions = []
-        params = {"embedding": embedding_str, "top_k": top_k}
+        params = {"top_k": top_k}
+        # Note: embedding is NOT in params - we'll use string interpolation for it
 
         # User filter (include global workflows)
         if self.user_id:
@@ -133,11 +134,12 @@ class ProceduralMemory(BaseMemory):
         where_clause = " AND ".join(filter_conditions) if filter_conditions else "TRUE"
 
         # Hybrid search with success rate weighting
+        # Use string interpolation for embedding to avoid parameter binding issues with pgvector
         query_sql = text(f"""
             SELECT id, user_id, name, description, workflow_template,
                    tags, usage_count, success_rate, version, created_at, updated_at, metadata,
-                   1 - (embedding <=> :embedding::vector) AS similarity,
-                   (1 - (embedding <=> :embedding::vector)) * success_rate AS weighted_score
+                   1 - (embedding <=> '{embedding_str}'::vector) AS similarity,
+                   (1 - (embedding <=> '{embedding_str}'::vector)) * success_rate AS weighted_score
             FROM procedural_memories
             WHERE {where_clause}
             ORDER BY weighted_score DESC

@@ -137,13 +137,14 @@ class SemanticMemory(BaseMemory):
         # Convert embedding to pgvector format
         embedding_str = f"[{','.join(str(x) for x in embedding)}]"
 
+        # Use CAST() instead of :: to avoid asyncpg parameter binding issues
         query = text("""
             SELECT id, user_id, content, embedding, category, confidence,
                    created_at, updated_at, source_conversation_id, metadata,
-                   1 - (embedding <=> :embedding::vector) AS similarity
+                   1 - (embedding <=> CAST(:embedding AS vector)) AS similarity
             FROM semantic_memories
             WHERE user_id = :user_id
-                AND 1 - (embedding <=> :embedding::vector) > :threshold
+                AND 1 - (embedding <=> CAST(:embedding AS vector)) > :threshold
             ORDER BY similarity DESC
             LIMIT 1
         """)
@@ -216,7 +217,8 @@ class SemanticMemory(BaseMemory):
 
         # Build filter conditions
         filter_conditions = ["user_id = :user_id"]
-        params = {"user_id": self.user_id, "embedding": embedding_str, "top_k": top_k}
+        params = {"user_id": self.user_id, "top_k": top_k}
+        # Note: embedding is NOT in params - we'll use string interpolation for it
 
         # Apply category filter
         if category_filter:
@@ -240,15 +242,18 @@ class SemanticMemory(BaseMemory):
         where_clause = " AND ".join(filter_conditions)
 
         # Hybrid search query
-        query_sql = text(f"""
+        # Use string interpolation for embedding to avoid parameter binding issues with pgvector
+        # (asyncpg doesn't handle :param::vector syntax well when mixing with positional params)
+        query_str = f"""
             SELECT id, user_id, content, category, confidence,
                    created_at, updated_at, metadata,
-                   1 - (embedding <=> :embedding::vector) AS similarity
+                   1 - (embedding <=> '{embedding_str}'::vector) AS similarity
             FROM semantic_memories
             WHERE {where_clause}
-            ORDER BY embedding <=> :embedding::vector
+            ORDER BY embedding <=> '{embedding_str}'::vector
             LIMIT :top_k
-        """)
+        """
+        query_sql = text(query_str)
 
         result = await db.execute(query_sql, params)
         rows = result.fetchall()

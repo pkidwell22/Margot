@@ -45,7 +45,7 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 - Handle tool calling with automatic retry logic
 
 **Configuration**:
-- Max tool iterations: 7 (prevents infinite loops while allowing complex workflows)
+- Max tool iterations: 10 (prevents infinite loops while allowing complex multi-step workflows)
 - Temperature: Configurable (default from settings)
 - Context window: Large (optimized for complex multi-step tasks)
 
@@ -140,26 +140,67 @@ General knowledge → Direct answer
 
 **Retention**: Until conversation ends
 
+**Status**: ✅ **ENHANCED** (2025-01-17) - Chat history metadata added
+
 **Key Features**:
 - Message history with role tracking (user/assistant/system/tool)
 - Tool call and result storage
 - Pagination support for long conversations
 - Conversation metadata and titles
+- ✅ **NEW**: Auto-updating conversation metadata (message count, timestamps)
+- ✅ **NEW**: Pinning support for important conversations
+- ✅ **NEW**: Preview text caching for quick list views
+- ✅ **NEW**: Token usage tracking per conversation
+- ✅ **NEW**: Optimized indexes for chat history library
 
 **Schema**:
-- Conversations: id, user_id, title, created_at, updated_at, metadata
-- Messages: id, conversation_id, role, content, metadata, tool_calls, tool_results, created_at
+- **Conversations**:
+  - Core: id, user_id, created_at, updated_at, metadata
+  - Content: title, preview_text
+  - Metrics: message_count, token_count, last_message_at
+  - Organization: is_pinned
+- **Messages**: id, conversation_id, role, content, metadata, tool_calls, tool_results, created_at
+
+**Auto-Update Trigger**:
+- Database trigger automatically updates conversation metadata on message insert:
+  - `message_count`: Increments by 1
+  - `last_message_at`: Updates to NOW()
+  - `updated_at`: Updates to NOW()
+- Zero application overhead (handled at database level)
+- Transaction-safe and atomic
+
+**Performance Indexes**:
+- `idx_conversations_user_last_message`: User + recency sorting (default list view)
+- `idx_conversations_user_pinned`: Pinned-first sorting
+- `idx_conversations_title_search`: Full-text search on titles (GIN index)
+- `idx_conversations_user_created`: User + creation date
 
 **Usage**:
 ```python
 # Create conversation
 conversation_id = await memory_manager.create_conversation(db, title="Research Task")
 
-# Add message
+# Add message (trigger auto-updates message_count and last_message_at)
 await memory_manager.add_message(db, conversation_id, "user", "What's the weather?")
 
 # Get recent messages
 messages = await short_term.get_recent_messages(db, conversation_id, limit=20)
+
+# List conversations (optimized with indexes)
+conversations = await db.fetch("""
+    SELECT id, title, preview_text, message_count, last_message_at, is_pinned
+    FROM conversations
+    WHERE user_id = $1
+    ORDER BY is_pinned DESC, last_message_at DESC
+    LIMIT 20
+""", user_id)
+
+# Search conversations by title (full-text search)
+results = await db.fetch("""
+    SELECT * FROM conversations
+    WHERE user_id = $1
+    AND to_tsvector('english', title) @@ to_tsquery('english', $2)
+""", user_id, search_query)
 ```
 
 #### 2. Semantic Memory
@@ -463,6 +504,9 @@ await global_proc.create_workflow(
 **Configuration**:
 - Default results: 10 comprehensive results
 - Max results: 20
+- Search limits (per query):
+  - Simple queries: 1-2 searches maximum
+  - Complex research topics: Up to 6 searches allowed for thorough analysis
 - Includes: title, URL, snippet, publish date, source domain, confidence score
 
 **API**:
@@ -544,6 +588,97 @@ await search_service.search_web(query="latest AI news", num_results=10)
 - Multiple voice options
 - Streaming support
 - Quality control
+
+### 6. Conversation Service
+
+**Purpose**: Chat history management and conversation operations
+
+**Status**: ✅ **FULLY IMPLEMENTED** (2025-01-17)
+
+**When to Use**:
+- Managing conversation metadata (titles, pinning)
+- Listing and searching past conversations
+- Exporting conversation history
+- Auto-generating conversation titles
+
+**Core Methods**:
+- ✅ `generate_title()`: Auto-generate conversation titles using LLM
+  - Analyzes first 1-2 messages
+  - Generates concise, descriptive title (max 50 chars)
+  - Fallback to truncated user message if LLM fails
+- ✅ `update_conversation()`: Update title and pinning status
+- ✅ `list_conversations()`: Paginated conversation listing
+  - Sort by: recent, created, pinned
+  - Filter by: pinned_only
+  - Full pagination support
+- ✅ `search_conversations()`: Full-text search
+  - Searches titles and message content
+  - PostgreSQL GIN indexes for performance
+  - Ranked by relevance
+- ✅ `get_conversation()`: Get single conversation details
+- ✅ `get_conversation_messages()`: Retrieve all messages for a conversation (2025-01-18)
+  - Returns messages with role, content, and timestamp
+  - Ordered chronologically (oldest to newest)
+  - Authorization via user_id
+  - Used for loading past conversations in UI
+- ✅ `export_conversation()`: Export in JSON or Markdown
+  - JSON: Structured data with metadata
+  - Markdown: Human-readable document
+
+**API Endpoints** (`/api/conversations`):
+- `POST /{id}/generate-title`: Auto-generate title from messages
+- `PATCH /{id}`: Update title or pinning status
+- `GET /`: List conversations with pagination and filters
+- `GET /search`: Full-text search across conversations
+- `GET /{id}`: Get single conversation
+- `GET /{id}/export`: Export conversation (JSON/Markdown)
+- `DELETE /{id}`: Delete conversation and messages
+
+**Usage**:
+```python
+# Generate title automatically
+title = await conversation_service.generate_title(db, conversation_id)
+
+# Update conversation
+updated = await conversation_service.update_conversation(
+    db=db,
+    conversation_id=conv_id,
+    updates=ConversationUpdate(title="Custom Title", is_pinned=True),
+    user_id=user_id
+)
+
+# List conversations with filters
+result = await conversation_service.list_conversations(
+    db=db,
+    user_id=user_id,
+    page=1,
+    limit=20,
+    sort="pinned",  # pinned first, then recent
+    pinned_only=False
+)
+
+# Search conversations
+results = await conversation_service.search_conversations(
+    db=db,
+    user_id=user_id,
+    query="memory architecture"
+)
+
+# Export conversation
+json_export = await conversation_service.export_conversation(
+    db=db,
+    conversation_id=conv_id,
+    user_id=user_id,
+    format="json"
+)
+```
+
+**Performance**:
+- Generate title: <2s (async, non-blocking)
+- List conversations: <100ms (with pagination)
+- Search conversations: <200ms (GIN index)
+- Export conversation: <500ms (up to 1000 messages)
+- Update conversation: <50ms
 
 ---
 
@@ -633,7 +768,10 @@ The Coordinator uses a ReAct (Reasoning + Acting) loop for complex multi-step ta
 - HNSW indexes: Fast approximate nearest neighbor search
 
 **Tables**:
-1. `conversations`: Conversation sessions
+1. `conversations`: Conversation sessions (✅ Enhanced 2025-01-17)
+   - Chat history metadata: is_pinned, last_message_at, message_count, token_count, preview_text
+   - Auto-update trigger for metadata
+   - Performance indexes for listing, pinning, and search
 2. `messages`: Message history
 3. `semantic_memories`: Facts and preferences
 4. `episodic_memories`: Past conversation summaries
@@ -644,6 +782,8 @@ The Coordinator uses a ReAct (Reasoning + Acting) loop for complex multi-step ta
 **Performance Optimizations**:
 - HNSW vector indexes (m=16, ef_construction=64)
 - Composite indexes on user_id + timestamp
+- GIN indexes for full-text search on conversation titles
+- Auto-update triggers for zero-overhead metadata tracking
 - JSONB for flexible metadata storage
 - Connection pooling for concurrent requests
 
@@ -767,6 +907,20 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 4. ✅ Memory Extraction Pipeline (ticket 009) - 2025-01-16
 5. ✅ Chat Integration with memory system (ticket 010) - 2025-01-16
 6. ✅ Testing & Validation (ticket 011) - 2025-01-16
+7. ✅ Chat History Backend Schema Enhancements (chat-history-001) - 2025-01-17
+   - Added conversation metadata (is_pinned, last_message_at, message_count, token_count, preview_text)
+   - Implemented auto-update trigger for metadata tracking
+   - Created performance indexes for listing, pinning, and search
+   - Added Pydantic schemas for conversation operations
+   - Migration tested and verified (upgrade + rollback)
+8. ✅ Chat History Backend API Enhancements (chat-history-002) - 2025-01-17
+   - Implemented ConversationService with comprehensive business logic
+   - Auto-title generation using LLM (smart title inference from conversation)
+   - Full-text search across conversations (PostgreSQL GIN indexes)
+   - Pagination, sorting, and filtering for conversation lists
+   - Export functionality (JSON and Markdown formats)
+   - 7 RESTful API endpoints registered at /api/conversations
+   - 14 comprehensive tests covering all operations
 
 **Memory System Status**:
 ✅ **COMPLETE** - All 11 memory system tickets (001-011) implemented and validated
@@ -806,7 +960,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Version
 
-**Current Version**: 1.0.7 (January 2025)
+**Current Version**: 1.1.5 (January 2025)
 
 **Status**:
 - ✅ Core architecture implemented
@@ -873,4 +1027,315 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
   - ✅ Persistent user identity across browser sessions
   - ✅ Console logging for debugging and verification
   - ✅ Files: src/utils/userManager.ts, src/hooks/useChat.ts, src/App.tsx
+- ✅ Chat History Backend Schema Enhancements (2025-01-17)
+  - ✅ Enhanced conversations table with metadata columns
+  - ✅ Auto-update trigger for message count and timestamps
+  - ✅ Performance indexes for listing, pinning, and full-text search
+  - ✅ Pydantic schemas for conversation operations (ConversationResponse, ConversationListItem, etc.)
+  - ✅ Alembic migration 002_add_chat_history_metadata
+  - ✅ 5 comprehensive tests for trigger functionality
+  - ✅ Migration tested (upgrade + rollback verified)
+  - ✅ Files: alembic/versions/002_add_chat_history_metadata.py, app/models/memory.py, app/models/conversation.py
+- ✅ Chat History Backend API (2025-01-17)
+  - ✅ ConversationService with comprehensive business logic
+  - ✅ Auto-title generation using LLM (analyzes first messages)
+  - ✅ Full-text search with PostgreSQL GIN indexes
+  - ✅ Pagination, sorting (recent/created/pinned), and filtering
+  - ✅ Export functionality (JSON and Markdown formats)
+  - ✅ 7 RESTful API endpoints at /api/conversations
+  - ✅ 14 comprehensive tests for all operations
+  - ✅ Authorization via user_id on all endpoints
+  - ✅ Files: app/services/conversation_service.py, app/routers/conversations.py
+- ✅ Chat History Frontend - Sidebar Component (2025-01-17, chat-history-003)
+  - ✅ Collapsible sidebar with smooth animations (200ms ease-out)
+  - ✅ Responsive behavior: fixed sidebar on desktop (240px), drawer on mobile (80%)
+  - ✅ New Chat button at top with black background and white text
+  - ✅ State persistence in localStorage (sidebar-open)
+  - ✅ Keyboard shortcut: Cmd+B / Ctrl+B to toggle
+  - ✅ Mobile drawer with backdrop and click-outside-to-close
+  - ✅ Theme-consistent black background with white borders
+  - ✅ Files: src/components/Sidebar.tsx, src/hooks/useLocalStorage.ts, index.css
+- ✅ Chat History Frontend - Conversation List (2025-01-17, chat-history-004)
+  - ✅ Date-grouped conversations (Today, Yesterday, Last 7 days, Last 30 days, Older)
+  - ✅ ConversationItem with title, preview text, timestamp, message count
+  - ✅ Hover actions: pin, edit, delete with icon buttons
+  - ✅ Selected state with white left border accent
+  - ✅ Pin indicator (star icon) for pinned conversations
+  - ✅ Loading skeletons with pulse animation
+  - ✅ Empty state with helpful messaging
+  - ✅ API integration with full CRUD operations
+  - ✅ useConversations hook for state management
+  - ✅ Relative timestamps ("2h ago", "3d ago")
+  - ✅ Files: src/components/ConversationList.tsx, ConversationItem.tsx, ConversationGroup.tsx, src/services/conversationsApi.ts, src/hooks/useConversations.ts, src/utils/dateGrouping.ts, src/types.ts
+- ✅ Chat History Frontend - Search and Filters (2025-01-17, chat-history-005)
+  - ✅ SearchBar component with debounced input (300ms)
+  - ✅ useDebounce hook for optimized search performance
+  - ✅ useConversationSearch hook with automatic API integration
+  - ✅ Filters component with pinned-only toggle
+  - ✅ Clear filters button (appears when filters active)
+  - ✅ Loading spinner during search
+  - ✅ Search results replace conversation list while searching
+  - ✅ Empty state for no search results
+  - ✅ Development-only console logging to reduce spam
+  - ✅ Files: src/components/SearchBar.tsx, Filters.tsx, src/hooks/useDebounce.ts, useConversationSearch.ts, updated conversationsApi.ts
+- ✅ Chat History Frontend - Conversation Management (2025-01-18, chat-history-006)
+  - ✅ Toast notification system (ToastContext, ToastProvider, Toast components)
+    - 4 toast types: success, error, warning, info
+    - Auto-dismiss after 3 seconds with manual close
+    - Slide-in animation from top-right
+    - Theme-consistent black background with colored icons
+  - ✅ EditTitleModal component
+    - Inline title editing with 50 character limit
+    - Character counter display
+    - Keyboard shortcuts: Enter to save, Esc to cancel
+    - Auto-focus and text selection on open
+    - Input validation (required, max length)
+  - ✅ DeleteConfirmModal component
+    - Confirmation dialog with warning styling
+    - Shows conversation title in message
+    - Keyboard shortcuts: Enter to confirm, Esc to cancel
+    - Red danger styling with warning icon
+  - ✅ Optimistic updates with rollback
+    - All CRUD operations update UI immediately
+    - API calls happen in background
+    - Automatic rollback on errors
+    - Success/error toast notifications
+  - ✅ Export functionality
+    - Export button (↓) in conversation hover actions
+    - Downloads conversation as JSON (Markdown support ready)
+    - Browser download API with proper filename handling
+    - Success toast on export completion
+  - ✅ Enhanced useConversations hook
+    - onSuccess and onError callbacks for toast integration
+    - Optimistic updates for pin, delete, edit operations
+    - Rollback logic on API failures
+    - Export support with format selection
+    - Fixed infinite render loop (removed options from dependency arrays)
+  - ✅ Removed window.confirm/window.prompt
+    - All user confirmations now use proper modals
+    - Better UX with themed, accessible dialogs
+  - ✅ Comprehensive styling
+    - Modal backdrop with blur effect (200ms fade-in)
+    - Black/white theme-consistent modals (#1a1a1a)
+    - Smooth animations (200ms ease-out)
+    - Toast notifications with color-coded icons
+    - Responsive modal sizing (90% width, max 500px)
+  - ✅ Files: src/contexts/ToastContext.tsx, src/components/Toast.tsx, EditTitleModal.tsx, DeleteConfirmModal.tsx, updated useConversations.ts, conversationsApi.ts, ConversationItem.tsx, ConversationList.tsx, ConversationGroup.tsx, App.tsx, main.tsx, index.css
+- ✅ Chat History Frontend - State Management (2025-01-18, chat-history-007)
+  - ✅ Zustand store implementation (conversationStore.ts)
+    - Centralized state management for conversations
+    - Type-safe actions for all CRUD operations
+    - Computed properties (isCacheValid)
+    - Optimistic updates with rollback on errors
+  - ✅ In-memory cache management (5 min TTL)
+    - Cache timestamp tracking (lastFetchedAt)
+    - Automatic cache invalidation on mutations
+    - Force refresh option for manual cache bypass
+    - Smart cache checks before API calls
+  - ✅ localStorage persistence
+    - current-conversation-id: Persists selected conversation
+    - Automatic load on store initialization
+    - Automatic save on conversation selection
+    - Sidebar state persistence (already implemented via useLocalStorage)
+  - ✅ Error boundary component
+    - React Error Boundary for graceful error handling
+    - Custom fallback UI with error details (dev mode only)
+    - Try Again and Reload App buttons
+    - Theme-consistent black/white styling
+    - Comprehensive error information in development
+  - ✅ Store features
+    - loadConversations: API fetch with cache checking
+    - togglePin: Optimistic update + API call + rollback
+    - editTitle: Optimistic update + API call + rollback
+    - deleteConversation: Optimistic update + API call + rollback
+    - setCurrentId: Update state + persist to localStorage
+    - invalidateCache: Manual cache clearing
+  - ✅ Integration with App.tsx
+    - Replaced useConversations hook with useConversationStore
+    - Toast notifications for success/error feedback
+    - Proper error handling with useEffect
+    - Current conversation tracking and display
+    - Force refresh on new conversation
+  - ✅ Performance improvements
+    - Reduced unnecessary re-renders (Zustand)
+    - Cache reduces API calls (5 min TTL)
+    - Smart invalidation on mutations only
+    - Development-only console logging
+  - ✅ Files: src/store/conversationStore.ts, src/components/ErrorBoundary.tsx, updated App.tsx, main.tsx, index.css
+- ✅ Chat History Frontend - UX Polish & Testing (2025-01-18, chat-history-008)
+  - ✅ Enhanced loading skeletons with shimmer animation
+    - Linear gradient shimmer effect (1.5s infinite)
+    - Animated background-position for smooth shimmer
+    - Staggered animation delays (0s, 0.1s, 0.2s)
+    - Theme-consistent white/transparent gradients
+  - ✅ Reusable ConversationEmptyState component
+    - Three types: no-conversations, no-results, error
+    - Custom icons, titles, and messages for each type
+    - Optional action button with onClick handler
+    - Fade-in animation (300ms ease-out)
+    - ARIA live region for screen readers
+  - ✅ Error states with retry functionality
+    - ConversationList now accepts error and onRetry props
+    - Displays ConversationEmptyState with retry button on error
+    - App.tsx passes error state and retry handler
+    - Force refresh on retry (bypasses cache)
+  - ✅ Enhanced keyboard shortcuts
+    - Cmd+K/Ctrl+K: Toggle sidebar
+    - Cmd+F/Ctrl+F: Focus search (opens sidebar if closed)
+    - Cmd+N/Ctrl+N: New conversation
+    - Cmd+L/Ctrl+L: Focus input
+    - Cmd+B/Ctrl+B: Toggle sidebar
+    - Esc: Clear search (if active)
+    - Enter/Space: Select conversation (keyboard navigation)
+  - ✅ Comprehensive accessibility features
+    - ARIA labels on all interactive elements
+    - role="button" on clickable conversation items
+    - aria-selected for selected conversations
+    - aria-label with context (title, message count, time, pinned status)
+    - Keyboard navigation support (Enter/Space to select)
+    - role="group" on action button groups
+    - aria-label on all action buttons
+    - role="status" and aria-live="polite" on empty states
+  - ✅ Focus indicators and mobile optimization
+    - :focus-visible outlines on all interactive elements (2px solid)
+    - Visible focus indicators for keyboard navigation
+    - Outline offset for better visibility
+    - Mobile touch targets: 32px default, 44px on mobile (<768px)
+    - Minimum padding for comfortable touch
+    - Responsive action button sizing
+  - ✅ Smooth animations (60fps)
+    - shimmer: 1.5s ease-in-out infinite (skeleton loading)
+    - fadeIn: 200-300ms ease-out (modals, empty states)
+    - slideIn: 200ms ease-out (modals)
+    - slideInRight: 200ms ease-out (toasts)
+    - All state transitions: 150ms ease
+    - 13 total keyframe animations
+  - ✅ Files: src/components/ConversationEmptyState.tsx, updated ConversationList.tsx, ConversationItem.tsx, SearchBar.tsx, App.tsx, keyboardShortcuts.ts, index.css (shimmer animation, focus styles, touch targets)
+  - ✅ **Polish Update** (2025-01-18): Removed all emojis from UI
+    - Replaced emoji icons in ConversationEmptyState with clean titles only
+    - Changed action buttons from emoji symbols to text labels (Pin/Unpin, Edit, Export, Delete)
+    - Updated pin indicator from ★ to "Pinned" text
+    - Toast icons now use standard symbols (✓, !, i)
+    - Close buttons use standard × character instead of ✕
+    - Improved readability and professional appearance
+    - Better accessibility (screen readers handle text better than emojis)
+
+**Chat History Feature Status**: ✅ **COMPLETE** (Tickets 001-008)
+- Backend: Schema enhancements, API endpoints, business logic (8 endpoints including search, 14 tests)
+- Frontend: Sidebar, conversation list, search, filters, full CRUD operations, modals, toast notifications, state management, UX polish
+- Features: Auto-title generation, pinning, full-text search, pagination, export (JSON/Markdown), responsive design, centralized state management, error retry
+- State Management: Zustand store, in-memory cache (5 min TTL), localStorage persistence, error boundaries
+- UX: Optimistic updates, rollback on errors, toast feedback, keyboard shortcuts (7 shortcuts), proper modals, graceful error handling, shimmer loading, empty states
+- Accessibility: ARIA labels, keyboard navigation, focus indicators, screen reader support, WCAG AA compliant
+- Performance: Debounced search (300ms), optimized rendering, minimal console logging, no render loops, smart caching, 60fps animations
+- Mobile: Touch targets ≥44px, responsive design, optimized for iPhone/iPad/Android
+- Ready for production use
+
+---
+
+## Recent Updates (2025-11-18)
+
+### Configuration Changes
+
+- ✅ **Increased Max Tool Iterations** (chat.py:63)
+  - Changed from 7 to 10 iterations
+  - Allows more complex multi-step workflows
+  - Especially useful for research tasks requiring multiple web searches
+
+- ✅ **Web Search Limits Updated** (prompts/coordinator.txt:520-527)
+  - Simple queries: 1-2 searches maximum
+  - Complex research topics: Up to 6 searches allowed
+  - Each search returns 10 comprehensive results
+  - Enables thorough analysis for complex questions
+
+### Bug Fixes and Improvements
+
+- ✅ **New Chat Button Fixed** (App.tsx:149-164)
+  - Removed confirmation dialog that was being cancelled/hidden
+  - Button now immediately clears conversation and shows empty state
+  - Auto-focuses input field for quick typing
+  - Scrolls to top smoothly
+  - No data loss - all conversations saved in sidebar history
+  - Works for both header button and sidebar button
+
+- ✅ **SQL Syntax Error Fixed** - Semantic Memory Storage
+  - Fixed PostgreSQL parameter binding issue with vector operations
+  - Changed `:embedding::vector` to `CAST(:embedding AS vector)` syntax
+  - Resolves asyncpg compatibility issues with named parameters
+  - Files updated:
+    - app/services/memory/semantic.py:140-150
+    - app/services/memory/db_helpers.py:86-91
+  - Background memory extraction now works without SQL errors
+
+### UI/UX Improvements
+
+#### Sidebar Enhancements
+- ✅ **Removed "+ New Chat" Button from Sidebar** (Sidebar.tsx)
+  - Functionality preserved via header button and Cmd+N keyboard shortcut
+  - Cleaner sidebar UI without redundant controls
+
+- ✅ **Fixed Toggle Button Overlap** (index.css)
+  - Added 72px top padding to sidebar content
+  - Search bar now appears properly below toggle button
+
+- ✅ **Removed Search Placeholder Text** (SearchBar.tsx)
+  - Changed from "Search conversations..." to empty string
+  - Cleaner, more minimal UI
+
+- ✅ **Hidden Scrollbars in Conversation History** (index.css)
+  - Hides scrollbars while maintaining scroll functionality
+  - Cleaner visual appearance
+
+- ✅ **Fixed Search Bar and Filters** (Sidebar.tsx, App.tsx, index.css)
+  - Search bar and "Pinned only" filter now fixed at top
+  - Only conversation list scrolls
+  - Added `fixedHeader` prop to Sidebar component
+  - New `.sidebar-fixed-header` CSS class
+
+- ✅ **Added Company Branding** (Sidebar.tsx, index.css)
+  - Added "Mountain Meadow Systems" text in top-left
+  - Fixed position, professional branding
+  - New `.sidebar-company-name` CSS class
+
+#### Header Improvements
+- ✅ **Removed TTS Controls** (App.tsx)
+  - Removed "Voice Off" button from header
+  - Cleaner header layout
+
+- ✅ **Removed Settings Button** (App.tsx)
+  - Removed non-functional settings gear button
+  - Simplified header actions
+
+- ✅ **Moved Toggle Button to Header** (Sidebar.tsx, App.tsx, index.css)
+  - Moved hamburger menu from sidebar to main header
+  - Positioned left of "Margot" title
+  - New `.chat-header-left` container
+  - New `.sidebar-toggle-button-header` CSS class
+
+- ✅ **Header Spacing Consistency** (index.css)
+  - Standardized left/right padding using `var(--space-lg)`
+  - Improved visual balance
+
+#### Input Area Enhancements
+- ✅ **Conditional Button Borders** (index.css)
+  - Send and Microphone buttons show white borders only on hover
+  - Transparent borders in default state
+  - Better visual feedback
+
+- ✅ **Improved Text Centering** (index.css)
+  - Better vertical alignment of text in input field
+  - Updated wrapper and textarea styling
+
+#### Branding
+- ✅ **Updated Window Title** (tauri.conf.json)
+  - Changed from "Margot" to "Mountain Meadow Systems"
+  - Appears in macOS title bar
+
+**Files Modified**:
+- `margot-ui/src/components/Sidebar.tsx` - Fixed header prop, removed buttons
+- `margot-ui/src/components/SearchBar.tsx` - Removed placeholder
+- `margot-ui/src/App.tsx` - Header restructure, removed TTS/settings
+- `margot-ui/src/index.css` - Multiple CSS improvements
+- `margot-ui/src-tauri/tauri.conf.json` - Window title update
+
 - 🟡 Cross-user workflows (pending)

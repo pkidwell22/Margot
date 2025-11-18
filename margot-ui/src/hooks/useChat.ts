@@ -2,7 +2,8 @@ import { useState, useCallback, useRef } from 'react';
 import { Message } from '../types';
 // import { fetch as tauriFetch } from '@tauri-apps/plugin-http';  // Disabled - using browser fetch for better streaming support
 import { getToolMessage } from '../utils/toolMessages';
-import { getUserId, generateConversationId } from '../utils/userManager';
+import { getUserId } from '../utils/userManager';
+import { fetchConversationMessages } from '../services/conversationsApi';
 
 const API_URL = 'http://127.0.0.1:8000/api/chat/completions';
 
@@ -10,13 +11,21 @@ const API_URL = 'http://127.0.0.1:8000/api/chat/completions';
 // Tauri's HTTP plugin may not fully support ReadableStream
 const fetchFn = fetch;
 
-export const useChat = () => {
+export interface UseChatOptions {
+  onConversationUpdate?: (conversationId: string) => void;
+}
+
+export const useChat = (options?: UseChatOptions) => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [toolStatus, setToolStatus] = useState<string | null>(null);
-  const [conversationId, setConversationId] = useState<string>(() => generateConversationId());
+  const [conversationId, setConversationId] = useState<string | null>(null);  // Start null, backend creates
   const messagesRef = useRef<Message[]>([]);
   const userIdRef = useRef<string>(getUserId());
+  const { onConversationUpdate } = options || {};
+
+  // DEBUG: Log callback on mount
+  console.log('[CHAT] useChat initialized, callback provided:', !!onConversationUpdate);
 
   // Keep ref in sync with state
   const updateMessages = (newMessages: Message[]) => {
@@ -51,33 +60,53 @@ export const useChat = () => {
     let assistantMessage = '';
     let chunkCount = 0;
     let lineCount = 0;
+    let activeConversationId = conversationId;  // Track conversation ID for this request
 
     try {
       console.log('[STREAM] Fetching from:', API_URL);
       console.log('[STREAM] Using fetch function: Browser (native fetch)');
       console.log('[STREAM] User ID:', userIdRef.current);
-      console.log('[STREAM] Conversation ID:', conversationId);
+      console.log('[STREAM] Conversation ID:', conversationId || '(will be created by backend)');
+
+      // Build request body - only include conversation_id if we have one
+      const requestBody: any = {
+        messages: messagesToSend.map(m => ({
+          role: m.role,
+          content: m.content
+        })),
+        stream: true,
+        user_id: userIdRef.current,
+        enable_memory: true
+      };
+
+      // Only include conversation_id if we have one (for existing conversations)
+      if (conversationId) {
+        requestBody.conversation_id = conversationId;
+      }
+
       const response = await fetchFn(API_URL, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          messages: messagesToSend.map(m => ({
-            role: m.role,
-            content: m.content
-          })),
-          stream: true,
-          user_id: userIdRef.current,
-          conversation_id: conversationId,
-          enable_memory: true
-        })
+        body: JSON.stringify(requestBody)
       });
 
       console.log('[STREAM] Response status:', response.status, response.statusText);
       console.log('[STREAM] Response headers:', response.headers);
       console.log('[STREAM] Response body type:', typeof response.body);
       console.log('[STREAM] Response body:', response.body);
+
+      // Read conversation ID from response header
+      const serverConversationId = response.headers.get('X-Conversation-ID');
+      console.log('[STREAM] DEBUG: X-Conversation-ID header =', serverConversationId);
+      if (serverConversationId) {
+        console.log('[STREAM] Server returned conversation ID:', serverConversationId);
+        activeConversationId = serverConversationId;  // Update local variable
+        setConversationId(serverConversationId);
+      } else {
+        console.log('[STREAM] WARNING: No X-Conversation-ID header in response!');
+      }
 
       if (!response.ok) {
         const errorText = await response.text();
@@ -331,8 +360,23 @@ export const useChat = () => {
       // Clear tool status when stream completes
       setToolStatus(null);
       console.log('[STREAM] [OK] Stream handling complete');
+
+      // DEBUG: Log values before callback
+      console.log('[STREAM] DEBUG: activeConversationId =', activeConversationId);
+      console.log('[STREAM] DEBUG: onConversationUpdate =', !!onConversationUpdate);
+
+      // Notify conversation update to refresh sidebar
+      if (onConversationUpdate && activeConversationId) {
+        console.log('[STREAM] Notifying conversation update:', activeConversationId);
+        onConversationUpdate(activeConversationId);
+      } else {
+        console.log('[STREAM] Callback NOT called - missing:', {
+          hasCallback: !!onConversationUpdate,
+          hasConvId: !!activeConversationId
+        });
+      }
     }
-  }, [isStreaming]);
+  }, [isStreaming, conversationId, onConversationUpdate]);
 
   const clearMessages = useCallback(() => {
     updateMessages([]);
@@ -342,9 +386,30 @@ export const useChat = () => {
   const newConversation = useCallback(() => {
     updateMessages([]);
     setToolStatus(null);
-    const newConvId = generateConversationId();
-    setConversationId(newConvId);
-    console.log('[MEMORY] Started new conversation:', newConvId);
+    setConversationId(null);  // Clear conversation ID, backend will create new one
+    console.log('[MEMORY] Starting new conversation (backend will create ID)');
+  }, []);
+
+  const loadConversation = useCallback(async (convId: string) => {
+    try {
+      console.log('[MEMORY] Loading conversation:', convId);
+      const data = await fetchConversationMessages(convId);
+
+      // Convert backend messages to frontend Message type
+      const loadedMessages: Message[] = data.messages.map(msg => ({
+        role: msg.role as 'user' | 'assistant' | 'system',
+        content: msg.content,
+        timestamp: new Date(msg.timestamp)
+      }));
+
+      console.log('[MEMORY] Loaded', loadedMessages.length, 'messages');
+      updateMessages(loadedMessages);
+      setConversationId(convId);
+      setToolStatus(null);
+    } catch (error) {
+      console.error('[MEMORY] Failed to load conversation:', error);
+      // Don't throw - just log error and keep current state
+    }
   }, []);
 
   return {
@@ -353,6 +418,7 @@ export const useChat = () => {
     isStreaming,
     clearMessages,
     newConversation,
+    loadConversation,
     conversationId,
     toolStatus
   };

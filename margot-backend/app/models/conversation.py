@@ -1,0 +1,61 @@
+"""Pydantic models for conversation schemas."""
+from datetime import datetime
+from typing import Optional
+from pydantic import BaseModel, Field
+import uuid
+
+
+class ConversationBase(BaseModel):
+    """Base conversation schema"""
+    title: Optional[str] = Field(None, max_length=500)
+    is_pinned: bool = False
+    metadata: Optional[dict] = {}
+
+
+class ConversationCreate(ConversationBase):
+    """Schema for creating conversation"""
+    user_id: str
+
+
+class ConversationUpdate(BaseModel):
+    """Schema for updating conversation"""
+    title: Optional[str] = Field(None, max_length=500)
+    is_pinned: Optional[bool] = None
+
+
+class ConversationResponse(ConversationBase):
+    """Schema for conversation response"""
+    id: uuid.UUID
+    user_id: str
+    created_at: datetime
+    updated_at: datetime
+    last_message_at: datetime
+    message_count: int
+    token_count: int
+    preview_text: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class ConversationListItem(BaseModel):
+    """Lightweight schema for conversation list"""
+    id: uuid.UUID
+    title: Optional[str]
+    preview_text: Optional[str]
+    is_pinned: bool
+    last_message_at: datetime
+    message_count: int
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class ConversationListResponse(BaseModel):
+    """Paginated conversation list response"""
+    conversations: list[ConversationListItem]
+    total: int
+    page: int
+    limit: int
+    has_more: bool

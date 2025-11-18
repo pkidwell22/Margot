@@ -60,9 +60,9 @@ llm_service = LLMService()
 search_service = FirecrawlService()
 
 # ReAct loop configuration
-MAX_TOOL_ITERATIONS = 7  # Pattern: N tool calls + 1 text response
-                         # Simple: 1 tool + response = 2 iterations
-                         # Medium: 3 tools + response = 4 iterations
+MAX_TOOL_ITERATIONS = 10  # Pattern: N tool calls + 1 text response
+                          # Simple: 1 tool + response = 2 iterations
+                          # Medium: 3 tools + response = 4 iterations
                          # Complex: 5 tools + response = 6 iterations
                          # Prevents infinite loops while allowing complex workflows
 
@@ -633,8 +633,13 @@ async def stream_with_tool_calling(
     model: Optional[str],
     temperature: float,
     max_tokens: int,
+    memory_manager=None,
+    conv_id=None,
 ):
     """Stream response with intelligent tool routing via meta-router and ReAct loop."""
+    # Track complete assistant response for saving to database
+    complete_assistant_response = ""
+
     try:
         # PERFORMANCE: Start timing
         request_start = time.time()
@@ -751,6 +756,8 @@ async def stream_with_tool_calling(
                         print(f"\n[RESPONSE] MODEL GENERATING RESPONSE...")
                     if content_count <= 5:
                         logger.info(f"[CONTENT] Content #{content_count}: {delta.content[:30]}...")
+                    # Accumulate complete response
+                    complete_assistant_response += delta.content
                     yield f"data: {json.dumps({'content': delta.content})}\n\n"
 
                 # Check finish reason
@@ -880,6 +887,20 @@ async def stream_with_tool_calling(
             yield f"data: {json.dumps({'warning': warning_msg})}\n\n"
         else:
             logger.info(f"[REACT] Stream complete after {iteration + 1} iteration(s)")
+
+        # Save assistant's response to database (if memory enabled)
+        if memory_manager and conv_id and complete_assistant_response:
+            try:
+                async with get_db_session() as db:
+                    await memory_manager.add_message(
+                        db,
+                        conv_id,
+                        role="assistant",
+                        content=complete_assistant_response
+                    )
+                    logger.info(f"[MEMORY] Stored assistant response ({len(complete_assistant_response)} chars)")
+            except Exception as e:
+                logger.error(f"[MEMORY] Failed to store assistant message: {e}")
 
         # Send completion signal
         yield "data: [DONE]\n\n"
@@ -1031,8 +1052,10 @@ async def create_completion(
         except Exception as e:
             logger.error(f"[MEMORY] Error during memory integration: {e}")
             # Continue without memory if it fails
+            # BUT: preserve conv_id if it was created (needed for response header)
+            logger.warning(f"[MEMORY] Preserving conversation ID {conv_id} despite error")
             memory_manager = None
-            conv_id = None
+            # Don't reset conv_id - we need it for the response header!
 
     # Add system prompt if not present (and memory didn't add it)
     if not messages or messages[0]["role"] != "system":
@@ -1065,6 +1088,18 @@ async def create_completion(
             background_tasks.add_task(extract_memories_after_response)
             logger.info(f"[MEMORY] Scheduled background extraction for conversation {conv_id}")
 
+        # Build response headers
+        response_headers = {
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        }
+
+        # Add conversation_id to response headers if memory enabled
+        if conv_id:
+            response_headers["X-Conversation-ID"] = str(conv_id)
+            logger.info(f"[MEMORY] Adding X-Conversation-ID header: {conv_id}")
+
         # Use tool-enabled streaming
         response = StreamingResponse(
             stream_with_tool_calling(
@@ -1072,18 +1107,12 @@ async def create_completion(
                 model=request.model,
                 temperature=request.temperature,
                 max_tokens=request.max_tokens,
+                memory_manager=memory_manager,
+                conv_id=conv_id,
             ),
             media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",
-            }
+            headers=response_headers
         )
-
-        # Add conversation_id to response headers if memory enabled
-        if conv_id:
-            response.headers["X-Conversation-ID"] = str(conv_id)
 
         return response
     else:

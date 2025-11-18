@@ -36,6 +36,7 @@ async def fetch_with_similarity(
         where_clause += f" AND {metadata_filter}"
 
     # Build query
+    # Use string interpolation for embedding to avoid parameter binding issues with pgvector
     query_sql = f"""
         SELECT
             id,
@@ -46,17 +47,16 @@ async def fetch_with_similarity(
             created_at,
             updated_at,
             metadata,
-            1 - (embedding <=> :embedding::vector) AS similarity
+            1 - (embedding <=> '{embedding_str}'::vector) AS similarity
         FROM {table}
         {where_clause}
-        ORDER BY embedding <=> :embedding::vector
+        ORDER BY embedding <=> '{embedding_str}'::vector
         LIMIT :top_k
     """
 
     result = await db.execute(
         text(query_sql),
         {
-            "embedding": embedding_str,
             "user_id": user_id,
             "top_k": top_k
         }
@@ -83,9 +83,10 @@ async def update_embedding(
     """
     embedding_str = f"[{','.join(map(str, embedding))}]"
 
+    # Use CAST() instead of :: to avoid asyncpg parameter binding issues
     query = f"""
         UPDATE {table}
-        SET embedding = :embedding::vector
+        SET embedding = CAST(:embedding AS vector)
         WHERE id = :record_id
     """
 

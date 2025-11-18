@@ -116,7 +116,8 @@ class EpisodicMemory(BaseMemory):
 
         # Build filter conditions
         filter_conditions = ["user_id = :user_id"]
-        params = {"user_id": self.user_id, "embedding": embedding_str, "top_k": top_k}
+        params = {"user_id": self.user_id, "top_k": top_k}
+        # Note: embedding is NOT in params - we'll use string interpolation for it
 
         # Temporal filter
         if time_filter:
@@ -150,11 +151,12 @@ class EpisodicMemory(BaseMemory):
         where_clause = " AND ".join(filter_conditions)
 
         # Hybrid search with importance weighting
+        # Use string interpolation for embedding to avoid parameter binding issues with pgvector
         query_sql = text(f"""
             SELECT id, user_id, conversation_id, summary, key_topics,
                    importance_score, created_at, metadata,
-                   1 - (embedding <=> :embedding::vector) AS similarity,
-                   (1 - (embedding <=> :embedding::vector)) * importance_score AS weighted_score
+                   1 - (embedding <=> '{embedding_str}'::vector) AS similarity,
+                   (1 - (embedding <=> '{embedding_str}'::vector)) * importance_score AS weighted_score
             FROM episodic_memories
             WHERE {where_clause}
             ORDER BY weighted_score DESC
