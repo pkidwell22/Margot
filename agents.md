@@ -1427,7 +1427,153 @@ metadata = sheets_tools.get_sheet_metadata('spreadsheet_id')
 
 ---
 
-### 8. ElevenLabs TTS
+### 8. PageSpeed Insights Tools
+
+**Purpose**: Website performance analysis and Core Web Vitals monitoring
+
+**Status**: ✅ **FULLY OPERATIONAL** (2025-11-20)
+
+**When to Use**:
+- User asks about website performance
+- User wants Core Web Vitals analysis
+- User mentions "PageSpeed", "Lighthouse", "performance audit"
+- SEO optimization needs
+- Mobile vs desktop performance comparison
+
+**Architecture**:
+- **Module**: `app/mcp/tools/pagespeed_tools.py`
+- **Class**: `PageSpeedTools`
+- **MCP Integration**: `app/mcp/google_cloud_mcp_server.py`
+- **Credentials**: Uses `load_credentials()` with thread-local context (no parameters needed)
+- **Testing**: Unit tests (`tests/test_pagespeed_tools.py`)
+- **Coverage**: 14 test cases covering all operations (100% passing)
+
+**Implementation Notes**:
+- MCP client timeout: 90 seconds (Lighthouse analysis can take 60+ seconds)
+- API method: `service.pagespeedapi().runpagespeed()` (v5 resource structure)
+- None-safety: Audits with `score: null` are filtered to prevent comparison errors
+- Wrapper functions use thread-local context (user_id/connection_id handled by MCP server)
+
+**Core Methods** (2 tools):
+
+**Performance Analysis**:
+- ✅ `run_analysis(url, strategy, categories, locale)`: Run PageSpeed analysis
+  - Strategies: "mobile" (default), "desktop"
+  - Categories: PERFORMANCE, ACCESSIBILITY, BEST_PRACTICES, SEO
+  - Returns: Scores (0-100), Core Web Vitals, opportunities, diagnostics
+  - Includes CrUX real user experience data when available
+- ✅ `compare_mobile_desktop(url, categories)`: Mobile vs desktop comparison
+  - Parallel execution of both strategies
+  - Side-by-side metric comparison
+  - Score differences for identifying platform gaps
+
+**Key Metrics Returned**:
+- **Core Web Vitals**: LCP, FID, CLS
+- **Performance Metrics**: FCP, TTI, Speed Index, TBT
+- **Category Scores**: Performance, Accessibility, Best Practices, SEO (0-100)
+- **Opportunities**: Top 10 optimization recommendations with potential savings
+- **Diagnostics**: Failed audits with actionable insights
+- **CrUX Data**: Real user experience metrics (when available)
+
+**OAuth Scopes** (Productivity Connection):
+```python
+"openid"  # PageSpeed API is public, requires only basic authentication
+```
+
+**Rate Limiting**:
+- **Limit**: 25 queries per 100 seconds per user
+- **Strategy**: Built-in error handling for 429 responses
+- **Recommendation**: Use sparingly for high-traffic analysis
+
+**Safety Rules**:
+- URLs must be publicly accessible (no localhost, private networks)
+- URLs must start with http:// or https://
+- Invalid URLs raise ValueError with clear message
+- Rate limit errors provide retry guidance
+- All exceptions properly logged and raised to MCP layer
+
+**Multi-Connection Support**:
+- Automatically uses productivity connection (Mountain Meadow)
+- Connection routing prevents cross-account access
+- Credentials loaded via `load_credentials()` with thread-local context
+
+**Error Handling**:
+- All methods raise `HttpError` on PageSpeed API failures
+- MCP server wraps errors in `{"success": false, "error": str(e)}` format
+- Comprehensive logging for debugging
+- Invalid URL/category/strategy validation
+- Rate limit detection and messaging
+
+**Common Use Cases**:
+```python
+# Basic performance analysis
+result = pagespeed_tools.run_analysis(
+    url="https://lightexports.com",
+    strategy="mobile",
+    categories=["PERFORMANCE", "SEO"]
+)
+
+# Full audit (all categories)
+result = pagespeed_tools.run_analysis(
+    url="https://example.com",
+    categories=["PERFORMANCE", "ACCESSIBILITY", "BEST_PRACTICES", "SEO"]
+)
+
+# Mobile vs desktop comparison
+comparison = pagespeed_tools.compare_mobile_desktop(
+    url="https://example.com",
+    categories=["PERFORMANCE"]
+)
+
+# Check score differences
+perf_diff = comparison["comparison"]["categories"]["PERFORMANCE"]["difference"]
+# Positive = desktop better, Negative = mobile better
+```
+
+**Typical Response Structure**:
+```json
+{
+  "url": "https://example.com/",
+  "strategy": "mobile",
+  "lighthouse_version": "10.0.0",
+  "fetch_time": "2025-01-20T12:00:00Z",
+  "categories": {
+    "PERFORMANCE": 85,
+    "SEO": 92
+  },
+  "metrics": {
+    "first_contentful_paint": {
+      "value": 1.8,
+      "display_value": "1.8 s",
+      "score": 90
+    },
+    "largest_contentful_paint": {
+      "value": 2.5,
+      "display_value": "2.5 s",
+      "score": 75
+    }
+  },
+  "opportunities": [
+    {
+      "id": "unused-css-rules",
+      "title": "Reduce unused CSS",
+      "description": "Remove unused CSS to reduce network payload",
+      "score": 45,
+      "display_value": "Potential savings of 180 KB"
+    }
+  ],
+  "crux_metrics": {
+    "first_contentful_paint": {
+      "category": "FAST",
+      "percentile": 1200
+    }
+  }
+}
+```
+
+---
+
+### 9. ElevenLabs TTS
 
 **Purpose**: Text-to-speech conversion
 
@@ -2456,7 +2602,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 - ✅ Backend server: Running stable on port 8000
 - ✅ Coordinator model: Grok 4.1 Fast active (FREE tier)
 - ✅ Memory system: **Fully functional** and compatible with Grok
-- ✅ Tool services: All 111 tools loaded and operational (21 Desktop Commander + 26 GitHub + 63 Google Cloud + 1 Web Search)
+- ✅ Tool services: All 113 tools loaded and operational (21 Desktop Commander + 26 GitHub + 65 Google Cloud + 1 Web Search)
 - ✅ Cost efficiency: **100% cost reduction** (FREE inference)
 - ✅ Context capacity: 12x improvement (2M tokens vs 163K)
 - ✅ Ready for production use

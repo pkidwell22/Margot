@@ -53,6 +53,10 @@ TOOL_CONNECTION_MAPPING = {
     "sheets_clear_range": "productivity",
     "sheets_copy_paste": "productivity",
 
+    # PageSpeed Insights tools → productivity connection
+    "pagespeed_run_analysis": "productivity",
+    "pagespeed_compare_mobile_desktop": "productivity",
+
     # GA4 tools → marketing connection
     "run_ga4_report": "marketing",
     "get_ga4_top_pages": "marketing",
@@ -203,7 +207,7 @@ class GoogleCloudMCPClient:
         try:
             line = await asyncio.wait_for(
                 self.stdout.readline(),
-                timeout=30.0  # Increased timeout for large GA4 responses
+                timeout=90.0  # Increased timeout for PageSpeed Insights (Lighthouse analysis can take 60+ seconds)
             )
 
             if not line:
@@ -219,7 +223,7 @@ class GoogleCloudMCPClient:
             return json.loads(raw_output)
 
         except asyncio.TimeoutError:
-            logger.error("Timeout reading from MCP server (30s limit)")
+            logger.error("Timeout reading from MCP server (90s limit)")
             return None
         except json.JSONDecodeError as e:
             logger.error(f"Invalid JSON from MCP server: {e}")

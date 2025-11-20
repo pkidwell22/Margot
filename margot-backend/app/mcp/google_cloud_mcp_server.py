@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Custom Google Cloud MCP Server - FULL EXPANSION (Python 3.9 compatible)
-69 Tools: GA4 (19) + GSC (6) + GMC (6) + Gmail (14) + Drive (10) + Sheets (8) + Helpers (1) + Enhanced existing (5)
+70 Tools: GA4 (19) + GSC (6) + GMC (6) + Gmail (14) + Drive (10) + Sheets (8) + PageSpeed (2) + Helpers (1) + Enhanced existing (5)
 
 Implements MCP protocol manually using JSON-RPC 2.0 over stdin/stdout.
 No FastMCP dependency required.
@@ -48,6 +48,9 @@ from app.mcp.tools.drive_tools import DriveTools
 
 # Import Sheets tools
 from app.mcp.tools.sheets_tools import SheetsTools
+
+# Import PageSpeed tools
+from app.mcp.tools.pagespeed_tools import PageSpeedTools
 
 # Configure logging to stderr
 logging.basicConfig(
@@ -1738,6 +1741,42 @@ def sheets_copy_paste(
 
 
 # ============================================================================
+# PAGESPEED INSIGHTS TOOLS (2 tools)
+# ============================================================================
+
+def pagespeed_run_analysis(
+    url: str,
+    strategy: str = "mobile",
+    categories: Optional[List[str]] = None,
+    locale: str = "en"
+) -> Dict:
+    """Run PageSpeed Insights analysis on a URL"""
+    try:
+        credentials = load_credentials()
+        pagespeed = PageSpeedTools(credentials)
+        result = pagespeed.run_analysis(url, strategy, categories, locale)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"pagespeed_run_analysis failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def pagespeed_compare_mobile_desktop(
+    url: str,
+    categories: Optional[List[str]] = None
+) -> Dict:
+    """Compare mobile and desktop PageSpeed analysis"""
+    try:
+        credentials = load_credentials()
+        pagespeed = PageSpeedTools(credentials)
+        result = pagespeed.compare_mobile_desktop(url, categories)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"pagespeed_compare_mobile_desktop failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+# ============================================================================
 # HELPER TOOLS (1 tool)
 # ============================================================================
 
@@ -2654,6 +2693,95 @@ See run_ga4_report for full metric list.""",
         }
     },
 
+    # PageSpeed Insights Tools
+    {
+        "name": "pagespeed_run_analysis",
+        "description": """Run Google PageSpeed Insights analysis on a URL.
+
+    Analyzes website performance using Lighthouse and returns comprehensive metrics including:
+    - Core Web Vitals (LCP, FID, CLS)
+    - Performance score (0-100)
+    - Accessibility, Best Practices, and SEO scores
+    - Optimization opportunities with potential savings
+    - Real user experience data (CrUX) when available
+
+    Use cases:
+    - Performance auditing for client websites
+    - SEO optimization analysis
+    - Core Web Vitals monitoring
+    - Mobile vs desktop comparison
+    - Before/after optimization validation
+
+    Note: URL must be publicly accessible (not localhost or private networks).
+    Rate limit: 25 queries per 100 seconds per user.
+    """,
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string",
+                    "description": "URL to analyze (must be publicly accessible, starting with http:// or https://)"
+                },
+                "strategy": {
+                    "type": "string",
+                    "enum": ["mobile", "desktop"],
+                    "description": "Analysis strategy: 'mobile' (default) or 'desktop'"
+                },
+                "categories": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": ["PERFORMANCE", "ACCESSIBILITY", "BEST_PRACTICES", "SEO"]
+                    },
+                    "description": "Categories to analyze (default: ['PERFORMANCE']). Options: PERFORMANCE, ACCESSIBILITY, BEST_PRACTICES, SEO"
+                },
+                "locale": {
+                    "type": "string",
+                    "description": "Locale for formatted results (default: 'en'). Examples: 'en', 'es', 'fr', 'de'"
+                }
+            },
+            "required": ["url"]
+        }
+    },
+    {
+        "name": "pagespeed_compare_mobile_desktop",
+        "description": """Run PageSpeed analysis for both mobile and desktop strategies.
+
+    Returns side-by-side comparison of:
+    - Category scores (Performance, Accessibility, Best Practices, SEO)
+    - Core Web Vitals for both mobile and desktop
+    - Score differences to identify mobile/desktop gaps
+    - Optimization opportunities for each platform
+
+    Use cases:
+    - Responsive design validation
+    - Mobile-first optimization
+    - Cross-device performance analysis
+    - Identifying platform-specific issues
+
+    Note: This executes two separate API calls (mobile + desktop).
+    Rate limit applies: 25 queries per 100 seconds per user.
+    """,
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string",
+                    "description": "URL to analyze (must be publicly accessible)"
+                },
+                "categories": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": ["PERFORMANCE", "ACCESSIBILITY", "BEST_PRACTICES", "SEO"]
+                    },
+                    "description": "Categories to analyze (default: ['PERFORMANCE'])"
+                }
+            },
+            "required": ["url"]
+        }
+    },
+
     # Helper Tools
     {
         "name": "summary",
@@ -2754,6 +2882,10 @@ TOOL_FUNCTIONS = {
     "sheets_batch_update": sheets_batch_update,
     "sheets_clear_range": sheets_clear_range,
     "sheets_copy_paste": sheets_copy_paste,
+
+    # PageSpeed Insights
+    "pagespeed_run_analysis": lambda **kwargs: pagespeed_run_analysis(**kwargs),
+    "pagespeed_compare_mobile_desktop": lambda **kwargs: pagespeed_compare_mobile_desktop(**kwargs),
 
     # Helper
     "summary": summary,
