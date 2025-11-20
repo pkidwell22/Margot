@@ -1,0 +1,5 @@
+{
+  "name": "Canvas Inference",
+  "description": "A branching conversation interface using Gemini 2.5 Flash and React Flow.",
+  "requestFramePermissions": []
+}

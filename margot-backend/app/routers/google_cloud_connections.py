@@ -1,0 +1,366 @@
+"""
+Google Cloud Connections API endpoints
+
+Manages multiple OAuth connections per user for Google Cloud services.
+"""
+
+import logging
+import uuid
+import asyncio
+import webbrowser
+from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, Body
+from fastapi.responses import JSONResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import get_db
+from app.services.google_cloud.connection_manager import get_connection_manager
+from app.services.google_cloud.oauth_service import get_oauth_service
+from app.models.google_cloud import (
+    GoogleCloudConnection,
+    ConnectionCreate,
+    ConnectionUpdate,
+    ConnectionListResponse,
+    OAuthStartRequest,
+    OAuthStartResponse,
+)
+from app.config import settings
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/google-cloud", tags=["google-cloud"])
+
+
+@router.get("/connections", response_model=ConnectionListResponse)
+async def list_connections(
+    user_id: str = Query(..., description="User ID"),
+    active_only: bool = Query(True, description="Only return active connections"),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    List all Google Cloud connections for a user.
+
+    Returns active connections by default, ordered by:
+    1. Default connection first
+    2. Most recently used
+    3. Most recently created
+    """
+    try:
+        connection_manager = get_connection_manager()
+        connections = await connection_manager.list_connections(
+            db, user_id, active_only
+        )
+
+        # Convert dict connections to Pydantic models
+        connection_models = []
+        for conn in connections:
+            connection_models.append(GoogleCloudConnection(**conn))
+
+        return ConnectionListResponse(connections=connection_models)
+
+    except Exception as e:
+        logger.error(f"Failed to list connections: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/connections/{connection_id}", response_model=GoogleCloudConnection)
+async def get_connection(
+    connection_id: uuid.UUID,
+    user_id: str = Query(..., description="User ID for authorization"),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get a specific Google Cloud connection."""
+    try:
+        connection_manager = get_connection_manager()
+        connection = await connection_manager.get_connection(
+            db, connection_id, user_id
+        )
+
+        if not connection:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Connection {connection_id} not found"
+            )
+
+        return GoogleCloudConnection(**connection)
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to get connection: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/connections/oauth/start")
+async def start_oauth_flow(
+    user_id: str = Query(..., description="User ID"),
+    connection_name: str = Body(..., description="Name for the new connection"),
+    connection_type: str = Body("custom", description="Type: marketing, productivity, or custom"),
+    description: Optional[str] = Body(None, description="Optional description"),
+    scopes: Optional[List[str]] = Body(None, description="Optional custom scopes"),
+    use_secondary_client: bool = Body(False, description="Use secondary OAuth client"),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Start OAuth flow for a new Google Cloud connection.
+
+    This will:
+    1. Start a temporary HTTP server
+    2. Open browser to Google consent screen
+    3. Wait for user authorization
+    4. Create connection in database
+    5. Return connection details
+
+    Args:
+        user_id: User identifier
+        connection_name: User-defined name for this connection
+        connection_type: Type of connection (marketing, productivity, custom)
+        description: Optional description
+        scopes: Optional custom scopes (uses defaults based on type if not provided)
+        use_secondary_client: Use the secondary OAuth client secret
+
+    Returns:
+        Connection details after successful authentication
+    """
+    try:
+        # Select OAuth client secret path
+        client_secret_path = settings.google_client_secret_path
+        if use_secondary_client and settings.google_client_secret_path_2:
+            client_secret_path = settings.google_client_secret_path_2
+
+        # Get OAuth service for this client
+        oauth_service = get_oauth_service(client_secret_path)
+
+        # Initiate OAuth flow
+        flow_result = await oauth_service.initiate_oauth_flow(
+            db=db,
+            user_id=user_id,
+            connection_name=connection_name,
+            connection_type=connection_type,
+            scopes=scopes,
+            description=description
+        )
+
+        logger.info(f"OAuth flow started for user {user_id}")
+
+        # Open browser automatically
+        webbrowser.open(flow_result["authorization_url"])
+
+        # Wait for callback (2 minute timeout)
+        connection = await oauth_service.wait_for_callback(timeout=120)
+
+        if not connection:
+            raise HTTPException(
+                status_code=400,
+                detail="OAuth flow failed or timed out"
+            )
+
+        logger.info(f"OAuth flow completed successfully for {connection['name']}")
+
+        return {
+            "success": True,
+            "connection": GoogleCloudConnection(**connection),
+            "message": f"Successfully connected Google account: {connection['google_email']}"
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"OAuth flow error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.patch("/connections/{connection_id}", response_model=GoogleCloudConnection)
+async def update_connection(
+    connection_id: uuid.UUID,
+    updates: ConnectionUpdate,
+    user_id: str = Query(..., description="User ID for authorization"),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Update connection metadata.
+
+    Allowed updates:
+    - name: Change connection name
+    - description: Update description
+    - is_default: Set as default connection
+    - is_active: Activate/deactivate connection
+    """
+    try:
+        connection_manager = get_connection_manager()
+
+        # Update connection
+        connection = await connection_manager.update_connection(
+            db=db,
+            connection_id=connection_id,
+            user_id=user_id,
+            **updates.dict(exclude_unset=True)
+        )
+
+        if not connection:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Connection {connection_id} not found"
+            )
+
+        logger.info(f"Connection {connection_id} updated successfully")
+
+        return GoogleCloudConnection(**connection)
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to update connection: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.delete("/connections/{connection_id}")
+async def delete_connection(
+    connection_id: uuid.UUID,
+    user_id: str = Query(..., description="User ID for authorization"),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Delete (deactivate) a Google Cloud connection.
+
+    This performs a soft delete by setting is_active=False.
+    The connection data is retained for audit purposes.
+    """
+    try:
+        connection_manager = get_connection_manager()
+        success = await connection_manager.delete_connection(
+            db, connection_id, user_id
+        )
+
+        if not success:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Connection {connection_id} not found"
+            )
+
+        logger.info(f"Connection {connection_id} deleted successfully")
+
+        return {
+            "success": True,
+            "message": f"Connection {connection_id} deleted successfully"
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to delete connection: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/connections/{connection_id}/set-default")
+async def set_default_connection(
+    connection_id: uuid.UUID,
+    user_id: str = Query(..., description="User ID for authorization"),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Set a connection as the default for this user.
+
+    The default connection is used when no connection_id is specified
+    in API requests.
+    """
+    try:
+        connection_manager = get_connection_manager()
+        connection = await connection_manager.update_connection(
+            db=db,
+            connection_id=connection_id,
+            user_id=user_id,
+            is_default=True
+        )
+
+        if not connection:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Connection {connection_id} not found"
+            )
+
+        logger.info(f"Connection {connection_id} set as default")
+
+        return {
+            "success": True,
+            "connection": GoogleCloudConnection(**connection),
+            "message": "Default connection updated successfully"
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to set default connection: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/connections/default/{user_id}", response_model=GoogleCloudConnection)
+async def get_default_connection(
+    user_id: str,
+    db: AsyncSession = Depends(get_db)
+):
+    """Get the default Google Cloud connection for a user."""
+    try:
+        connection_manager = get_connection_manager()
+        connection = await connection_manager.get_default_connection(db, user_id)
+
+        if not connection:
+            raise HTTPException(
+                status_code=404,
+                detail="No default connection found. Please create and authenticate a connection first."
+            )
+
+        return GoogleCloudConnection(**connection)
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to get default connection: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/status")
+async def connection_system_status(
+    user_id: str = Query(..., description="User ID"),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Get status of Google Cloud connection system for a user.
+
+    Returns:
+    - Total connections
+    - Active connections
+    - Default connection info
+    - Available connection types
+    """
+    try:
+        connection_manager = get_connection_manager()
+
+        # Get all connections
+        all_connections = await connection_manager.list_connections(
+            db, user_id, active_only=False
+        )
+        active_connections = [c for c in all_connections if c["is_active"]]
+        default_connection = next(
+            (c for c in active_connections if c["is_default"]),
+            None
+        )
+
+        return {
+            "user_id": user_id,
+            "total_connections": len(all_connections),
+            "active_connections": len(active_connections),
+            "has_default": default_connection is not None,
+            "default_connection": {
+                "id": default_connection["id"],
+                "name": default_connection["name"],
+                "type": default_connection["connection_type"],
+                "email": default_connection["google_email"]
+            } if default_connection else None,
+            "available_types": ["marketing", "productivity", "custom"],
+            "encryption_enabled": True
+        }
+
+    except Exception as e:
+        logger.error(f"Failed to get system status: {e}")
+        raise HTTPException(status_code=500, detail=str(e))

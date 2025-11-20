@@ -287,6 +287,7 @@ class ChatRequest(BaseModel):
     user_id: Optional[str] = None  # User ID for memory personalization
     conversation_id: Optional[str] = None  # Existing conversation ID (creates new if None)
     enable_memory: bool = True  # Enable memory context and extraction
+    connection_id: Optional[str] = None  # Google Cloud connection ID (uses default if None)
 
 
 def should_force_search(query: str, context: Optional[dict] = None) -> tuple[bool, str]:
@@ -475,8 +476,14 @@ def calculate_search_confidence(query: str, context: dict) -> float:
     return min(score, 1.0)  # Cap at 1.0
 
 
-async def execute_tool_call(function_name: str, arguments: dict, user_query: str = "") -> dict:
-    """Route tool call to appropriate service (Firecrawl, Desktop Commander, or GitHub)"""
+async def execute_tool_call(
+    function_name: str,
+    arguments: dict,
+    user_query: str = "",
+    user_id: Optional[str] = None,
+    connection_id: Optional[str] = None
+) -> dict:
+    """Route tool call to appropriate service (Firecrawl, Desktop Commander, Google Cloud, or GitHub)"""
 
     # Route to Firecrawl for web search
     if function_name == "search_web":
@@ -573,7 +580,17 @@ RESULTS:
 
     # Route to Google Cloud
     elif function_name.startswith("gcloud_"):
-        logger.info(f"Google Cloud tool call: {function_name}({arguments})")
+        # Inject connection context into arguments
+        enhanced_arguments = arguments.copy()
+        if user_id:
+            enhanced_arguments["user_id"] = user_id
+        if connection_id:
+            enhanced_arguments["connection_id"] = connection_id
+            logger.info(f"Google Cloud tool call: {function_name} using connection {connection_id}")
+        else:
+            logger.info(f"Google Cloud tool call: {function_name} using default connection for user {user_id}")
+
+        logger.debug(f"Arguments: {enhanced_arguments}")
 
         try:
             from app.mcp.google_cloud_client import get_google_cloud_client
@@ -581,7 +598,7 @@ RESULTS:
 
             result = await gcloud_client.call_tool(
                 function_name,
-                arguments
+                enhanced_arguments
             )
 
             tool_output = result.get("content", json.dumps(result))
@@ -635,6 +652,8 @@ async def stream_with_tool_calling(
     max_tokens: int,
     memory_manager=None,
     conv_id=None,
+    user_id: Optional[str] = None,
+    connection_id: Optional[str] = None,
 ):
     """Stream response with intelligent tool routing via meta-router and ReAct loop."""
     # Track complete assistant response for saving to database
@@ -793,7 +812,13 @@ async def stream_with_tool_calling(
 
                         try:
                             arguments = json.loads(arguments_str)
-                            result = await execute_tool_call(function_name, arguments, user_query=user_query)
+                            result = await execute_tool_call(
+                                function_name,
+                                arguments,
+                                user_query=user_query,
+                                user_id=user_id,
+                                connection_id=connection_id
+                            )
 
                             # Log result
                             result_preview = result["content"][:200] if len(result["content"]) > 200 else result["content"]
@@ -1109,6 +1134,8 @@ async def create_completion(
                 max_tokens=request.max_tokens,
                 memory_manager=memory_manager,
                 conv_id=conv_id,
+                user_id=request.user_id,
+                connection_id=request.connection_id,
             ),
             media_type="text/event-stream",
             headers=response_headers

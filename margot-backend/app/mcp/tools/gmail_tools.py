@@ -1,0 +1,805 @@
+"""Gmail MCP tools for email operations."""
+
+import base64
+import logging
+from typing import List, Optional, Dict, Any
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
+
+logger = logging.getLogger(__name__)
+
+
+class GmailTools:
+    """Gmail operations using Google Gmail API."""
+
+    def __init__(self, credentials):
+        """Initialize Gmail API client.
+
+        Args:
+            credentials: Google OAuth credentials
+        """
+        self.service = build('gmail', 'v1', credentials=credentials)
+        self.user_id = 'me'  # Special value for authenticated user
+
+    # ========================================
+    # Search & Listing
+    # ========================================
+
+    def search_messages(
+        self,
+        query: str,
+        max_results: int = 10,
+        include_spam_trash: bool = False
+    ) -> Dict[str, Any]:
+        """Search messages using Gmail query syntax.
+
+        Args:
+            query: Gmail search query
+            max_results: Maximum results to return
+            include_spam_trash: Include spam/trash
+
+        Returns:
+            Dict with messages list and metadata
+        """
+        try:
+            # Execute search
+            results = self.service.users().messages().list(
+                userId=self.user_id,
+                q=query,
+                maxResults=max_results,
+                includeSpamTrash=include_spam_trash
+            ).execute()
+
+            messages_data = results.get('messages', [])
+
+            # Fetch full metadata for each message
+            messages = []
+            for msg_ref in messages_data:
+                msg = self._get_message_metadata(msg_ref['id'])
+                messages.append(msg)
+
+            logger.info(f"Gmail search '{query}': {len(messages)} messages")
+
+            return {
+                "messages": messages,
+                "result_count": len(messages),
+                "estimated_total": results.get('resultSizeEstimate', len(messages))
+            }
+
+        except HttpError as e:
+            logger.error(f"Gmail API error in search_messages: {e}")
+            raise
+
+    def list_messages(
+        self,
+        label_ids: Optional[List[str]] = None,
+        max_results: int = 10,
+        page_token: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """List messages in mailbox or label.
+
+        Args:
+            label_ids: Filter by label IDs
+            max_results: Maximum results
+            page_token: Pagination token
+
+        Returns:
+            Dict with messages list and next page token
+        """
+        try:
+            params = {
+                'userId': self.user_id,
+                'maxResults': max_results
+            }
+
+            if label_ids:
+                params['labelIds'] = label_ids
+            if page_token:
+                params['pageToken'] = page_token
+
+            results = self.service.users().messages().list(**params).execute()
+
+            messages_data = results.get('messages', [])
+            messages = [self._get_message_metadata(m['id']) for m in messages_data]
+
+            logger.info(f"Gmail list: {len(messages)} messages")
+
+            return {
+                "messages": messages,
+                "result_count": len(messages),
+                "next_page_token": results.get('nextPageToken')
+            }
+
+        except HttpError as e:
+            logger.error(f"Gmail API error in list_messages: {e}")
+            raise
+
+    def list_threads(
+        self,
+        query: Optional[str] = None,
+        label_ids: Optional[List[str]] = None,
+        max_results: int = 10
+    ) -> Dict[str, Any]:
+        """List email threads.
+
+        Args:
+            query: Search query
+            label_ids: Filter by labels
+            max_results: Maximum threads
+
+        Returns:
+            Dict with threads list
+        """
+        try:
+            params = {
+                'userId': self.user_id,
+                'maxResults': max_results
+            }
+
+            if query:
+                params['q'] = query
+            if label_ids:
+                params['labelIds'] = label_ids
+
+            results = self.service.users().threads().list(**params).execute()
+
+            threads_data = results.get('threads', [])
+
+            # Fetch thread details
+            threads = []
+            for thread_ref in threads_data:
+                thread = self.service.users().threads().get(
+                    userId=self.user_id,
+                    id=thread_ref['id']
+                ).execute()
+
+                messages = thread.get('messages', [])
+                if not messages:
+                    continue
+
+                # Get first message for subject
+                first_msg = messages[0]
+                headers = {h['name']: h['value'] for h in first_msg.get('payload', {}).get('headers', [])}
+
+                # Extract participants
+                participants = set()
+                for msg in messages:
+                    msg_headers = {h['name']: h['value'] for h in msg.get('payload', {}).get('headers', [])}
+                    if msg_headers.get('From'):
+                        participants.add(msg_headers['From'])
+
+                # Get last message date
+                last_msg = messages[-1]
+                last_headers = {h['name']: h['value'] for h in last_msg.get('payload', {}).get('headers', [])}
+
+                threads.append({
+                    "id": thread['id'],
+                    "snippet": thread.get('snippet', ''),
+                    "message_count": len(messages),
+                    "participants": list(participants),
+                    "subject": headers.get('Subject', ''),
+                    "last_message_date": last_headers.get('Date', '')
+                })
+
+            logger.info(f"Gmail threads: {len(threads)} threads")
+
+            return {
+                "threads": threads
+            }
+
+        except HttpError as e:
+            logger.error(f"Gmail API error in list_threads: {e}")
+            raise
+
+    # ========================================
+    # Message Reading
+    # ========================================
+
+    def get_message(
+        self,
+        message_id: str,
+        format: str = "full"
+    ) -> Dict[str, Any]:
+        """Get full message details.
+
+        Args:
+            message_id: Message ID
+            format: Response format (full, metadata, minimal)
+
+        Returns:
+            Complete message data
+        """
+        try:
+            message = self.service.users().messages().get(
+                userId=self.user_id,
+                id=message_id,
+                format=format
+            ).execute()
+
+            result = self._parse_message(message)
+
+            logger.info(f"Retrieved message {message_id}")
+
+            return result
+
+        except HttpError as e:
+            logger.error(f"Gmail API error in get_message: {e}")
+            raise
+
+    def get_thread(
+        self,
+        thread_id: str,
+        format: str = "full"
+    ) -> Dict[str, Any]:
+        """Get all messages in a thread.
+
+        Args:
+            thread_id: Thread ID
+            format: Message format
+
+        Returns:
+            Thread with all messages
+        """
+        try:
+            thread = self.service.users().threads().get(
+                userId=self.user_id,
+                id=thread_id,
+                format=format
+            ).execute()
+
+            messages = []
+            for msg in thread.get('messages', []):
+                headers = {h['name']: h['value'] for h in msg.get('payload', {}).get('headers', [])}
+
+                # Simple body extraction
+                body_text = ""
+                payload = msg.get('payload', {})
+                if 'parts' in payload:
+                    for part in payload['parts']:
+                        if part.get('mimeType') == 'text/plain' and part.get('body', {}).get('data'):
+                            body_text = self._decode_body(part['body']['data'])
+                            break
+                else:
+                    data = payload.get('body', {}).get('data', '')
+                    if data:
+                        body_text = self._decode_body(data)
+
+                messages.append({
+                    "id": msg['id'],
+                    "subject": headers.get('Subject', ''),
+                    "from": headers.get('From', ''),
+                    "date": headers.get('Date', ''),
+                    "body": {"text": body_text}
+                })
+
+            logger.info(f"Retrieved thread {thread_id} with {len(messages)} messages")
+
+            return {
+                "id": thread_id,
+                "messages": messages,
+                "message_count": len(messages)
+            }
+
+        except HttpError as e:
+            logger.error(f"Gmail API error in get_thread: {e}")
+            raise
+
+    def get_attachment(
+        self,
+        message_id: str,
+        attachment_id: str
+    ) -> Dict[str, Any]:
+        """Download email attachment.
+
+        Args:
+            message_id: Message ID
+            attachment_id: Attachment ID
+
+        Returns:
+            Attachment data with filename and content
+        """
+        try:
+            # Get attachment
+            attachment = self.service.users().messages().attachments().get(
+                userId=self.user_id,
+                messageId=message_id,
+                id=attachment_id
+            ).execute()
+
+            # Get message to find filename
+            message = self.service.users().messages().get(
+                userId=self.user_id,
+                id=message_id,
+                format='full'
+            ).execute()
+
+            # Find filename and mime type
+            filename = "attachment"
+            mime_type = "application/octet-stream"
+
+            def find_attachment_info(parts):
+                for part in parts:
+                    if part.get('body', {}).get('attachmentId') == attachment_id:
+                        return part.get('filename', 'attachment'), part.get('mimeType', 'application/octet-stream')
+                    if 'parts' in part:
+                        result = find_attachment_info(part['parts'])
+                        if result[0]:
+                            return result
+                return None, None
+
+            if 'parts' in message.get('payload', {}):
+                found_name, found_type = find_attachment_info(message['payload']['parts'])
+                if found_name:
+                    filename, mime_type = found_name, found_type
+
+            logger.info(f"Retrieved attachment {filename} from message {message_id}")
+
+            return {
+                "filename": filename,
+                "mime_type": mime_type,
+                "size": attachment.get('size', 0),
+                "data": attachment.get('data', '')
+            }
+
+        except HttpError as e:
+            logger.error(f"Gmail API error in get_attachment: {e}")
+            raise
+
+    # ========================================
+    # Message Sending
+    # ========================================
+
+    def send_message(
+        self,
+        to: List[str],
+        subject: str,
+        body: str,
+        cc: Optional[List[str]] = None,
+        bcc: Optional[List[str]] = None,
+        reply_to: Optional[str] = None,
+        is_html: bool = False
+    ) -> Dict[str, Any]:
+        """Send a new email.
+
+        Args:
+            to: Recipient addresses
+            subject: Email subject
+            body: Email body
+            cc: CC recipients
+            bcc: BCC recipients
+            reply_to: Reply-to address
+            is_html: Whether body is HTML
+
+        Returns:
+            Sent message details
+        """
+        try:
+            # Create message
+            message = self._create_message(
+                to=to,
+                subject=subject,
+                body=body,
+                cc=cc,
+                bcc=bcc,
+                reply_to=reply_to,
+                is_html=is_html
+            )
+
+            # Send message
+            sent = self.service.users().messages().send(
+                userId=self.user_id,
+                body=message
+            ).execute()
+
+            logger.info(f"Sent message {sent['id']}")
+
+            return {
+                "id": sent['id'],
+                "thread_id": sent['threadId'],
+                "labels": sent.get('labelIds', [])
+            }
+
+        except HttpError as e:
+            logger.error(f"Gmail API error in send_message: {e}")
+            raise
+
+    def reply_to_message(
+        self,
+        message_id: str,
+        body: str,
+        reply_all: bool = False,
+        is_html: bool = False
+    ) -> Dict[str, Any]:
+        """Reply to an existing message.
+
+        Args:
+            message_id: Message ID to reply to
+            body: Reply body
+            reply_all: Reply to all recipients
+            is_html: Whether body is HTML
+
+        Returns:
+            Sent reply details
+        """
+        try:
+            # Get original message
+            original = self.service.users().messages().get(
+                userId=self.user_id,
+                id=message_id,
+                format='metadata',
+                metadataHeaders=['From', 'To', 'Cc', 'Subject', 'Message-ID']
+            ).execute()
+
+            headers = {h['name']: h['value'] for h in original.get('payload', {}).get('headers', [])}
+
+            # Create reply
+            if is_html:
+                message = MIMEMultipart('alternative')
+                message.attach(MIMEText(body, 'html'))
+            else:
+                message = MIMEText(body)
+
+            # Set reply headers
+            message['to'] = headers.get('From', '')
+
+            if reply_all:
+                if headers.get('To'):
+                    message['cc'] = headers['To']
+                if headers.get('Cc'):
+                    existing_cc = message.get('cc', '')
+                    message['cc'] = f"{existing_cc}, {headers['Cc']}" if existing_cc else headers['Cc']
+
+            subject = headers.get('Subject', '')
+            if not subject.startswith('Re:'):
+                subject = f"Re: {subject}"
+            message['subject'] = subject
+
+            if headers.get('Message-ID'):
+                message['In-Reply-To'] = headers['Message-ID']
+                message['References'] = headers['Message-ID']
+
+            # Encode message
+            raw = base64.urlsafe_b64encode(message.as_bytes()).decode()
+
+            # Send reply
+            sent = self.service.users().messages().send(
+                userId=self.user_id,
+                body={
+                    'raw': raw,
+                    'threadId': original['threadId']
+                }
+            ).execute()
+
+            logger.info(f"Sent reply {sent['id']} to message {message_id}")
+
+            return {
+                "id": sent['id'],
+                "thread_id": sent['threadId'],
+                "labels": sent.get('labelIds', [])
+            }
+
+        except HttpError as e:
+            logger.error(f"Gmail API error in reply_to_message: {e}")
+            raise
+
+    # ========================================
+    # Labels & Organization
+    # ========================================
+
+    def list_labels(self) -> Dict[str, Any]:
+        """List all labels in mailbox.
+
+        Returns:
+            List of labels with metadata
+        """
+        try:
+            results = self.service.users().labels().list(
+                userId=self.user_id
+            ).execute()
+
+            labels = results.get('labels', [])
+
+            logger.info(f"Found {len(labels)} labels")
+
+            return {
+                "labels": labels
+            }
+
+        except HttpError as e:
+            logger.error(f"Gmail API error in list_labels: {e}")
+            raise
+
+    def modify_labels(
+        self,
+        message_ids: List[str],
+        add_labels: Optional[List[str]] = None,
+        remove_labels: Optional[List[str]] = None
+    ) -> Dict[str, Any]:
+        """Add or remove labels from messages.
+
+        Args:
+            message_ids: Message IDs to modify
+            add_labels: Labels to add
+            remove_labels: Labels to remove
+
+        Returns:
+            Modified message details
+        """
+        try:
+            body = {}
+            if add_labels:
+                body['addLabelIds'] = add_labels
+            if remove_labels:
+                body['removeLabelIds'] = remove_labels
+
+            # Batch modify
+            modified = []
+            for msg_id in message_ids:
+                result = self.service.users().messages().modify(
+                    userId=self.user_id,
+                    id=msg_id,
+                    body=body
+                ).execute()
+                modified.append({
+                    "id": result['id'],
+                    "labels": result.get('labelIds', [])
+                })
+
+            logger.info(f"Modified labels for {len(modified)} messages")
+
+            return {
+                "modified_count": len(modified),
+                "messages": modified
+            }
+
+        except HttpError as e:
+            logger.error(f"Gmail API error in modify_labels: {e}")
+            raise
+
+    def mark_as_read(self, message_ids: List[str]) -> Dict[str, Any]:
+        """Mark messages as read.
+
+        Args:
+            message_ids: Message IDs
+
+        Returns:
+            Modified message details
+        """
+        return self.modify_labels(
+            message_ids=message_ids,
+            remove_labels=['UNREAD']
+        )
+
+    def mark_as_unread(self, message_ids: List[str]) -> Dict[str, Any]:
+        """Mark messages as unread.
+
+        Args:
+            message_ids: Message IDs
+
+        Returns:
+            Modified message details
+        """
+        return self.modify_labels(
+            message_ids=message_ids,
+            add_labels=['UNREAD']
+        )
+
+    # ========================================
+    # Batch Operations
+    # ========================================
+
+    def batch_delete(
+        self,
+        message_ids: List[str],
+        permanent: bool = False
+    ) -> Dict[str, Any]:
+        """Delete multiple messages.
+
+        Args:
+            message_ids: Message IDs to delete
+            permanent: Permanently delete (vs trash)
+
+        Returns:
+            Deletion status
+        """
+        try:
+            deleted_count = 0
+
+            if permanent:
+                # Permanently delete
+                for msg_id in message_ids:
+                    self.service.users().messages().delete(
+                        userId=self.user_id,
+                        id=msg_id
+                    ).execute()
+                    deleted_count += 1
+            else:
+                # Move to trash
+                for msg_id in message_ids:
+                    self.service.users().messages().trash(
+                        userId=self.user_id,
+                        id=msg_id
+                    ).execute()
+                    deleted_count += 1
+
+            logger.info(f"Deleted {deleted_count} messages (permanent={permanent})")
+
+            return {
+                "deleted_count": deleted_count
+            }
+
+        except HttpError as e:
+            logger.error(f"Gmail API error in batch_delete: {e}")
+            raise
+
+    def batch_archive(self, message_ids: List[str]) -> Dict[str, Any]:
+        """Archive multiple messages (remove INBOX label).
+
+        Args:
+            message_ids: Message IDs to archive
+
+        Returns:
+            Archive status
+        """
+        try:
+            result = self.modify_labels(
+                message_ids=message_ids,
+                remove_labels=['INBOX']
+            )
+
+            logger.info(f"Archived {result['modified_count']} messages")
+
+            return {
+                "archived_count": result['modified_count']
+            }
+
+        except HttpError as e:
+            logger.error(f"Gmail API error in batch_archive: {e}")
+            raise
+
+    # ========================================
+    # Helper Methods
+    # ========================================
+
+    def _get_message_metadata(self, message_id: str) -> Dict[str, Any]:
+        """Get message metadata only."""
+        try:
+            msg = self.service.users().messages().get(
+                userId=self.user_id,
+                id=message_id,
+                format='metadata',
+                metadataHeaders=['From', 'To', 'Subject', 'Date']
+            ).execute()
+
+            headers = {h['name']: h['value'] for h in msg.get('payload', {}).get('headers', [])}
+
+            return {
+                "id": msg['id'],
+                "thread_id": msg['threadId'],
+                "subject": headers.get('Subject', ''),
+                "from": headers.get('From', ''),
+                "to": headers.get('To', '').split(',') if headers.get('To') else [],
+                "date": headers.get('Date', ''),
+                "snippet": msg.get('snippet', ''),
+                "labels": msg.get('labelIds', [])
+            }
+        except HttpError as e:
+            logger.error(f"Error getting message metadata: {e}")
+            return {}
+
+    def _parse_message(self, message: Dict) -> Dict[str, Any]:
+        """Parse full message data."""
+        headers = {h['name']: h['value'] for h in message.get('payload', {}).get('headers', [])}
+
+        # Extract body
+        body = self._extract_body(message.get('payload', {}))
+
+        # Extract attachments
+        attachments = self._extract_attachments(message.get('payload', {}))
+
+        return {
+            "id": message['id'],
+            "thread_id": message['threadId'],
+            "subject": headers.get('Subject', ''),
+            "from": self._parse_email_address(headers.get('From', '')),
+            "to": [self._parse_email_address(a.strip()) for a in headers.get('To', '').split(',')] if headers.get('To') else [],
+            "cc": [self._parse_email_address(a.strip()) for a in headers.get('Cc', '').split(',')] if headers.get('Cc') else [],
+            "bcc": [self._parse_email_address(a.strip()) for a in headers.get('Bcc', '').split(',')] if headers.get('Bcc') else [],
+            "date": headers.get('Date', ''),
+            "body": body,
+            "attachments": attachments,
+            "labels": message.get('labelIds', []),
+            "is_read": 'UNREAD' not in message.get('labelIds', [])
+        }
+
+    def _extract_body(self, payload: Dict) -> Dict[str, str]:
+        """Extract email body (text and HTML)."""
+        body = {"text": "", "html": ""}
+
+        # Check for multipart
+        if 'parts' in payload:
+            for part in payload['parts']:
+                mime_type = part.get('mimeType', '')
+                if mime_type == 'text/plain' and part.get('body', {}).get('data'):
+                    body['text'] = self._decode_body(part['body']['data'])
+                elif mime_type == 'text/html' and part.get('body', {}).get('data'):
+                    body['html'] = self._decode_body(part['body']['data'])
+        else:
+            # Single part
+            data = payload.get('body', {}).get('data', '')
+            if data:
+                body['text'] = self._decode_body(data)
+
+        return body
+
+    def _decode_body(self, data: str) -> str:
+        """Decode base64url encoded body."""
+        if not data:
+            return ""
+        try:
+            return base64.urlsafe_b64decode(data).decode('utf-8', errors='ignore')
+        except Exception as e:
+            logger.warning(f"Failed to decode body: {e}")
+            return ""
+
+    def _parse_email_address(self, address: str) -> Dict[str, str]:
+        """Parse email address into name and email."""
+        if not address:
+            return {"name": "", "email": ""}
+
+        # Simple parser - handles "Name <email>" format
+        if '<' in address and '>' in address:
+            name = address.split('<')[0].strip().strip('"')
+            email = address.split('<')[1].split('>')[0]
+            return {"name": name, "email": email}
+        return {"name": "", "email": address.strip()}
+
+    def _create_message(
+        self,
+        to: List[str],
+        subject: str,
+        body: str,
+        cc: Optional[List[str]] = None,
+        bcc: Optional[List[str]] = None,
+        reply_to: Optional[str] = None,
+        is_html: bool = False
+    ) -> Dict[str, str]:
+        """Create email message in Gmail format."""
+        if is_html:
+            message = MIMEMultipart('alternative')
+            message.attach(MIMEText(body, 'html'))
+        else:
+            message = MIMEText(body)
+
+        message['to'] = ', '.join(to)
+        message['subject'] = subject
+
+        if cc:
+            message['cc'] = ', '.join(cc)
+        if bcc:
+            message['bcc'] = ', '.join(bcc)
+        if reply_to:
+            message['reply-to'] = reply_to
+
+        # Encode message
+        raw = base64.urlsafe_b64encode(message.as_bytes()).decode()
+
+        return {'raw': raw}
+
+    def _extract_attachments(self, payload: Dict) -> List[Dict[str, Any]]:
+        """Extract attachment metadata."""
+        attachments = []
+
+        if 'parts' in payload:
+            for part in payload['parts']:
+                if part.get('filename'):
+                    attachments.append({
+                        "filename": part['filename'],
+                        "mime_type": part.get('mimeType', ''),
+                        "size": part.get('body', {}).get('size', 0),
+                        "attachment_id": part.get('body', {}).get('attachmentId', '')
+                    })
+
+        return attachments

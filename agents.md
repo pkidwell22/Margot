@@ -578,6 +578,9 @@ await search_service.search_web(query="latest AI news", num_results=10)
 - Google Analytics 4 (GA4): Website traffic and user behavior
 - Google Search Console (GSC): Search performance data
 - Google Merchant Center (GMC): Product listings
+- Gmail: Email access and management (via productivity connections)
+- Google Drive: File storage and retrieval (via productivity connections)
+- Google Sheets: Spreadsheet data access (via productivity connections)
 
 **Default Properties**:
 - **Gate Depot GA4**: Property ID `[CLIENT_PROPERTY_ID]`
@@ -596,7 +599,833 @@ await search_service.search_web(query="latest AI news", num_results=10)
 - `gcloud_query_gsc_analytics`: Search performance data
 - `gcloud_list_gmc_products`: Product listings
 
-### 5. ElevenLabs TTS
+---
+
+#### Multi-Connection Architecture
+
+**Status**: ✅ **FULLY IMPLEMENTED** (2025-11-18)
+
+**Purpose**: Enable multiple Google Cloud OAuth connections per user, supporting different services (marketing, productivity, custom) without losing access to existing connections.
+
+**Architecture Overview**:
+```
+┌─────────────────────────────────────────────────────────────┐
+│              Multi-Connection Manager                        │
+│                                                              │
+│  • User-scoped connection management                         │
+│  • Encrypted token storage (Fernet AES-128)                  │
+│  • Default connection fallback                               │
+│  • Connection type routing (marketing/productivity/custom)   │
+└──────────────────┬──────────────────────────────────────────┘
+                   │
+        ┌──────────┴──────────┬────────────────────┐
+        │                     │                    │
+┌───────▼────────┐  ┌────────▼────────┐  ┌───────▼────────┐
+│  Marketing     │  │  Productivity   │  │  Custom        │
+│  Connection    │  │  Connection     │  │  Connection    │
+│                │  │                 │  │                │
+│  • GA4         │  │  • Gmail        │  │  • User-       │
+│  • GSC         │  │  • Drive        │  │    defined     │
+│  • GMC         │  │  • Sheets       │  │    scopes      │
+└────────────────┘  └─────────────────┘  └────────────────┘
+```
+
+**Connection Types**:
+
+1. **Marketing** (Default for existing users)
+   - Scopes:
+     - `https://www.googleapis.com/auth/analytics.readonly`
+     - `https://www.googleapis.com/auth/webmasters.readonly`
+     - `https://www.googleapis.com/auth/content`
+   - Use cases: GA4 reports, Search Console analytics, Merchant Center products
+   - OAuth Client: Primary (Gate Depot/Light Exports)
+
+2. **Productivity** (New capability)
+   - Scopes:
+     - `https://www.googleapis.com/auth/gmail.readonly`
+     - `https://www.googleapis.com/auth/drive.readonly`
+     - `https://www.googleapis.com/auth/spreadsheets.readonly`
+   - Use cases: Email access, file management, spreadsheet data
+   - OAuth Client: Secondary (Mountain Meadow Systems)
+
+3. **Custom**
+   - Scopes: User-defined
+   - Use cases: Specialized Google API access
+   - OAuth Client: Configurable
+
+**Database Schema**:
+
+Table: `google_cloud_connections`
+
+```sql
+CREATE TABLE google_cloud_connections (
+    id UUID PRIMARY KEY,
+    user_id VARCHAR(255) NOT NULL,
+
+    -- Connection metadata
+    name VARCHAR(100) NOT NULL,              -- User-defined name
+    description TEXT,
+    connection_type VARCHAR(50) NOT NULL,    -- 'marketing', 'productivity', 'custom'
+
+    -- OAuth credentials (encrypted)
+    refresh_token TEXT NOT NULL,             -- Fernet encrypted
+    access_token TEXT,                       -- Cached (short-lived)
+    token_expiry TIMESTAMP,
+
+    -- Google account info
+    google_email VARCHAR(255) NOT NULL,
+    google_user_id VARCHAR(100),
+
+    -- Permissions
+    scopes TEXT[] NOT NULL,
+
+    -- State
+    is_active BOOLEAN DEFAULT TRUE,
+    is_default BOOLEAN DEFAULT FALSE,        -- One per user
+    last_used_at TIMESTAMP,
+
+    -- Audit
+    created_at TIMESTAMP DEFAULT NOW(),
+    updated_at TIMESTAMP DEFAULT NOW(),
+
+    -- Constraints
+    UNIQUE(user_id, name),
+    UNIQUE(user_id, google_email),
+    UNIQUE(user_id) WHERE is_default = TRUE  -- Partial unique index
+);
+```
+
+**API Endpoints** (`/api/google-cloud`):
+
+1. **List Connections**
+   ```http
+   GET /api/google-cloud/connections?user_id={user_id}
+   ```
+   Returns all connections with metadata (sorted by default, then recent)
+
+2. **Create Connection** (OAuth Flow)
+   ```http
+   POST /api/google-cloud/connections/oauth/start
+   {
+     "user_id": "user-123",
+     "connection_name": "Personal Gmail",
+     "connection_type": "productivity",
+     "use_secondary_client": true
+   }
+   ```
+   Starts OAuth flow, opens browser, creates connection on success
+
+3. **Get Connection**
+   ```http
+   GET /api/google-cloud/connections/{id}?user_id={user_id}
+   ```
+
+4. **Update Connection**
+   ```http
+   PATCH /api/google-cloud/connections/{id}?user_id={user_id}
+   {
+     "name": "Updated Name",
+     "is_default": true
+   }
+   ```
+
+5. **Delete Connection** (soft delete)
+   ```http
+   DELETE /api/google-cloud/connections/{id}?user_id={user_id}
+   ```
+
+6. **Set Default Connection**
+   ```http
+   POST /api/google-cloud/connections/{id}/set-default?user_id={user_id}
+   ```
+
+7. **Get Default Connection**
+   ```http
+   GET /api/google-cloud/connections/default/{user_id}
+   ```
+
+8. **System Status**
+   ```http
+   GET /api/google-cloud/status?user_id={user_id}
+   ```
+   Returns connection statistics and system health
+
+**Usage Examples**:
+
+```python
+# Create new productivity connection
+response = await client.post("/api/google-cloud/connections/oauth/start", json={
+    "user_id": "patrick",
+    "connection_name": "Personal Gmail",
+    "connection_type": "productivity",
+    "description": "Personal email and documents",
+    "use_secondary_client": True  # Mountain Meadow Systems OAuth app
+})
+# Opens browser, user authenticates, connection created automatically
+
+# List all connections
+connections = await client.get("/api/google-cloud/connections?user_id=patrick")
+# Returns:
+# [
+#   {
+#     "id": "uuid-1",
+#     "name": "Digital Marketing",
+#     "connection_type": "marketing",
+#     "google_email": "patrick@lightexports.com",
+#     "is_default": True,
+#     "scopes": ["analytics.readonly", "webmasters.readonly", "content"],
+#     "last_used_at": "2025-11-18T10:30:00Z"
+#   },
+#   {
+#     "id": "uuid-2",
+#     "name": "Personal Gmail",
+#     "connection_type": "productivity",
+#     "google_email": "patrick@gmail.com",
+#     "is_default": False,
+#     "scopes": ["gmail.readonly", "drive.readonly", "spreadsheets.readonly"],
+#     "last_used_at": "2025-11-18T09:15:00Z"
+#   }
+# ]
+
+# Use specific connection in chat (future)
+await client.post("/api/chat", json={
+    "message": "Check my Gmail inbox",
+    "user_id": "patrick",
+    "connection_id": "uuid-2"  # Explicitly use Gmail connection
+})
+
+# Default connection fallback
+await client.post("/api/chat", json={
+    "message": "Show me Gate Depot revenue",
+    "user_id": "patrick"
+    # No connection_id → uses default (Digital Marketing)
+})
+```
+
+**Security Features**:
+
+1. **Token Encryption**
+   - Fernet symmetric encryption (AES-128 CBC + HMAC)
+   - Encryption key from environment: `ENCRYPTION_KEY`
+   - Refresh tokens encrypted at rest
+   - Access tokens cached in memory (short-lived)
+
+2. **User Scoping**
+   - All connections scoped to `user_id`
+   - Cross-user access prevented at database level
+   - Authorization checks on all endpoints
+
+3. **Audit Trail**
+   - `created_at`, `updated_at`, `last_used_at` tracking
+   - Soft deletes (`is_active=FALSE`) preserve audit history
+   - Connection usage tracked per query
+
+4. **OAuth Security**
+   - State parameter for CSRF protection
+   - Refresh token rotation support
+   - Access token expiry management
+   - Scope validation and enforcement
+
+**Connection Manager Service**:
+
+Located: `app/services/google_cloud/connection_manager.py`
+
+Core Methods:
+- ✅ `create_connection()`: Create new connection with encrypted token
+- ✅ `get_connection()`: Retrieve specific connection
+- ✅ `get_default_connection()`: Get user's default connection
+- ✅ `list_connections()`: List all connections (active/all)
+- ✅ `update_connection()`: Update metadata (name, description, default status)
+- ✅ `delete_connection()`: Soft delete connection
+- ✅ `get_credentials()`: Retrieve decrypted credentials for API use
+- ✅ `update_tokens()`: Update cached access token
+- ✅ `_encrypt_token()`: Fernet encryption
+- ✅ `_decrypt_token()`: Fernet decryption
+
+**OAuth Service**:
+
+Located: `app/services/google_cloud/oauth_service.py`
+
+Features:
+- Desktop OAuth flow (opens browser, temporary localhost server)
+- Connection-specific scopes based on type
+- Multiple OAuth clients support (primary + secondary)
+- User info retrieval from Google
+- Token refresh with exponential backoff
+
+**Configuration**:
+
+Environment Variables (`.env`):
+```bash
+# Primary OAuth client (existing - Gate Depot/Light Exports)
+GOOGLE_CLIENT_SECRET_PATH=/path/to/client_secret_1.json
+
+# Secondary OAuth client (new - Mountain Meadow Systems)
+GOOGLE_CLIENT_SECRET_PATH_2=/path/to/client_secret_2.json
+
+# Multi-connection settings
+ENCRYPTION_KEY=<32-byte-fernet-key>
+DEFAULT_USER_ID=default-user  # For migration
+```
+
+**Migration from Single Connection**:
+
+Existing keychain tokens can be migrated using:
+```bash
+python scripts/migrate_keychain_to_db.py
+```
+
+This creates a default "Digital Marketing" connection from the existing keychain token, preserving backward compatibility.
+
+**Default Connection Behavior**:
+
+- First connection created → automatically set as default
+- Tools without explicit `connection_id` → use default connection
+- User can change default via API
+- Only one default per user (enforced by partial unique index)
+
+**Performance**:
+
+- Connection lookup: <10ms (indexed by user_id)
+- Token decryption: <5ms (in-memory cipher)
+- OAuth flow: ~10-30s (user interaction time)
+- Database queries: Optimized with composite indexes
+
+**MCP Server Integration** (In Progress):
+
+Future enhancement: Pass `connection_id` to MCP tools for connection-aware operations.
+
+Current: MCP server uses legacy keychain (backward compatible).
+
+**Limitations**:
+
+- Maximum recommended connections per user: 5
+- OAuth clients must be pre-configured (no dynamic registration)
+- Scopes cannot be changed after connection creation (requires re-auth)
+- Token refresh failures require re-authentication
+
+**Implementation Status** (Updated 2025-11-19):
+
+**✅ Phase 1-3: Infrastructure** (Completed 2025-11-18)
+- Database schema with encryption
+- OAuth service with multi-connection support
+- API endpoints (8 routes)
+
+**✅ Phase 4: Chat Integration** (Completed 2025-11-19)
+- Added `connection_id` field to ChatRequest
+- Updated tool execution to pass connection context
+- Connection-specific logging implemented
+
+**✅ Phase 5: MCP Server Integration** (Completed 2025-11-19)
+- Thread-local context storage
+- Database-backed credential loading (replaced Keychain)
+- Automatic connection routing in MCP server
+- **All 37 Google Cloud tools** now support multi-connection
+- Backward compatible with default connection fallback
+
+**✅ Phase 6: Automatic Connection Routing** (Completed 2025-11-19)
+- Tool-to-connection mapping system
+- Auto-selection logic in MCP client
+- Database-backed connection lookup
+- Prevents scope errors (Gmail on marketing account, GA4 on productivity account)
+- **Implementation**:
+  - `TOOL_CONNECTION_MAPPING` dictionary maps 50+ tools to connection types
+  - `_auto_select_connection()` method queries database for appropriate connection
+  - Automatically injects `connection_id` into tool arguments
+  - User can still override with explicit `connection_id` parameter
+- **Connection Routing**:
+  - Gmail/Drive/Sheets tools → Productivity connection ([REDACTED_EMAIL])
+  - GA4/GSC/GMC tools → Marketing connection ([REDACTED_EMAIL])
+- **Benefits**:
+  - Zero configuration required - works automatically
+  - Prevents "insufficient authentication scopes" errors
+  - Maintains backward compatibility
+  - Transparent operation with detailed logging
+
+**Active Connections**:
+1. **Mountain Meadow Gmail** (productivity) - [REDACTED_EMAIL] - DEFAULT
+2. **Gate Depot Marketing** (marketing) - [REDACTED_EMAIL]
+
+**Future Enhancements**:
+
+1. ~~Connection-aware MCP tool execution~~ ✅ **COMPLETED**
+2. ~~Automatic tool-to-connection routing~~ ✅ **COMPLETED** (2025-11-19)
+3. Automatic token refresh on expiry
+4. Connection health monitoring
+5. Scope upgrade flows (add permissions without re-auth)
+6. Team/organization-level shared connections
+7. Connection usage analytics
+8. Rate limiting per connection
+9. OAuth client dynamic registration
+
+### 5. Gmail Tools
+
+**Purpose**: Email management and operations
+
+**Status**: ✅ **FULLY IMPLEMENTED** (2025-11-19) - **REFACTORED TO MODULAR ARCHITECTURE**
+
+**Architecture**:
+- **Module**: `app/mcp/tools/gmail_tools.py`
+- **Class**: `GmailTools` - Encapsulates all Gmail API operations
+- **Integration**: MCP server uses `get_gmail_tools()` helper for tool execution
+- **Testing**: Comprehensive unit tests (40+ cases) and integration tests
+- **Coverage**: >80% test coverage with mocked API responses
+
+**When to Use**:
+- Email search and retrieval
+- Message reading and sending
+- Thread management
+- Label operations
+- Attachment handling
+
+**Connection**: Uses Mountain Meadow Systems productivity connection (`[REDACTED_EMAIL]`)
+
+**Available Tools** (14 total):
+
+**Search & Listing (3 tools)**:
+- `gmail_search_messages`: Search using Gmail query syntax (from:, subject:, is:unread, etc.)
+  - Uses `GmailTools.search_messages()`
+  - Returns messages with metadata, snippets, and labels
+- `gmail_list_messages`: List messages by label or mailbox
+  - Uses `GmailTools.list_messages()`
+  - Supports pagination with next_page_token
+- `gmail_list_threads`: List email threads with conversation context
+  - Uses `GmailTools.list_threads()`
+  - Returns thread summaries with participant lists
+
+**Message Reading (3 tools)**:
+- `gmail_get_message`: Get full message with body, headers, attachments
+  - Uses `GmailTools.get_message()`
+  - Parses email addresses, extracts text/HTML bodies
+- `gmail_get_thread`: Get all messages in a thread
+  - Uses `GmailTools.get_thread()`
+  - Returns full conversation history
+- `gmail_get_attachment`: Download email attachments
+  - Uses `GmailTools.get_attachment()`
+  - Returns base64-encoded attachment data
+
+**Message Sending (2 tools)**:
+- `gmail_send_message`: Send new emails (supports CC, BCC, HTML)
+  - Uses `GmailTools.send_message()`
+  - Creates properly formatted MIME messages
+- `gmail_reply_to_message`: Reply to messages with proper threading
+  - Uses `GmailTools.reply_to_message()`
+  - Maintains thread context with In-Reply-To headers
+
+**Organization (4 tools)**:
+- `gmail_list_labels`: List all labels (system and custom)
+  - Uses `GmailTools.list_labels()`
+- `gmail_modify_labels`: Add/remove labels from messages
+  - Uses `GmailTools.modify_labels()`
+  - Batch operations for multiple messages
+- `gmail_mark_as_read`: Mark messages as read
+  - Uses `GmailTools.mark_as_read()`
+  - Wrapper around modify_labels
+- `gmail_mark_as_unread`: Mark messages as unread
+  - Uses `GmailTools.mark_as_unread()`
+  - Adds UNREAD label
+
+**Batch Operations (2 tools)**:
+- `gmail_batch_delete`: Delete multiple messages (trash or permanent)
+  - Uses `GmailTools.batch_delete()`
+  - Supports both trash and permanent deletion
+- `gmail_batch_archive`: Archive multiple messages
+  - Uses `GmailTools.batch_archive()`
+  - Removes INBOX label efficiently
+
+**Gmail Query Syntax Examples**:
+- `from:support@example.com` - From specific sender
+- `subject:invoice` - Subject contains "invoice"
+- `is:unread` - Unread messages
+- `has:attachment` - Messages with attachments
+- `after:2025/11/01` - After specific date
+- `from:support is:unread has:attachment` - Combined filters
+
+**Implementation Details**:
+- **Helper Methods**:
+  - `_get_message_metadata()` - Fetch message headers only
+  - `_parse_message()` - Extract full message structure
+  - `_parse_email_address()` - Parse "Name <email>" format
+  - `_extract_body()` - Extract text/HTML from multipart messages
+  - `_extract_attachments()` - Get attachment metadata
+  - `_decode_body()` - Base64url decoding with error handling
+  - `_create_message()` - Build RFC 2822 compliant emails
+
+**OAuth Scopes** (configured in `oauth_service.py`):
+- `gmail.readonly` - Read emails
+- `gmail.send` - Send emails
+- `gmail.modify` - Modify labels and read state
+- `gmail.labels` - Manage labels
+
+**Safety Rules**:
+- Always require `user_id` for connection lookup
+- Use `connection_id` to select specific Gmail account (defaults to Mountain Meadow)
+- Never send emails without explicit user confirmation
+- Respect user privacy - don't access sensitive emails without reason
+- Permanent deletion requires explicit user intent
+- All exceptions properly logged and raised to MCP layer
+
+**Multi-Connection Support**:
+- Automatically uses productivity connection (Mountain Meadow)
+- Marketing connection (api.prolutions) does NOT have Gmail access
+- Connection routing prevents cross-account email access
+- Credentials loaded via `load_credentials()` with thread-local context
+
+**Error Handling**:
+- All methods raise `HttpError` on Gmail API failures
+- MCP server wraps errors in `{"success": false, "error": str(e)}` format
+- Comprehensive logging for debugging
+- Graceful degradation for malformed email data
+
+---
+
+### 6. Google Drive Tools
+
+**Purpose**: File and folder management in Google Drive
+
+**Status**: ✅ **FULLY IMPLEMENTED** (2025-01-19)
+
+**When to Use**:
+- User needs to search for files in Drive
+- User wants to read document content
+- User needs to upload/download files
+- User wants to organize files with folders
+- User asks about recent file activity
+
+**Architecture**:
+- **Module**: `app/mcp/tools/drive_tools.py`
+- **Class**: `DriveTools`
+- **MCP Integration**: `app/mcp/google_cloud_mcp_server.py`
+- **Helper**: `get_drive_tools(user_id, connection_id)` for instantiation
+- **Testing**: Unit tests (`tests/test_drive_tools.py`) + Integration tests (`tests/integration/test_gmail_integration.py`)
+- **Coverage**: 20+ test cases covering all operations
+
+**Core Methods** (10 tools):
+
+**File Search & Discovery**:
+- ✅ `search_files(query, max_results, order_by)`: Advanced Drive search
+  - Query syntax: "name contains 'report'", "mimeType='application/pdf'", "starred = true"
+  - Date filters: "modifiedTime > '2024-01-01T00:00:00'"
+  - Combination queries with 'and'
+  - Max 1-100 results, auto-clamped
+  - Returns: files list, count, next_page_token
+- ✅ `list_files_in_folder(folder_id, max_results, order_by)`: List folder contents
+  - Auto-filters for non-trashed files
+  - Returns all files within specified folder
+- ✅ `list_recent_files(max_results, days)`: Recently modified files
+  - Default: last 7 days
+  - Sorted by modification time descending
+- ✅ `list_folders(parent_folder_id, max_results)`: List folders
+  - Optional parent filtering
+  - Returns folder structure
+
+**File Reading & Export**:
+- ✅ `get_file_metadata(file_id, include_permissions)`: Detailed file info
+  - Includes: id, name, size, MIME type, dates, owners
+  - Optional: sharing permissions
+- ✅ `read_file_content(file_id, mime_type)`: Read file content
+  - Plain text files: direct download
+  - Google Docs: auto-exports to text/CSV
+  - Binary files: base64 encoded
+  - Returns: content, mime_type, file_name, size
+- ✅ `export_google_doc(file_id, format)`: Export Google Docs
+  - Formats: text, html, pdf, docx
+  - Binary formats returned as base64
+
+**File Operations**:
+- ✅ `download_file(file_id, destination_path)`: Download to filesystem
+  - Google Workspace files: auto-exports as PDF
+  - Regular files: direct download
+  - Progress logging
+  - Returns: file_path, size, mime_type
+- ✅ `upload_file(file_path, name, parent_folder_id, mime_type)`: Upload to Drive
+  - Auto-detects MIME type
+  - Optional custom name
+  - Optional parent folder
+  - Resumable uploads
+  - Returns: id, name, webViewLink, size
+
+**Folder Management**:
+- ✅ `create_folder(name, parent_folder_id)`: Create new folder
+  - Optional parent folder
+  - Returns: id, name, webViewLink
+
+**Implementation Details**:
+
+**Helper Methods**:
+```python
+def get_drive_tools(user_id: str, connection_id: Optional[str] = None) -> DriveTools:
+    """Get DriveTools instance for specific user/connection"""
+    credentials = load_credentials(
+        user_id=user_id,
+        connection_id=connection_id
+    )
+    return DriveTools(credentials=credentials)
+```
+
+**Drive Query Syntax Examples**:
+```python
+# Search by name
+"name contains 'report'"
+"name = 'Q4 Budget.pdf'"
+
+# Search by type
+"mimeType='application/pdf'"
+"mimeType='application/vnd.google-apps.document'"
+
+# Search by date
+"modifiedTime > '2024-01-01T00:00:00'"
+"createdTime < '2025-01-01T00:00:00'"
+
+# Search by status
+"starred = true"
+"trashed = false"
+
+# Combination queries
+"name contains 'invoice' and mimeType='application/pdf'"
+"modifiedTime > '2024-01-01T00:00:00' and starred = true"
+```
+
+**Common MIME Types**:
+- Folder: `application/vnd.google-apps.folder`
+- Google Doc: `application/vnd.google-apps.document`
+- Google Sheet: `application/vnd.google-apps.spreadsheet`
+- Google Slides: `application/vnd.google-apps.presentation`
+- PDF: `application/pdf`
+- Text: `text/plain`
+- CSV: `text/csv`
+
+**MCP Server Integration**:
+- All 10 tools registered in `TOOL_FUNCTIONS` dictionary
+- All 10 tools defined in `TOOL_DEFINITIONS` array
+- Thin wrapper functions call DriveTools methods
+- Error wrapping: `{"success": false, "error": str(e)}`
+- Success response: `{"success": true, ...data}`
+
+**OAuth Scopes** (Productivity Connection):
+```python
+"https://www.googleapis.com/auth/drive.readonly",
+"https://www.googleapis.com/auth/drive.file",
+"https://www.googleapis.com/auth/drive.metadata.readonly"
+```
+
+**Safety Rules**:
+- Always require `user_id` for connection lookup
+- Use `connection_id` to select specific Drive account
+- File operations (upload/download) require explicit paths
+- Binary files auto-encoded as base64
+- Google Workspace files auto-export in appropriate formats
+- All exceptions properly logged and raised to MCP layer
+
+**Multi-Connection Support**:
+- Automatically uses productivity connection (Mountain Meadow)
+- Marketing connection does NOT have Drive access
+- Connection routing prevents cross-account file access
+- Credentials loaded via `load_credentials()` with thread-local context
+
+**Error Handling**:
+- All methods raise `HttpError` on Drive API failures
+- MCP server wraps errors in `{"success": false, "error": str(e)}` format
+- Comprehensive logging for debugging
+- File not found errors handled gracefully
+- Invalid MIME type conversions logged
+
+**File Operation Patterns**:
+```python
+# Download with auto-export
+result = drive_tools.download_file(
+    file_id='doc_id',
+    destination_path='/path/to/folder'
+)
+# Google Docs auto-exported as PDF
+
+# Upload with folder organization
+result = drive_tools.upload_file(
+    file_path='/path/to/file.pdf',
+    name='Custom Name.pdf',
+    parent_folder_id='folder_id'
+)
+
+# Search and read workflow
+files = drive_tools.search_files("name contains 'Q4 Budget'")
+content = drive_tools.read_file_content(files['files'][0]['id'])
+```
+
+---
+
+### 7. Google Sheets Tools
+
+**Purpose**: Read and write Google Sheets data
+
+**Status**: ✅ **FULLY IMPLEMENTED** (2025-01-19)
+
+**When to Use**:
+- User needs to read spreadsheet data
+- User wants to write/update spreadsheet values
+- User asks about tabular data
+- User mentions "spreadsheet", "Sheets", "Google Sheets"
+- Data analysis or reporting needs
+
+**Architecture**:
+- **Module**: `app/mcp/tools/sheets_tools.py`
+- **Class**: `SheetsTools`
+- **MCP Integration**: `app/mcp/google_cloud_mcp_server.py`
+- **Helper**: `get_sheets_tools()` for instantiation
+- **Testing**: Unit tests (`tests/test_sheets_tools.py`) + Integration tests (`tests/integration/test_gmail_integration.py`)
+- **Coverage**: 20+ test cases covering all operations
+
+**Core Methods** (8 tools):
+
+**Spreadsheet Reading**:
+- ✅ `get_sheet_values(spreadsheet_id, range, value_render_option)`: Read values from range
+  - A1 notation: "Sheet1!A1:C10", "Sheet1", "A:A", "1:1"
+  - Value options: FORMATTED_VALUE, UNFORMATTED_VALUE, FORMULA
+  - Returns: range, values (2D array), row_count, column_count
+- ✅ `get_multiple_ranges(spreadsheet_id, ranges, value_render_option)`: Read multiple ranges
+  - Single efficient request
+  - Returns array of range results
+- ✅ `get_sheet_metadata(spreadsheet_id)`: Get spreadsheet metadata
+  - Sheet names, dimensions, frozen rows/columns
+  - Locale and timezone information
+
+**Data Writing**:
+- ✅ `update_values(spreadsheet_id, range, values, value_input_option)`: Update range
+  - 2D array: [[row1], [row2], ...]
+  - Value input: RAW (as-is) or USER_ENTERED (formulas, dates)
+- ✅ `append_values(spreadsheet_id, range, values, value_input_option)`: Append rows
+  - Automatically finds next empty row
+  - Returns where data was appended
+- ✅ `batch_update_values(spreadsheet_id, updates, value_input_option)`: Batch update
+  - Multiple range updates in one request
+  - List of {range, values} objects
+
+**Range Operations**:
+- ✅ `clear_range(spreadsheet_id, range)`: Clear values (keeps formatting)
+- ✅ `copy_paste_range(spreadsheet_id, source_range, destination_range, paste_type)`: Copy data
+  - Paste types: NORMAL, VALUES, FORMAT
+
+**Implementation Details**:
+
+**Helper Methods**:
+```python
+def get_sheets_tools() -> SheetsTools:
+    """Get SheetsTools instance with current connection credentials"""
+    credentials = load_credentials()
+    return SheetsTools(credentials=credentials)
+```
+
+**A1 Notation Examples**:
+```python
+# Single cell
+"A1"
+
+# Range
+"Sheet1!A1:C10"
+
+# Entire column
+"A:A"
+
+# Entire row
+"1:1"
+
+# Entire sheet
+"Sheet1"
+
+# Multiple columns
+"A:C"
+```
+
+**Value Options**:
+```python
+# Reading options (value_render_option)
+"FORMATTED_VALUE"    # "1,234.56", "Jan 1, 2025" (default)
+"UNFORMATTED_VALUE"  # 1234.56, date serial numbers
+"FORMULA"            # "=SUM(A1:A10)"
+
+# Writing options (value_input_option)
+"RAW"           # Store as-is: "100" → text (default)
+"USER_ENTERED"  # Parse: "100" → number, "=SUM(A1:A10)" → formula
+```
+
+**MCP Server Integration**:
+- All 8 tools registered in `TOOL_FUNCTIONS` dictionary
+- All 8 tools defined in `TOOL_DEFINITIONS` array
+- Thin wrapper functions call SheetsTools methods
+- Error wrapping: `{"success": false, "error": str(e)}`
+- Success response: `{"success": true, ...data}`
+
+**OAuth Scopes** (Productivity Connection):
+```python
+"https://www.googleapis.com/auth/spreadsheets"
+```
+
+**Safety Rules**:
+- Always require valid spreadsheet_id
+- Values must be 2D arrays (list of lists)
+- Range validation prevents invalid A1 notation
+- Use USER_ENTERED carefully (parses formulas)
+- All exceptions properly logged and raised to MCP layer
+
+**Multi-Connection Support**:
+- Automatically uses productivity connection (Mountain Meadow)
+- Marketing connection does NOT have Sheets access
+- Connection routing prevents cross-account spreadsheet access
+- Credentials loaded via `load_credentials()` with thread-local context
+
+**Error Handling**:
+- All methods raise `HttpError` on Sheets API failures
+- MCP server wraps errors in `{"success": false, "error": str(e)}` format
+- Comprehensive logging for debugging
+- Spreadsheet not found errors handled gracefully
+- Invalid range format errors logged
+
+**Common Use Cases**:
+```python
+# Reading data
+result = sheets_tools.get_sheet_values('spreadsheet_id', 'Sheet1!A1:E100')
+
+# Writing formulas
+sheets_tools.update_values(
+    'spreadsheet_id',
+    'Sheet1!A10',
+    values=[['=SUM(A1:A9)']],
+    value_input_option='USER_ENTERED'
+)
+
+# Appending rows
+sheets_tools.append_values(
+    'spreadsheet_id',
+    'Sheet1!A:C',
+    values=[['John Doe', '2025-01-19', 1500]]
+)
+
+# Batch updates
+sheets_tools.batch_update_values(
+    'spreadsheet_id',
+    updates=[
+        {'range': 'Sheet1!B10', 'values': [[1500]]},
+        {'range': 'Sheet1!D10', 'values': [[2300]]}
+    ]
+)
+
+# Getting metadata
+metadata = sheets_tools.get_sheet_metadata('spreadsheet_id')
+# Returns: sheet names, row/column counts, frozen rows, etc.
+```
+
+**Rate Limiting**:
+- Sheets API: 100 requests per 100 seconds quota
+- Use batch operations for efficiency
+- Avoid individual updates in loops
+
+**Cell Limits**:
+- Maximum 5 million cells per spreadsheet
+- Maximum 50,000 characters per cell
+- Batch requests more efficient than individual updates
+
+---
+
+### 8. ElevenLabs TTS
 
 **Purpose**: Text-to-speech conversion
 

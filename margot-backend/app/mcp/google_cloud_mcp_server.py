@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Custom Google Cloud MCP Server - FULL EXPANSION (Python 3.9 compatible)
-37 Tools: GA4 (19) + GSC (4) + GMC (6) + Helpers (1) + Enhanced existing (7)
+69 Tools: GA4 (19) + GSC (6) + GMC (6) + Gmail (14) + Drive (10) + Sheets (8) + Helpers (1) + Enhanced existing (5)
 
 Implements MCP protocol manually using JSON-RPC 2.0 over stdin/stdout.
 No FastMCP dependency required.
@@ -11,7 +11,12 @@ import sys
 import json
 import logging
 import warnings
+import threading
+import asyncio
+import base64
 from typing import Dict, List, Optional
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
 
 # Suppress Python warnings
 warnings.filterwarnings("ignore")
@@ -26,7 +31,23 @@ if not hasattr(importlib.metadata, 'packages_distributions'):
 from googleapiclient.discovery import build
 from google.oauth2.credentials import Credentials
 from google.auth.transport.requests import Request
-import keyring
+
+# Import connection manager for database-backed credentials
+import os
+import sys as _sys
+# Add parent directory to path for imports
+_sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from app.services.google_cloud.connection_manager import get_connection_manager
+from app.database import get_db_session
+
+# Import Gmail tools
+from app.mcp.tools.gmail_tools import GmailTools
+
+# Import Drive tools
+from app.mcp.tools.drive_tools import DriveTools
+
+# Import Sheets tools
+from app.mcp.tools.sheets_tools import SheetsTools
 
 # Configure logging to stderr
 logging.basicConfig(
@@ -37,58 +58,157 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # OAuth configuration
-KEYCHAIN_SERVICE = "margot-google-oauth"
 TOKEN_URI = "https://oauth2.googleapis.com/token"
-SCOPES = [
-    "https://www.googleapis.com/auth/analytics.readonly",
-    "https://www.googleapis.com/auth/webmasters.readonly",
-    "https://www.googleapis.com/auth/content",
-]
 
-# Global credentials
-_credentials: Optional[Credentials] = None
+# Thread-local storage for connection context
+_context = threading.local()
+
+# Global credentials cache (keyed by connection_id)
+_credentials_cache: Dict[str, Credentials] = {}
+
+# Global event loop for async operations
+_global_loop: Optional[asyncio.AbstractEventLoop] = None
+
+def get_or_create_event_loop() -> asyncio.AbstractEventLoop:
+    """Get or create a global event loop for database operations."""
+    global _global_loop
+    if _global_loop is None or _global_loop.is_closed():
+        _global_loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(_global_loop)
+    return _global_loop
 
 
 def load_credentials() -> Credentials:
-    """Load OAuth credentials from macOS Keychain"""
-    global _credentials
+    """
+    Load OAuth credentials from database using ConnectionManager.
 
-    if _credentials and _credentials.valid:
-        return _credentials
+    Uses thread-local context to determine which connection to use:
+    - If connection_id is set: use that specific connection
+    - If only user_id is set: use default connection for that user
+    - If neither: fall back to default user's default connection
+
+    Returns:
+        Google OAuth2 Credentials object
+    """
+    global _credentials_cache
+
+    # Get connection context from thread-local storage
+    user_id = getattr(_context, 'user_id', None)
+    connection_id = getattr(_context, 'connection_id', None)
+
+    # Determine cache key
+    cache_key = connection_id if connection_id else f"default:{user_id}" if user_id else "default:default"
+
+    # Check cache first
+    if cache_key in _credentials_cache:
+        creds = _credentials_cache[cache_key]
+        if creds.valid:
+            logger.debug(f"Using cached credentials for {cache_key}")
+            return creds
 
     try:
-        refresh_token = keyring.get_password(KEYCHAIN_SERVICE, "refresh_token")
-
-        if not refresh_token:
-            raise RuntimeError("Not authenticated. No refresh token found.")
-
-        import os
-        client_secret_path = os.getenv(
-            "GOOGLE_CLIENT_SECRET_PATH",
-            "./secrets/google-client-secret.json"
+        # Use global event loop for async database operations
+        loop = get_or_create_event_loop()
+        credentials_data = loop.run_until_complete(
+            _async_load_credentials(user_id, connection_id)
         )
 
-        with open(client_secret_path, 'r') as f:
-            client_config = json.load(f)
-            client_id = client_config["installed"]["client_id"]
-            client_secret = client_config["installed"]["client_secret"]
-
-        _credentials = Credentials(
-            token=None,
-            refresh_token=refresh_token,
+        # Create Credentials object
+        creds = Credentials(
+            token=None,  # Will be refreshed
+            refresh_token=credentials_data['refresh_token'],
             token_uri=TOKEN_URI,
-            client_id=client_id,
-            client_secret=client_secret,
-            scopes=SCOPES
+            client_id=credentials_data['client_id'],
+            client_secret=credentials_data['client_secret'],
+            scopes=credentials_data['scopes']
         )
 
-        _credentials.refresh(Request())
-        logger.info("OAuth credentials loaded and refreshed")
-        return _credentials
+        # Refresh access token
+        creds.refresh(Request())
+
+        # Cache credentials
+        _credentials_cache[cache_key] = creds
+
+        logger.info(
+            f"Loaded credentials for connection_id={connection_id or 'default'}, "
+            f"user_id={user_id or 'default'}, email={credentials_data['google_email']}"
+        )
+
+        return creds
 
     except Exception as e:
         logger.error(f"Failed to load credentials: {e}")
-        raise
+        raise RuntimeError(f"Failed to load Google Cloud credentials: {e}")
+
+
+async def _async_load_credentials(user_id: Optional[str], connection_id: Optional[str]) -> Dict:
+    """Async helper to load credentials from database"""
+    connection_manager = get_connection_manager()
+
+    async with get_db_session() as db:
+        # Get credentials based on connection_id or user_id
+        if connection_id:
+            logger.info(f"Loading connection by ID: {connection_id}")
+            credentials_data = await connection_manager.get_credentials(
+                db, connection_id, user_id
+            )
+        elif user_id:
+            logger.info(f"Loading default connection for user: {user_id}")
+            connection = await connection_manager.get_default_connection(db, user_id)
+            if not connection:
+                raise RuntimeError(f"No default connection found for user {user_id}")
+            credentials_data = await connection_manager.get_credentials(
+                db, connection['id'], user_id
+            )
+        else:
+            # Fall back to default user from settings
+            from app.config import settings
+            default_user_id = settings.default_user_id
+            logger.info(f"Loading default connection for default user: {default_user_id}")
+            connection = await connection_manager.get_default_connection(db, default_user_id)
+            if not connection:
+                raise RuntimeError(f"No default connection found for default user {default_user_id}")
+            credentials_data = await connection_manager.get_credentials(
+                db, connection['id'], default_user_id
+            )
+
+        if not credentials_data:
+            raise RuntimeError("Failed to load credentials from database")
+
+        return credentials_data
+
+
+def get_gmail_tools() -> GmailTools:
+    """
+    Get GmailTools instance with current connection credentials.
+
+    Returns:
+        GmailTools instance initialized with credentials
+    """
+    credentials = load_credentials()
+    return GmailTools(credentials=credentials)
+
+
+def get_drive_tools() -> DriveTools:
+    """
+    Get DriveTools instance with current connection credentials.
+
+    Returns:
+        DriveTools instance initialized with credentials
+    """
+    credentials = load_credentials()
+    return DriveTools(credentials=credentials)
+
+
+def get_sheets_tools() -> SheetsTools:
+    """
+    Get SheetsTools instance with current connection credentials.
+
+    Returns:
+        SheetsTools instance initialized with credentials
+    """
+    credentials = load_credentials()
+    return SheetsTools(credentials=credentials)
 
 
 # ============================================================================
@@ -1108,6 +1228,516 @@ def find_gmc_account(query: str) -> Dict:
 
 
 # ============================================================================
+# GMAIL TOOLS (14 tools)
+# ============================================================================
+
+# Search & Listing (3 tools)
+
+def gmail_search_messages(
+    query: str,
+    max_results: int = 10,
+    include_spam_trash: bool = False
+) -> Dict:
+    """Search Gmail messages using Gmail query syntax"""
+    try:
+        gmail = get_gmail_tools()
+        result = gmail.search_messages(query, max_results, include_spam_trash)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"gmail_search_messages failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def gmail_list_messages(
+    label_ids: Optional[List[str]] = None,
+    max_results: int = 10,
+    page_token: Optional[str] = None
+) -> Dict:
+    """List Gmail messages in mailbox or label"""
+    try:
+        gmail = get_gmail_tools()
+        result = gmail.list_messages(label_ids, max_results, page_token)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"gmail_list_messages failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def gmail_list_threads(
+    query: Optional[str] = None,
+    label_ids: Optional[List[str]] = None,
+    max_results: int = 10
+) -> Dict:
+    """List Gmail threads"""
+    try:
+        gmail = get_gmail_tools()
+        result = gmail.list_threads(query, label_ids, max_results)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"gmail_list_threads failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+# Message Reading (3 tools)
+
+def gmail_get_message(
+    message_id: str,
+    format: str = "full"
+) -> Dict:
+    """Get full Gmail message details"""
+    try:
+        gmail = get_gmail_tools()
+        result = gmail.get_message(message_id, format)
+        return {"success": True, "message": result}
+    except Exception as e:
+        logger.error(f"gmail_get_message failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def gmail_get_thread(
+    thread_id: str,
+    format: str = "full"
+) -> Dict:
+    """Get all messages in a Gmail thread"""
+    try:
+        gmail = get_gmail_tools()
+        result = gmail.get_thread(thread_id, format)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"gmail_get_thread failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def gmail_get_attachment(
+    message_id: str,
+    attachment_id: str
+) -> Dict:
+    """Download Gmail attachment"""
+    try:
+        gmail = get_gmail_tools()
+        result = gmail.get_attachment(message_id, attachment_id)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"gmail_get_attachment failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+# Message Sending (2 tools)
+
+def gmail_send_message(
+    to: List[str],
+    subject: str,
+    body: str,
+    cc: Optional[List[str]] = None,
+    bcc: Optional[List[str]] = None,
+    reply_to: Optional[str] = None,
+    is_html: bool = False
+) -> Dict:
+    """Send a new Gmail message"""
+    try:
+        gmail = get_gmail_tools()
+        result = gmail.send_message(to, subject, body, cc, bcc, reply_to, is_html)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"gmail_send_message failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def gmail_reply_to_message(
+    message_id: str,
+    body: str,
+    reply_all: bool = False,
+    is_html: bool = False
+) -> Dict:
+    """Reply to a Gmail message"""
+    try:
+        gmail = get_gmail_tools()
+        result = gmail.reply_to_message(message_id, body, reply_all, is_html)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"gmail_reply_to_message failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+# Labels & Organization (4 tools)
+
+def gmail_list_labels() -> Dict:
+    """List all Gmail labels"""
+    try:
+        gmail = get_gmail_tools()
+        result = gmail.list_labels()
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"gmail_list_labels failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def gmail_modify_labels(
+    message_ids: List[str],
+    add_labels: Optional[List[str]] = None,
+    remove_labels: Optional[List[str]] = None
+) -> Dict:
+    """Add or remove labels from Gmail messages"""
+    try:
+        gmail = get_gmail_tools()
+        result = gmail.modify_labels(message_ids, add_labels, remove_labels)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"gmail_modify_labels failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def gmail_mark_as_read(message_ids: List[str]) -> Dict:
+    """Mark Gmail messages as read"""
+    try:
+        gmail = get_gmail_tools()
+        result = gmail.mark_as_read(message_ids)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"gmail_mark_as_read failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def gmail_mark_as_unread(message_ids: List[str]) -> Dict:
+    """Mark Gmail messages as unread"""
+    try:
+        gmail = get_gmail_tools()
+        result = gmail.mark_as_unread(message_ids)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"gmail_mark_as_unread failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+# Batch Operations (2 tools)
+
+def gmail_batch_delete(
+    message_ids: List[str],
+    permanent: bool = False
+) -> Dict:
+    """Delete multiple Gmail messages"""
+    try:
+        gmail = get_gmail_tools()
+        result = gmail.batch_delete(message_ids, permanent)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"gmail_batch_delete failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def gmail_batch_archive(message_ids: List[str]) -> Dict:
+    """Archive multiple Gmail messages (remove INBOX label)"""
+    try:
+        gmail = get_gmail_tools()
+        result = gmail.batch_archive(message_ids)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"gmail_batch_archive failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+# ============================================================================
+# DRIVE TOOLS (10 tools)
+# ============================================================================
+
+# File Search & Listing (3 tools)
+
+def drive_search_files(
+    query: str,
+    max_results: int = 20,
+    order_by: str = "modifiedTime desc"
+) -> Dict:
+    """Search files in Google Drive using Drive API query syntax"""
+    try:
+        drive = get_drive_tools()
+        result = drive.search_files(query, max_results, order_by)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"drive_search_files failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def drive_list_files_in_folder(
+    folder_id: str,
+    max_results: int = 20,
+    order_by: str = "name"
+) -> Dict:
+    """List files in a specific Google Drive folder"""
+    try:
+        drive = get_drive_tools()
+        result = drive.list_files_in_folder(folder_id, max_results, order_by)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"drive_list_files_in_folder failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def drive_list_recent_files(
+    max_results: int = 20,
+    days: int = 7
+) -> Dict:
+    """List recently modified files in Google Drive"""
+    try:
+        drive = get_drive_tools()
+        result = drive.list_recent_files(max_results, days)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"drive_list_recent_files failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+# File Reading & Metadata (3 tools)
+
+def drive_get_file_metadata(
+    file_id: str,
+    include_permissions: bool = False
+) -> Dict:
+    """Get detailed metadata for a Google Drive file"""
+    try:
+        drive = get_drive_tools()
+        result = drive.get_file_metadata(file_id, include_permissions)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"drive_get_file_metadata failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def drive_read_file_content(
+    file_id: str,
+    mime_type: Optional[str] = None
+) -> Dict:
+    """Read content of a Google Drive file (Docs, Sheets, text files)"""
+    try:
+        drive = get_drive_tools()
+        result = drive.read_file_content(file_id, mime_type)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"drive_read_file_content failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def drive_export_google_doc(
+    file_id: str,
+    format: str = "text"
+) -> Dict:
+    """Export a Google Doc as text, HTML, or PDF"""
+    try:
+        drive = get_drive_tools()
+        result = drive.export_google_doc(file_id, format)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"drive_export_google_doc failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+# File Operations (2 tools)
+
+def drive_download_file(
+    file_id: str,
+    destination_path: str
+) -> Dict:
+    """Download a file from Google Drive to local filesystem"""
+    try:
+        drive = get_drive_tools()
+        result = drive.download_file(file_id, destination_path)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"drive_download_file failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def drive_upload_file(
+    file_path: str,
+    name: Optional[str] = None,
+    parent_folder_id: Optional[str] = None,
+    mime_type: Optional[str] = None
+) -> Dict:
+    """Upload a file to Google Drive"""
+    try:
+        drive = get_drive_tools()
+        result = drive.upload_file(file_path, name, parent_folder_id, mime_type)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"drive_upload_file failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+# Folder Operations (2 tools)
+
+def drive_list_folders(
+    parent_folder_id: Optional[str] = None,
+    max_results: int = 20
+) -> Dict:
+    """List folders in Google Drive"""
+    try:
+        drive = get_drive_tools()
+        result = drive.list_folders(parent_folder_id, max_results)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"drive_list_folders failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def drive_create_folder(
+    name: str,
+    parent_folder_id: Optional[str] = None
+) -> Dict:
+    """Create a new folder in Google Drive"""
+    try:
+        drive = get_drive_tools()
+        result = drive.create_folder(name, parent_folder_id)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"drive_create_folder failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+# ============================================================================
+# GOOGLE SHEETS TOOLS (8 tools)
+# ============================================================================
+
+# Spreadsheet Reading (3 tools)
+
+def sheets_get_values(
+    spreadsheet_id: str,
+    range: str,
+    value_render_option: str = "FORMATTED_VALUE"
+) -> Dict:
+    """
+    Get values from a Google Sheets range.
+
+    Args:
+        spreadsheet_id: The spreadsheet ID from the URL
+        range: A1 notation (e.g., "Sheet1!A1:C10", "Sheet1", "A:A")
+        value_render_option: FORMATTED_VALUE, UNFORMATTED_VALUE, or FORMULA
+    """
+    try:
+        sheets = get_sheets_tools()
+        result = sheets.get_sheet_values(spreadsheet_id, range, value_render_option)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"sheets_get_values failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def sheets_get_multiple_ranges(
+    spreadsheet_id: str,
+    ranges: List[str],
+    value_render_option: str = "FORMATTED_VALUE"
+) -> Dict:
+    """Get values from multiple ranges in one request (more efficient)"""
+    try:
+        sheets = get_sheets_tools()
+        result = sheets.get_multiple_ranges(spreadsheet_id, ranges, value_render_option)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"sheets_get_multiple_ranges failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def sheets_get_metadata(
+    spreadsheet_id: str
+) -> Dict:
+    """Get spreadsheet metadata (sheet names, dimensions, etc.)"""
+    try:
+        sheets = get_sheets_tools()
+        result = sheets.get_sheet_metadata(spreadsheet_id)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"sheets_get_metadata failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+# Data Writing (3 tools)
+
+def sheets_update_values(
+    spreadsheet_id: str,
+    range: str,
+    values: List[List],
+    value_input_option: str = "RAW"
+) -> Dict:
+    """
+    Update values in a spreadsheet range.
+
+    Args:
+        spreadsheet_id: The spreadsheet ID
+        range: A1 notation (e.g., "Sheet1!A1:C3")
+        values: 2D array [[row1], [row2], ...]
+        value_input_option: RAW or USER_ENTERED
+    """
+    try:
+        sheets = get_sheets_tools()
+        result = sheets.update_values(spreadsheet_id, range, values, value_input_option)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"sheets_update_values failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def sheets_append_values(
+    spreadsheet_id: str,
+    range: str,
+    values: List[List],
+    value_input_option: str = "RAW"
+) -> Dict:
+    """Append rows to the end of a sheet"""
+    try:
+        sheets = get_sheets_tools()
+        result = sheets.append_values(spreadsheet_id, range, values, value_input_option)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"sheets_append_values failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def sheets_batch_update(
+    spreadsheet_id: str,
+    updates: List[Dict],
+    value_input_option: str = "RAW"
+) -> Dict:
+    """Perform multiple range updates in one request (efficient)"""
+    try:
+        sheets = get_sheets_tools()
+        result = sheets.batch_update_values(spreadsheet_id, updates, value_input_option)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"sheets_batch_update failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+# Range Operations (2 tools)
+
+def sheets_clear_range(
+    spreadsheet_id: str,
+    range: str
+) -> Dict:
+    """Clear values from a range (keeps formatting)"""
+    try:
+        sheets = get_sheets_tools()
+        result = sheets.clear_range(spreadsheet_id, range)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"sheets_clear_range failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def sheets_copy_paste(
+    spreadsheet_id: str,
+    source_range: str,
+    destination_range: str,
+    paste_type: str = "NORMAL"
+) -> Dict:
+    """Copy data from one range to another"""
+    try:
+        sheets = get_sheets_tools()
+        result = sheets.copy_paste_range(spreadsheet_id, source_range, destination_range, paste_type)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"sheets_copy_paste failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+# ============================================================================
 # HELPER TOOLS (1 tool)
 # ============================================================================
 
@@ -1597,6 +2227,433 @@ See run_ga4_report for full metric list.""",
         }
     },
 
+    # Gmail Tools - Search & Listing
+    {
+        "name": "gmail_search_messages",
+        "description": "Search Gmail messages using Gmail query syntax (e.g., 'from:support@example.com is:unread').",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Gmail search query"},
+                "max_results": {"type": "integer", "default": 10},
+                "include_spam_trash": {"type": "boolean", "default": False}
+            },
+            "required": ["query"]
+        }
+    },
+    {
+        "name": "gmail_list_messages",
+        "description": "List Gmail messages in mailbox or by label.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "label_ids": {"type": "array", "items": {"type": "string"}},
+                "max_results": {"type": "integer", "default": 10},
+                "page_token": {"type": "string"}
+            },
+            "required": []
+        }
+    },
+    {
+        "name": "gmail_list_threads",
+        "description": "List Gmail email threads.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "label_ids": {"type": "array", "items": {"type": "string"}},
+                "max_results": {"type": "integer", "default": 10}
+            },
+            "required": []
+        }
+    },
+
+    # Gmail Tools - Message Reading
+    {
+        "name": "gmail_get_message",
+        "description": "Get full Gmail message details including body and attachments.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "message_id": {"type": "string", "description": "Gmail message ID"},
+                "format": {"type": "string", "default": "full", "enum": ["full", "metadata", "minimal"]}
+            },
+            "required": ["message_id"]
+        }
+    },
+    {
+        "name": "gmail_get_thread",
+        "description": "Get all messages in a Gmail thread.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "thread_id": {"type": "string", "description": "Gmail thread ID"},
+                "format": {"type": "string", "default": "full"}
+            },
+            "required": ["thread_id"]
+        }
+    },
+    {
+        "name": "gmail_get_attachment",
+        "description": "Download a Gmail attachment.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "message_id": {"type": "string"},
+                "attachment_id": {"type": "string"}
+            },
+            "required": ["message_id", "attachment_id"]
+        }
+    },
+
+    # Gmail Tools - Message Sending
+    {
+        "name": "gmail_send_message",
+        "description": "Send a new Gmail message.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "to": {"type": "array", "items": {"type": "string"}, "description": "Recipient email addresses"},
+                "subject": {"type": "string"},
+                "body": {"type": "string"},
+                "cc": {"type": "array", "items": {"type": "string"}},
+                "bcc": {"type": "array", "items": {"type": "string"}},
+                "reply_to": {"type": "string"},
+                "is_html": {"type": "boolean", "default": False}
+            },
+            "required": ["to", "subject", "body"]
+        }
+    },
+    {
+        "name": "gmail_reply_to_message",
+        "description": "Reply to an existing Gmail message.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "message_id": {"type": "string"},
+                "body": {"type": "string"},
+                "reply_all": {"type": "boolean", "default": False},
+                "is_html": {"type": "boolean", "default": False}
+            },
+            "required": ["message_id", "body"]
+        }
+    },
+
+    # Gmail Tools - Labels & Organization
+    {
+        "name": "gmail_list_labels",
+        "description": "List all Gmail labels (folders).",
+        "inputSchema": {"type": "object", "properties": {}, "required": []}
+    },
+    {
+        "name": "gmail_modify_labels",
+        "description": "Add or remove labels from Gmail messages.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "message_ids": {"type": "array", "items": {"type": "string"}},
+                "add_labels": {"type": "array", "items": {"type": "string"}},
+                "remove_labels": {"type": "array", "items": {"type": "string"}}
+            },
+            "required": ["message_ids"]
+        }
+    },
+    {
+        "name": "gmail_mark_as_read",
+        "description": "Mark Gmail messages as read.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "message_ids": {"type": "array", "items": {"type": "string"}}
+            },
+            "required": ["message_ids"]
+        }
+    },
+    {
+        "name": "gmail_mark_as_unread",
+        "description": "Mark Gmail messages as unread.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "message_ids": {"type": "array", "items": {"type": "string"}}
+            },
+            "required": ["message_ids"]
+        }
+    },
+
+    # Gmail Tools - Batch Operations
+    {
+        "name": "gmail_batch_delete",
+        "description": "Delete multiple Gmail messages (move to trash or permanently delete).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "message_ids": {"type": "array", "items": {"type": "string"}},
+                "permanent": {"type": "boolean", "default": False}
+            },
+            "required": ["message_ids"]
+        }
+    },
+    {
+        "name": "gmail_batch_archive",
+        "description": "Archive multiple Gmail messages (remove from INBOX).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "message_ids": {"type": "array", "items": {"type": "string"}}
+            },
+            "required": ["message_ids"]
+        }
+    },
+
+    # Drive Tools - File Search & Listing
+    {
+        "name": "drive_search_files",
+        "description": "Search files in Google Drive using Drive API query syntax (name contains 'X', mimeType='Y', starred = true, etc.).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Drive API query syntax"},
+                "max_results": {"type": "integer", "default": 20},
+                "order_by": {"type": "string", "default": "modifiedTime desc"}
+            },
+            "required": ["query"]
+        }
+    },
+    {
+        "name": "drive_list_files_in_folder",
+        "description": "List files in a specific Google Drive folder.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "folder_id": {"type": "string"},
+                "max_results": {"type": "integer", "default": 20},
+                "order_by": {"type": "string", "default": "name"}
+            },
+            "required": ["folder_id"]
+        }
+    },
+    {
+        "name": "drive_list_recent_files",
+        "description": "List recently modified files in Google Drive.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "max_results": {"type": "integer", "default": 20},
+                "days": {"type": "integer", "default": 7}
+            },
+            "required": []
+        }
+    },
+
+    # Drive Tools - File Reading & Metadata
+    {
+        "name": "drive_get_file_metadata",
+        "description": "Get detailed metadata for a Google Drive file.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_id": {"type": "string"},
+                "include_permissions": {"type": "boolean", "default": False}
+            },
+            "required": ["file_id"]
+        }
+    },
+    {
+        "name": "drive_read_file_content",
+        "description": "Read content of a Google Drive file (Docs, Sheets, text files, PDFs).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_id": {"type": "string"},
+                "mime_type": {"type": "string"}
+            },
+            "required": ["file_id"]
+        }
+    },
+    {
+        "name": "drive_export_google_doc",
+        "description": "Export a Google Doc as text, HTML, PDF, or DOCX.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_id": {"type": "string"},
+                "format": {"type": "string", "default": "text", "enum": ["text", "html", "pdf", "docx"]}
+            },
+            "required": ["file_id"]
+        }
+    },
+
+    # Drive Tools - File Operations
+    {
+        "name": "drive_download_file",
+        "description": "Download a file from Google Drive to local filesystem.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_id": {"type": "string"},
+                "destination_path": {"type": "string"}
+            },
+            "required": ["file_id", "destination_path"]
+        }
+    },
+    {
+        "name": "drive_upload_file",
+        "description": "Upload a file to Google Drive.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string"},
+                "name": {"type": "string"},
+                "parent_folder_id": {"type": "string"},
+                "mime_type": {"type": "string"}
+            },
+            "required": ["file_path"]
+        }
+    },
+
+    # Drive Tools - Folder Operations
+    {
+        "name": "drive_list_folders",
+        "description": "List folders in Google Drive.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "parent_folder_id": {"type": "string"},
+                "max_results": {"type": "integer", "default": 20}
+            },
+            "required": []
+        }
+    },
+    {
+        "name": "drive_create_folder",
+        "description": "Create a new folder in Google Drive.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "parent_folder_id": {"type": "string"}
+            },
+            "required": ["name"]
+        }
+    },
+
+    # Google Sheets Tools
+    {
+        "name": "sheets_get_values",
+        "description": "Get values from a Google Sheets range. Supports A1 notation (Sheet1!A1:C10, Sheet1, A:A, 1:1).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spreadsheet_id": {"type": "string", "description": "The spreadsheet ID from the URL"},
+                "range": {"type": "string", "description": "A1 notation range (e.g., 'Sheet1!A1:C10', 'Sheet1', 'A:A')"},
+                "value_render_option": {"type": "string", "description": "FORMATTED_VALUE, UNFORMATTED_VALUE, or FORMULA"}
+            },
+            "required": ["spreadsheet_id", "range"]
+        }
+    },
+    {
+        "name": "sheets_get_multiple_ranges",
+        "description": "Get values from multiple ranges in one efficient request.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spreadsheet_id": {"type": "string"},
+                "ranges": {"type": "array", "items": {"type": "string"}, "description": "List of A1 notation ranges"},
+                "value_render_option": {"type": "string", "description": "FORMATTED_VALUE, UNFORMATTED_VALUE, or FORMULA"}
+            },
+            "required": ["spreadsheet_id", "ranges"]
+        }
+    },
+    {
+        "name": "sheets_get_metadata",
+        "description": "Get spreadsheet metadata (sheet names, dimensions, etc.).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spreadsheet_id": {"type": "string"}
+            },
+            "required": ["spreadsheet_id"]
+        }
+    },
+    {
+        "name": "sheets_update_values",
+        "description": "Update values in a spreadsheet range.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spreadsheet_id": {"type": "string"},
+                "range": {"type": "string", "description": "A1 notation (e.g., 'Sheet1!A1:C3')"},
+                "values": {"type": "array", "items": {"type": "array"}, "description": "2D array of values [[row1], [row2], ...]"},
+                "value_input_option": {"type": "string", "description": "RAW or USER_ENTERED"}
+            },
+            "required": ["spreadsheet_id", "range", "values"]
+        }
+    },
+    {
+        "name": "sheets_append_values",
+        "description": "Append rows to the end of a sheet.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spreadsheet_id": {"type": "string"},
+                "range": {"type": "string", "description": "Range to append to (e.g., 'Sheet1!A:C')"},
+                "values": {"type": "array", "items": {"type": "array"}, "description": "2D array of values to append"},
+                "value_input_option": {"type": "string", "description": "RAW or USER_ENTERED"}
+            },
+            "required": ["spreadsheet_id", "range", "values"]
+        }
+    },
+    {
+        "name": "sheets_batch_update",
+        "description": "Perform multiple range updates in one efficient request.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spreadsheet_id": {"type": "string"},
+                "updates": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "range": {"type": "string"},
+                            "values": {"type": "array", "items": {"type": "array"}}
+                        }
+                    },
+                    "description": "List of {range, values} update objects"
+                },
+                "value_input_option": {"type": "string", "description": "RAW or USER_ENTERED"}
+            },
+            "required": ["spreadsheet_id", "updates"]
+        }
+    },
+    {
+        "name": "sheets_clear_range",
+        "description": "Clear values from a range (keeps formatting).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spreadsheet_id": {"type": "string"},
+                "range": {"type": "string", "description": "A1 notation range to clear"}
+            },
+            "required": ["spreadsheet_id", "range"]
+        }
+    },
+    {
+        "name": "sheets_copy_paste",
+        "description": "Copy data from one range to another.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spreadsheet_id": {"type": "string"},
+                "source_range": {"type": "string", "description": "Source range in A1 notation"},
+                "destination_range": {"type": "string", "description": "Destination range in A1 notation"},
+                "paste_type": {"type": "string", "description": "NORMAL, VALUES, or FORMAT"}
+            },
+            "required": ["spreadsheet_id", "source_range", "destination_range"]
+        }
+    },
+
     # Helper Tools
     {
         "name": "summary",
@@ -1660,6 +2717,44 @@ TOOL_FUNCTIONS = {
     "gmc_products_get": gmc_products_get,
     "find_gmc_account": find_gmc_account,
 
+    # Gmail
+    "gmail_search_messages": gmail_search_messages,
+    "gmail_list_messages": gmail_list_messages,
+    "gmail_list_threads": gmail_list_threads,
+    "gmail_get_message": gmail_get_message,
+    "gmail_get_thread": gmail_get_thread,
+    "gmail_get_attachment": gmail_get_attachment,
+    "gmail_send_message": gmail_send_message,
+    "gmail_reply_to_message": gmail_reply_to_message,
+    "gmail_list_labels": gmail_list_labels,
+    "gmail_modify_labels": gmail_modify_labels,
+    "gmail_mark_as_read": gmail_mark_as_read,
+    "gmail_mark_as_unread": gmail_mark_as_unread,
+    "gmail_batch_delete": gmail_batch_delete,
+    "gmail_batch_archive": gmail_batch_archive,
+
+    # Drive
+    "drive_search_files": drive_search_files,
+    "drive_list_files_in_folder": drive_list_files_in_folder,
+    "drive_list_recent_files": drive_list_recent_files,
+    "drive_get_file_metadata": drive_get_file_metadata,
+    "drive_read_file_content": drive_read_file_content,
+    "drive_export_google_doc": drive_export_google_doc,
+    "drive_download_file": drive_download_file,
+    "drive_upload_file": drive_upload_file,
+    "drive_list_folders": drive_list_folders,
+    "drive_create_folder": drive_create_folder,
+
+    # Google Sheets Tools
+    "sheets_get_values": sheets_get_values,
+    "sheets_get_multiple_ranges": sheets_get_multiple_ranges,
+    "sheets_get_metadata": sheets_get_metadata,
+    "sheets_update_values": sheets_update_values,
+    "sheets_append_values": sheets_append_values,
+    "sheets_batch_update": sheets_batch_update,
+    "sheets_clear_range": sheets_clear_range,
+    "sheets_copy_paste": sheets_copy_paste,
+
     # Helper
     "summary": summary,
 }
@@ -1699,7 +2794,7 @@ def handle_tools_list(request_id: int) -> Dict:
 
 
 def handle_tools_call(request_id: int, params: Dict) -> Dict:
-    """Handle tools/call request"""
+    """Handle tools/call request with connection context support"""
     tool_name = params.get("name")
     arguments = params.get("arguments", {})
 
@@ -1714,7 +2809,28 @@ def handle_tools_call(request_id: int, params: Dict) -> Dict:
         }
 
     try:
+        # Extract connection context from arguments
+        user_id = arguments.pop("user_id", None)
+        connection_id = arguments.pop("connection_id", None)
+
+        # Set context in thread-local storage
+        _context.user_id = user_id
+        _context.connection_id = connection_id
+
+        # Log connection context
+        if connection_id:
+            logger.info(f"Tool {tool_name} using connection {connection_id} for user {user_id}")
+        elif user_id:
+            logger.info(f"Tool {tool_name} using default connection for user {user_id}")
+        else:
+            logger.info(f"Tool {tool_name} using default connection")
+
+        # Call tool function (without user_id/connection_id in arguments)
         result = TOOL_FUNCTIONS[tool_name](**arguments)
+
+        # Clear context after execution
+        _context.user_id = None
+        _context.connection_id = None
 
         return {
             "jsonrpc": "2.0",
@@ -1731,6 +2847,10 @@ def handle_tools_call(request_id: int, params: Dict) -> Dict:
 
     except Exception as e:
         logger.error(f"Tool execution error: {e}")
+        # Clear context on error
+        _context.user_id = None
+        _context.connection_id = None
+
         return {
             "jsonrpc": "2.0",
             "id": request_id,
@@ -1772,15 +2892,14 @@ def main():
 
     try:
         logger.info("Starting Google Cloud MCP Server - FULL EXPANSION (Python 3.9)")
-        logger.info(f"Using keychain service: {KEYCHAIN_SERVICE}")
 
-        # Verify credentials
+        # Try to verify credentials (optional - tools will fail if not available)
         try:
             load_credentials()
             logger.info("Credentials verified successfully")
         except Exception as e:
-            logger.error(f"Failed to load credentials: {e}")
-            sys.exit(1)
+            logger.warning(f"Credentials not available at startup: {e}")
+            logger.info("Server will start but tools will require OAuth authentication")
 
         logger.info(f"Server ready with {len(TOOLS)} tools")
 

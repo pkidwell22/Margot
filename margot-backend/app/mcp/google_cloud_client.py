@@ -13,6 +13,64 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
+# Tool-to-connection-type mapping
+TOOL_CONNECTION_MAPPING = {
+    # Gmail tools → productivity connection
+    "gmail_send_message": "productivity",
+    "gmail_reply_to_message": "productivity",
+    "gmail_list_messages": "productivity",
+    "gmail_search_messages": "productivity",
+    "gmail_get_message": "productivity",
+    "gmail_get_thread": "productivity",
+    "gmail_list_threads": "productivity",
+    "gmail_get_attachment": "productivity",
+    "gmail_modify_labels": "productivity",
+    "gmail_list_labels": "productivity",
+    "gmail_mark_as_read": "productivity",
+    "gmail_mark_as_unread": "productivity",
+    "gmail_batch_delete": "productivity",
+    "gmail_batch_archive": "productivity",
+
+    # Drive tools → productivity connection
+    "drive_search_files": "productivity",
+    "drive_list_files_in_folder": "productivity",
+    "drive_list_recent_files": "productivity",
+    "drive_get_file_metadata": "productivity",
+    "drive_read_file_content": "productivity",
+    "drive_export_google_doc": "productivity",
+    "drive_download_file": "productivity",
+    "drive_upload_file": "productivity",
+    "drive_list_folders": "productivity",
+    "drive_create_folder": "productivity",
+
+    # Sheets tools → productivity connection
+    "sheets_get_values": "productivity",
+    "sheets_get_multiple_ranges": "productivity",
+    "sheets_get_metadata": "productivity",
+    "sheets_update_values": "productivity",
+    "sheets_append_values": "productivity",
+    "sheets_batch_update": "productivity",
+    "sheets_clear_range": "productivity",
+    "sheets_copy_paste": "productivity",
+
+    # GA4 tools → marketing connection
+    "run_ga4_report": "marketing",
+    "get_ga4_top_pages": "marketing",
+
+    # GSC tools → marketing connection
+    "query_gsc_analytics": "marketing",
+    "gsc_search_analytics_query": "marketing",
+    "gsc_sitemaps_list": "marketing",
+    "get_gsc_top_queries": "marketing",
+
+    # GMC tools → marketing connection
+    "gmc_products_list": "marketing",
+    "gmc_products_get": "marketing",
+    "gmc_accounts_list": "marketing",
+    "gmc_accounts_get": "marketing",
+    "gmc_accounts_issues_list": "marketing",
+}
+
 
 class GoogleCloudMCPClient:
     """Client for custom Google Cloud MCP server (Python subprocess)"""
@@ -195,6 +253,9 @@ class GoogleCloudMCPClient:
         if tool_name.startswith("gcloud_"):
             tool_name = tool_name[7:]
 
+        # Auto-select connection based on tool type
+        await self._auto_select_connection(tool_name, arguments)
+
         logger.info(f"Calling Google Cloud tool: {tool_name}")
         logger.info(f"Arguments: {json.dumps(arguments, indent=2)}")
 
@@ -240,6 +301,62 @@ class GoogleCloudMCPClient:
                 "success": False,
                 "error": "Unexpected response format"
             }
+
+    async def _auto_select_connection(self, tool_name: str, arguments: Dict):
+        """
+        Automatically select the appropriate connection based on tool type.
+        Modifies arguments dict in-place to add connection_id if needed.
+        """
+        # Skip if user explicitly provided a connection_id
+        if "connection_id" in arguments:
+            logger.info(f"Using user-specified connection_id: {arguments['connection_id']}")
+            return
+
+        # Check if this tool requires a specific connection type
+        required_connection_type = TOOL_CONNECTION_MAPPING.get(tool_name)
+        if not required_connection_type:
+            logger.debug(f"Tool {tool_name} has no specific connection type mapping, will use default")
+            return
+
+        # Get user_id from arguments or use default
+        user_id = arguments.get("user_id", "default-user")
+
+        try:
+            # Import here to avoid circular dependency
+            from app.database import get_db
+            from app.services.google_cloud.connection_manager import get_connection_manager
+
+            # Get database session
+            async for db in get_db():
+                connection_manager = get_connection_manager()
+
+                # Get all connections for this user
+                connections = await connection_manager.list_connections(db, user_id, active_only=True)
+
+                # Find connection matching required type
+                matching_connection = None
+                for conn in connections:
+                    if conn["connection_type"] == required_connection_type:
+                        matching_connection = conn
+                        break
+
+                if matching_connection:
+                    arguments["connection_id"] = str(matching_connection["id"])
+                    logger.info(
+                        f"Auto-selected {required_connection_type} connection: "
+                        f"{matching_connection['name']} ({matching_connection['google_email']})"
+                    )
+                else:
+                    logger.warning(
+                        f"No {required_connection_type} connection found for user {user_id}. "
+                        f"Tool {tool_name} may fail due to insufficient scopes."
+                    )
+
+                break  # Exit after first iteration
+
+        except Exception as e:
+            logger.error(f"Failed to auto-select connection: {e}")
+            # Continue without connection_id - will use default
 
     async def disconnect(self):
         """Close connection to server"""

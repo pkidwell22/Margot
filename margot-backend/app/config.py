@@ -26,7 +26,12 @@ class Settings(BaseSettings):
     github_token: str = ""
 
     # Google Cloud Configuration
-    google_client_secret_path: str = "/Users/user/Desktop/Margot/client_secret_2_265267513550-g2hf69ehts3bafmbjtj7me504ebtaqne.apps.googleusercontent.com.json"
+    google_client_secret_path: str = "/Users/user/Desktop/Margot/margot-backend/secrets/google-client-secret.json"
+
+    # Google Cloud Multi-Connection Configuration
+    encryption_key: str = ""  # 32-byte Fernet encryption key for storing OAuth tokens
+    default_user_id: str = "default-user"  # Default user ID for migration
+    google_client_secret_path_2: str = "/Users/user/Desktop/Margot/margot-backend/secrets/mountain-meadow-systems-google-client-secret/client_secret_232018553398-5v8ghcp7ugdkr5t0vhbtjf4kitlpl1ib.apps.googleusercontent.com.json"  # Mountain Meadow Systems - Productivity
 
     # ElevenLabs TTS Configuration
     elevenlabs_api_key: str = ""
