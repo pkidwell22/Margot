@@ -52,7 +52,7 @@ class Settings(BaseSettings):
     embedding_dimensions: int = 1536
 
     # Model Configuration (loaded from .env, these are fallback defaults)
-    coordinator_model: str = "deepseek/deepseek-chat-v3.1"  # Main orchestrator via OpenRouter - DeepSeek V3.1 (671B params, 128K context, hybrid reasoning)
+    coordinator_model: str = "x-ai/grok-4.1-fast"  # Main orchestrator via OpenRouter - Grok 4.1 Fast (2M context, free tier, reasoning-enabled)
     writer_model: str = "gpt-oss-120b"  # Writing model via OpenRouter
     fast_model: str = "gpt-4o-mini"  # Fast queries via OpenRouter
     

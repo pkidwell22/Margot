@@ -98,6 +98,7 @@ class LLMService:
         max_tokens: Optional[int] = None,
         tools: Optional[list] = None,
         tool_choice: Optional[str] = None,
+        reasoning_enabled: bool = True,
     ) -> AsyncGenerator[str, None]:
         """
         Stream completion from OpenRouter API.
@@ -109,6 +110,7 @@ class LLMService:
             max_tokens: Maximum tokens to generate
             tools: List of tool definitions for function calling
             tool_choice: How to choose tools ("auto", "required", or specific function)
+            reasoning_enabled: Enable reasoning mode for models that support it (e.g., Grok)
 
         Yields:
             Text chunks from the model
@@ -157,10 +159,12 @@ class LLMService:
         max_tokens: Optional[int] = None,
         tools: Optional[list] = None,
         tool_choice: Optional[str] = None,
+        reasoning_enabled: bool = True,
     ):
         """
         Stream completion with tool call support.
         Yields full chunks for tool call detection.
+        Supports reasoning mode for models like Grok.
         """
         if model is None:
             model = settings.coordinator_model
@@ -210,9 +214,11 @@ class LLMService:
         max_tokens: Optional[int] = None,
         tools: Optional[list] = None,
         tool_choice: Optional[str] = None,
+        reasoning_enabled: bool = True,
     ) -> dict:
         """
         Get non-streaming completion with prompt caching support.
+        Supports reasoning mode for models like Grok.
 
         Returns:
             Dict with content, model, usage info, and tool_calls if any
@@ -239,6 +245,7 @@ class LLMService:
             "temperature": temperature,
             "max_tokens": max_tokens,
             "stream": False,
+            "reasoning_enabled": reasoning_enabled,
         }
 
         # Add tools if provided
