@@ -60,11 +60,12 @@ llm_service = get_llm_service()
 search_service = FirecrawlService()
 
 # ReAct loop configuration
-MAX_TOOL_ITERATIONS = 10  # Pattern: N tool calls + 1 text response
-                          # Simple: 1 tool + response = 2 iterations
-                          # Medium: 3 tools + response = 4 iterations
-                         # Complex: 5 tools + response = 6 iterations
-                         # Prevents infinite loops while allowing complex workflows
+MAX_TOOL_ITERATIONS = 15  # Pattern: N tool calls + 1 text response
+                          # Simple: 1-2 tools + response = 2-3 iterations
+                          # Medium: 3-5 tools + response = 4-6 iterations
+                          # Complex: 6-10 tools + response = 7-11 iterations
+                          # Very Complex: 11-14 tools + response = 12-15 iterations
+                          # Prevents infinite loops while allowing very complex workflows
 
 
 # Define search tool for function calling

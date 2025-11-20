@@ -98,7 +98,7 @@ class GoogleCloudMCPClient:
             import os
             env = os.environ.copy()
             env['PYTHONWARNINGS'] = 'ignore'  # Suppress all Python warnings
-            
+
             self.process = await asyncio.create_subprocess_exec(
                 sys.executable,  # Use same Python interpreter
                 '-W', 'ignore',  # Suppress warnings at Python level
@@ -106,7 +106,8 @@ class GoogleCloudMCPClient:
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
-                env=env
+                env=env,
+                limit=1024*1024  # 1MB buffer limit for large GA4 responses
             )
 
             self.stdin = self.process.stdin
@@ -202,24 +203,28 @@ class GoogleCloudMCPClient:
         try:
             line = await asyncio.wait_for(
                 self.stdout.readline(),
-                timeout=5.0
+                timeout=30.0  # Increased timeout for large GA4 responses
             )
 
             if not line:
                 return None
 
-            # Debug: Log raw output
+            # Debug: Log raw output size (not full content for large responses)
             raw_output = line.decode().strip()
-            logger.debug(f"[MCP Server stdout]: {raw_output}")
-            
+            if len(raw_output) > 1000:
+                logger.debug(f"[MCP Server stdout]: Received {len(raw_output)} byte response")
+            else:
+                logger.debug(f"[MCP Server stdout]: {raw_output}")
+
             return json.loads(raw_output)
 
         except asyncio.TimeoutError:
-            logger.error("Timeout reading from MCP server")
+            logger.error("Timeout reading from MCP server (30s limit)")
             return None
         except json.JSONDecodeError as e:
             logger.error(f"Invalid JSON from MCP server: {e}")
-            logger.error(f"Raw output: {line.decode()}")
+            raw_preview = line.decode()[:500] + "..." if len(line.decode()) > 500 else line.decode()
+            logger.error(f"Raw output (first 500 chars): {raw_preview}")
             return None
         except Exception as e:
             logger.error(f"Error reading from MCP server: {e}")

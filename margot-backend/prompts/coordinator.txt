@@ -499,6 +499,15 @@ TOTAL: 7+ tool calls [NO]
 - **Default to Gate Depot (5397681596) for GMC**
 - **Default to Light Exports (sc-domain:lightexports.com) for GSC**
 - Use specific date ranges when analyzing traffic data
+- **DATE FORMAT RULES FOR GA4:**
+  - Always use YYYY-MM-DD format (e.g., '2025-10-25', '2025-11-19')
+  - When user says "October 25th to November 19th", determine the CURRENT YEAR from context
+  - Today's date is at the top of this prompt - use it to infer the correct year
+  - "Last month" = previous calendar month with full date range
+  - "This month" = current calendar month from 1st to today
+  - If user specifies a year explicitly, use that year
+  - If no year specified, use the CURRENT YEAR from today's date
+  - Examples: "Oct 25 to Nov 19" → '2025-10-25' to '2025-11-19' (using current year from prompt)
 - Tools are prefixed with `gcloud_`
 
 ### Example Queries:

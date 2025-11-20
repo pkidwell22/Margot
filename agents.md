@@ -56,7 +56,7 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 - Handle tool calling with automatic retry logic
 
 **Configuration**:
-- Max tool iterations: 10 (prevents infinite loops while allowing complex multi-step workflows)
+- Max tool iterations: 15 (prevents infinite loops while allowing very complex multi-step workflows)
 - Temperature: 0.8 (optimized for DeepSeek V3)
 - Max tokens: 4096 (significantly increased from baseline)
 - Context window: 163K tokens (handles very long conversations)
@@ -1558,12 +1558,13 @@ json_export = await conversation_service.export_conversation(
 
 The Coordinator uses a ReAct (Reasoning + Acting) loop for complex multi-step tasks:
 
-**Max Iterations**: 7 tool calls + 1 final response
+**Max Iterations**: 15 iterations total
 
 **Pattern Examples**:
-- Simple: 1 tool call + response = 2 iterations
-- Medium: 3 tool calls + response = 4 iterations
-- Complex: 5-7 tool calls + response = 6-8 iterations
+- Simple: 1-2 tool calls + response = 2-3 iterations
+- Medium: 3-5 tool calls + response = 4-6 iterations
+- Complex: 6-10 tool calls + response = 7-11 iterations
+- Very Complex: 11-14 tool calls + response = 12-15 iterations
 
 **Workflow**:
 ```
@@ -1719,8 +1720,9 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 **Coordinator**:
 - Simple query (no tools): <1s
 - Single tool call: <2s
-- Multi-tool workflow (3 tools): <5s
-- Complex workflow (5-7 tools): <10s
+- Multi-tool workflow (3-5 tools): <5s
+- Complex workflow (6-10 tools): <10s
+- Very complex workflow (11-14 tools): <15s
 
 **Embeddings**:
 - Single embedding: ~200ms
@@ -2162,9 +2164,11 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 ### Configuration Changes
 
 - ✅ **Increased Max Tool Iterations** (chat.py:63)
-  - Changed from 7 to 10 iterations
-  - Allows more complex multi-step workflows
+  - Updated 2025-11-19: Changed from 10 to 15 iterations
+  - Previous: Changed from 7 to 10 iterations (2025-11-18)
+  - Allows very complex multi-step workflows
   - Especially useful for research tasks requiring multiple web searches
+  - Supports workflows with 11-14 tool calls before final response
 
 - ✅ **Web Search Limits Updated** (prompts/coordinator.txt:520-527)
   - Simple queries: 1-2 searches maximum
