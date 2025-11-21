@@ -46,3 +46,56 @@ async def get_tool_metrics():
     """
     from app.routers.chat import tool_metrics
     return tool_metrics.get_stats()
+
+
+@router.get("/context-stats")
+async def get_context_stats():
+    """
+    Get context window management statistics across all conversations.
+
+    Returns:
+        Context management statistics including:
+        - total_conversations: Total number of conversations tracked
+        - total_tokens_saved: Cumulative tokens saved across all conversations
+        - total_context_prunes: Total number of context pruning operations
+        - avg_tokens_saved_per_conversation: Average tokens saved per conversation
+        - conversations_with_pruning: Number of conversations that have been pruned
+        - pruning_percentage: Percentage of conversations that needed pruning
+    """
+    from app.database import get_async_session
+
+    async with get_async_session() as session:
+        # Query aggregate stats from conversations table
+        result = await session.execute(
+            """
+            SELECT
+                COUNT(*) as total_conversations,
+                COALESCE(SUM(tokens_saved), 0) as total_tokens_saved,
+                COALESCE(SUM(context_pruned_count), 0) as total_context_prunes,
+                COALESCE(AVG(tokens_saved), 0) as avg_tokens_saved_per_conversation,
+                COUNT(*) FILTER (WHERE context_pruned_count > 0) as conversations_with_pruning
+            FROM conversations
+            """
+        )
+        row = result.fetchone()
+
+        total_conversations = row[0] or 0
+        total_tokens_saved = row[1] or 0
+        total_context_prunes = row[2] or 0
+        avg_tokens_saved = float(row[3] or 0)
+        conversations_with_pruning = row[4] or 0
+
+        pruning_percentage = (
+            (conversations_with_pruning / total_conversations * 100)
+            if total_conversations > 0
+            else 0
+        )
+
+        return {
+            "total_conversations": total_conversations,
+            "total_tokens_saved": total_tokens_saved,
+            "total_context_prunes": total_context_prunes,
+            "avg_tokens_saved_per_conversation": round(avg_tokens_saved, 2),
+            "conversations_with_pruning": conversations_with_pruning,
+            "pruning_percentage": round(pruning_percentage, 2),
+        }

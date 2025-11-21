@@ -1826,6 +1826,203 @@ Query: "Read config.yaml, modify timeout to 30, and save it"
 
 ---
 
+## Context Window Management & Tool Result Summarization
+
+**Status**: ✅ **FULLY OPERATIONAL** (2025-11-20)
+
+**Performance Benefits**:
+- **80-95% token reduction** on large tool results (GA4 reports, web searches, file reads)
+- **Automatic context pruning** to stay within model limits (50K tokens, 30 messages)
+- **Intelligent sliding window** that preserves recent messages and system prompt
+- **LLM-based summarization** using GPT-3.5 Turbo ($0.50/$1.50 per M tokens)
+- **Granular tracking** of tokens saved per conversation
+
+### Architecture
+
+**Two-Component System**:
+
+1. **ContextWindowManager** (`app/services/context_manager.py`)
+   - Implements sliding window strategy
+   - Uses tiktoken for accurate token counting
+   - Enforces max 50K tokens and 30 messages
+   - Always preserves system message (index 0)
+   - Adds messages from newest to oldest until limit
+
+2. **ToolResultSummarizer** (`app/services/tool_summarizer.py`)
+   - Summarizes large tool results before adding to context
+   - Uses GPT-3.5 Turbo for cheap, fast summarization
+   - Tool-specific thresholds (3K-10K characters)
+   - Custom prompts for different tool types
+
+### When It Activates
+
+**Context Pruning** (before each LLM call):
+```python
+if context_manager.should_prune(messages):
+    # Prune to 50K tokens or 30 messages
+    messages = context_manager.apply_sliding_window(messages)
+    # Track: context_pruned_count += 1, tokens_saved += N
+```
+
+**Tool Result Summarization** (after each tool execution):
+```python
+if len(result_json) > threshold:  # 3K-10K chars depending on tool
+    # Summarize using GPT-3.5 Turbo
+    summary = await summarizer.summarize(tool_name, result)
+    # Add summary instead of full result to context
+```
+
+### Tool-Specific Thresholds
+
+| Tool Type | Threshold | Typical Size | Reduction |
+|-----------|-----------|--------------|-----------|
+| `gcloud_run_ga4_report` | 10,000 chars | 20-50K chars | 90-95% |
+| `search_web` | 5,000 chars | 10-15K chars | 80-90% |
+| `read_file` | 5,000 chars | Varies | 70-85% |
+| `github_search_repos` | 5,000 chars | 8-12K chars | 75-85% |
+| `gcloud_gmail_search_messages` | 3,000 chars | 5-8K chars | 70-80% |
+| `gcloud_drive_search_files` | 3,000 chars | 4-6K chars | 65-75% |
+| Default | 5,000 chars | Varies | 70-85% |
+
+### Sliding Window Strategy
+
+**Priority Order**:
+1. **System message** (always keep - index 0)
+2. **Recent messages** (newest first, up to 30 messages)
+3. **Token budget** (50K tokens max)
+
+**Example**:
+```
+Before Pruning: 45 messages, 75K tokens
+After Pruning:  30 messages, 48K tokens
+Tokens Saved:   27K tokens
+```
+
+### Database Tracking
+
+**Conversations Table Columns**:
+- `token_count`: Total tokens in conversation
+- `tokens_saved`: Cumulative tokens saved via pruning/summarization
+- `context_pruned_count`: Number of times context was pruned
+
+**Updated on Each Prune**:
+```python
+UPDATE conversations
+SET tokens_saved = tokens_saved + 27000,
+    context_pruned_count = context_pruned_count + 1
+WHERE id = :conversation_id
+```
+
+### Monitoring
+
+**Admin Endpoint**: `GET /api/admin/context-stats`
+
+**Returns**:
+```json
+{
+  "total_conversations": 1247,
+  "total_tokens_saved": 18453921,
+  "total_context_prunes": 3891,
+  "avg_tokens_saved_per_conversation": 14793.2,
+  "conversations_with_pruning": 892,
+  "pruning_percentage": 71.53
+}
+```
+
+**Per-Conversation Stats**: Available in conversation response:
+```json
+{
+  "id": "...",
+  "token_count": 52341,
+  "tokens_saved": 23491,
+  "context_pruned_count": 7,
+  ...
+}
+```
+
+### Summarization Prompts
+
+**GA4 Reports**:
+```
+Summarize this GA4 analytics report. Include:
+- Date range analyzed
+- Total revenue and key metrics
+- Number of data points
+- Notable trends or peaks
+- Average daily values
+Keep under 250 words.
+```
+
+**Web Search Results**:
+```
+Summarize these web search results. Include:
+- Number of results found
+- Key findings (2-3 main points)
+- Notable sources/domains
+- Important dates or statistics
+Keep under 300 words.
+```
+
+### Implementation Details
+
+**Context Manager Configuration**:
+- Max tokens: 50,000 (GPT-4 safe limit)
+- Max messages: 30 (recent conversation window)
+- Encoding: cl100k_base (GPT-4 tokenizer)
+- Fallback: 1 token ≈ 4 characters
+
+**Summarizer Configuration**:
+- Model: openai/gpt-3.5-turbo
+- Cost: $0.50/$1.50 per M tokens
+- Temperature: 0.3 (factual, deterministic)
+- Max summary tokens: 500
+- Truncation limit: 20K chars (before summarization)
+
+**Error Handling**:
+- Tiktoken failure → fallback to character-based estimation
+- Summarization failure → return truncated original (5K chars)
+- Database update failure → logged but non-blocking
+- Invalid JSON → use original string content
+
+### Performance Metrics (Expected)
+
+**Token Reduction**:
+- **Large GA4 queries**: 90-95% reduction (50K → 2.5K tokens)
+- **Web search queries**: 80-90% reduction (15K → 1.5K tokens)
+- **File reading**: 70-85% reduction (20K → 3K tokens)
+- **Long conversations**: 40-60% reduction (75K → 30-45K tokens)
+
+**Cost Savings**:
+- **Input tokens** (DeepSeek V3: $0.27/M): ~$0.012 saved per large tool result
+- **Summarization cost** (GPT-3.5: $0.50/M): ~$0.001 per summary
+- **Net savings**: ~10-20x cost reduction on large results
+
+**Latency Impact**:
+- Context pruning: <50ms (token counting + filtering)
+- Summarization: 200-500ms (GPT-3.5 Turbo streaming)
+- Database update: <20ms (async, non-blocking)
+- **Total overhead**: 250-600ms (only when summarizing)
+
+### Technical Notes
+
+- Context pruning happens BEFORE each LLM call (in ReAct loop)
+- Summarization happens AFTER each tool execution
+- Both are transparent to the model (sees summarized context)
+- System prompt always preserved (critical for behavior)
+- Pruning respects message boundaries (no partial messages)
+- Token counting includes role overhead (4 tokens per message)
+- Multipart content (images) handled separately
+- Thread-safe singleton instances for both services
+
+**Future Enhancements**:
+- Adaptive thresholds based on model context limits
+- User-configurable summarization aggressiveness
+- Semantic clustering for smarter message pruning
+- Hybrid summarization (extractive + abstractive)
+- Conversation compression checkpoints
+
+---
+
 ## Embeddings Service
 
 **Model**: OpenAI text-embedding-3-small

@@ -6,6 +6,8 @@ from typing import Optional, List, Dict, Any
 from app.services.llm_service import get_llm_service
 from app.services.firecrawl_service import FirecrawlService
 from app.services.memory import MemoryManager
+from app.services.context_manager import get_context_manager
+from app.services.tool_summarizer import get_tool_summarizer
 from app.database import get_db_session
 from app.mcp.desktop_commander_client import get_desktop_commander_client
 import json
@@ -58,6 +60,10 @@ def get_system_prompt_with_date() -> str:
 router = APIRouter(prefix="/chat", tags=["chat"])
 llm_service = get_llm_service()
 search_service = FirecrawlService()
+
+# Context management and summarization services
+context_manager = get_context_manager()
+tool_summarizer = get_tool_summarizer(llm_service)
 
 # ReAct loop configuration
 MAX_TOOL_ITERATIONS = 15  # Pattern: N tool calls + 1 text response
@@ -904,6 +910,46 @@ async def stream_with_tool_calling(
 
             log_timing("Starting LLM request to OpenRouter")
 
+            # Apply context window management BEFORE sending to LLM
+            if context_manager.should_prune(messages):
+                before_stats = context_manager.get_context_stats(messages)
+                messages = context_manager.apply_sliding_window(messages)
+                after_stats = context_manager.get_context_stats(messages)
+
+                tokens_saved_this_prune = before_stats['total_tokens'] - after_stats['total_tokens']
+
+                logger.info(
+                    f"[CONTEXT] Pruned: {before_stats['message_count']} → {after_stats['message_count']} messages, "
+                    f"{before_stats['total_tokens']} → {after_stats['total_tokens']} tokens "
+                    f"({tokens_saved_this_prune} tokens saved)"
+                )
+                print(f"[CONTEXT] Context pruned: {before_stats['message_count']} → {after_stats['message_count']} messages")
+
+                # Update conversation metrics in database
+                if conv_id and user_id:
+                    try:
+                        async with get_db_session() as db:
+                            from sqlalchemy import update
+                            from app.models.memory import Conversation
+                            import uuid
+
+                            stmt = (
+                                update(Conversation)
+                                .where(
+                                    Conversation.id == uuid.UUID(conv_id),
+                                    Conversation.user_id == user_id
+                                )
+                                .values(
+                                    tokens_saved=Conversation.tokens_saved + tokens_saved_this_prune,
+                                    context_pruned_count=Conversation.context_pruned_count + 1
+                                )
+                            )
+                            await db.execute(stmt)
+                            await db.commit()
+                            logger.info(f"[CONTEXT] Updated conversation {conv_id}: +{tokens_saved_this_prune} tokens saved")
+                    except Exception as e:
+                        logger.error(f"[CONTEXT] Failed to update conversation metrics: {e}")
+
             # Stream LLM completion
             finish_reason = None
             first_chunk_received = False
@@ -1079,11 +1125,22 @@ async def stream_with_tool_calling(
                             }]
                         })
 
+                        # Summarize large tool results to reduce context bloat
+                        tool_content = result["content"]
+                        if isinstance(result, dict) and result.get("success"):
+                            # Try to parse as JSON and summarize if needed
+                            try:
+                                result_data = json.loads(tool_content) if isinstance(tool_content, str) else result
+                                tool_content = await tool_summarizer.summarize_if_needed(function_name, result_data)
+                            except (json.JSONDecodeError, TypeError):
+                                # Not JSON or already a string - use as-is
+                                pass
+
                         # Add tool result message
                         messages.append({
                             "role": "tool",
                             "tool_call_id": tool_call["id"],
-                            "content": result["content"]
+                            "content": tool_content
                         })
 
                         logger.info(f"[REACT] Tool executed: {function_name}")

@@ -32,6 +32,8 @@ class ConversationResponse(ConversationBase):
     last_message_at: datetime
     message_count: int
     token_count: int
+    tokens_saved: int = 0
+    context_pruned_count: int = 0
     preview_text: Optional[str] = None
 
     class Config:
