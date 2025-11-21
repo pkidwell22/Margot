@@ -1037,7 +1037,6 @@ async def stream_with_tool_calling(
                     dependencies = analyze_tool_dependencies(tool_calls_list)
 
                     # Execute tools (parallel if safe, sequential otherwise)
-                    import time
                     execution_start = time.time()
 
                     if len(tool_calls_list) > 1 and dependencies["parallel_safe"]:
