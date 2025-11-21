@@ -1301,6 +1301,7 @@ body {
   flex: 1;
   overflow-y: auto;
   padding: var(--space-sm);
+  padding-top: 72px; /* Space for fixed "Margot" header */
   border-right: none;
   /* Hide scrollbars while keeping scroll functionality */
   scrollbar-width: none; /* Firefox */
@@ -2478,6 +2479,226 @@ body {
 }
 
 @keyframes loadingFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ===== Chat Library Header ===== */
+.chat-library-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  margin-bottom: 8px;
+}
+
+.chat-library-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.5);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.chat-library-search-container {
+  position: relative;
+}
+
+.chat-library-search-toggle {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: rgba(255, 255, 255, 0.5);
+  cursor: pointer;
+  transition: all 150ms ease;
+}
+
+.chat-library-search-toggle:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.chat-library-search-toggle.active {
+  background: rgba(255, 255, 255, 0.15);
+  color: white;
+}
+
+.chat-library-search-bubble {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: rgba(30, 30, 30, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  animation: searchBubbleFadeIn 150ms ease-out;
+  z-index: 100;
+  min-width: 200px;
+}
+
+.chat-library-search-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: white;
+  font-size: 13px;
+  min-width: 160px;
+}
+
+.chat-library-search-input::placeholder {
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.chat-library-search-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chat-library-search-spinner {
+  animation: spin 1s linear infinite;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.chat-library-search-clear {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  background: rgba(255, 255, 255, 0.1);
+  border: none;
+  border-radius: 4px;
+  color: rgba(255, 255, 255, 0.6);
+  cursor: pointer;
+  transition: all 150ms ease;
+}
+
+.chat-library-search-clear:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: white;
+}
+
+@keyframes searchBubbleFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ===== Chat Library Menu ===== */
+.chat-library-menu-container {
+  position: relative;
+}
+
+.chat-library-menu-toggle {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: rgba(255, 255, 255, 0.5);
+  cursor: pointer;
+  transition: all 150ms ease;
+}
+
+.chat-library-menu-toggle:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.chat-library-menu-toggle.active {
+  background: rgba(255, 255, 255, 0.15);
+  color: white;
+}
+
+.chat-library-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 160px;
+  padding: 4px;
+  background: rgba(30, 30, 30, 0.98);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  animation: menuFadeIn 150ms ease-out;
+  z-index: 200;
+}
+
+.chat-library-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 150ms ease;
+  text-align: left;
+}
+
+.chat-library-menu-item:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: white;
+}
+
+.chat-library-menu-item.active {
+  color: #22c55e;
+}
+
+.chat-library-menu-item.active:hover {
+  background: rgba(34, 197, 94, 0.1);
+}
+
+.chat-library-menu-check {
+  margin-left: auto;
+  color: #22c55e;
+}
+
+.chat-library-search-icon {
+  color: rgba(255, 255, 255, 0.4);
+  flex-shrink: 0;
+}
+
+@keyframes menuFadeIn {
   from {
     opacity: 0;
     transform: translateY(-4px);

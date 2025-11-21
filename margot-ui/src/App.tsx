@@ -9,8 +9,7 @@ import { EmptyState } from './components/EmptyState';
 import { TypingIndicator } from './components/TypingIndicator';
 import { Sidebar } from './components/Sidebar';
 import { ConversationList } from './components/ConversationList';
-import { SearchBar } from './components/SearchBar';
-import { Filters } from './components/Filters';
+import { ChatLibraryHeader } from './components/ChatLibraryHeader';
 import { EditTitleModal } from './components/EditTitleModal';
 import { DeleteConfirmModal } from './components/DeleteConfirmModal';
 import { ToastContainer } from './components/Toast';
@@ -234,11 +233,6 @@ function App() {
     }
   }, [showToast]);
 
-  const handleClearFilters = useCallback(() => {
-    setPinnedOnly(false);
-    clearSearch();
-  }, [clearSearch]);
-
   // Search input ref for keyboard shortcut
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -307,26 +301,16 @@ function App() {
       <Sidebar
         isOpen={sidebarOpen}
         onToggle={handleSidebarToggle}
-        fixedHeader={
-          <>
-            {/* Search Bar */}
-            <SearchBar
-              ref={searchInputRef}
-              query={searchQuery}
-              onSearch={setSearchQuery}
-              isSearching={isSearchingConversations}
-            />
-
-            {/* Filters */}
-            <Filters
-              pinnedOnly={pinnedOnly}
-              onPinnedToggle={() => setPinnedOnly(!pinnedOnly)}
-              onClear={handleClearFilters}
-              hasActiveFilters={pinnedOnly || hasQuery}
-            />
-          </>
-        }
       >
+        {/* Chat Library Header with Menu */}
+        <ChatLibraryHeader
+          query={searchQuery}
+          onSearch={setSearchQuery}
+          isSearching={isSearchingConversations}
+          pinnedOnly={pinnedOnly}
+          onPinnedToggle={() => setPinnedOnly(!pinnedOnly)}
+        />
+
         {/* Conversation List - show search results if searching, otherwise show all */}
         <ConversationList
           conversations={hasQuery ? searchResults : conversations.filter(c => !pinnedOnly || c.is_pinned)}

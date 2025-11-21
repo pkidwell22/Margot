@@ -1,0 +1,281 @@
+import { useState, useRef, useEffect } from 'react';
+
+export interface ChatLibraryHeaderProps {
+  query: string;
+  onSearch: (query: string) => void;
+  isSearching: boolean;
+  pinnedOnly: boolean;
+  onPinnedToggle: () => void;
+}
+
+export function ChatLibraryHeader({
+  query,
+  onSearch,
+  isSearching,
+  pinnedOnly,
+  onPinnedToggle
+}: ChatLibraryHeaderProps) {
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchBubbleRef = useRef<HTMLDivElement>(null);
+
+  // Focus input when search opens
+  useEffect(() => {
+    if (isSearchOpen && searchInputRef.current) {
+      searchInputRef.current.focus();
+    }
+  }, [isSearchOpen]);
+
+  // Close menu when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setIsMenuOpen(false);
+      }
+    };
+
+    if (isMenuOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+      return () => document.removeEventListener('mousedown', handleClickOutside);
+    }
+  }, [isMenuOpen]);
+
+  // Close search bubble when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        searchBubbleRef.current &&
+        !searchBubbleRef.current.contains(event.target as Node)
+      ) {
+        if (!query) {
+          setIsSearchOpen(false);
+        }
+      }
+    };
+
+    if (isSearchOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+      return () => document.removeEventListener('mousedown', handleClickOutside);
+    }
+  }, [isSearchOpen, query]);
+
+  // Close on Escape key
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (isSearchOpen) {
+          onSearch('');
+          setIsSearchOpen(false);
+        }
+        if (isMenuOpen) {
+          setIsMenuOpen(false);
+        }
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isSearchOpen, isMenuOpen, onSearch]);
+
+  const handleClear = () => {
+    onSearch('');
+    searchInputRef.current?.focus();
+  };
+
+  const handleSearchClick = () => {
+    setIsMenuOpen(false);
+    setIsSearchOpen(true);
+  };
+
+  const handlePinnedClick = () => {
+    onPinnedToggle();
+    setIsMenuOpen(false);
+  };
+
+  return (
+    <div className="chat-library-header">
+      <span className="chat-library-title">Chat Library</span>
+
+      <div className="chat-library-menu-container" ref={menuRef}>
+        <button
+          className={`chat-library-menu-toggle ${isMenuOpen ? 'active' : ''}`}
+          onClick={() => setIsMenuOpen(!isMenuOpen)}
+          title="Options"
+          aria-label="Options"
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <circle cx="8" cy="3" r="1.5" fill="currentColor" />
+            <circle cx="8" cy="8" r="1.5" fill="currentColor" />
+            <circle cx="8" cy="13" r="1.5" fill="currentColor" />
+          </svg>
+        </button>
+
+        {isMenuOpen && (
+          <div className="chat-library-menu">
+            <button
+              className="chat-library-menu-item"
+              onClick={handleSearchClick}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M7 12C9.76142 12 12 9.76142 12 7C12 4.23858 9.76142 2 7 2C4.23858 2 2 4.23858 2 7C2 9.76142 4.23858 12 7 12Z"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M14 14L10.5 10.5"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span>Search</span>
+            </button>
+
+            <button
+              className={`chat-library-menu-item ${pinnedOnly ? 'active' : ''}`}
+              onClick={handlePinnedClick}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M9.5 2L13 5.5L10.5 8L11 12L7.5 8.5L4 12V11L7.5 7.5L4 4L8 4.5L9.5 2Z"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span>Pinned Only</span>
+              {pinnedOnly && (
+                <svg
+                  className="chat-library-menu-check"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    d="M13 4L6 11L3 8"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Search Bubble - separate from menu */}
+      {isSearchOpen && (
+        <div className="chat-library-search-bubble" ref={searchBubbleRef}>
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 16 16"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            className="chat-library-search-icon"
+          >
+            <path
+              d="M7 12C9.76142 12 12 9.76142 12 7C12 4.23858 9.76142 2 7 2C4.23858 2 2 4.23858 2 7C2 9.76142 4.23858 12 7 12Z"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M14 14L10.5 10.5"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+
+          <input
+            ref={searchInputRef}
+            type="text"
+            className="chat-library-search-input"
+            value={query}
+            onChange={(e) => onSearch(e.target.value)}
+            placeholder="Search chats..."
+          />
+
+          {isSearching && (
+            <div className="chat-library-search-loading">
+              <svg
+                className="chat-library-search-spinner"
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <circle
+                  cx="8"
+                  cy="8"
+                  r="6"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeDasharray="10 20"
+                />
+              </svg>
+            </div>
+          )}
+
+          {!isSearching && query && (
+            <button
+              className="chat-library-search-clear"
+              onClick={handleClear}
+              title="Clear search"
+              aria-label="Clear search"
+            >
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 12 12"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M9 3L3 9M3 3L9 9"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
