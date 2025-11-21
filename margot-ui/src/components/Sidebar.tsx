@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { MargotLogo } from './MargotLogo';
 
 export interface SidebarProps {
   isOpen: boolean;
@@ -51,9 +52,9 @@ export function Sidebar({ isOpen, onToggle, fixedHeader, children }: SidebarProp
           onMouseDown={() => getCurrentWindow().startDragging()}
         />
 
-        {/* Company Name */}
+        {/* Company Name - Animated Logo */}
         <div className="sidebar-company-name">
-          Margot
+          <MargotLogo />
         </div>
 
         {/* Fixed Header (search bar and filters) */}
