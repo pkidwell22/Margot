@@ -62,6 +62,123 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 llm_service = get_llm_service()
 search_service = FirecrawlService()
 
+# Tool display names for user-friendly status messages
+TOOL_DISPLAY_NAMES = {
+    # Web search
+    "search_web": "Web Search",
+
+    # Desktop Commander - File operations
+    "read_file": "File Reader",
+    "write_file": "File Writer",
+    "edit_file": "File Editor",
+    "create_directory": "Creating Folder",
+    "list_directory": "Browsing Files",
+    "move_file": "Moving File",
+    "search_files": "Searching Files",
+    "get_file_info": "File Info",
+    "read_multiple_files": "Reading Files",
+    "list_directory_tree": "Directory Tree",
+
+    # Desktop Commander - Terminal
+    "execute_command": "Terminal",
+    "read_output": "Reading Output",
+    "force_terminate": "Stopping Process",
+    "list_sessions": "Session List",
+    "list_processes": "Process List",
+    "kill_process": "Stopping Process",
+
+    # GitHub
+    "github_search_repositories": "GitHub Search",
+    "github_search_code": "Code Search",
+    "github_get_file_contents": "Reading GitHub File",
+    "github_create_or_update_file": "Updating GitHub File",
+    "github_push_files": "Pushing to GitHub",
+    "github_create_repository": "Creating Repository",
+    "github_create_issue": "Creating Issue",
+    "github_create_pull_request": "Creating PR",
+    "github_list_commits": "Listing Commits",
+    "github_get_issue": "Getting Issue",
+    "github_list_issues": "Listing Issues",
+    "github_update_issue": "Updating Issue",
+    "github_add_issue_comment": "Adding Comment",
+    "github_fork_repository": "Forking Repository",
+    "github_create_branch": "Creating Branch",
+
+    # Google Cloud - Analytics
+    "gcloud_run_ga4_report": "Analytics Report",
+    "gcloud_run_realtime_report": "Realtime Analytics",
+
+    # Google Cloud - Gmail
+    "gcloud_gmail_search_messages": "Searching Email",
+    "gcloud_gmail_get_message": "Reading Email",
+    "gcloud_gmail_send_message": "Sending Email",
+    "gcloud_gmail_reply_to_message": "Replying to Email",
+    "gcloud_gmail_trash_message": "Deleting Email",
+    "gcloud_gmail_list_labels": "Email Labels",
+
+    # Google Cloud - Drive
+    "gcloud_drive_search_files": "Searching Drive",
+    "gcloud_drive_get_file": "Getting File",
+    "gcloud_drive_list_files": "Listing Drive Files",
+    "gcloud_drive_read_file": "Reading Drive File",
+    "gcloud_drive_upload_file": "Uploading to Drive",
+    "gcloud_drive_create_folder": "Creating Drive Folder",
+
+    # Google Cloud - Sheets
+    "gcloud_sheets_get_values": "Reading Spreadsheet",
+    "gcloud_sheets_update_values": "Updating Spreadsheet",
+    "gcloud_sheets_append_values": "Adding to Spreadsheet",
+    "gcloud_sheets_get_spreadsheet": "Getting Spreadsheet",
+
+    # Google Cloud - Calendar
+    "gcloud_calendar_list_events": "Calendar Events",
+    "gcloud_calendar_get_event": "Getting Event",
+    "gcloud_calendar_create_event": "Creating Event",
+    "gcloud_calendar_update_event": "Updating Event",
+    "gcloud_calendar_delete_event": "Deleting Event",
+
+    # Google Cloud - Search Console
+    "gcloud_search_console_query": "Search Console",
+
+    # Google Cloud - Merchant Center
+    "gcloud_merchant_get_product": "Getting Product",
+    "gcloud_merchant_list_products": "Listing Products",
+}
+
+
+def get_tool_display_name(tool_name: str) -> str:
+    """Get user-friendly display name for a tool."""
+    return TOOL_DISPLAY_NAMES.get(tool_name, tool_name.replace("_", " ").title())
+
+
+def emit_status(status: str, detail: str = "") -> str:
+    """
+    Create a status event SSE message for the frontend.
+
+    Status types:
+    - analyzing: Understanding the query
+    - tool_call: Executing a tool
+    - processing: Analyzing results
+    - thinking: Deciding next steps
+    - generating: Writing final response
+
+    Args:
+        status: The status type
+        detail: Optional detail message
+
+    Returns:
+        SSE-formatted status event string
+    """
+    from datetime import datetime, timezone
+    event_data = {
+        "type": "status",
+        "status": status,
+        "detail": detail,
+        "timestamp": datetime.now(timezone.utc).isoformat()
+    }
+    return f"data: {json.dumps(event_data)}\n\n"
+
+
 # Context management and summarization services
 context_manager = get_context_manager()
 tool_summarizer = get_tool_summarizer(llm_service)
@@ -890,6 +1007,9 @@ async def stream_with_tool_calling(
 
         logger.info(f"[START] Starting ReAct loop | Tools: {len(tools_to_use)} | tool_choice: {tool_choice_param}")
 
+        # Emit initial status
+        yield emit_status("analyzing", "Understanding your request...")
+
         # ReAct loop: Allow multiple rounds of tool calling
         for iteration in range(MAX_TOOL_ITERATIONS):
             print(f"\n{'='*80}")
@@ -911,6 +1031,8 @@ async def stream_with_tool_calling(
                 # Subsequent iterations: Let LLM decide
                 current_tool_choice = "auto"
                 print(f"[CONFIG] Letting LLM decide: tool_choice={current_tool_choice}")
+                # Emit thinking status for subsequent iterations
+                yield emit_status("thinking", "Considering next steps...")
 
             print(f"[CONFIG] Available tools: {len(tools_to_use)}")
             logger.info(f"[REACT] Streaming with tools={len(tools_to_use)}, tool_choice={current_tool_choice}")
@@ -1005,6 +1127,8 @@ async def stream_with_tool_calling(
                     content_count += 1
                     if content_count == 1:
                         print(f"\n[RESPONSE] MODEL GENERATING RESPONSE...")
+                        # Emit generating status on first content chunk
+                        yield emit_status("generating", "Writing response...")
                     if content_count <= 5:
                         logger.info(f"[CONTENT] Content #{content_count}: {delta.content[:30]}...")
                     # Accumulate complete response
@@ -1041,6 +1165,15 @@ async def stream_with_tool_calling(
 
                     # Analyze dependencies for parallel execution
                     dependencies = analyze_tool_dependencies(tool_calls_list)
+
+                    # Emit tool_call status with tool names
+                    if len(tool_calls_list) == 1:
+                        tool_name = tool_calls_list[0]["function"]["name"]
+                        display_name = get_tool_display_name(tool_name)
+                        yield emit_status("tool_call", f"Using {display_name}...")
+                    else:
+                        tool_names = [get_tool_display_name(tc["function"]["name"]) for tc in tool_calls_list]
+                        yield emit_status("tool_call", f"Using {len(tool_names)} tools: {', '.join(tool_names[:3])}{'...' if len(tool_names) > 3 else ''}")
 
                     # Execute tools (parallel if safe, sequential otherwise)
                     execution_start = time.time()
@@ -1091,6 +1224,9 @@ async def stream_with_tool_calling(
                                 })
 
                     execution_duration = time.time() - execution_start
+
+                    # Emit processing status after tool execution
+                    yield emit_status("processing", "Analyzing results...")
 
                     # Log execution metrics
                     execution_mode = "PARALLEL" if (len(tool_calls_list) > 1 and dependencies["parallel_safe"]) else "SEQUENTIAL"

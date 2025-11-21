@@ -4,13 +4,40 @@
 
 /* Override Tailwind base button styles for header buttons */
 @layer base {
-  button.new-chat-button {
-    background: #000000 !important;
-    color: white !important;
-  }
-  button.new-chat-button * {
-    color: white !important;
-  }
+}
+
+/* Window Drag Bar - For moving the window on macOS */
+.window-drag-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 28px;
+  z-index: 9999;
+  cursor: grab;
+  -webkit-app-region: drag;
+}
+
+.window-drag-bar:active {
+  cursor: grabbing;
+}
+
+/* Fixed Titlebar Controls - next to traffic lights */
+.titlebar-controls {
+  position: fixed;
+  top: 6px;
+  left: 78px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 10000;
+  -webkit-app-region: no-drag;
+}
+
+.titlebar-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.9);
 }
 
 /* Ensure top-level elements are black */
@@ -524,8 +551,6 @@ body {
   background: #000000;
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 -1px 3px rgba(0, 0, 0, 0.3);
 }
 
 /* Empty State */
@@ -591,15 +616,20 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-md) var(--space-lg);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 0 var(--space-lg);
+  min-height: 36px;
   background: #000000;
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   position: sticky;
   top: 0;
   z-index: 10;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  -webkit-app-region: drag;
+}
+
+/* Allow buttons within header to be clickable */
+.chat-header button {
+  -webkit-app-region: no-drag;
 }
 
 .chat-header-left {
@@ -609,7 +639,7 @@ body {
 }
 
 .chat-header-title {
-  font-size: 20px;
+  font-size: 14px;
   font-weight: 600;
   color: white;
   letter-spacing: -0.01em;
@@ -650,49 +680,30 @@ body {
 }
 
 /* New Chat Button */
-button.new-chat-button,
 .new-chat-button {
+  width: 32px;
+  height: 32px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  background: #000000 !important;
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  justify-content: center;
+  background: transparent;
+  border: none;
   border-radius: var(--radius-sm);
-  color: white !important;
-  font-size: 14px;
-  font-weight: 500;
+  color: white;
+  font-size: 24px;
+  font-weight: 300;
+  line-height: 1;
   cursor: pointer;
   transition: all 150ms ease;
 }
 
-button.new-chat-button *,
-.new-chat-button * {
-  color: white !important;
-}
-
-button.new-chat-button:hover,
 .new-chat-button:hover {
-  background: #1a1a1a !important;
-  border-color: rgba(255, 255, 255, 0.3);
-  color: white !important;
+  background: rgba(255, 255, 255, 0.1);
 }
 
-button.new-chat-button:hover *,
-.new-chat-button:hover * {
-  color: white !important;
-}
-
-.new-chat-icon {
-  font-size: 18px;
-  font-weight: 300;
-  line-height: 1;
-  color: white !important;
-}
-
-.new-chat-label {
-  font-size: 14px;
-  color: white !important;
+.new-chat-button:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.5);
+  outline-offset: 2px;
 }
 
 /* Scroll to Bottom Button */
@@ -1196,7 +1207,7 @@ button.new-chat-button:hover *,
   height: 100vh;
   width: 240px;
   background: #000000;
-  border-right: 1px solid rgba(255, 255, 255, 0.2);
+  border-right: none;
   display: flex;
   flex-direction: column;
   transition: transform 200ms ease-out;
@@ -1252,21 +1263,27 @@ button.new-chat-button:hover *,
   font-size: 14px;
 }
 
+/* Sidebar Drag Region (for window movement next to traffic lights) */
+.sidebar-drag-region {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 40px;
+  -webkit-app-region: drag;
+}
+
 /* Sidebar Company Name */
 .sidebar-company-name {
   position: fixed;
-  top: 16px;
-  left: 16px;
+  top: 48px;
+  left: 0;
+  width: 240px;
+  text-align: center;
   font-size: 14px;
   font-weight: 500;
   color: rgba(255, 255, 255, 0.8);
   z-index: 50;
-  padding: 8px 12px;
-  background: rgba(0, 0, 0, 0.8);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: var(--radius-sm);
 }
 
 /* Sidebar Fixed Header (search bar and filters) */
@@ -1275,7 +1292,7 @@ button.new-chat-button:hover *,
   padding: var(--space-sm);
   padding-top: 72px;
   background: #000000;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: none;
   z-index: 1;
 }
 
@@ -1284,6 +1301,7 @@ button.new-chat-button:hover *,
   flex: 1;
   overflow-y: auto;
   padding: var(--space-sm);
+  border-right: none;
   /* Hide scrollbars while keeping scroll functionality */
   scrollbar-width: none; /* Firefox */
   -ms-overflow-style: none; /* IE and Edge */
@@ -1296,23 +1314,24 @@ button.new-chat-button:hover *,
 /* Sidebar Footer */
 .sidebar-footer {
   padding: var(--space-md);
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: none;
   flex-shrink: 0;
 }
 
 /* Toggle Button in Header */
 .sidebar-toggle-button-header {
-  width: 40px;
-  height: 40px;
+  width: 20px;
+  height: 20px;
   background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: var(--radius-sm);
-  color: white;
+  border: none;
+  border-radius: 4px;
+  color: rgba(255, 255, 255, 0.7);
   cursor: pointer;
+  -webkit-app-region: no-drag;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 200ms ease;
+  transition: all 150ms ease;
   padding: 0;
 }
 
@@ -1423,6 +1442,9 @@ button.new-chat-button:hover *,
   transition: all 150ms ease;
   background: transparent;
   border-left: 3px solid transparent;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
 }
 
 .conversation-item:hover {
@@ -1436,12 +1458,15 @@ button.new-chat-button:hover *,
 }
 
 .conversation-item-selected {
-  background: rgba(255, 255, 255, 0.1);
-  border-left-color: white;
+  /* Clean selection - no background, no border */
+}
+
+.conversation-item-selected .conversation-item-title {
+  color: #22c55e;
 }
 
 .conversation-item-selected:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
 }
 
 .conversation-item-selected:focus-visible {
@@ -1453,7 +1478,8 @@ button.new-chat-button:hover *,
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding-right: 60px; /* Space for actions */
+  flex: 1;
+  min-width: 0;
 }
 
 .conversation-item-title {
@@ -1502,59 +1528,145 @@ button.new-chat-button:hover *,
   opacity: 0.7;
 }
 
-/* Hover Actions */
-.conversation-item-actions {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  display: flex;
-  gap: 4px;
-  background: rgba(0, 0, 0, 0.9);
-  border-radius: 6px;
-  padding: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+/* Conversation Menu */
+.conversation-menu {
+  position: relative;
+  flex-shrink: 0;
+  align-self: flex-start;
+  margin-top: 2px;
 }
 
-.conversation-action-button {
-  min-height: 32px;
+.conversation-menu-trigger {
+  width: 32px;
+  height: 32px;
   display: flex;
   align-items: center;
   justify-content: center;
   background: transparent;
   border: none;
-  border-radius: 4px;
+  border-radius: 6px;
   color: white;
   cursor: pointer;
-  font-size: 11px;
-  font-weight: 500;
+  opacity: 0;
   transition: all 150ms ease;
-  /* Text buttons need horizontal padding */
-  padding: 4px 8px;
-  white-space: nowrap;
 }
 
-.conversation-action-button:hover {
+.conversation-menu-dots {
+  font-size: 16px;
+  letter-spacing: 2px;
+  line-height: 1;
+}
+
+/* Show trigger on hover or when menu is open */
+.conversation-item:hover .conversation-menu-trigger,
+.conversation-menu-open .conversation-menu-trigger {
+  opacity: 1;
+}
+
+.conversation-menu-trigger:hover {
   background: rgba(255, 255, 255, 0.1);
 }
 
-.conversation-action-button:focus-visible {
+.conversation-menu-trigger:focus-visible {
+  opacity: 1;
   outline: 2px solid rgba(255, 255, 255, 0.5);
   outline-offset: 2px;
 }
 
-.conversation-action-delete:hover {
-  background: rgba(255, 0, 0, 0.2);
-  color: #ff6b6b;
+/* Dropdown Menu */
+.conversation-menu-dropdown {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 4px;
+  min-width: 180px;
+  background: #1a1a1a;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: var(--space-xs);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  z-index: 1000;
+  animation: menuSlideIn 150ms ease;
 }
 
-/* Mobile touch target optimization */
+/* Menu Item */
+.conversation-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  color: white;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+
+.conversation-menu-item:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.conversation-menu-item:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.5);
+  outline-offset: -2px;
+}
+
+.conversation-menu-item-icon {
+  width: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  opacity: 0.8;
+}
+
+/* Danger item (Delete) */
+.conversation-menu-item-danger {
+  color: #ff4444;
+}
+
+.conversation-menu-item-danger:hover {
+  background: rgba(255, 68, 68, 0.15);
+}
+
+/* Menu Divider */
+.conversation-menu-divider {
+  height: 1px;
+  background: var(--border-color);
+  margin: var(--space-xs) 0;
+}
+
+/* Menu slide-in animation */
+@keyframes menuSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Mobile optimizations */
 @media (max-width: 768px) {
-  .conversation-action-button {
-    min-height: 44px;
-    padding: 8px 12px;
-    font-size: 12px;
+  .conversation-menu-trigger {
+    opacity: 1;
+    width: 44px;
+    height: 44px;
+  }
+
+  .conversation-menu-dropdown {
+    min-width: 200px;
+  }
+
+  .conversation-menu-item {
+    padding: var(--space-md);
+    font-size: 16px;
   }
 }
 
@@ -1720,7 +1832,7 @@ button.new-chat-button:hover *,
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: var(--radius-sm);
-  margin: var(--space-sm) var(--space-md);
+  margin: var(--space-sm) 16px;
   transition: all 150ms ease;
 }
 
@@ -1792,7 +1904,9 @@ button.new-chat-button:hover *,
    ======================================== */
 
 .filters {
-  padding: 0 var(--space-md) var(--space-sm) var(--space-md);
+  padding: 0 16px var(--space-sm) 16px;
+  display: flex;
+  justify-content: center;
 }
 
 .filters-content {
@@ -2276,4 +2390,100 @@ button.new-chat-button:hover *,
 .error-boundary-button-secondary:hover {
   background: rgba(255, 255, 255, 0.15);
   transform: translateY(-1px);
+}
+
+/* ===== Loading Indicator Styles ===== */
+.loading-indicator {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 12px;
+  margin: 12px 0;
+  animation: loadingFadeIn 200ms ease-out;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.loading-spinner {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.loading-spinner-ring {
+  width: 100%;
+  height: 100%;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-top-color: rgba(255, 255, 255, 0.8);
+  border-radius: 50%;
+  animation: loadingSpin 0.8s linear infinite;
+}
+
+.loading-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.loading-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+  margin-bottom: 2px;
+}
+
+.loading-detail {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.5);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.loading-dots {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.loading-dots span {
+  width: 4px;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.5);
+  border-radius: 50%;
+  animation: loadingBlink 1.4s infinite;
+}
+
+.loading-dots span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.loading-dots span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes loadingSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes loadingBlink {
+  0%, 100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes loadingFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }

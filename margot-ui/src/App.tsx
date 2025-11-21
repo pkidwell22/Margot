@@ -17,6 +17,7 @@ import { ToastContainer } from './components/Toast';
 import { useToast } from './contexts/ToastContext';
 import { setupKeyboardShortcuts } from './utils/keyboardShortcuts';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { LoadingIndicator } from './components/LoadingIndicator';
 import { useAudioPlayback } from './hooks/useAudioPlayback';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { VoiceInputButton } from './components/VoiceInputButton';
@@ -46,7 +47,7 @@ function App() {
     setCurrentId(conversationId);
   }, [loadConversations, setCurrentId]);
 
-  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus } = useChat({
+  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo } = useChat({
     onConversationUpdate: handleConversationUpdate
   });
 
@@ -299,6 +300,9 @@ function App() {
 
   return (
     <>
+      {/* Window Drag Bar - Fixed at top for moving the window */}
+      <div className="window-drag-bar" data-tauri-drag-region />
+
       {/* Sidebar */}
       <Sidebar
         isOpen={sidebarOpen}
@@ -339,46 +343,48 @@ function App() {
         />
       </Sidebar>
 
+      {/* Fixed Title Bar Controls - next to traffic lights */}
+      <div className="titlebar-controls">
+        <button
+          className="sidebar-toggle-button-header"
+          onClick={handleSidebarToggle}
+          title={`${sidebarOpen ? 'Close' : 'Open'} sidebar (Cmd+B)`}
+          aria-label={`${sidebarOpen ? 'Close' : 'Open'} sidebar`}
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 20 20"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              d="M3 5h14M3 10h14M3 15h14"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+          </svg>
+        </button>
+        <span className="titlebar-title">Mountain Meadow Systems</span>
+      </div>
+
       {/* Main App Container */}
       <div className={`flex flex-col h-screen app-container ${sidebarOpen ? 'app-with-sidebar' : 'app-without-sidebar'}`} style={{ fontFamily: 'inherit' }}>
-        {/* Header */}
+        {/* Header - just for new chat button */}
         <div className="chat-header">
-        <div className="chat-header-left">
-          <button
-            className="sidebar-toggle-button-header"
-            onClick={handleSidebarToggle}
-            title={`${sidebarOpen ? 'Close' : 'Open'} sidebar (Cmd+B)`}
-            aria-label={`${sidebarOpen ? 'Close' : 'Open'} sidebar`}
-          >
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 20 20"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
+          <div className="chat-header-left"></div>
+          <div className="chat-header-actions">
+            <button
+              className="new-chat-button"
+              onClick={handleNewChat}
+              title="New Chat (Cmd+N)"
+              aria-label="New Chat"
             >
-              <path
-                d="M3 5h14M3 10h14M3 15h14"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-              />
-            </svg>
-          </button>
-          <h1 className="chat-header-title">Margot</h1>
+              +
+            </button>
+          </div>
         </div>
-        <div className="chat-header-actions">
-          <button
-            className="new-chat-button"
-            onClick={handleNewChat}
-            title="New Chat (Cmd+N)"
-            style={{ backgroundColor: '#000000', color: 'white' }}
-          >
-            <span className="new-chat-icon" style={{ color: 'white' }}>+</span>
-            <span className="new-chat-label" style={{ color: 'white' }}>New Chat</span>
-          </button>
-        </div>
-      </div>
 
       {/* Messages Container */}
       <div 
@@ -393,7 +399,15 @@ function App() {
             {messages.map((message: Message, index: number) => (
               <ChatMessage key={index} message={message} index={index} />
             ))}
-            {isStreaming && !messages[messages.length - 1]?.content && !toolStatus && (
+            {/* Loading Indicator - shows during tool calls */}
+            {isStreaming && statusInfo && (
+              <LoadingIndicator
+                status={statusInfo.status}
+                detail={statusInfo.detail}
+              />
+            )}
+            {/* Typing Indicator - shows when waiting for initial response */}
+            {isStreaming && !messages[messages.length - 1]?.content && !toolStatus && !statusInfo && (
               <div className="flex justify-start">
                 <div className="message message-assistant">
                   <TypingIndicator />

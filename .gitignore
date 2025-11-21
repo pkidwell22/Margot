@@ -1,8 +1,27 @@
 # Environment variables and secrets
 .env
+.env.*
+!.env.example
 *.env
+.env.local
 private.txt
+
+# Secrets directory
+secrets/
+
+# Google OAuth and Service Account credentials
 client_secret_*.json
+*-service-account.json
+service_account*.json
+credentials.json
+oauth_token.json
+token.json
+token.pickle
+
+# Private keys
+*.pem
+*.key
+!*.key.example
 
 # Python
 __pycache__/

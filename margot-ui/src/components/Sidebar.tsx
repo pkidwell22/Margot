@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 
 export interface SidebarProps {
   isOpen: boolean;
@@ -44,9 +45,15 @@ export function Sidebar({ isOpen, onToggle, fixedHeader, children }: SidebarProp
         className={`sidebar ${isOpen ? 'sidebar-open' : 'sidebar-closed'}`}
         aria-label="Conversation sidebar"
       >
+        {/* Drag region for window movement (next to traffic lights) */}
+        <div
+          className="sidebar-drag-region"
+          onMouseDown={() => getCurrentWindow().startDragging()}
+        />
+
         {/* Company Name */}
         <div className="sidebar-company-name">
-          Mountain Meadow Systems
+          Margot
         </div>
 
         {/* Fixed Header (search bar and filters) */}
@@ -59,11 +66,6 @@ export function Sidebar({ isOpen, onToggle, fixedHeader, children }: SidebarProp
         {/* Scrollable Content (conversation list) */}
         <div className="sidebar-content">
           {children}
-        </div>
-
-        {/* Sidebar Footer (optional - for settings, profile, etc.) */}
-        <div className="sidebar-footer">
-          {/* Future: Settings, profile, etc. */}
         </div>
       </div>
     </>

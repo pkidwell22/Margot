@@ -1,6 +1,6 @@
-import { useState } from 'react';
 import { Conversation } from '../types';
 import { formatRelativeTime } from '../utils/dateGrouping';
+import { ConversationMenu } from './ConversationMenu';
 
 export interface ConversationItemProps {
   conversation: Conversation;
@@ -21,28 +21,6 @@ export function ConversationItem({
   onEdit,
   onExport,
 }: ConversationItemProps) {
-  const [showActions, setShowActions] = useState(false);
-
-  const handleDelete = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    onDelete();
-  };
-
-  const handlePin = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    onPin();
-  };
-
-  const handleEdit = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    onEdit();
-  };
-
-  const handleExport = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    onExport?.();
-  };
-
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
@@ -55,8 +33,6 @@ export function ConversationItem({
       className={`conversation-item ${isSelected ? 'conversation-item-selected' : ''}`}
       onClick={onSelect}
       onKeyDown={handleKeyDown}
-      onMouseEnter={() => setShowActions(true)}
-      onMouseLeave={() => setShowActions(false)}
       role="button"
       tabIndex={0}
       aria-label={`${conversation.title || 'New Conversation'}, ${conversation.message_count} messages, ${formatRelativeTime(conversation.last_message_at)}${conversation.is_pinned ? ', pinned' : ''}`}
@@ -94,45 +70,14 @@ export function ConversationItem({
         </div>
       </div>
 
-      {/* Hover actions */}
-      {showActions && !isSelected && (
-        <div className="conversation-item-actions" role="group" aria-label="Conversation actions">
-          <button
-            className="conversation-action-button"
-            onClick={handlePin}
-            title={conversation.is_pinned ? 'Unpin' : 'Pin'}
-            aria-label={conversation.is_pinned ? 'Unpin conversation' : 'Pin conversation'}
-          >
-            {conversation.is_pinned ? 'Unpin' : 'Pin'}
-          </button>
-          <button
-            className="conversation-action-button"
-            onClick={handleEdit}
-            title="Edit title"
-            aria-label="Edit conversation title"
-          >
-            Edit
-          </button>
-          {onExport && (
-            <button
-              className="conversation-action-button"
-              onClick={handleExport}
-              title="Export"
-              aria-label="Export conversation"
-            >
-              Export
-            </button>
-          )}
-          <button
-            className="conversation-action-button conversation-action-delete"
-            onClick={handleDelete}
-            title="Delete"
-            aria-label="Delete conversation"
-          >
-            Delete
-          </button>
-        </div>
-      )}
+      {/* Three-dot menu */}
+      <ConversationMenu
+        isPinned={conversation.is_pinned}
+        onPin={onPin}
+        onEdit={onEdit}
+        onExport={onExport}
+        onDelete={onDelete}
+      />
     </div>
   );
 }

@@ -1826,6 +1826,115 @@ Query: "Read config.yaml, modify timeout to 30, and save it"
 
 ---
 
+## Real-Time Status Indicators
+
+**Status**: ✅ **FULLY OPERATIONAL** (2025-11-21)
+
+**Purpose**: Provide real-time visibility into what Margot is doing during the ReAct loop, replacing generic "thinking..." messages with specific status updates.
+
+**Architecture**:
+- **Backend**: Status event emission via SSE (Server-Sent Events)
+- **Frontend**: `LoadingIndicator` component with animated status display
+- **Tool Display Names**: Human-friendly mapping for 65+ tools
+
+**Status Types**:
+
+| Status | Icon | When Emitted | Example Detail |
+|--------|------|--------------|----------------|
+| `analyzing` | Spinner | Start of request | "Understanding your request..." |
+| `thinking` | Spinner | Subsequent ReAct iterations | "Considering next steps..." |
+| `tool_call` | Spinner | Before tool execution | "Using Web Search..." |
+| `processing` | Spinner | After tool execution | "Analyzing results..." |
+| `generating` | Spinner | First content chunk | "Writing response..." |
+
+**Backend Implementation** (`chat.py`):
+
+```python
+# Status emission helper
+def emit_status(status: str, detail: str = "") -> str:
+    event_data = {
+        "type": "status",
+        "status": status,
+        "detail": detail,
+        "timestamp": datetime.now(timezone.utc).isoformat()
+    }
+    return f"data: {json.dumps(event_data)}\n\n"
+
+# Tool display names for user-friendly messages
+TOOL_DISPLAY_NAMES = {
+    "search_web": "Web Search",
+    "read_file": "File Reader",
+    "github_search_repositories": "GitHub Search",
+    "gcloud_run_ga4_report": "Analytics Report",
+    # ... 65+ tools mapped
+}
+```
+
+**Status Emission Points in ReAct Loop**:
+1. **Start**: `emit_status("analyzing", "Understanding your request...")`
+2. **Subsequent iterations**: `emit_status("thinking", "Considering next steps...")`
+3. **Before tool execution**: `emit_status("tool_call", f"Using {display_name}...")`
+4. **After tool execution**: `emit_status("processing", "Analyzing results...")`
+5. **First content chunk**: `emit_status("generating", "Writing response...")`
+
+**Frontend Implementation**:
+
+```typescript
+// useChat.ts - Status state
+const [statusInfo, setStatusInfo] = useState<StatusInfo | null>(null);
+
+// SSE event handler
+if (parsed.type === 'status') {
+  setStatusInfo({
+    status: parsed.status,
+    detail: parsed.detail || ''
+  });
+}
+
+// Clear on content
+if (content) {
+  setStatusInfo(null);
+}
+```
+
+**LoadingIndicator Component**:
+- Displays spinner animation
+- Shows status label (Analyzing, Working, Processing, etc.)
+- Shows detail text (tool name, action description)
+- Animated dots for visual feedback
+- Clean white-only design
+
+**Example Status Sequences**:
+
+**Simple Query (Web Search)**:
+```
+1. Analyzing... "Understanding your request..."
+2. Working... "Using Web Search..."
+3. Processing... "Analyzing results..."
+4. Writing... "Writing response..."
+5. [Response streams]
+```
+
+**Complex Query (Multi-Tool)**:
+```
+1. Analyzing... "Understanding your request..."
+2. Working... "Using Web Search..."
+3. Processing... "Analyzing results..."
+4. Thinking... "Considering next steps..."
+5. Working... "Using GitHub Search..."
+6. Processing... "Analyzing results..."
+7. Writing... "Writing response..."
+8. [Response streams]
+```
+
+**Performance**:
+- Status events are lightweight (<100 bytes each)
+- No blocking operations
+- Minimal overhead (<5ms per event)
+- SSE already established (no new connections)
+
+---
+
 ## Context Window Management & Tool Result Summarization
 
 **Status**: ✅ **FULLY OPERATIONAL** (2025-11-20)

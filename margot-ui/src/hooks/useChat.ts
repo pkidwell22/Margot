@@ -15,10 +15,16 @@ export interface UseChatOptions {
   onConversationUpdate?: (conversationId: string) => void;
 }
 
+export interface StatusInfo {
+  status: string;
+  detail: string;
+}
+
 export const useChat = (options?: UseChatOptions) => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [toolStatus, setToolStatus] = useState<string | null>(null);
+  const [statusInfo, setStatusInfo] = useState<StatusInfo | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);  // Start null, backend creates
   const messagesRef = useRef<Message[]>([]);
   const userIdRef = useRef<string>(getUserId());
@@ -176,17 +182,33 @@ export const useChat = (options?: UseChatOptions) => {
               try {
                 const parsed = JSON.parse(data);
                 console.log(`[STREAM] Line #${lineCount} - parsed JSON:`, JSON.stringify(parsed).substring(0, 200));
-                
-                // Handle tool execution status
+
+                // Handle new status event format (type: "status")
+                if (parsed.type === 'status') {
+                  console.log(`[STREAM] [STATUS] ${parsed.status}: ${parsed.detail}`);
+                  setStatusInfo({
+                    status: parsed.status,
+                    detail: parsed.detail || ''
+                  });
+                  // Also set legacy toolStatus for backward compatibility
+                  setToolStatus(parsed.detail || parsed.status);
+                  continue;
+                }
+
+                // Handle tool execution status (legacy format)
                 if (parsed.status === 'executing_tool') {
                   const toolName = parsed.tool || '';
                   const query = parsed.query || '';
                   const statusMessage = getToolMessage(toolName, query);
                   console.log(`[STREAM] [TOOL] Tool execution status: ${statusMessage}`);
                   setToolStatus(statusMessage);
+                  setStatusInfo({
+                    status: 'tool_call',
+                    detail: statusMessage
+                  });
                   continue;
                 }
-                
+
                 // Handle status updates (searching, accessing files, etc.)
                 if (parsed.status) {
                   console.log(`[STREAM] 📊 Status update:`, parsed.status, parsed.query ? `query: ${parsed.query}` : '');
@@ -265,8 +287,9 @@ export const useChat = (options?: UseChatOptions) => {
                 const content = parsed.content || parsed.choices?.[0]?.delta?.content;
                 if (content) {
                   console.log(`[STREAM] 📝 Content received (${content.length} chars):`, content.substring(0, 100));
-                  // Clear tool status when content starts streaming
+                  // Clear status when content starts streaming
                   setToolStatus(null);
+                  setStatusInfo(null);
                   assistantMessage += content;
                   console.log(`[STREAM] Total assistant message length: ${assistantMessage.length}`);
 
@@ -335,8 +358,9 @@ export const useChat = (options?: UseChatOptions) => {
         errorMessage = String(error);
       }
 
-      // Clear tool status on error
+      // Clear status on error
       setToolStatus(null);
+      setStatusInfo(null);
       // Add error message
       const current = [...messagesRef.current];
       const lastMsg = current[current.length - 1];
@@ -357,8 +381,9 @@ export const useChat = (options?: UseChatOptions) => {
     } finally {
       console.log('[STREAM] Setting isStreaming to false');
       setIsStreaming(false);
-      // Clear tool status when stream completes
+      // Clear status when stream completes
       setToolStatus(null);
+      setStatusInfo(null);
       console.log('[STREAM] [OK] Stream handling complete');
 
       // DEBUG: Log values before callback
@@ -381,11 +406,13 @@ export const useChat = (options?: UseChatOptions) => {
   const clearMessages = useCallback(() => {
     updateMessages([]);
     setToolStatus(null);
+    setStatusInfo(null);
   }, []);
 
   const newConversation = useCallback(() => {
     updateMessages([]);
     setToolStatus(null);
+    setStatusInfo(null);
     setConversationId(null);  // Clear conversation ID, backend will create new one
     console.log('[MEMORY] Starting new conversation (backend will create ID)');
   }, []);
@@ -420,7 +447,8 @@ export const useChat = (options?: UseChatOptions) => {
     newConversation,
     loadConversation,
     conversationId,
-    toolStatus
+    toolStatus,
+    statusInfo
   };
 };
 
