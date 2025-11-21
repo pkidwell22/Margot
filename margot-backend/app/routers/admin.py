@@ -1,27 +1,35 @@
 """Admin endpoints for monitoring and management."""
 from fastapi import APIRouter
-from app.services.llm_service import get_llm_service
+from collections import deque
+from datetime import datetime
+from typing import Deque, Dict, Any
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+# In-memory cache stats tracking (last 1000 requests)
+# Shared across all endpoints for OpenRouter cache performance monitoring
+cache_stats_history: Deque[Dict[str, Any]] = deque(maxlen=1000)
 
 
 @router.get("/cache-stats")
 async def get_cache_stats():
     """
-    Get LLM prompt cache statistics.
+    DEPRECATED: Client-side caching removed in favor of OpenRouter's automatic caching.
 
     Returns:
-        Cache performance metrics including:
-        - enabled: Whether caching is enabled
-        - total_entries: Total number of cached entries
-        - valid_entries: Number of non-expired entries
-        - ttl_seconds: Time-to-live for cache entries
-        - cache_hits: Number of cache hits
-        - cache_misses: Number of cache misses
-        - hit_rate_percent: Cache hit rate percentage
+        Deprecation notice
     """
-    llm_service = get_llm_service()
-    return llm_service.get_cache_stats()
+    return {
+        "deprecated": True,
+        "message": "Client-side prompt caching has been removed. OpenRouter now handles caching automatically.",
+        "details": "Use /api/admin/cache-performance endpoint (coming in Phase 3) for OpenRouter cache metrics",
+        "automatic_caching": {
+            "enabled": True,
+            "provider": "OpenRouter",
+            "ttl_seconds": 300,
+            "description": "Grok 4.1 Fast uses automatic prompt caching with 5-minute TTL"
+        }
+    }
 
 
 @router.get("/tool-metrics")
@@ -99,3 +107,57 @@ async def get_context_stats():
             "conversations_with_pruning": conversations_with_pruning,
             "pruning_percentage": round(pruning_percentage, 2),
         }
+
+
+@router.get("/cache-performance")
+async def get_cache_performance():
+    """
+    Get OpenRouter prompt caching performance statistics.
+
+    Returns:
+        Cache performance metrics from OpenRouter API responses including:
+        - total_requests: Total number of requests tracked
+        - requests_with_cache_hits: Number of requests that had cache hits
+        - cache_hit_request_rate: Percentage of requests with cache hits
+        - total_prompt_tokens: Total prompt tokens processed
+        - total_cached_tokens: Total tokens served from cache
+        - overall_cache_hit_rate: Overall cache hit rate percentage
+        - avg_cache_hit_rate: Average cache hit rate across all requests
+        - last_10_requests: Recent request details
+    """
+    if not cache_stats_history:
+        return {
+            "error": "No cache stats available yet",
+            "message": "Cache performance tracking is active but no requests have been processed",
+            "total_requests": 0,
+        }
+
+    # Calculate aggregate statistics
+    total_requests = len(cache_stats_history)
+    total_prompt_tokens = sum(s.get("prompt_tokens", 0) for s in cache_stats_history)
+    total_cached_tokens = sum(s.get("cached_tokens", 0) for s in cache_stats_history)
+    requests_with_cache = sum(1 for s in cache_stats_history if s.get("cached_tokens", 0) > 0)
+
+    overall_cache_hit_rate = (
+        (total_cached_tokens / max(total_prompt_tokens, 1)) * 100
+        if total_prompt_tokens > 0
+        else 0
+    )
+
+    avg_cache_hit_rate = (
+        sum(s.get("cache_hit_rate", 0) for s in cache_stats_history) / total_requests
+        if total_requests > 0
+        else 0
+    )
+
+    return {
+        "period": "last_1000_requests",
+        "total_requests": total_requests,
+        "requests_with_cache_hits": requests_with_cache,
+        "cache_hit_request_rate": round((requests_with_cache / total_requests) * 100, 2),
+        "total_prompt_tokens": total_prompt_tokens,
+        "total_cached_tokens": total_cached_tokens,
+        "overall_cache_hit_rate": round(overall_cache_hit_rate, 2),
+        "avg_cache_hit_rate": round(avg_cache_hit_rate, 2),
+        "last_10_requests": list(cache_stats_history)[-10:],
+    }

@@ -1,10 +1,7 @@
 """LLM service using OpenRouter for model access."""
 from openai import AsyncOpenAI
-from typing import AsyncGenerator, Optional, Dict, Any, Tuple
+from typing import AsyncGenerator, Optional
 import asyncio
-import json
-import hashlib
-from datetime import datetime, timedelta
 from app.config import settings
 import logging
 
@@ -26,69 +23,7 @@ class LLMService:
             }
         )
 
-        # Prompt caching configuration
-        self._prompt_cache: Dict[str, Tuple[Any, datetime]] = {}
-        self.cache_enabled = settings.enable_prompt_caching
-        self.cache_ttl = settings.prompt_cache_ttl
-        self._cache_hits = 0
-        self._cache_misses = 0
-
-        if self.cache_enabled:
-            logger.info(f"Prompt caching enabled (TTL: {self.cache_ttl}s)")
-
-    def _cache_key(self, messages: list, model: str, temperature: float) -> str:
-        """Generate cache key from request parameters."""
-        cache_data = {
-            "messages": messages,
-            "model": model,
-            "temperature": temperature
-        }
-        return hashlib.sha256(json.dumps(cache_data, sort_keys=True).encode()).hexdigest()
-
-    def _get_cached_response(self, cache_key: str) -> Optional[Any]:
-        """Retrieve cached response if valid."""
-        if not self.cache_enabled:
-            return None
-
-        if cache_key in self._prompt_cache:
-            response, timestamp = self._prompt_cache[cache_key]
-            if datetime.now() - timestamp < timedelta(seconds=self.cache_ttl):
-                self._cache_hits += 1
-                logger.debug(f"Cache hit for key {cache_key[:8]}...")
-                return response
-            else:
-                # Expired - remove from cache
-                del self._prompt_cache[cache_key]
-
-        self._cache_misses += 1
-        return None
-
-    def _cache_response(self, cache_key: str, response: Any):
-        """Cache a response with timestamp."""
-        if self.cache_enabled:
-            self._prompt_cache[cache_key] = (response, datetime.now())
-            logger.debug(f"Cached response for key {cache_key[:8]}...")
-
-    def get_cache_stats(self) -> Dict[str, Any]:
-        """Get cache performance statistics."""
-        total_entries = len(self._prompt_cache)
-        valid_entries = sum(
-            1 for _, (_, timestamp) in self._prompt_cache.items()
-            if datetime.now() - timestamp < timedelta(seconds=self.cache_ttl)
-        )
-
-        total_requests = self._cache_hits + self._cache_misses
-        hit_rate = (self._cache_hits / total_requests * 100) if total_requests > 0 else 0
-
-        return {
-            "enabled": self.cache_enabled,
-            "total_entries": total_entries,
-            "valid_entries": valid_entries,
-            "ttl_seconds": self.cache_ttl,
-            "cache_hits": self._cache_hits,
-            "cache_misses": self._cache_misses,
-            "hit_rate_percent": round(hit_rate, 2)
-        }
+        logger.info("LLMService initialized - using OpenRouter's automatic prompt caching")
 
     async def stream_completion(
         self,
@@ -231,7 +166,7 @@ class LLMService:
         parallel_tool_calls: bool = True,
     ) -> dict:
         """
-        Get non-streaming completion with prompt caching support.
+        Get non-streaming completion from OpenRouter.
         Supports reasoning mode for models like Grok.
 
         Args:
@@ -255,14 +190,6 @@ class LLMService:
         if max_tokens is None:
             max_tokens = settings.default_max_tokens
 
-        # Check cache (only for non-tool calls to keep it simple)
-        cache_key = self._cache_key(messages, model, temperature)
-        if not tools:  # Only cache simple completions, not tool calls
-            cached = self._get_cached_response(cache_key)
-            if cached:
-                logger.info(f"Cache hit for model {model}")
-                return cached
-
         # Build request parameters
         params = {
             "model": model,
@@ -282,13 +209,48 @@ class LLMService:
 
         response = await self.client.chat.completions.create(**params)
 
+        # Extract usage information (including cached tokens from OpenRouter)
+        prompt_tokens = response.usage.prompt_tokens if response.usage else 0
+        completion_tokens = response.usage.completion_tokens if response.usage else 0
+        total_tokens = response.usage.total_tokens if response.usage else 0
+
+        # OpenRouter provides cached_tokens when prompt caching is used
+        cached_tokens = getattr(response.usage, 'cached_tokens', 0) if response.usage else 0
+
+        # Calculate cache hit rate for this request
+        cache_hit_rate = (cached_tokens / max(prompt_tokens, 1)) * 100 if prompt_tokens > 0 else 0
+
+        # Log cache performance if we got cached tokens
+        if cached_tokens > 0:
+            logger.info(
+                f"[CACHE] Cache hit: {cached_tokens}/{prompt_tokens} tokens ({cache_hit_rate:.1f}%)"
+            )
+
+        # Track cache performance in admin stats
+        try:
+            from app.routers.admin import cache_stats_history
+            from datetime import datetime
+
+            cache_stats_history.append({
+                "timestamp": datetime.utcnow().isoformat(),
+                "model": model,
+                "prompt_tokens": prompt_tokens,
+                "cached_tokens": cached_tokens,
+                "completion_tokens": completion_tokens,
+                "cache_hit_rate": round(cache_hit_rate, 2),
+            })
+        except Exception as e:
+            logger.warning(f"Failed to track cache stats: {e}")
+
         result = {
             "content": response.choices[0].message.content,
             "model": response.model,
             "usage": {
-                "prompt_tokens": response.usage.prompt_tokens,
-                "completion_tokens": response.usage.completion_tokens,
-                "total_tokens": response.usage.total_tokens,
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": total_tokens,
+                "cached_tokens": cached_tokens,
+                "cache_hit_rate": round(cache_hit_rate, 2),
             },
         }
 
@@ -296,15 +258,10 @@ class LLMService:
         if response.choices[0].message.tool_calls:
             result["tool_calls"] = response.choices[0].message.tool_calls
 
-        # Cache response (only for non-tool calls)
-        if not tools:
-            self._cache_response(cache_key, result)
-
         return result
 
 
 # Create shared singleton instance for use across the application
-# This ensures cache statistics are shared across all routers
 _llm_service_instance: Optional[LLMService] = None
 
 

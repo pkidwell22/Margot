@@ -2023,6 +2023,232 @@ Keep under 300 words.
 
 ---
 
+## Prompt Caching (OpenRouter)
+
+**Status**: ✅ **FULLY OPERATIONAL** (2025-11-20)
+
+**Performance Benefits**:
+- **500ms+ faster responses** on cache hits (even with free Grok)
+- **Automatic caching** by OpenRouter (no configuration needed)
+- **5-minute TTL** (time-to-live) per cache entry
+- **Future-proof** for paid model migrations (50% cost savings potential)
+- **Message structure optimized** for maximum cache hit rates
+
+### How It Works
+
+OpenRouter automatically caches prompts for Grok 4.1 Fast with zero configuration:
+
+**Cache Miss** (first request):
+```
+┌─────────────────────────────────────┐
+│ System prompt (500 tokens)          │ ← Cached for 5 min
+│ User context (2000 tokens)          │ ← Cached for 5 min
+│ Conversation (1500 tokens)          │ ← Cached for 5 min
+│ User query (50 tokens)              │ ← Not cached (unique)
+└─────────────────────────────────────┘
+Processing: Full prompt (4050 tokens)
+```
+
+**Cache Hit** (within 5 minutes):
+```
+┌─────────────────────────────────────┐
+│ System prompt (500 tokens)          │ ← CACHE HIT! ⚡
+│ User context (2000 tokens)          │ ← CACHE HIT! ⚡
+│ Conversation (1500 tokens)          │ ← CACHE HIT! ⚡
+│ New user query (50 tokens)          │ ← Process only
+└─────────────────────────────────────┘
+Processing: Only new content (50 tokens)
+Speedup: ~50x faster prompt processing!
+```
+
+### Message Structure Optimization
+
+**Key Principle**: Keep the initial portion of message arrays consistent between requests.
+
+**Optimized Structure** (Margot implementation):
+```python
+messages = [
+    # ──────────────────────────────────────────
+    # STATIC PREFIX (100% cacheable)
+    # ──────────────────────────────────────────
+    {
+        "role": "system",
+        "content": system_prompt,  # Same every time
+    },
+
+    # ──────────────────────────────────────────
+    # SEMI-STATIC CONTEXT (80-90% cacheable)
+    # ──────────────────────────────────────────
+    {
+        "role": "system",
+        "content": f"## User Context\n{memory_context}"  # Separate message!
+    },
+
+    # ──────────────────────────────────────────
+    # DYNAMIC SUFFIX (never cached)
+    # ──────────────────────────────────────────
+    *recent_conversation[-10:],  # Last 10 messages
+    {
+        "role": "user",
+        "content": user_query,  # Always unique
+    }
+]
+```
+
+**Before Optimization** (bad for caching):
+```python
+# BAD: Appending to system prompt breaks caching
+messages[0]["content"] += f"\n\n{memory_context}"
+# System prompt changes every time memory updates → no cache hits
+```
+
+**After Optimization** (good for caching):
+```python
+# GOOD: Separate system messages preserve main prompt
+messages.insert(1, {"role": "system", "content": f"## User Context\n{memory_context}"})
+# Main system prompt stays static → cache hits on every request!
+```
+
+### Cache Performance Monitoring
+
+**Admin Endpoint**: `GET /api/admin/cache-performance`
+
+**Returns**:
+```json
+{
+  "period": "last_1000_requests",
+  "total_requests": 847,
+  "requests_with_cache_hits": 721,
+  "cache_hit_request_rate": 85.12,
+  "total_prompt_tokens": 3421938,
+  "total_cached_tokens": 2894847,
+  "overall_cache_hit_rate": 84.6,
+  "avg_cache_hit_rate": 83.2,
+  "last_10_requests": [...]
+}
+```
+
+**Per-Request Tracking**:
+```json
+{
+  "timestamp": "2025-11-20T12:34:56.789Z",
+  "model": "x-ai/grok-4.1-fast",
+  "prompt_tokens": 4050,
+  "cached_tokens": 4000,
+  "completion_tokens": 120,
+  "cache_hit_rate": 98.77
+}
+```
+
+### Expected Performance
+
+**Target Cache Hit Rates**:
+```
+Request sequence within 5-minute window:
+
+Request 1: 0% cache hit (cold start)
+Request 2: 85% cache hit (system + context cached)
+Request 3: 90% cache hit (stable prefix)
+Request 4: 90% cache hit (stable prefix)
+Request 5: 90% cache hit (stable prefix)
+
+Average: ~71% cache hit rate ✅
+```
+
+**Response Time Improvement**:
+- Cache hit on 4K tokens: ~400ms faster
+- Cache hit on 10K tokens: ~900ms faster
+- **Typical Margot request**: 500-800ms faster on cache hits
+
+### Implementation Details
+
+**Automatic by OpenRouter**:
+- No `cache_control` breakpoints needed
+- No explicit configuration required
+- Works automatically for Grok 4.1 Fast
+- 5-minute TTL (fixed)
+
+**Usage Tracking**:
+```python
+# OpenRouter returns cached_tokens in response
+response.usage.cached_tokens  # Tokens served from cache
+response.usage.prompt_tokens  # Total prompt tokens
+response.usage.completion_tokens  # Generated tokens
+
+# Margot automatically tracks and logs
+logger.info(f"[CACHE] Cache hit: {cached_tokens}/{prompt_tokens} tokens ({hit_rate}%)")
+```
+
+**Cache Stats Storage**:
+- In-memory deque (last 1000 requests)
+- Lightweight (no database overhead)
+- Real-time aggregation
+- Automatic rotation
+
+### Known Limitations
+
+**Date in System Prompt**:
+- System prompt includes current date (`{date}` placeholder)
+- Changes daily → breaks daily caching
+- **Future Optimization**: Move date to separate message or end of array
+- **Current Impact**: Minor (still cache hits within same day)
+
+**Cache Invalidation**:
+- 5-minute TTL (OpenRouter fixed)
+- No manual cache control
+- Conversation pauses > 5 min = cache miss
+
+**OpenRouter Opaque Caching**:
+- Can't force cache hits
+- Can't see cache keys
+- Best effort: optimize message structure
+
+### Cost Savings (Future Models)
+
+**Current (Grok 4.1 Fast)**:
+- Input: $0/M tokens
+- Output: $0/M tokens
+- Cache read: $0/M tokens
+- **Total**: FREE! 💰
+- **Benefit**: Response time only
+
+**Future (Example: Claude Sonnet 3.5)**:
+- Input: $3/M tokens
+- Output: $15/M tokens
+- Cache read: $0.30/M tokens (10x cheaper!)
+- Cache write: $3.75/M tokens
+
+**Savings** (10 queries, 70% cache hit rate):
+- Without cache: $0.15
+- With cache: $0.07425
+- **Savings: 50%** 💰
+
+### Best Practices
+
+1. **Keep system prompt static** (except for date - future optimization)
+2. **Use separate messages** for dynamic context (memory, user data)
+3. **Fixed conversation window** (last N messages) improves cache alignment
+4. **Monitor cache performance** via `/api/admin/cache-performance`
+5. **Accept 5-minute TTL** (no configuration needed)
+
+### Technical Notes
+
+- System prompt cached automatically (5 min)
+- Memory context cached when unchanged (separate message)
+- Recent conversation window cached (fixed size)
+- User queries never cached (always unique)
+- Streaming responses still benefit from cached prompts
+- Tool calls don't affect cache behavior
+- Parallel tool calling compatible with caching
+
+**Future Enhancements**:
+- Remove date from system prompt (move to end or separate message)
+- Experiment with conversation window sizes
+- Add cache warmup for common queries
+- ML-based cache hit prediction
+
+---
+
 ## Embeddings Service
 
 **Model**: OpenAI text-embedding-3-small

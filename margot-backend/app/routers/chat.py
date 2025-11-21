@@ -1276,25 +1276,30 @@ async def inject_memory_context(
             include_metadata=False  # Don't clutter with metadata
         )
 
-        # If we have memory context, enhance the system prompt
+        # OPTIMIZATION: Add memory context as SEPARATE system message for better caching
+        # (keeping system prompt static maximizes OpenRouter's automatic cache hits)
         if memory_context and memory_context.strip() and len(memory_context) > 50:
-            # Find system prompt message
+            # Find system prompt message index
             system_idx = next(
                 (i for i, msg in enumerate(messages) if msg["role"] == "system"),
                 None
             )
 
             if system_idx is not None:
-                # Append memory context to existing system prompt
-                messages[system_idx]["content"] += f"\n\n{memory_context}"
-                logger.info(f"[MEMORY] Injected context: {context.get('total_items', 0)} items")
-            else:
-                # No system prompt exists, create one with memory context
-                messages.insert(0, {
+                # Insert memory context as separate system message AFTER main system prompt
+                messages.insert(system_idx + 1, {
                     "role": "system",
-                    "content": f"{get_system_prompt_with_date()}\n\n{memory_context}"
+                    "content": f"## User Context\n{memory_context}"
                 })
-                logger.info(f"[MEMORY] Created system prompt with context: {context.get('total_items', 0)} items")
+                logger.info(f"[MEMORY] Added separate context message: {context.get('total_items', 0)} items")
+            else:
+                # No system prompt exists, create both
+                messages.insert(0, {"role": "system", "content": get_system_prompt_with_date()})
+                messages.insert(1, {
+                    "role": "system",
+                    "content": f"## User Context\n{memory_context}"
+                })
+                logger.info(f"[MEMORY] Created system prompt with separate context: {context.get('total_items', 0)} items")
         else:
             logger.info("[MEMORY] No significant memory context to inject")
 
