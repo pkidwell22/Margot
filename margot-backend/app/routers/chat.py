@@ -68,6 +68,65 @@ MAX_TOOL_ITERATIONS = 15  # Pattern: N tool calls + 1 text response
                           # Prevents infinite loops while allowing very complex workflows
 
 
+class ToolExecutionMetrics:
+    """Track tool execution metrics for parallel vs sequential execution."""
+
+    def __init__(self):
+        self.parallel_count = 0
+        self.sequential_count = 0
+        self.total_tools = 0
+        self.parallel_time = 0.0
+        self.sequential_time = 0.0
+        self.parallel_tool_count = 0  # Total tools executed in parallel batches
+        self.sequential_tool_count = 0  # Total tools executed sequentially
+
+    def log_execution(self, tool_count: int, is_parallel: bool, duration: float):
+        """Log a tool execution event."""
+        self.total_tools += tool_count
+
+        if is_parallel:
+            self.parallel_count += 1
+            self.parallel_time += duration
+            self.parallel_tool_count += tool_count
+        else:
+            self.sequential_count += 1
+            self.sequential_time += duration
+            self.sequential_tool_count += tool_count
+
+    def get_stats(self) -> Dict[str, Any]:
+        """Get execution statistics."""
+        total_executions = self.parallel_count + self.sequential_count
+
+        return {
+            "total_executions": total_executions,
+            "parallel_executions": self.parallel_count,
+            "sequential_executions": self.sequential_count,
+            "total_tools": self.total_tools,
+            "parallel_tools": self.parallel_tool_count,
+            "sequential_tools": self.sequential_tool_count,
+            "parallel_percentage": (self.parallel_count / max(total_executions, 1)) * 100,
+            "avg_parallel_time": self.parallel_time / max(self.parallel_count, 1),
+            "avg_sequential_time": self.sequential_time / max(self.sequential_count, 1),
+            "total_parallel_time": self.parallel_time,
+            "total_sequential_time": self.sequential_time,
+            "time_saved_estimate": max(0, (self.parallel_tool_count * 0.5) - self.parallel_time),  # Rough estimate
+        }
+
+    def reset(self):
+        """Reset all metrics."""
+        self.parallel_count = 0
+        self.sequential_count = 0
+        self.total_tools = 0
+        self.parallel_time = 0.0
+        self.sequential_time = 0.0
+        self.parallel_tool_count = 0
+        self.sequential_tool_count = 0
+
+
+# Global metrics instance
+tool_metrics = ToolExecutionMetrics()
+
+
 # Define search tool for function calling
 SEARCH_TOOL = {
     "type": "function",
@@ -477,6 +536,125 @@ def calculate_search_confidence(query: str, context: dict) -> float:
     return min(score, 1.0)  # Cap at 1.0
 
 
+def analyze_tool_dependencies(tool_calls: list[dict]) -> dict:
+    """
+    Analyze if tool calls can be executed in parallel.
+
+    Returns:
+        Dict with dependency analysis:
+        - all_independent: bool
+        - parallel_safe: bool (alias for all_independent)
+    """
+    if len(tool_calls) <= 1:
+        return {"all_independent": True, "parallel_safe": True}
+
+    tool_names = [call["function"]["name"] for call in tool_calls]
+
+    # Check for obvious dependencies - write operations followed by reads
+    has_write = any(
+        name in ["write_file", "create_file", "edit_block", "file_write", "gcloud_drive_upload_file", "gcloud_sheets_update_values"]
+        for name in tool_names
+    )
+
+    if has_write:
+        # If there's a write operation, check if any reads target the same path
+        write_paths = set()
+        read_paths = set()
+
+        for call in tool_calls:
+            try:
+                args = json.loads(call["function"]["arguments"])
+            except (json.JSONDecodeError, KeyError):
+                # If we can't parse arguments, assume dependency to be safe
+                return {"all_independent": False, "parallel_safe": False}
+
+            function_name = call["function"]["name"]
+
+            # Collect write paths
+            if function_name in ["write_file", "create_file", "edit_block", "file_write"]:
+                path = args.get("path") or args.get("file_path")
+                if path:
+                    write_paths.add(path)
+
+            # Collect read paths
+            elif function_name in ["read_file", "view", "file_read"]:
+                path = args.get("path") or args.get("file_path")
+                if path:
+                    read_paths.add(path)
+
+        # Check for path conflicts
+        if write_paths & read_paths:  # Set intersection
+            logger.info(f"[PARALLEL] Detected write-read dependency on paths: {write_paths & read_paths}")
+            return {"all_independent": False, "parallel_safe": False}
+
+    # All checks passed - tools are independent
+    logger.info(f"[PARALLEL] All {len(tool_calls)} tools are independent - safe for parallel execution")
+    return {"all_independent": True, "parallel_safe": True}
+
+
+async def execute_tools_parallel(
+    tool_calls: list[dict],
+    user_query: str,
+    user_id: Optional[str],
+    connection_id: Optional[str]
+) -> list[dict]:
+    """
+    Execute multiple tool calls in parallel using asyncio.gather().
+
+    Args:
+        tool_calls: List of tool call dicts from LLM
+        user_query: Original user query
+        user_id: User identifier
+        connection_id: Connection identifier
+
+    Returns:
+        List of result dicts (same order as input)
+    """
+    logger.info(f"[PARALLEL] Executing {len(tool_calls)} tools in parallel")
+
+    tasks = []
+    for tool_call in tool_calls:
+        function_name = tool_call["function"]["name"]
+        try:
+            arguments = json.loads(tool_call["function"]["arguments"])
+        except json.JSONDecodeError:
+            # Create a task that returns an error
+            async def error_task():
+                return {
+                    "success": False,
+                    "content": f"Invalid JSON arguments for {function_name}"
+                }
+            tasks.append(error_task())
+            continue
+
+        # Create async task for this tool
+        task = execute_tool_call(
+            function_name,
+            arguments,
+            user_query=user_query,
+            user_id=user_id,
+            connection_id=connection_id
+        )
+        tasks.append(task)
+
+    # Execute all tools in parallel
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+
+    # Convert exceptions to error results
+    processed_results = []
+    for i, result in enumerate(results):
+        if isinstance(result, Exception):
+            processed_results.append({
+                "success": False,
+                "content": f"Tool execution error: {str(result)}"
+            })
+            logger.error(f"[PARALLEL] Tool {i} failed: {result}")
+        else:
+            processed_results.append(result)
+
+    return processed_results
+
+
 async def execute_tool_call(
     function_name: str,
     arguments: dict,
@@ -736,6 +914,7 @@ async def stream_with_tool_calling(
                 max_tokens=max_tokens,
                 tools=tools_to_use if tools_to_use else None,
                 tool_choice=current_tool_choice,
+                parallel_tool_calls=True,  # Enable parallel tool calling for efficiency
             ):
                 chunk_count += 1
 
@@ -787,19 +966,20 @@ async def stream_with_tool_calling(
                     print(f"{'='*80}")
                     logger.info(f"[REACT] Tool calls requested: {len(tool_call_buffer)} tools")
 
-                    # Execute all buffered tool calls
-                    for index, tool_call in tool_call_buffer.items():
+                    # Convert buffer to list of tool calls (sorted by index)
+                    tool_calls_list = [tool_call_buffer[i] for i in sorted(tool_call_buffer.keys())]
+
+                    # Log all tool calls first
+                    for index, tool_call in enumerate(tool_calls_list):
                         function_name = tool_call["function"]["name"]
                         arguments_str = tool_call["function"]["arguments"]
 
-                        # Detailed logging of tool call
                         print(f"\n[TOOL_CALL] #{index + 1}:")
                         print(f"   Function: {function_name}")
                         try:
                             args_dict = json.loads(arguments_str)
                             print(f"   Arguments:")
                             for key, value in args_dict.items():
-                                # Truncate long values
                                 val_str = str(value)
                                 if len(val_str) > 100:
                                     val_str = val_str[:100] + "..."
@@ -807,66 +987,106 @@ async def stream_with_tool_calling(
                         except:
                             print(f"   Arguments: {arguments_str[:200]}")
 
-                        # Don't send status notifications to UI - causes JSON to appear in chat
-                        # Frontend doesn't handle these properly
-                        pass
+                    # Analyze dependencies for parallel execution
+                    dependencies = analyze_tool_dependencies(tool_calls_list)
 
-                        try:
-                            arguments = json.loads(arguments_str)
-                            result = await execute_tool_call(
-                                function_name,
-                                arguments,
-                                user_query=user_query,
-                                user_id=user_id,
-                                connection_id=connection_id
-                            )
+                    # Execute tools (parallel if safe, sequential otherwise)
+                    import time
+                    execution_start = time.time()
 
-                            # Log result
-                            result_preview = result["content"][:200] if len(result["content"]) > 200 else result["content"]
-                            print(f"   [RESULT] {result_preview}")
-                            if len(result["content"]) > 200:
-                                print(f"      ... (truncated, total length: {len(result['content'])} chars)")
+                    if len(tool_calls_list) > 1 and dependencies["parallel_safe"]:
+                        print(f"\n[PARALLEL] Executing {len(tool_calls_list)} tools in PARALLEL")
+                        logger.info(f"[PARALLEL] Parallel execution of {len(tool_calls_list)} tools")
 
-                            # Add tool call and result to messages
-                            messages.append({
-                                "role": "assistant",
-                                "content": "",  # Empty string for Kimi API compatibility
-                                "tool_calls": [{
-                                    "id": tool_call["id"],
-                                    "type": "function",
-                                    "function": {
-                                        "name": function_name,
-                                        "arguments": arguments_str
-                                    }
-                                }]
-                            })
-                            messages.append({
-                                "role": "tool",
-                                "tool_call_id": tool_call["id"],
-                                "content": result["content"]
-                            })
+                        # Execute all tools in parallel
+                        results = await execute_tools_parallel(
+                            tool_calls_list,
+                            user_query=user_query,
+                            user_id=user_id,
+                            connection_id=connection_id
+                        )
+                    else:
+                        if len(tool_calls_list) > 1:
+                            print(f"\n[SEQUENTIAL] Executing {len(tool_calls_list)} tools SEQUENTIALLY (dependencies detected)")
+                            logger.info(f"[SEQUENTIAL] Sequential execution due to dependencies")
+                        else:
+                            print(f"\n[SEQUENTIAL] Executing single tool")
 
-                            logger.info(f"[REACT] Tool executed: {function_name}")
+                        # Execute tools sequentially
+                        results = []
+                        for tool_call in tool_calls_list:
+                            function_name = tool_call["function"]["name"]
+                            try:
+                                arguments = json.loads(tool_call["function"]["arguments"])
+                                result = await execute_tool_call(
+                                    function_name,
+                                    arguments,
+                                    user_query=user_query,
+                                    user_id=user_id,
+                                    connection_id=connection_id
+                                )
+                                results.append(result)
+                            except json.JSONDecodeError as e:
+                                logger.error(f"[REACT] Failed to parse tool arguments: {e}")
+                                results.append({
+                                    "success": False,
+                                    "content": f"JSON parsing error: {str(e)}"
+                                })
+                            except Exception as e:
+                                logger.error(f"[REACT] Tool execution error: {e}")
+                                results.append({
+                                    "success": False,
+                                    "content": f"Error executing {function_name}: {str(e)}"
+                                })
 
-                        except json.JSONDecodeError as e:
-                            logger.error(f"[REACT] Failed to parse tool arguments: {e}")
-                            logger.error(f"[REACT] Raw arguments that failed to parse: {arguments_str}")
-                            print(f"   [ERROR] JSON parsing failed: {e}")
-                            print(f"   [ERROR] Raw arguments: {arguments_str[:500]}")
-                            # Don't yield error to UI - just skip this tool and continue
-                            # The model will get another chance in the next iteration
-                        except Exception as e:
-                            logger.error(f"[REACT] Tool execution error: {e}")
-                            print(f"   [ERROR] Tool execution failed: {e}")
-                            import traceback
-                            traceback.print_exc()
-                            # Add error message to context so model knows what happened
-                            messages.append({
-                                "role": "tool",
-                                "tool_call_id": tool_call["id"],
-                                "content": f"Error executing {function_name}: {str(e)}"
-                            })
-                            # Continue with other tools if any
+                    execution_duration = time.time() - execution_start
+
+                    # Log execution metrics
+                    execution_mode = "PARALLEL" if (len(tool_calls_list) > 1 and dependencies["parallel_safe"]) else "SEQUENTIAL"
+                    print(f"\n[METRICS] {execution_mode} execution completed in {execution_duration:.2f}s")
+                    logger.info(f"[METRICS] {execution_mode}: {len(tool_calls_list)} tools in {execution_duration:.2f}s")
+
+                    # Record metrics for monitoring
+                    is_parallel = len(tool_calls_list) > 1 and dependencies["parallel_safe"]
+                    tool_metrics.log_execution(
+                        tool_count=len(tool_calls_list),
+                        is_parallel=is_parallel,
+                        duration=execution_duration
+                    )
+
+                    # Add tool calls and results to messages
+                    for index, (tool_call, result) in enumerate(zip(tool_calls_list, results)):
+                        function_name = tool_call["function"]["name"]
+                        arguments_str = tool_call["function"]["arguments"]
+
+                        # Log result
+                        result_preview = result["content"][:200] if len(result["content"]) > 200 else result["content"]
+                        print(f"\n[RESULT] Tool #{index + 1}: {result_preview}")
+                        if len(result["content"]) > 200:
+                            print(f"      ... (truncated, total length: {len(result['content'])} chars)")
+
+                        # Add assistant message with tool call
+                        messages.append({
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [{
+                                "id": tool_call["id"],
+                                "type": "function",
+                                "function": {
+                                    "name": function_name,
+                                    "arguments": arguments_str
+                                }
+                            }]
+                        })
+
+                        # Add tool result message
+                        messages.append({
+                            "role": "tool",
+                            "tool_call_id": tool_call["id"],
+                            "content": result["content"]
+                        })
+
+                        logger.info(f"[REACT] Tool executed: {function_name}")
 
                     # Break inner loop to start next ReAct iteration
                     break

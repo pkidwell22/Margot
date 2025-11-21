@@ -22,3 +22,27 @@ async def get_cache_stats():
     """
     llm_service = get_llm_service()
     return llm_service.get_cache_stats()
+
+
+@router.get("/tool-metrics")
+async def get_tool_metrics():
+    """
+    Get tool execution metrics for parallel vs sequential execution.
+
+    Returns:
+        Tool execution statistics including:
+        - total_executions: Total number of tool execution batches
+        - parallel_executions: Number of parallel executions
+        - sequential_executions: Number of sequential executions
+        - total_tools: Total number of individual tools executed
+        - parallel_tools: Tools executed in parallel batches
+        - sequential_tools: Tools executed sequentially
+        - parallel_percentage: Percentage of executions that were parallel
+        - avg_parallel_time: Average time for parallel execution
+        - avg_sequential_time: Average time for sequential execution
+        - total_parallel_time: Total time spent in parallel execution
+        - total_sequential_time: Total time spent in sequential execution
+        - time_saved_estimate: Estimated time saved by parallel execution
+    """
+    from app.routers.chat import tool_metrics
+    return tool_metrics.get_stats()
