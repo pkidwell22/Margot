@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Custom Google Cloud MCP Server - FULL EXPANSION (Python 3.9 compatible)
-70 Tools: GA4 (19) + GSC (6) + GMC (6) + Gmail (14) + Drive (10) + Sheets (8) + PageSpeed (2) + Helpers (1) + Enhanced existing (5)
+71 Tools: GA4 (19) + GSC (6) + GMC (6) + Gmail (14) + Drive (10) + Sheets (8) + PageSpeed (2) + Helpers (1) + Enhanced existing (5)
 
 Implements MCP protocol manually using JSON-RPC 2.0 over stdin/stdout.
 No FastMCP dependency required.
