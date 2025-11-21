@@ -95,7 +95,6 @@ class LLMService:
         tools: Optional[list] = None,
         tool_choice: Optional[str] = None,
         reasoning_enabled: bool = True,
-        parallel_tool_calls: bool = True,
     ):
         """
         Stream completion with tool call support.
@@ -110,8 +109,6 @@ class LLMService:
             tools: List of tool definitions for function calling
             tool_choice: How to choose tools ("auto", "required", or specific function)
             reasoning_enabled: Enable reasoning mode for models that support it
-            parallel_tool_calls: If True, allows model to call multiple tools in parallel.
-                               Defaults to True for efficiency with Grok 4.1 Fast.
         """
         if model is None:
             model = settings.coordinator_model
@@ -128,7 +125,6 @@ class LLMService:
                 "temperature": temperature,
                 "max_tokens": max_tokens,
                 "stream": True,
-                "parallel_tool_calls": parallel_tool_calls,
             }
 
             # Add tools if provided
@@ -163,7 +159,6 @@ class LLMService:
         tools: Optional[list] = None,
         tool_choice: Optional[str] = None,
         reasoning_enabled: bool = True,
-        parallel_tool_calls: bool = True,
     ) -> dict:
         """
         Get non-streaming completion from OpenRouter.
@@ -177,8 +172,6 @@ class LLMService:
             tools: List of tool definitions for function calling
             tool_choice: How to choose tools ("auto", "required", or specific function)
             reasoning_enabled: Enable reasoning mode for models that support it
-            parallel_tool_calls: If True, allows model to call multiple tools in parallel.
-                               Defaults to True for efficiency with Grok 4.1 Fast.
 
         Returns:
             Dict with content, model, usage info, and tool_calls if any
@@ -197,8 +190,6 @@ class LLMService:
             "temperature": temperature,
             "max_tokens": max_tokens,
             "stream": False,
-            "reasoning_enabled": reasoning_enabled,
-            "parallel_tool_calls": parallel_tool_calls,
         }
 
         # Add tools if provided

@@ -10,6 +10,7 @@ from app.services.context_manager import get_context_manager
 from app.services.tool_summarizer import get_tool_summarizer
 from app.database import get_db_session
 from app.mcp.desktop_commander_client import get_desktop_commander_client
+import asyncio
 import json
 import logging
 import os
@@ -556,6 +557,12 @@ def analyze_tool_dependencies(tool_calls: list[dict]) -> dict:
 
     tool_names = [call["function"]["name"] for call in tool_calls]
 
+    # Check for multiple GitHub tools - they share stdio connection and can't run in parallel
+    github_tools = [name for name in tool_names if name.startswith("github_")]
+    if len(github_tools) > 1:
+        logger.info(f"[PARALLEL] Detected {len(github_tools)} GitHub tools - sequential execution required (stdio conflict)")
+        return {"all_independent": False, "parallel_safe": False}
+
     # Check for obvious dependencies - write operations followed by reads
     has_write = any(
         name in ["write_file", "create_file", "edit_block", "file_write", "gcloud_drive_upload_file", "gcloud_sheets_update_values"]
@@ -960,7 +967,6 @@ async def stream_with_tool_calling(
                 max_tokens=max_tokens,
                 tools=tools_to_use if tools_to_use else None,
                 tool_choice=current_tool_choice,
-                parallel_tool_calls=True,  # Enable parallel tool calling for efficiency
             ):
                 chunk_count += 1
 
