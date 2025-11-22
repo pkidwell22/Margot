@@ -85,7 +85,7 @@ export const ChatInput = ({
         </div>
       </div>
       <div className="chat-input-hint">
-        Press Enter to send, Shift+Enter for new line
+        Shift+Enter for new line
       </div>
     </form>
   );

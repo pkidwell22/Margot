@@ -80,6 +80,10 @@ function App() {
   // Filters state
   const [pinnedOnly, setPinnedOnly] = useState(false);
 
+
+  // Digital clock state
+  const [currentTime, setCurrentTime] = useState(new Date());
+
   // Voice features
   const [ttsEnabled, setTtsEnabled] = useState(false);
   const { stopPlayback, isPlaying } = useAudioPlayback();
@@ -103,6 +107,15 @@ function App() {
   useEffect(() => {
     const settings = loadVoiceSettings();
     setTtsEnabled(settings.ttsEnabled);
+  }, []);
+
+  // Update clock every second
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setCurrentTime(new Date());
+    }, 1000);
+
+    return () => clearInterval(timer);
   }, []);
 
   const scrollToBottom = () => {
@@ -309,6 +322,7 @@ function App() {
           isSearching={isSearchingConversations}
           pinnedOnly={pinnedOnly}
           onPinnedToggle={() => setPinnedOnly(!pinnedOnly)}
+          onNewChat={handleNewChat}
         />
 
         {/* Conversation List - show search results if searching, otherwise show all */}
@@ -359,14 +373,16 @@ function App() {
         <div className="chat-header">
           <div className="chat-header-left"></div>
           <div className="chat-header-actions">
-            <button
-              className="new-chat-button"
-              onClick={handleNewChat}
-              title="New Chat (Cmd+N)"
-              aria-label="New Chat"
-            >
-              +
-            </button>
+            {/* Digital Clock */}
+            <div className="header-clock">
+              {currentTime.toLocaleTimeString('en-US', {
+                hour: 'numeric',
+                minute: '2-digit',
+                second: '2-digit',
+                hour12: true
+              })}
+            </div>
+
           </div>
         </div>
 
@@ -417,12 +433,6 @@ function App() {
 
       {/* Input Container */}
       <div className="input-container px-6 py-4">
-        {/* Tool Status Line */}
-        {toolStatus && (
-          <div className="tool-status-line">
-            {toolStatus}
-          </div>
-        )}
         <ChatInput
           value={inputValue}
           onChange={setInputValue}

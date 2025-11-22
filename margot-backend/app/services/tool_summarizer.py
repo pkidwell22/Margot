@@ -1,11 +1,13 @@
 """
 Tool Result Summarizer for reducing context bloat.
 
-Uses a fast, cheap model (GPT-3.5 Turbo) to summarize large tool results.
+Uses the configured fast model to summarize large tool results.
 """
 from typing import Dict, Optional
 import json
 import logging
+
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +28,12 @@ class ToolResultSummarizer:
             llm_service: LLMService instance for summarization
         """
         self.llm_service = llm_service
-        self.summarization_model = "openai/gpt-3.5-turbo"  # Cheap & fast ($0.50/$1.50 per M tokens)
+        # Use configured fast model (defaults to gpt-4o-mini)
+        # Add openai/ prefix only if not already present
+        fast_model = settings.fast_model
+        if "/" not in fast_model:
+            fast_model = f"openai/{fast_model}"
+        self.summarization_model = fast_model
 
         # Thresholds for when to summarize (characters)
         self.thresholds = {
@@ -273,6 +280,6 @@ def get_tool_summarizer(llm_service) -> ToolResultSummarizer:
 
     if _tool_summarizer is None:
         _tool_summarizer = ToolResultSummarizer(llm_service)
-        logger.info("Tool summarizer initialized with GPT-3.5 Turbo")
+        logger.info(f"Tool summarizer initialized with {settings.fast_model}")
 
     return _tool_summarizer

@@ -6,6 +6,7 @@ export interface ChatLibraryHeaderProps {
   isSearching: boolean;
   pinnedOnly: boolean;
   onPinnedToggle: () => void;
+  onNewChat: () => void;
 }
 
 export function ChatLibraryHeader({
@@ -13,7 +14,8 @@ export function ChatLibraryHeader({
   onSearch,
   isSearching,
   pinnedOnly,
-  onPinnedToggle
+  onPinnedToggle,
+  onNewChat
 }: ChatLibraryHeaderProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -97,6 +99,17 @@ export function ChatLibraryHeader({
   return (
     <div className="chat-library-header">
       <span className="chat-library-title">Chat Library</span>
+
+      <div className="chat-library-header-actions">
+        {/* New Chat Button */}
+        <button
+          className="chat-library-new-chat"
+          onClick={onNewChat}
+          title="New Chat (Cmd+N)"
+          aria-label="New Chat"
+        >
+          +
+        </button>
 
       <div className="chat-library-menu-container" ref={menuRef}>
         <button
@@ -188,8 +201,48 @@ export function ChatLibraryHeader({
                 </svg>
               )}
             </button>
+
+            <div className="chat-library-menu-divider" />
+
+            <button
+              className="chat-library-menu-item"
+              onClick={() => {
+                setIsMenuOpen(false);
+                alert('Canvas Mode coming soon!');
+              }}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <rect
+                  x="2"
+                  y="2"
+                  width="12"
+                  height="12"
+                  rx="2"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                />
+                <path
+                  d="M2 6h12"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                />
+                <path
+                  d="M6 14V6"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                />
+              </svg>
+              <span>Canvas Mode</span>
+            </button>
           </div>
         )}
+      </div>
       </div>
 
       {/* Search Bubble - separate from menu */}

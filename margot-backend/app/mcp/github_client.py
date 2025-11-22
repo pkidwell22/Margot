@@ -24,6 +24,8 @@ class GitHubMCPClient:
         self.stdout = None
         self.available_tools = []
         self.initialized = False
+        # Lock to serialize MCP requests (stdio can't handle concurrent access)
+        self._request_lock = asyncio.Lock()
 
     async def connect(self):
         """Connect to GitHub MCP server via stdio"""
@@ -167,18 +169,20 @@ class GitHubMCPClient:
 
         logger.info(f"Calling GitHub tool: {tool_name} with args: {arguments}")
 
-        request = {
-            "jsonrpc": "2.0",
-            "id": 3,  # Should increment in production
-            "method": "tools/call",
-            "params": {
-                "name": tool_name,
-                "arguments": arguments
+        # Use lock to serialize MCP requests (stdio can't handle concurrent access)
+        async with self._request_lock:
+            request = {
+                "jsonrpc": "2.0",
+                "id": 3,  # Should increment in production
+                "method": "tools/call",
+                "params": {
+                    "name": tool_name,
+                    "arguments": arguments
+                }
             }
-        }
 
-        await self._send_request(request)
-        response = await self._read_response()
+            await self._send_request(request)
+            response = await self._read_response()
 
         if response.get("result"):
             return {

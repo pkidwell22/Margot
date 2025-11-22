@@ -21,6 +21,8 @@ class DesktopCommanderClient:
         self.available_tools: List[Dict[str, Any]] = []
         self.message_id = 0
         self._initialized = False
+        # Lock to serialize MCP requests (stdio can't handle concurrent access)
+        self._request_lock = asyncio.Lock()
 
     async def initialize(self):
         """Connect to Desktop Commander MCP server via stdio"""
@@ -163,15 +165,17 @@ class DesktopCommanderClient:
         logger.info(f"Calling Desktop Commander tool: {tool_name} with args: {arguments}")
 
         try:
-            response = await self._send_request({
-                "jsonrpc": "2.0",
-                "id": self._next_id(),
-                "method": "tools/call",
-                "params": {
-                    "name": tool_name,
-                    "arguments": arguments
-                }
-            })
+            # Use lock to serialize MCP requests (stdio can't handle concurrent access)
+            async with self._request_lock:
+                response = await self._send_request({
+                    "jsonrpc": "2.0",
+                    "id": self._next_id(),
+                    "method": "tools/call",
+                    "params": {
+                        "name": tool_name,
+                        "arguments": arguments
+                    }
+                })
 
             if "error" in response:
                 logger.error(f"Tool call error: {response['error']}")

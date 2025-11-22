@@ -2,6 +2,7 @@ import { Message } from '../types';
 import { SearchResults } from './SearchResults';
 import { formatTimestamp } from '../utils/formatTimestamp';
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { open } from '@tauri-apps/plugin-shell';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
@@ -44,6 +45,7 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
         {message.content && !isSearchResult && (
           <div className="message-content">
             <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
               components={{
                 h1: ({node, ...props}) => <h1 className="markdown-h1" {...props} />,
                 h2: ({node, ...props}) => <h2 className="markdown-h2" {...props} />,
@@ -54,6 +56,12 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
                 ul: ({node, ...props}) => <ul className="markdown-ul" {...props} />,
                 ol: ({node, ...props}) => <ol className="markdown-ol" {...props} />,
                 li: ({node, ...props}) => <li className="markdown-li" {...props} />,
+                table: ({node, ...props}) => <table className="markdown-table" {...props} />,
+                thead: ({node, ...props}) => <thead className="markdown-thead" {...props} />,
+                tbody: ({node, ...props}) => <tbody className="markdown-tbody" {...props} />,
+                tr: ({node, ...props}) => <tr className="markdown-tr" {...props} />,
+                th: ({node, ...props}) => <th className="markdown-th" {...props} />,
+                td: ({node, ...props}) => <td className="markdown-td" {...props} />,
                 a: ({node, ...props}) => {
                   const handleLinkClick = async (e: React.MouseEvent<HTMLAnchorElement>) => {
                     e.preventDefault();

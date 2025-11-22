@@ -426,7 +426,9 @@ class DriveTools:
             file_path: Local file path
             name: Name for the file in Drive (defaults to filename)
             parent_folder_id: Folder ID to upload to (defaults to My Drive)
-            mime_type: MIME type (auto-detected if not provided)
+            mime_type: MIME type for the uploaded file. If a Google Workspace type
+                (e.g., application/vnd.google-apps.document), the file will be
+                converted during upload. If not provided, auto-detected.
 
         Returns:
             Dict with uploaded file info
@@ -437,21 +439,45 @@ class DriveTools:
             if not path.exists():
                 raise FileNotFoundError(f"File not found: {file_path}")
 
-            # Determine name and MIME type
+            # Determine name
             file_name = name or path.name
-            if not mime_type:
-                mime_type, _ = mimetypes.guess_type(file_path)
-                mime_type = mime_type or 'application/octet-stream'
+
+            # Check if requesting conversion to Google Workspace format
+            google_workspace_types = [
+                'application/vnd.google-apps.document',
+                'application/vnd.google-apps.spreadsheet',
+                'application/vnd.google-apps.presentation',
+            ]
+
+            target_mime_type = None
+            source_mime_type = None
+
+            if mime_type and mime_type in google_workspace_types:
+                # User wants to convert to Google Workspace format
+                target_mime_type = mime_type
+                # Detect actual source file type
+                source_mime_type, _ = mimetypes.guess_type(file_path)
+                source_mime_type = source_mime_type or 'application/octet-stream'
+                logger.info(f"Converting {source_mime_type} to {target_mime_type}")
+            else:
+                # No conversion - use provided or auto-detected type
+                if not mime_type:
+                    mime_type, _ = mimetypes.guess_type(file_path)
+                    mime_type = mime_type or 'application/octet-stream'
+                source_mime_type = mime_type
 
             # Build file metadata
             file_metadata = {'name': file_name}
             if parent_folder_id:
                 file_metadata['parents'] = [parent_folder_id]
+            if target_mime_type:
+                # Set target type for conversion
+                file_metadata['mimeType'] = target_mime_type
 
-            # Create media upload
+            # Create media upload with SOURCE file type
             media = MediaFileUpload(
                 file_path,
-                mimetype=mime_type,
+                mimetype=source_mime_type,
                 resumable=True
             )
 

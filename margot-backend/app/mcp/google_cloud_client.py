@@ -86,6 +86,8 @@ class GoogleCloudMCPClient:
         self.available_tools: List[Dict] = []
         self.initialized = False
         self.request_id = 0
+        # Lock to serialize MCP requests (stdio can't handle concurrent access)
+        self._request_lock = asyncio.Lock()
 
     async def connect(self):
         """Start the custom FastMCP server as subprocess"""
@@ -268,19 +270,21 @@ class GoogleCloudMCPClient:
         logger.info(f"Calling Google Cloud tool: {tool_name}")
         logger.info(f"Arguments: {json.dumps(arguments, indent=2)}")
 
-        self.request_id += 1
-        request = {
-            "jsonrpc": "2.0",
-            "id": self.request_id,
-            "method": "tools/call",
-            "params": {
-                "name": tool_name,
-                "arguments": arguments
+        # Use lock to serialize MCP requests (stdio can't handle concurrent access)
+        async with self._request_lock:
+            self.request_id += 1
+            request = {
+                "jsonrpc": "2.0",
+                "id": self.request_id,
+                "method": "tools/call",
+                "params": {
+                    "name": tool_name,
+                    "arguments": arguments
+                }
             }
-        }
 
-        await self._send_request(request)
-        response = await self._read_response()
+            await self._send_request(request)
+            response = await self._read_response()
 
         if not response:
             return {

@@ -652,6 +652,20 @@ body {
   gap: var(--space-sm);
 }
 
+/* Header Clock */
+.header-clock {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  font-size: 14px;
+  font-weight: 450;
+  color: #22c55e;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  padding-right: 8px;
+  line-height: 1;
+}
+
 .chat-header-actions button.new-chat-button,
 .chat-header-actions .new-chat-button {
   background: #000000 !important;
@@ -695,6 +709,11 @@ body {
   line-height: 1;
   cursor: pointer;
   transition: all 150ms ease;
+  /* Extend clickable area without changing visible size */
+  padding: 12px;
+  margin: -12px;
+  margin-top: -16px;
+  box-sizing: content-box;
 }
 
 .new-chat-button:hover {
@@ -704,6 +723,101 @@ body {
 .new-chat-button:focus-visible {
   outline: 2px solid rgba(255, 255, 255, 0.5);
   outline-offset: 2px;
+}
+
+/* Header Menu (Three-dot) */
+.header-menu-container {
+  position: relative;
+}
+
+.header-menu-button {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: rgba(255, 255, 255, 0.5);
+  cursor: pointer;
+  transition: all 150ms ease;
+}
+
+.header-menu-button:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.header-menu-button:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.5);
+  outline-offset: 2px;
+}
+
+.header-menu-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 160px;
+  padding: 6px;
+  /* Apple glass aesthetic */
+  background: rgba(40, 40, 40, 0.2);
+  backdrop-filter: blur(40px) saturate(180%);
+  -webkit-backdrop-filter: blur(40px) saturate(180%);
+  /* Subtle border with light top/left edge for depth */
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-top-color: rgba(255, 255, 255, 0.25);
+  border-left-color: rgba(255, 255, 255, 0.2);
+  border-radius: 12px;
+  /* Layered shadow for depth */
+  box-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.3),
+    0 2px 8px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  animation: menuFadeIn 150ms ease-out;
+  z-index: 1000;
+}
+
+@keyframes menuFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.header-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 14px;
+  font-weight: 450;
+  cursor: pointer;
+  transition: all 150ms ease;
+  text-align: left;
+}
+
+.header-menu-item:hover {
+  background: rgba(255, 255, 255, 0.15);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.header-menu-item svg {
+  flex-shrink: 0;
+  opacity: 0.7;
+}
+
+.header-menu-item:hover svg {
+  opacity: 1;
 }
 
 /* Scroll to Bottom Button */
@@ -861,6 +975,42 @@ body {
 .message-assistant .markdown-code-block {
   background: rgba(255, 255, 255, 0.05) !important;
   color: white !important;
+}
+
+/* Markdown Tables */
+.markdown-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 16px 0;
+  font-size: 14px;
+  overflow-x: auto;
+  display: block;
+}
+
+.markdown-thead {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.markdown-th {
+  padding: 10px 12px;
+  text-align: left;
+  font-weight: 600;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+  white-space: nowrap;
+}
+
+.markdown-td {
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  vertical-align: top;
+}
+
+.markdown-tr:last-child .markdown-td {
+  border-bottom: none;
+}
+
+.markdown-tbody .markdown-tr:hover {
+  background: rgba(255, 255, 255, 0.04);
 }
 
 /* App Container Background - duplicate removed, see above */
@@ -1586,11 +1736,21 @@ body {
   right: 0;
   margin-top: 4px;
   min-width: 180px;
-  background: #1a1a1a;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  padding: var(--space-xs);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  /* Apple glass aesthetic */
+  background: rgba(40, 40, 40, 0.2);
+  backdrop-filter: blur(40px) saturate(180%);
+  -webkit-backdrop-filter: blur(40px) saturate(180%);
+  /* Subtle border with light top/left edge for depth */
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-top-color: rgba(255, 255, 255, 0.25);
+  border-left-color: rgba(255, 255, 255, 0.2);
+  border-radius: 12px;
+  padding: 6px;
+  /* Layered shadow for depth */
+  box-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.3),
+    0 2px 8px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
   z-index: 1000;
   animation: menuSlideIn 150ms ease;
 }
@@ -1601,19 +1761,21 @@ body {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
+  padding: 10px 12px;
   background: transparent;
   border: none;
-  border-radius: 4px;
-  color: white;
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.9);
   font-size: 14px;
+  font-weight: 450;
   text-align: left;
   cursor: pointer;
-  transition: background 150ms ease;
+  transition: all 150ms ease;
 }
 
 .conversation-menu-item:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.15);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
 .conversation-menu-item:focus-visible {
@@ -2400,7 +2562,7 @@ body {
 
 /* ===== Loading Indicator Styles ===== */
 .loading-indicator {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 12px;
   padding: 16px 20px;
@@ -2409,6 +2571,8 @@ body {
   margin: 12px 0;
   animation: loadingFadeIn 200ms ease-out;
   border: 1px solid rgba(255, 255, 255, 0.08);
+  width: fit-content;
+  max-width: 85%;
 }
 
 .loading-spinner {
@@ -2427,7 +2591,6 @@ body {
 }
 
 .loading-content {
-  flex: 1;
   min-width: 0;
 }
 
@@ -2510,6 +2673,34 @@ body {
   color: rgba(255, 255, 255, 0.5);
   text-transform: uppercase;
   letter-spacing: 0.5px;
+}
+
+.chat-library-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-library-new-chat {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 20px;
+  font-weight: 300;
+  line-height: 1;
+  cursor: pointer;
+  transition: all 150ms ease;
+}
+
+.chat-library-new-chat:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: white;
 }
 
 .chat-library-search-container {
@@ -2655,11 +2846,21 @@ body {
   top: calc(100% + 4px);
   right: 0;
   min-width: 160px;
-  padding: 4px;
-  background: rgba(30, 30, 30, 0.98);
+  padding: 6px;
+  /* Apple glass aesthetic */
+  background: rgba(40, 40, 40, 0.2);
+  backdrop-filter: blur(40px) saturate(180%);
+  -webkit-backdrop-filter: blur(40px) saturate(180%);
+  /* Subtle border with light top/left edge for depth */
   border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 8px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  border-top-color: rgba(255, 255, 255, 0.25);
+  border-left-color: rgba(255, 255, 255, 0.2);
+  border-radius: 12px;
+  /* Layered shadow for depth */
+  box-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.3),
+    0 2px 8px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
   animation: menuFadeIn 150ms ease-out;
   z-index: 200;
 }
@@ -2669,19 +2870,21 @@ body {
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 8px 12px;
+  padding: 10px 12px;
   background: transparent;
   border: none;
-  border-radius: 6px;
-  color: rgba(255, 255, 255, 0.8);
-  font-size: 13px;
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 14px;
+  font-weight: 450;
   cursor: pointer;
   transition: all 150ms ease;
   text-align: left;
 }
 
 .chat-library-menu-item:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.15);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
   color: white;
 }
 
@@ -2696,6 +2899,12 @@ body {
 .chat-library-menu-check {
   margin-left: auto;
   color: #22c55e;
+}
+
+.chat-library-menu-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.1);
+  margin: 6px 0;
 }
 
 .chat-library-search-icon {
