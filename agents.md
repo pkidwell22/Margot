@@ -99,6 +99,12 @@ Current info (2024+)? → Web Search
 General knowledge → Direct answer
 ```
 
+**Parallel Tool Calling** ✅ **IMPLEMENTED** (2025-11-20):
+- Independent tools execute concurrently via `asyncio.gather()`
+- Dependency detection prevents conflicts (write/read on same file)
+- 30-50% reduction in API calls for multi-tool queries
+- See detailed documentation: [Parallel Tool Calling](#parallel-tool-calling)
+
 ---
 
 ## Memory System
@@ -142,7 +148,7 @@ General knowledge → Direct answer
 - ✅ 11 comprehensive tests (3 passing, 8 require DB environment)
 
 **MemoryExtractor**:
-- ✅ LLM-powered extraction using Qwen3-235B
+- ✅ LLM-powered extraction using Coordinator model (Grok 4.1 Fast)
 - ✅ Three extraction methods:
   - `extract_semantic_memories()`: Extract facts, preferences, context, entities
   - `create_episodic_summary()`: Generate conversation summaries with importance scoring
@@ -1943,7 +1949,7 @@ if (content) {
 - **80-95% token reduction** on large tool results (GA4 reports, web searches, file reads)
 - **Automatic context pruning** to stay within model limits (50K tokens, 30 messages)
 - **Intelligent sliding window** that preserves recent messages and system prompt
-- **LLM-based summarization** using GPT-3.5 Turbo ($0.50/$1.50 per M tokens)
+- **LLM-based summarization** using gpt-4o-mini via OpenRouter (fast_model config)
 - **Granular tracking** of tokens saved per conversation
 
 ### Architecture
@@ -1959,7 +1965,7 @@ if (content) {
 
 2. **ToolResultSummarizer** (`app/services/tool_summarizer.py`)
    - Summarizes large tool results before adding to context
-   - Uses GPT-3.5 Turbo for cheap, fast summarization
+   - Uses gpt-4o-mini (fast_model) for cheap, fast summarization
    - Tool-specific thresholds (3K-10K characters)
    - Custom prompts for different tool types
 
@@ -2469,14 +2475,21 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 **Environment Variables**:
 - `OPENROUTER_API_KEY`: OpenRouter API access
 - `OPENAI_API_KEY`: OpenAI embeddings API access
-- `COORDINATOR_MODEL`: Main model (default: qwen3-235b)
-- `DEFAULT_TEMPERATURE`: Sampling temperature
-- `DEFAULT_MAX_TOKENS`: Max completion tokens
+- `COORDINATOR_MODEL`: Main model (default: x-ai/grok-4.1-fast)
+- `DEFAULT_TEMPERATURE`: Sampling temperature (default: 0.3)
+- `DEFAULT_MAX_TOKENS`: Max completion tokens (default: 4096)
 - `GOOGLE_CLOUD_CREDENTIALS`: OAuth credentials
 - `ELEVENLABS_API_KEY`: TTS service access
 - `FIRECRAWL_API_KEY`: Web search service access
 - `DATABASE_URL`: PostgreSQL connection string
 - `DEBUG`: Enable debug logging
+
+**Configured Models** (in `app/config.py`):
+| Model Config | Default Value | Purpose | Status |
+|--------------|---------------|---------|--------|
+| `coordinator_model` | `x-ai/grok-4.1-fast` | Main chat agent | ✅ Active |
+| `fast_model` | `gpt-4o-mini` | Tool result summarization | ✅ Active |
+| `writer_model` | `gpt-oss-120b` | Reserved for future writing tasks | ⏸️ Configured, not used |
 
 ---
 
