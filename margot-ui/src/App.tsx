@@ -51,6 +51,7 @@ function App() {
   });
 
   const [inputValue, setInputValue] = useState('');
+  const [reasoningEnabled, setReasoningEnabled] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const [showScrollButton, setShowScrollButton] = useState(false);
@@ -134,10 +135,10 @@ function App() {
     if (inputValue.trim() && !isStreaming && !isSearching) {
       // Stop any playing audio when sending new message
       stopPlayback();
-      sendMessage(inputValue);
+      sendMessage(inputValue, reasoningEnabled);
       setInputValue('');
     }
-  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback]);
+  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled]);
 
   const handleTTSToggle = useCallback((enabled: boolean) => {
     setTtsEnabled(enabled);
@@ -446,6 +447,8 @@ function App() {
               disabled={isStreaming || isSearching}
             />
           }
+          reasoningEnabled={reasoningEnabled}
+          onReasoningToggle={() => setReasoningEnabled(!reasoningEnabled)}
         />
       </div>
       </div>

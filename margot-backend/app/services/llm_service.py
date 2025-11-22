@@ -33,7 +33,7 @@ class LLMService:
         max_tokens: Optional[int] = None,
         tools: Optional[list] = None,
         tool_choice: Optional[str] = None,
-        reasoning_enabled: bool = True,
+        reasoning_enabled: bool = False,
     ) -> AsyncGenerator[str, None]:
         """
         Stream completion from OpenRouter API.
@@ -73,6 +73,12 @@ class LLMService:
                 if tool_choice:
                     params["tool_choice"] = tool_choice
 
+            # Control reasoning for Grok models (OpenRouter-specific)
+            if "grok" in model.lower():
+                params["extra_body"] = {
+                    "reasoning": {"enabled": reasoning_enabled}
+                }
+
             stream = await self.client.chat.completions.create(**params)
 
             async for chunk in stream:
@@ -94,7 +100,7 @@ class LLMService:
         max_tokens: Optional[int] = None,
         tools: Optional[list] = None,
         tool_choice: Optional[str] = None,
-        reasoning_enabled: bool = True,
+        reasoning_enabled: bool = False,
     ):
         """
         Stream completion with tool call support.
@@ -133,6 +139,13 @@ class LLMService:
                 if tool_choice:
                     params["tool_choice"] = tool_choice
 
+            # Control reasoning for Grok models (OpenRouter-specific)
+            if "grok" in model.lower():
+                params["extra_body"] = {
+                    "reasoning": {"enabled": reasoning_enabled}
+                }
+                logger.info(f"[LLM] Grok reasoning: {'ENABLED' if reasoning_enabled else 'DISABLED'}")
+
             stream = await self.client.chat.completions.create(**params)
 
             async for chunk in stream:
@@ -140,8 +153,6 @@ class LLMService:
                 await asyncio.sleep(0)
 
         except Exception as e:
-            import logging
-            logger = logging.getLogger(__name__)
             logger.error(f"[LLM ERROR] Exception during completion:")
             logger.error(f"  Model: {model}")
             logger.error(f"  Error Type: {type(e).__name__}")
@@ -158,7 +169,7 @@ class LLMService:
         max_tokens: Optional[int] = None,
         tools: Optional[list] = None,
         tool_choice: Optional[str] = None,
-        reasoning_enabled: bool = True,
+        reasoning_enabled: bool = False,
     ) -> dict:
         """
         Get non-streaming completion from OpenRouter.
@@ -197,6 +208,12 @@ class LLMService:
             params["tools"] = tools
             if tool_choice:
                 params["tool_choice"] = tool_choice
+
+        # Control reasoning for Grok models (OpenRouter-specific)
+        if "grok" in model.lower():
+            params["extra_body"] = {
+                "reasoning": {"enabled": reasoning_enabled}
+            }
 
         response = await self.client.chat.completions.create(**params)
 

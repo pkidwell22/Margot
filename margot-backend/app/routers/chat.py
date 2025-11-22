@@ -472,6 +472,7 @@ class ChatRequest(BaseModel):
     conversation_id: Optional[str] = None  # Existing conversation ID (creates new if None)
     enable_memory: bool = True  # Enable memory context and extraction
     connection_id: Optional[str] = None  # Google Cloud connection ID (uses default if None)
+    enable_reasoning: bool = False  # Enable reasoning mode for Grok (shows chain-of-thought)
 
 
 def should_force_search(query: str, context: Optional[dict] = None) -> tuple[bool, str]:
@@ -963,6 +964,7 @@ async def stream_with_tool_calling(
     conv_id=None,
     user_id: Optional[str] = None,
     connection_id: Optional[str] = None,
+    enable_reasoning: bool = False,
 ):
     """Stream response with intelligent tool routing via meta-router and ReAct loop."""
     # Track complete assistant response for saving to database
@@ -1089,6 +1091,7 @@ async def stream_with_tool_calling(
                 max_tokens=max_tokens,
                 tools=tools_to_use if tools_to_use else None,
                 tool_choice=current_tool_choice,
+                reasoning_enabled=enable_reasoning,
             ):
                 chunk_count += 1
 
@@ -1454,6 +1457,7 @@ async def create_completion(
 ):
     """Create a chat completion with autonomous tool calling support and memory integration."""
     logger.info(f"[TARGET] POST handler called in chat.py with {len(request.messages)} messages")
+    logger.info(f"[REASONING] Reasoning mode: {'ENABLED' if request.enable_reasoning else 'DISABLED'}")
 
     # Convert Pydantic models to dicts
     messages = [msg.model_dump() for msg in request.messages]
@@ -1560,6 +1564,7 @@ async def create_completion(
                 conv_id=conv_id,
                 user_id=request.user_id,
                 connection_id=request.connection_id,
+                enable_reasoning=request.enable_reasoning,
             ),
             media_type="text/event-stream",
             headers=response_headers

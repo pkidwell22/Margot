@@ -39,7 +39,7 @@ export const useChat = (options?: UseChatOptions) => {
     setMessages(newMessages);
   };
 
-  const sendMessage = useCallback(async (content: string) => {
+  const sendMessage = useCallback(async (content: string, enableReasoning: boolean = false) => {
     console.log('[STREAM] ========== sendMessage called ==========');
     console.log('[STREAM] Content:', content);
     console.log('[STREAM] isStreaming:', isStreaming);
@@ -82,8 +82,10 @@ export const useChat = (options?: UseChatOptions) => {
         })),
         stream: true,
         user_id: userIdRef.current,
-        enable_memory: true
+        enable_memory: true,
+        enable_reasoning: enableReasoning
       };
+      console.log('[STREAM] Reasoning enabled:', enableReasoning);
 
       // Only include conversation_id if we have one (for existing conversations)
       if (conversationId) {
