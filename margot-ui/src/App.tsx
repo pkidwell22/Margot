@@ -439,7 +439,7 @@ function App() {
           onChange={setInputValue}
           onSubmit={handleSubmit}
           disabled={isStreaming || isSearching}
-          placeholder={isSearching ? 'Searching...' : isStreaming ? 'Margot is typing...' : 'Ask Margot anything...'}
+          placeholder={isSearching ? 'Searching...' : isStreaming ? 'Margot is typing...' : 'The work is mysterious and important...'}
           inputRef={inputRef}
           voiceButton={
             <VoiceInputButton

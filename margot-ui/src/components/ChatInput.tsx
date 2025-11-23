@@ -10,6 +10,7 @@ interface ChatInputProps {
   voiceButton?: ReactNode;
   reasoningEnabled?: boolean;
   onReasoningToggle?: () => void;
+  onFilesSelected?: (files: FileList) => void;
 }
 
 export const ChatInput = ({
@@ -17,14 +18,16 @@ export const ChatInput = ({
   onChange,
   onSubmit,
   disabled = false,
-  placeholder = 'Ask Margot anything...',
+  placeholder = 'The work is mysterious and important...',
   inputRef,
   voiceButton,
   reasoningEnabled = false,
-  onReasoningToggle
+  onReasoningToggle,
+  onFilesSelected
 }: ChatInputProps) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const actualRef = inputRef || textareaRef;
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [isFocused, setIsFocused] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -80,11 +83,69 @@ export const ChatInput = ({
 
   const isDisabled = disabled || !value.trim();
 
+  const handleFileSelect = () => {
+    fileInputRef.current?.click();
+    setMenuOpen(false);
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (files && files.length > 0 && onFilesSelected) {
+      onFilesSelected(files);
+    }
+    // Reset input so same file can be selected again
+    e.target.value = '';
+  };
+
   return (
     <form onSubmit={handleSubmit} className="chat-input-form">
+      {/* Hidden file input */}
+      <input
+        type="file"
+        ref={fileInputRef}
+        onChange={handleFileChange}
+        style={{ display: 'none' }}
+        multiple
+      />
       {/* Menu rendered OUTSIDE wrapper so backdrop-filter works */}
       {menuOpen && (
         <div className="chat-input-menu" ref={menuRef}>
+          <button
+            type="button"
+            onClick={handleFileSelect}
+            className="chat-input-menu-item"
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 16 16"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                d="M14 10V12.6667C14 13.0203 13.8595 13.3594 13.6095 13.6095C13.3594 13.8595 13.0203 14 12.6667 14H3.33333C2.97971 14 2.64057 13.8595 2.39052 13.6095C2.14048 13.3594 2 13.0203 2 12.6667V10"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M11.3333 5.33333L8 2L4.66667 5.33333"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M8 2V10"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span>Add Files</span>
+          </button>
           {onReasoningToggle && (
             <button
               type="button"
@@ -94,7 +155,40 @@ export const ChatInput = ({
               }}
               className={`chat-input-menu-item ${reasoningEnabled ? 'active' : ''}`}
             >
-              Enable Reasoning
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M8 2V14M8 2C6.89543 2 6 2.89543 6 4M8 2C9.10457 2 10 2.89543 10 4M8 14C6.89543 14 6 13.1046 6 12M8 14C9.10457 14 10 13.1046 10 12"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+                <circle cx="8" cy="8" r="2" stroke="currentColor" strokeWidth="1.5" />
+              </svg>
+              <span>Enable Reasoning</span>
+              {reasoningEnabled && (
+                <svg
+                  className="chat-input-menu-check"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    d="M13 4L6 11L3 8"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
             </button>
           )}
         </div>

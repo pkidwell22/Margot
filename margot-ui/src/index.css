@@ -584,10 +584,10 @@ body {
   left: 16px;
   min-width: 160px;
   padding: 6px;
-  /* Apple glass aesthetic - exact copy from .chat-library-menu */
-  background: rgba(40, 40, 40, 0.2);
-  backdrop-filter: blur(40px) saturate(180%);
-  -webkit-backdrop-filter: blur(40px) saturate(180%);
+  /* Apple glass aesthetic - matching chat library menu */
+  background: rgba(40, 40, 40, 0.3);
+  backdrop-filter: blur(15px) saturate(180%);
+  -webkit-backdrop-filter: blur(15px) saturate(180%);
   /* Subtle border with light top/left edge for depth */
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-top-color: rgba(255, 255, 255, 0.25);
@@ -605,7 +605,6 @@ body {
 .chat-input-menu-item {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 10px;
   width: 100%;
   padding: 10px 12px;
@@ -617,7 +616,7 @@ body {
   font-weight: 450;
   cursor: pointer;
   transition: all 150ms ease;
-  text-align: center;
+  text-align: left;
 }
 
 .chat-input-menu-item:hover {
@@ -631,16 +630,12 @@ body {
 }
 
 .chat-input-menu-item.active:hover {
-  color: #22c55e;
+  background: rgba(34, 197, 94, 0.1);
 }
 
 .chat-input-menu-check {
-  width: 14px;
-  height: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+  margin-left: auto;
+  color: #22c55e;
 }
 
 .chat-input-active-indicator {
@@ -806,9 +801,10 @@ body {
   display: flex;
   align-items: center;
   height: 32px;
-  font-size: 14px;
-  font-weight: 450;
-  color: #22c55e;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: white;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
   padding-right: 8px;
