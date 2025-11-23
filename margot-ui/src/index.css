@@ -115,6 +115,12 @@ body {
 /* Messages Container */
 .messages-container {
   background: #000000;
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* IE/Edge */
+}
+
+.messages-container::-webkit-scrollbar {
+  display: none; /* Chrome, Safari, Opera */
 }
 
 /* Fallback for browsers without backdrop-filter support */
@@ -1731,7 +1737,8 @@ body {
   padding: var(--space-sm);
   background: #000000;
   border-bottom: none;
-  z-index: 1;
+  position: relative;
+  z-index: 100;
 }
 
 /* Sidebar Content (scrollable conversation list) */
@@ -3098,7 +3105,7 @@ body {
 /* ===== Chat Library Menu ===== */
 .chat-library-menu-container {
   position: relative;
-  z-index: 200;
+  z-index: 1000;
 }
 
 .chat-library-menu-toggle {
@@ -3146,7 +3153,7 @@ body {
     0 2px 8px rgba(0, 0, 0, 0.2),
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
   animation: menuFadeIn 150ms ease-out;
-  z-index: 200;
+  z-index: 1000;
 }
 
 .chat-library-menu-item {
