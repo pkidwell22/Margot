@@ -1,4 +1,6 @@
 import { useState, useRef, useEffect, KeyboardEvent, ReactNode } from 'react';
+import { FileAttachment } from '../types';
+import { formatFileSize } from '../services/fileUploadApi';
 
 interface ChatInputProps {
   value: string;
@@ -11,7 +13,18 @@ interface ChatInputProps {
   reasoningEnabled?: boolean;
   onReasoningToggle?: () => void;
   onFilesSelected?: (files: FileList) => void;
+  attachments?: FileAttachment[];
+  onRemoveAttachment?: (id: string) => void;
 }
+
+// Truncate filename to max length
+const truncateFilename = (filename: string, maxLength: number = 16): string => {
+  if (filename.length <= maxLength) return filename;
+  const ext = filename.lastIndexOf('.') > 0 ? filename.slice(filename.lastIndexOf('.')) : '';
+  const nameWithoutExt = filename.slice(0, filename.length - ext.length);
+  const truncatedName = nameWithoutExt.slice(0, maxLength - ext.length - 3) + '...';
+  return truncatedName + ext;
+};
 
 export const ChatInput = ({
   value,
@@ -23,15 +36,20 @@ export const ChatInput = ({
   voiceButton,
   reasoningEnabled = false,
   onReasoningToggle,
-  onFilesSelected
+  onFilesSelected,
+  attachments = [],
+  onRemoveAttachment
 }: ChatInputProps) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const actualRef = inputRef || textareaRef;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isFocused, setIsFocused] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [filesMenuOpen, setFilesMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const filesMenuRef = useRef<HTMLDivElement>(null);
+  const filesButtonRef = useRef<HTMLButtonElement>(null);
 
   // Close menu when clicking outside
   useEffect(() => {
@@ -48,6 +66,22 @@ export const ChatInput = ({
     }
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [menuOpen]);
+
+  // Close files menu when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      const clickedMenu = filesMenuRef.current?.contains(target);
+      const clickedButton = filesButtonRef.current?.contains(target);
+      if (!clickedMenu && !clickedButton) {
+        setFilesMenuOpen(false);
+      }
+    };
+    if (filesMenuOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [filesMenuOpen]);
 
   // Auto-resize textarea
   useEffect(() => {
@@ -108,6 +142,32 @@ export const ChatInput = ({
         multiple
       />
       {/* Menu rendered OUTSIDE wrapper so backdrop-filter works */}
+      {filesMenuOpen && attachments.length > 1 && (
+        <div className="chat-input-files-menu" ref={filesMenuRef}>
+          {attachments.map((file) => (
+            <div
+              key={file.id}
+              className={`chat-input-files-menu-item ${file.status === 'uploading' ? 'uploading' : ''}`}
+            >
+              <span className="chat-input-files-menu-name" title={file.filename}>
+                {truncateFilename(file.filename, 24)} ({formatFileSize(file.fileSizeBytes)})
+                {file.status === 'uploading' && '...'}
+                {file.status === 'error' && ' !'}
+              </span>
+              {onRemoveAttachment && file.status !== 'uploading' && (
+                <button
+                  type="button"
+                  className="chat-input-files-menu-remove"
+                  onClick={() => onRemoveAttachment(file.id)}
+                  aria-label="Remove file"
+                >
+                  x
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
       {menuOpen && (
         <div className="chat-input-menu" ref={menuRef}>
           <button
@@ -155,21 +215,7 @@ export const ChatInput = ({
               }}
               className={`chat-input-menu-item ${reasoningEnabled ? 'active' : ''}`}
             >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 16 16"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <path
-                  d="M8 2V14M8 2C6.89543 2 6 2.89543 6 4M8 2C9.10457 2 10 2.89543 10 4M8 14C6.89543 14 6 13.1046 6 12M8 14C9.10457 14 10 13.1046 10 12"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                />
-                <circle cx="8" cy="8" r="2" stroke="currentColor" strokeWidth="1.5" />
-              </svg>
+              <span style={{ fontSize: '14px', filter: 'grayscale(1) brightness(10)' }}>🔗</span>
               <span>Enable Reasoning</span>
               {reasoningEnabled && (
                 <svg
@@ -191,6 +237,14 @@ export const ChatInput = ({
               )}
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setMenuOpen(false)}
+            className="chat-input-menu-item"
+          >
+            <span style={{ fontSize: '14px', filter: 'grayscale(1) brightness(10)' }}>🍌</span>
+            <span>Nano Banana</span>
+          </button>
         </div>
       )}
       <div className={`chat-input-wrapper ${isFocused ? 'focused' : ''}`}>
@@ -212,7 +266,7 @@ export const ChatInput = ({
               ref={buttonRef}
               type="button"
               onClick={() => setMenuOpen(!menuOpen)}
-              className={`chat-input-plus-button ${reasoningEnabled ? 'has-active' : ''}`}
+              className={`chat-input-plus-button ${reasoningEnabled || attachments.length > 0 ? 'has-active' : ''}`}
               title="Options"
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -222,6 +276,36 @@ export const ChatInput = ({
             </button>
             {reasoningEnabled && (
               <span className="chat-input-active-indicator">Reasoning</span>
+            )}
+            {attachments.length === 1 && (
+              <span
+                className={`chat-input-active-indicator chat-input-file-indicator ${attachments[0].status === 'uploading' ? 'uploading' : ''}`}
+                title={attachments[0].filename}
+              >
+                {truncateFilename(attachments[0].filename)} ({formatFileSize(attachments[0].fileSizeBytes)})
+                {attachments[0].status === 'uploading' && '...'}
+                {attachments[0].status === 'error' && ' !'}
+                {onRemoveAttachment && attachments[0].status !== 'uploading' && (
+                  <button
+                    type="button"
+                    className="chat-input-file-remove"
+                    onClick={() => onRemoveAttachment(attachments[0].id)}
+                    aria-label="Remove file"
+                  >
+                    x
+                  </button>
+                )}
+              </span>
+            )}
+            {attachments.length > 1 && (
+              <button
+                ref={filesButtonRef}
+                type="button"
+                className="chat-input-active-indicator chat-input-files-button"
+                onClick={() => setFilesMenuOpen(!filesMenuOpen)}
+              >
+                {attachments.length} Files Added
+              </button>
             )}
           </div>
           <div className="chat-input-actions">

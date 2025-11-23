@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { useChat } from './hooks/useChat';
 import { useConversationStore } from './store/conversationStore';
 import { useConversationSearch } from './hooks/useConversationSearch';
+import { useFileUpload } from './hooks/useFileUpload';
 import { Message } from './types';
 import { ChatMessage } from './components/ChatMessage';
 import { ChatInput } from './components/ChatInput';
@@ -46,11 +47,31 @@ function App() {
     setCurrentId(conversationId);
   }, [loadConversations, setCurrentId]);
 
-  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo } = useChat({
+  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId } = useChat({
     onConversationUpdate: handleConversationUpdate
   });
 
   const [inputValue, setInputValue] = useState('');
+
+  // File upload hook
+  const {
+    attachments,
+    uploading,
+    uploadFiles,
+    removeAttachment,
+    clearAttachments,
+    getAttachmentsForMessage,
+  } = useFileUpload({
+    conversationId: conversationId || undefined,
+    onUploadError: (error, filename) => {
+      showToast('error', `Failed to upload ${filename}: ${error.message}`);
+    },
+    onValidationError: (errors) => {
+      errors.forEach((err) => {
+        showToast('error', `${err.file.name}: ${err.error}`);
+      });
+    },
+  });
   const [reasoningEnabled, setReasoningEnabled] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
@@ -135,10 +156,29 @@ function App() {
     if (inputValue.trim() && !isStreaming && !isSearching) {
       // Stop any playing audio when sending new message
       stopPlayback();
-      sendMessage(inputValue, reasoningEnabled);
+
+      // Get file attachments to include in message
+      const fileAttachments = getAttachmentsForMessage();
+
+      // Build message content with file context
+      let messageContent = inputValue;
+      if (fileAttachments.length > 0) {
+        const fileContext = fileAttachments
+          .map((f) => {
+            const content = f.textContent || f.previewText || '[Unable to extract content]';
+            return `\n\n---\n**Attached File: ${f.filename}**\n\`\`\`\n${content}\n\`\`\``;
+          })
+          .join('');
+        messageContent = inputValue + fileContext;
+      }
+
+      sendMessage(messageContent, reasoningEnabled);
       setInputValue('');
+
+      // Clear attachments after sending
+      clearAttachments();
     }
-  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled]);
+  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, getAttachmentsForMessage, clearAttachments]);
 
   const handleTTSToggle = useCallback((enabled: boolean) => {
     setTtsEnabled(enabled);
@@ -166,6 +206,7 @@ function App() {
     newConversation();
     setCurrentId(null); // Deselect in sidebar
     loadConversations(true); // Refresh conversation list
+    clearAttachments(); // Clear any pending file attachments
 
     // Focus input and scroll to top for better UX
     setTimeout(() => {
@@ -174,7 +215,7 @@ function App() {
     }, 100);
 
     console.log('[NEW_CHAT] New chat started');
-  }, [newConversation, loadConversations, setCurrentId]);
+  }, [newConversation, loadConversations, setCurrentId, clearAttachments]);
 
   const handleSidebarToggle = useCallback(() => {
     setSidebarOpen((prev) => !prev);
@@ -315,17 +356,17 @@ function App() {
       <Sidebar
         isOpen={sidebarOpen}
         onToggle={handleSidebarToggle}
+        fixedHeader={
+          <ChatLibraryHeader
+            query={searchQuery}
+            onSearch={setSearchQuery}
+            isSearching={isSearchingConversations}
+            pinnedOnly={pinnedOnly}
+            onPinnedToggle={() => setPinnedOnly(!pinnedOnly)}
+            onNewChat={handleNewChat}
+          />
+        }
       >
-        {/* Chat Library Header with Menu */}
-        <ChatLibraryHeader
-          query={searchQuery}
-          onSearch={setSearchQuery}
-          isSearching={isSearchingConversations}
-          pinnedOnly={pinnedOnly}
-          onPinnedToggle={() => setPinnedOnly(!pinnedOnly)}
-          onNewChat={handleNewChat}
-        />
-
         {/* Conversation List - show search results if searching, otherwise show all */}
         <ConversationList
           conversations={hasQuery ? searchResults : conversations.filter(c => !pinnedOnly || c.is_pinned)}
@@ -420,26 +461,14 @@ function App() {
         )}
       </div>
 
-      {/* Scroll to Bottom Button */}
-      {showScrollButton && (
-        <button
-          className="scroll-to-bottom-button"
-          onClick={scrollToBottom}
-          title="Scroll to bottom"
-          aria-label="Scroll to bottom"
-        >
-          ↓
-        </button>
-      )}
-
       {/* Input Container */}
       <div className="input-container px-6 py-4">
         <ChatInput
           value={inputValue}
           onChange={setInputValue}
           onSubmit={handleSubmit}
-          disabled={isStreaming || isSearching}
-          placeholder={isSearching ? 'Searching...' : isStreaming ? 'Margot is typing...' : 'The work is mysterious and important...'}
+          disabled={isStreaming || isSearching || uploading}
+          placeholder={isSearching ? 'Searching...' : isStreaming ? 'Margot is typing...' : uploading ? 'Uploading files...' : 'The work is mysterious and important...'}
           inputRef={inputRef}
           voiceButton={
             <VoiceInputButton
@@ -449,6 +478,9 @@ function App() {
           }
           reasoningEnabled={reasoningEnabled}
           onReasoningToggle={() => setReasoningEnabled(!reasoningEnabled)}
+          onFilesSelected={uploadFiles}
+          attachments={attachments}
+          onRemoveAttachment={removeAttachment}
         />
       </div>
       </div>

@@ -128,7 +128,7 @@ class GoogleCloudMCPClient:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 env=env,
-                limit=1024*1024  # 1MB buffer limit for large GA4 responses
+                limit=10*1024*1024  # 10MB buffer limit for large GA4 responses (monthly reports can be 2-5MB)
             )
 
             self.stdin = self.process.stdin

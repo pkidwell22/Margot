@@ -41,3 +41,28 @@ export interface GroupedConversations {
   older: Conversation[];
 }
 
+// File attachment types
+export interface FileAttachment {
+  id: string;
+  filename: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  previewText?: string;
+  textContent?: string;
+  status: 'uploading' | 'ready' | 'error';
+  errorMessage?: string;
+}
+
+export interface FileUploadResponse {
+  id: string;
+  filename: string;
+  original_filename: string;
+  mime_type: string;
+  file_size_bytes: number;
+  text_content?: string;
+  preview_text?: string;
+  metadata: Record<string, unknown>;
+  processing_status: string;
+  created_at: string;
+}
+

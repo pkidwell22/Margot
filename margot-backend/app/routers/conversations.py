@@ -220,6 +220,16 @@ async def delete_conversation(
     delete_messages_stmt = delete(Message).where(Message.conversation_id == conversation_id)
     await db.execute(delete_messages_stmt)
 
+    # Clear source_conversation_id references in semantic_memories (preserve memories, just unlink)
+    from sqlalchemy import update
+    from app.models.memory import SemanticMemory
+    update_memories_stmt = (
+        update(SemanticMemory)
+        .where(SemanticMemory.source_conversation_id == conversation_id)
+        .values(source_conversation_id=None)
+    )
+    await db.execute(update_memories_stmt)
+
     # Delete conversation
     delete_conv_stmt = delete(Conversation).where(Conversation.id == conversation_id)
     await db.execute(delete_conv_stmt)

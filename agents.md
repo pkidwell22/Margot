@@ -2722,6 +2722,13 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
    - Export functionality (JSON and Markdown formats)
    - 7 RESTful API endpoints registered at /api/conversations
    - 14 comprehensive tests covering all operations
+9. ✅ File Upload & Attachment System (chat-files-001) - 2025-11-22
+   - File upload API (single and batch upload, up to 5 files)
+   - File validation (10MB limit, allowed types: text, PDF, images, code, ZIP)
+   - Content extraction (text, PDF via PyPDF2, images via Pillow)
+   - React hook (useFileUpload) for state management
+   - ChatInput integration with inline indicators and dropdown menu
+   - Apple glass aesthetic menu styling (backdrop-filter blur)
 
 **Memory System Status**:
 ✅ **COMPLETE** - All 11 memory system tickets (001-011) implemented and validated
@@ -3031,6 +3038,120 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 - Performance: Debounced search (300ms), optimized rendering, minimal console logging, no render loops, smart caching, 60fps animations
 - Mobile: Touch targets ≥44px, responsive design, optimized for iPhone/iPad/Android
 - Ready for production use
+
+---
+
+## Recent Updates (2025-11-22)
+
+### File Upload & Attachment System (chat-files-001)
+
+**Status**: ✅ **FULLY IMPLEMENTED**
+
+**Overview**: Users can now upload files to conversations for analysis and context. Files are validated, stored temporarily, and their content is extracted and included in chat messages.
+
+#### Backend Components
+
+- ✅ **File Upload Router** (app/routers/uploads.py)
+  - `POST /api/files/upload` - Single file upload
+  - `POST /api/files/upload/batch` - Multiple file upload (up to 5)
+  - `GET /api/files` - List files for user/conversation
+  - `GET /api/files/{file_id}` - Get file details
+  - `DELETE /api/files/{file_id}` - Delete file
+  - `POST /api/files/cleanup` - Trigger cleanup of expired files
+
+- ✅ **File Processor Service** (app/services/file_processor.py)
+  - FileValidator: Size limits (10MB), allowed MIME types/extensions
+  - FileProcessor: Saves files, extracts content from text/PDF/images/ZIP
+  - Content extraction with 10K char limit, 500 char preview
+  - In-memory metadata storage with 24-hour expiration
+
+- ✅ **File Models** (app/models/file_attachment.py)
+  - FileAttachment, FileUploadResponse, FileListResponse, FileValidationError
+  - Pydantic models for type-safe API responses
+
+- ✅ **Database Migration** (alembic/versions/005_add_uploaded_files_table.py)
+  - Optional migration for persistent file storage
+  - Currently using in-memory storage for simplicity
+
+**Dependencies Added**:
+- `aiofiles` - Async file I/O
+- `PyPDF2` - PDF content extraction
+- `Pillow` - Image processing
+- `python-multipart` - Form data handling
+
+#### Frontend Components
+
+- ✅ **File Upload API** (src/services/fileUploadApi.ts)
+  - File validation (size, type, extension checks)
+  - Upload/delete/list functions
+  - formatFileSize utility
+  - Allowed types: .txt, .md, .json, .csv, .py, .js, .ts, .tsx, .jsx, .pdf, .png, .jpg, .jpeg, .gif, .webp, .zip
+
+- ✅ **useFileUpload Hook** (src/hooks/useFileUpload.ts)
+  - React hook managing attachment state
+  - uploadFiles, removeAttachment, clearAttachments functions
+  - getAttachmentsForMessage for including file content in messages
+
+- ✅ **ChatInput Integration** (src/components/ChatInput.tsx)
+  - Connects to existing "Add Files" menu option
+  - Single file: Shows inline indicator with filename, size, remove button
+  - Multiple files: Shows "X Files Added" button with dropdown menu
+  - Dropdown menu matches Apple glass aesthetic (backdrop-filter blur)
+  - Menu positioned at left:110px, bottom:68px
+
+- ✅ **FileAttachmentCard** (src/components/FileAttachmentCard.tsx)
+  - Inline span with truncated filename (max 16 chars)
+  - File size display
+  - Upload status indicator (uploading, error states)
+  - Remove button
+
+#### UI Behavior
+
+- **Single File Attached**: Shows green inline indicator like "Reasoning" with:
+  - Truncated filename (e.g., "document.txt")
+  - File size (e.g., "2.5 KB")
+  - "x" button to remove
+
+- **Multiple Files Attached**: Shows "2 Files Added" button that opens dropdown menu with:
+  - List of all attached files
+  - Each with filename, size, remove button
+  - Menu matches + button menu styling (Apple glass aesthetic)
+
+**Files Modified**:
+- Backend:
+  - `margot-backend/app/main.py` - Registered uploads router
+  - `margot-backend/app/routers/uploads.py` (NEW)
+  - `margot-backend/app/services/file_processor.py` (NEW)
+  - `margot-backend/app/models/file_attachment.py` (NEW)
+  - `margot-backend/alembic/versions/005_add_uploaded_files_table.py` (NEW)
+
+- Frontend:
+  - `margot-ui/src/types.ts` - Added FileAttachment, FileUploadResponse types
+  - `margot-ui/src/services/fileUploadApi.ts` (NEW)
+  - `margot-ui/src/hooks/useFileUpload.ts` (NEW)
+  - `margot-ui/src/components/FileAttachmentCard.tsx` (NEW)
+  - `margot-ui/src/components/ChatInput.tsx` - Added file attachment UI
+  - `margot-ui/src/App.tsx` - Integrated useFileUpload hook
+  - `margot-ui/src/index.css` - Added file indicator and menu styles
+
+### Analytics Report Formatting Fix
+
+**Status**: ✅ **IMPLEMENTED**
+
+**Problem**: GA4 analytics reports were being rendered in monospace code blocks instead of properly formatted markdown, making reports harder to read.
+
+**Solution**: Added "Response Formatting Guidelines" section to coordinator prompt with explicit instructions on when to use code blocks vs markdown formatting.
+
+**Changes** (prompts/coordinator.txt):
+- Added rules for when to use code blocks (only for actual code, commands, JSON, errors)
+- Added rules for when to use markdown (analytics reports, summaries, search results)
+- Added analytics report formatting guidelines (headers, bullet points, bold metrics)
+- Added good/bad format examples to guide the LLM
+
+**Result**:
+- GA4/GSC/GMC reports now render with proper markdown formatting
+- Headers, bullet points, and bold metrics for better readability
+- Code blocks reserved for actual source code only
 
 ---
 
