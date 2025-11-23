@@ -937,12 +937,12 @@ All 68 Google Cloud tools now support multi-connection through automatic routing
 - Database-backed connection lookup
 - Prevents scope errors (Gmail on marketing account, GA4 on productivity account)
 - **Implementation**:
-  - `TOOL_CONNECTION_MAPPING` dictionary maps 50+ tools to connection types
+  - `TOOL_CONNECTION_MAPPING` dictionary maps 60+ tools to connection types
   - `_auto_select_connection()` method queries database for appropriate connection
   - Automatically injects `connection_id` into tool arguments
   - User can still override with explicit `connection_id` parameter
 - **Connection Routing**:
-  - Gmail/Drive/Sheets tools → Productivity connection ([REDACTED_EMAIL])
+  - Gmail/Drive/Sheets/Calendar tools → Productivity connection ([REDACTED_EMAIL])
   - GA4/GSC/GMC tools → Marketing connection ([REDACTED_EMAIL])
 - **Benefits**:
   - Zero configuration required - works automatically
@@ -1433,7 +1433,172 @@ metadata = sheets_tools.get_sheet_metadata('spreadsheet_id')
 
 ---
 
-### 8. PageSpeed Insights Tools
+### 8. Google Calendar Tools
+
+**Purpose**: Calendar management, event scheduling, and availability checking
+
+**Status**: ✅ **FULLY IMPLEMENTED** (2025-11-22)
+
+**When to Use**:
+- User wants to view their calendar or upcoming events
+- User needs to create, update, or delete calendar events
+- User asks about scheduling or availability
+- User mentions "calendar", "meeting", "appointment", "schedule"
+- User wants to find available time slots
+- User needs recurring events or freebusy queries
+
+**Architecture**:
+- **Module**: `app/mcp/tools/calendar_tools.py`
+- **Class**: `CalendarTools`
+- **MCP Integration**: `app/mcp/google_cloud_mcp_server.py`
+- **Helper**: `get_calendar_tools(user_id, connection_id)` for instantiation
+- **Testing**: Integration tests via Python scripts (all 13 tools verified)
+
+**Core Methods** (13 tools):
+
+**Calendar Discovery (2 tools)**:
+- ✅ `gcal_list_calendars`: List all accessible calendars
+  - Uses `CalendarTools.list_calendars()`
+  - Returns: calendars list with id, summary, timeZone, accessRole
+- ✅ `gcal_get_primary_calendar`: Get user's primary calendar details
+  - Uses `CalendarTools.get_primary_calendar()`
+  - Returns: id, summary, timeZone, accessRole
+
+**Event Listing & Search (3 tools)**:
+- ✅ `gcal_list_events`: List events within a time range
+  - Uses `CalendarTools.list_events(calendar_id, time_min, time_max, max_results, order_by)`
+  - RFC3339 datetime format: `2025-11-22T09:00:00-08:00`
+  - Default: next 7 days, up to 100 events
+  - Returns: events with id, summary, start, end, attendees, status
+- ✅ `gcal_get_event`: Get detailed event by ID
+  - Uses `CalendarTools.get_event(calendar_id, event_id)`
+  - Returns: full event object including description, location, attendees, reminders
+- ✅ `gcal_search_events`: Search events by text query
+  - Uses `CalendarTools.search_events(calendar_id, query, time_min, time_max, max_results)`
+  - Searches summary, description, location, attendee names
+  - Returns: matching events list
+
+**Event Creation (3 tools)**:
+- ✅ `gcal_create_event`: Create a new calendar event
+  - Uses `CalendarTools.create_event(summary, start, end, calendar_id, description, location, attendees, reminders, color_id, visibility, send_updates)`
+  - Supports: attendees list, custom reminders, Google Meet links
+  - Returns: created event with id, htmlLink
+- ✅ `gcal_quick_add`: Create event using natural language
+  - Uses `CalendarTools.quick_add(text, calendar_id)`
+  - Example: "Meeting with John tomorrow at 3pm for 1 hour"
+  - Google parses the text automatically
+- ✅ `gcal_create_recurring_event`: Create recurring events with RRULE
+  - Uses `CalendarTools.create_recurring_event(summary, start, end, recurrence_rule, calendar_id, ...)`
+  - Simple patterns: DAILY, WEEKLY, MONTHLY, YEARLY
+  - Custom RRULE: "RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;COUNT=10"
+  - Supports: count, until, timezone
+
+**Event Management (2 tools)**:
+- ✅ `gcal_update_event`: Update existing event
+  - Uses `CalendarTools.update_event(calendar_id, event_id, summary, start, end, description, location, attendees, reminders, color_id, visibility, send_updates)`
+  - Only provided fields are updated (patch semantics)
+- ✅ `gcal_delete_event`: Delete an event
+  - Uses `CalendarTools.delete_event(calendar_id, event_id, send_updates)`
+  - Optional attendee notifications
+
+**Recurring Event Management (1 tool)**:
+- ✅ `gcal_list_recurring_instances`: List instances of a recurring event
+  - Uses `CalendarTools.list_recurring_instances(calendar_id, event_id, time_min, time_max, max_results)`
+  - Returns: individual event instances
+
+**Availability (2 tools)**:
+- ✅ `gcal_check_freebusy`: Check busy periods for calendars
+  - Uses `CalendarTools.check_freebusy(time_min, time_max, calendar_ids)`
+  - Returns: busy periods with start/end times per calendar
+- ✅ `gcal_find_available_slots`: Find available meeting slots
+  - Uses `CalendarTools.find_available_slots(time_min, time_max, duration_minutes, calendar_id, working_hours_start, working_hours_end)`
+  - Intelligent algorithm respects working hours (default 9-17)
+  - Returns: list of available slots with start/end times
+
+**Connection**: Uses Mountain Meadow Systems productivity connection (`[REDACTED_EMAIL]`)
+
+**OAuth Scopes** (Productivity Connection):
+```python
+"https://www.googleapis.com/auth/calendar"
+```
+
+**DateTime Format**:
+- All datetimes use RFC3339 format with timezone
+- Example: `2025-11-22T14:00:00-08:00` (Pacific time)
+- For all-day events, use date only: `2025-11-22`
+
+**Recurrence Rule Examples**:
+```python
+# Simple patterns (auto-expanded)
+"DAILY"   # Every day
+"WEEKLY"  # Every week
+"MONTHLY" # Every month
+"YEARLY"  # Every year
+
+# With count/until
+recurrence_rule="WEEKLY", count=10  # 10 occurrences
+recurrence_rule="DAILY", until="20251231T235959Z"  # Until date
+
+# Custom RRULE
+"RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR"  # Mon/Wed/Fri
+"RRULE:FREQ=MONTHLY;BYMONTHDAY=15"   # 15th of each month
+```
+
+**Safety Rules**:
+- Always require `user_id` for connection lookup
+- Use `connection_id` to select specific Calendar account
+- Default to user's primary calendar when calendar_id not specified
+- Never delete recurring events without explicit user confirmation
+- All exceptions properly logged and raised to MCP layer
+
+**Multi-Connection Support**:
+- Automatically uses productivity connection (Mountain Meadow)
+- Marketing connection does NOT have Calendar access
+- Connection routing via `TOOL_CONNECTION_MAPPING` in `google_cloud_client.py`
+- Credentials loaded via `load_credentials()` with thread-local context
+
+**Error Handling**:
+- All methods raise `HttpError` on Calendar API failures
+- MCP server wraps errors in `{"success": false, "error": str(e)}` format
+- Comprehensive logging for debugging
+- Event not found errors handled gracefully
+
+**Typical Workflows**:
+```python
+# List upcoming events
+events = gcal_list_events(time_min="2025-11-22T00:00:00-08:00")
+
+# Create a meeting
+event = gcal_create_event(
+    summary="Team Standup",
+    start="2025-11-25T10:00:00-08:00",
+    end="2025-11-25T10:30:00-08:00",
+    attendees=["alice@example.com", "bob@example.com"]
+)
+
+# Find available slots for a 1-hour meeting
+slots = gcal_find_available_slots(
+    time_min="2025-11-25T00:00:00-08:00",
+    time_max="2025-11-29T00:00:00-08:00",
+    duration_minutes=60,
+    working_hours_start=9,
+    working_hours_end=17
+)
+
+# Create weekly recurring meeting
+recurring = gcal_create_recurring_event(
+    summary="Weekly 1:1",
+    start="2025-11-25T14:00:00-08:00",
+    end="2025-11-25T14:30:00-08:00",
+    recurrence_rule="WEEKLY",
+    count=12,
+    timezone="America/Los_Angeles"
+)
+```
+
+---
+
+### 9. PageSpeed Insights Tools
 
 **Purpose**: Website performance analysis and Core Web Vitals monitoring
 
@@ -1579,7 +1744,7 @@ perf_diff = comparison["comparison"]["categories"]["PERFORMANCE"]["difference"]
 
 ---
 
-### 9. ElevenLabs TTS
+### 10. ElevenLabs TTS
 
 **Purpose**: Text-to-speech conversion
 
