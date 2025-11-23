@@ -56,6 +56,12 @@ class Settings(BaseSettings):
     writer_model: str = "gpt-oss-120b"  # Writing model via OpenRouter
     fast_model: str = "gpt-4o-mini"  # Fast queries via OpenRouter
     
+    # Google AI Studio Configuration (for image generation)
+    google_ai_studio_api_key: str = ""
+    image_model: str = "gemini-3-pro-image"
+    image_default_resolution: str = "2K"
+    image_enable_search_grounding: bool = True
+
     # Generation Defaults
     default_temperature: float = 0.3  # Lower = more deterministic tool calling
     default_max_tokens: int = 4096

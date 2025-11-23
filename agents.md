@@ -2648,6 +2648,10 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 - `FIRECRAWL_API_KEY`: Web search service access
 - `DATABASE_URL`: PostgreSQL connection string
 - `DEBUG`: Enable debug logging
+- `GOOGLE_AI_STUDIO_API_KEY`: Google AI Studio API key (for image generation)
+- `IMAGE_MODEL`: Image generation model (default: gemini-3-pro-image)
+- `IMAGE_DEFAULT_RESOLUTION`: Default image resolution (default: 2K)
+- `IMAGE_ENABLE_SEARCH_GROUNDING`: Enable search grounding for images (default: true)
 
 **Configured Models** (in `app/config.py`):
 | Model Config | Default Value | Purpose | Status |
@@ -2655,6 +2659,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 | `coordinator_model` | `x-ai/grok-4.1-fast` | Main chat agent | ✅ Active |
 | `fast_model` | `gpt-4o-mini` | Tool result summarization | ✅ Active |
 | `writer_model` | `gpt-oss-120b` | Reserved for future writing tasks | ⏸️ Configured, not used |
+| `image_model` | `gemini-3-pro-image` | Image generation (via Google AI Studio) | ✅ Configured |
 
 ---
 
@@ -2729,6 +2734,16 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
    - React hook (useFileUpload) for state management
    - ChatInput integration with inline indicators and dropdown menu
    - Apple glass aesthetic menu styling (backdrop-filter blur)
+10. ✅ Image Generation Configuration - 2025-11-23
+    - Added Google AI Studio API key configuration
+    - Image model setting (gemini-3-pro-image)
+    - Default resolution (2K) and search grounding options
+11. ✅ UI Polish & Bug Fixes - 2025-11-23
+    - Fixed z-index issues (chat library menu above date separators)
+    - Hidden scrollbar on messages container
+    - Fixed sidebar scrolling (Chat Library header stays fixed)
+    - Fixed conversation deletion foreign key constraint
+    - Increased MCP buffer to 10MB for large GA4 responses
 
 **Memory System Status**:
 ✅ **COMPLETE** - All 11 memory system tickets (001-011) implemented and validated
@@ -2768,7 +2783,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Version
 
-**Current Version**: 1.1.5 (January 2025)
+**Current Version**: 1.2.0 (November 2025)
 
 **Status**:
 - ✅ Core architecture implemented
