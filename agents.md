@@ -15,17 +15,17 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 │  • Enhanced reasoning (2M token context)                     │
 └──────────────────┬──────────────────────────────────────────┘
                    │
-                   ├─────────────────────────────────────┐
-                   │                                     │
-        ┌──────────▼─────────┐              ┌──────────▼─────────┐
-        │  Memory Manager    │              │   Tool Services    │
-        │                    │              │                    │
-        │  • Short-term      │              │  • Web Search      │
-        │  • Semantic        │              │  • File Ops        │
-        │  • Episodic        │              │  • GitHub          │
-        │  • Procedural      │              │  • Google Cloud    │
-        │                    │              │  • Voice TTS       │
-        └────────────────────┘              └────────────────────┘
+       ┌───────────┼───────────────────────────────────┐
+       │           │                                   │
+┌──────▼─────┐ ┌───▼────────────┐ ┌────────────────────▼─────┐
+│  Memory    │ │ Tool Services  │ │  Nano Banana (Direct)    │
+│  Manager   │ │                │ │                          │
+│            │ │ • Web Search   │ │  • Image Generation      │
+│ • Short    │ │ • File Ops     │ │  • Image Editing         │
+│ • Semantic │ │ • GitHub       │ │  • Image Blending        │
+│ • Episodic │ │ • Google Cloud │ │                          │
+│ • Procedur │ │ • Voice TTS    │ │  (Gemini 3 Pro Image)    │
+└────────────┘ └────────────────┘ └──────────────────────────┘
 ```
 
 ---
@@ -1757,7 +1757,126 @@ perf_diff = comparison["comparison"]["categories"]["PERFORMANCE"]["difference"]
 - Streaming support
 - Quality control
 
-### 6. Conversation Service
+---
+
+### 11. Nano Banana Pro Image Generation
+
+**Purpose**: AI image generation, editing, and blending using Google's Gemini 3 Pro Image model
+
+**Status**: ✅ **FULLY IMPLEMENTED** (2025-11-23)
+
+**Model**: `gemini-3-pro-image-preview` (Nano Banana Pro) via Google AI Studio
+
+**When to Use**:
+- User toggles "Nano Banana" mode in chat input
+- User asks to create, generate, or make an image
+- User wants to edit an existing image (attach image + toggle Nano Banana)
+- User needs to blend multiple images (attach multiple images + toggle Nano Banana)
+- User requests diagrams, posters, infographics with text
+
+**Architecture**:
+- **Backend Service**: `app/services/image_service.py` - `ImageService` class
+- **Chat Routing**: `app/routers/chat.py` - Direct routing when `use_nano_banana=true`
+- **REST API**: `app/routers/images.py` - Standalone endpoints for testing/external use
+- **Frontend Toggle**: `ChatInput.tsx` - Nano Banana toggle button
+- **Image Display**: `ChatMessage.tsx` - Renders generated images in chat
+
+**Core Methods** (3 operations):
+
+**Image Generation** (`generate_image`):
+- Create images from text prompts
+- Resolutions: 1080p ($0.139), 2K ($0.139), 4K ($0.240)
+- Aspect ratios: 1:1, 16:9, 9:16, 4:3, 3:4
+- Multiple images: 1-4 per request
+- Reference images: Up to 14 for style guidance
+- Search grounding: Real-time data via Google Search
+
+**Image Editing** (`edit_image`):
+- Modify existing images with natural language
+- Triggered when: Nano Banana ON + 1 image attached
+- Change colors, lighting, atmosphere
+- Add/remove objects
+- Modify backgrounds
+
+**Image Blending** (`blend_images`):
+- Merge 2-14 images into one
+- Triggered when: Nano Banana ON + 2+ images attached
+- Create panoramas
+- Combine design elements
+- Style transfer
+
+**Key Features**:
+- Text rendering in images (posters, logos, diagrams)
+- Multiple languages support
+- Google Search grounding for real-time data
+- Professional camera controls (lighting, focus, depth)
+- SSE streaming for real-time image delivery
+
+**API Endpoints** (REST access):
+- `POST /api/images/generate` - Generate image(s) from prompt
+- `POST /api/images/edit` - Edit existing image
+- `POST /api/images/blend` - Blend multiple images
+- `GET /api/images/capabilities` - Get model info and pricing
+
+**Chat Integration** (Primary usage):
+```
+User enables Nano Banana toggle
+  ↓
+Types prompt: "Create a mountain sunset"
+  ↓
+Backend routes to ImageService (bypasses Grok)
+  ↓
+Image generated and streamed to chat
+  ↓
+Toggle auto-resets (one-shot mode)
+```
+
+**Image Editing Flow**:
+```
+User attaches image via file upload
+  ↓
+User enables Nano Banana toggle
+  ↓
+Types edit: "Make the sky purple"
+  ↓
+Backend detects: 1 image + Nano Banana = edit_image()
+  ↓
+Edited image streamed to chat
+```
+
+**Pricing**:
+- 1080p/2K: $0.139 per image
+- 4K: $0.240 per image
+- Default: 2K (best quality/cost balance)
+
+**Configuration** (`.env`):
+```bash
+GOOGLE_AI_STUDIO_API_KEY=your_key_here
+IMAGE_MODEL=gemini-3-pro-image-preview
+IMAGE_DEFAULT_RESOLUTION=2K
+IMAGE_ENABLE_SEARCH_GROUNDING=true
+```
+
+**Safety Rules**:
+- Validate file types (JPG, PNG, GIF, WebP only)
+- Enforce 10MB file size limit
+- Limit reference images to 14 maximum
+- Default to 2K resolution (cost-effective)
+
+**Error Handling**:
+- `ImageGenerationError` raised on failures
+- API endpoints return proper HTTP status codes
+- Comprehensive logging with `[NANO_BANANA]` prefix
+- Graceful degradation on API failures
+
+**Tests**: 47+ tests covering:
+- ImageService unit tests (22 tests)
+- API endpoint tests (17 tests)
+- Image upload/routing integration tests (8 tests)
+
+---
+
+### 12. Conversation Service
 
 **Purpose**: Chat history management and conversation operations
 
@@ -2649,7 +2768,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 - `DATABASE_URL`: PostgreSQL connection string
 - `DEBUG`: Enable debug logging
 - `GOOGLE_AI_STUDIO_API_KEY`: Google AI Studio API key (for image generation)
-- `IMAGE_MODEL`: Image generation model (default: gemini-3-pro-image)
+- `IMAGE_MODEL`: Image generation model (default: gemini-3-pro-image-preview)
 - `IMAGE_DEFAULT_RESOLUTION`: Default image resolution (default: 2K)
 - `IMAGE_ENABLE_SEARCH_GROUNDING`: Enable search grounding for images (default: true)
 
@@ -2659,7 +2778,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 | `coordinator_model` | `x-ai/grok-4.1-fast` | Main chat agent | ✅ Active |
 | `fast_model` | `gpt-4o-mini` | Tool result summarization | ✅ Active |
 | `writer_model` | `gpt-oss-120b` | Reserved for future writing tasks | ⏸️ Configured, not used |
-| `image_model` | `gemini-3-pro-image` | Image generation (via Google AI Studio) | ✅ Configured |
+| `image_model` | `gemini-3-pro-image-preview` | Image generation (via Google AI Studio) | ✅ Configured |
 
 ---
 
@@ -2783,7 +2902,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Version
 
-**Current Version**: 1.2.0 (November 2025)
+**Current Version**: 1.3.0 (November 2025)
 
 **Status**:
 - ✅ Core architecture implemented
@@ -3587,9 +3706,74 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 - ✅ Backend server: Running stable on port 8000
 - ✅ Coordinator model: Grok 4.1 Fast active (FREE tier)
 - ✅ Memory system: **Fully functional** and compatible with Grok
-- ✅ Tool services: All 119 tools loaded and operational (21 Desktop Commander + 26 GitHub + 71 Google Cloud + 1 Web Search)
+- ✅ Tool services: All 132 tools loaded and operational (21 Desktop Commander + 26 GitHub + 84 Google Cloud [incl. 13 Calendar] + 1 Web Search)
 - ✅ Cost efficiency: **100% cost reduction** (FREE inference)
 - ✅ Context capacity: 12x improvement (2M tokens vs 163K)
 - ✅ Ready for production use
+
+---
+
+## Recent Updates (2025-11-23)
+
+### UI Code Block Enhancements
+
+**Status**: ✅ **IMPLEMENTED**
+
+**Overview**: Improved code block rendering with syntax highlighting, copy functionality, and smart highlighting for file names and commands.
+
+#### Features
+
+- ✅ **Syntax Highlighting** (`ChatMessage.tsx`)
+  - Full multi-color syntax highlighting using `react-syntax-highlighter` with `oneDark` theme
+  - Automatically detects language from markdown code fence (```python, ```json, etc.)
+  - Plain code blocks (no language) render in white
+
+- ✅ **Copy Button** (`ChatMessage.tsx`, `index.css`)
+  - Positioned in bottom-right corner of code blocks
+  - Shows on hover only (clean UI)
+  - SVG icon changes to checkmark when copied
+  - 2-second feedback before resetting
+  - Transparent background, no visual clutter
+
+- ✅ **Smart Highlighting** (`ChatMessage.tsx`)
+  - File names with extensions highlighted in orange (#f97316)
+  - Supports 100+ file extensions (.json, .ts, .py, .yaml, .md, etc.)
+  - `pip` commands highlighted in orange
+  - Only applies to plain code blocks (syntax-highlighted blocks use theme colors)
+
+#### Implementation Details
+
+**CopyButton Component**:
+```tsx
+const CopyButton = ({ code }: { code: string }) => {
+  const [copied, setCopied] = useState(false);
+  // Uses navigator.clipboard.writeText()
+  // SVG icons for copy/checkmark states
+};
+```
+
+**highlightCodeElements Function**:
+- Parses plain code text for file patterns and commands
+- Returns array of strings and JSX elements with appropriate CSS classes
+- Handles overlapping matches by keeping first occurrence
+
+**CSS Classes**:
+- `.code-block-wrapper` - Container with relative positioning
+- `.code-copy-button` - Absolute positioned, opacity 0 by default
+- `.code-block-wrapper:hover .code-copy-button` - Shows on hover
+- `.code-filename` - Orange highlight for file names
+- `.code-command` - Orange highlight for commands (pip)
+
+#### Files Modified
+
+- `margot-ui/src/components/ChatMessage.tsx`
+  - Added `CopyButton` component
+  - Added `highlightCodeElements` function
+  - Updated code block rendering logic
+
+- `margot-ui/src/index.css`
+  - Added `.code-copy-button` styles
+  - Added `.code-filename` and `.code-command` styles
+  - Added `.code-block-content` and `.code-block-wrapper` styles
 
 ---

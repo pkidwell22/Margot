@@ -4,6 +4,16 @@ export interface SearchResult {
   snippet: string;
 }
 
+// Generated image from Nano Banana
+export interface GeneratedImage {
+  image_data: string;  // base64-encoded
+  mime_type: string;
+  resolution: string;
+  aspect_ratio?: string;
+  cost_estimate: number;
+  metadata: Record<string, unknown>;
+}
+
 export interface Message {
   role: 'user' | 'assistant';
   content: string;
@@ -12,6 +22,7 @@ export interface Message {
   isSearching?: boolean;
   searchError?: string;
   timestamp?: Date;
+  images?: GeneratedImage[];  // Nano Banana generated images
 }
 
 // Conversation types for chat history

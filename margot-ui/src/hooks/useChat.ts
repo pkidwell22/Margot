@@ -39,10 +39,17 @@ export const useChat = (options?: UseChatOptions) => {
     setMessages(newMessages);
   };
 
-  const sendMessage = useCallback(async (content: string, enableReasoning: boolean = false) => {
+  const sendMessage = useCallback(async (
+    content: string,
+    enableReasoning: boolean = false,
+    useNanoBanana: boolean = false,
+    attachedImageData?: string[]  // Base64-encoded images for editing (Nano Banana)
+  ) => {
     console.log('[STREAM] ========== sendMessage called ==========');
     console.log('[STREAM] Content:', content);
     console.log('[STREAM] isStreaming:', isStreaming);
+    console.log('[STREAM] useNanoBanana:', useNanoBanana);
+    console.log('[STREAM] attachedImageData:', attachedImageData?.length || 0, 'images');
 
     if (!content.trim() || isStreaming) {
       console.log('[STREAM] Message rejected:', { reason: !content.trim() ? 'empty' : 'already streaming' });
@@ -53,15 +60,15 @@ export const useChat = (options?: UseChatOptions) => {
     console.log('[STREAM] Starting stream for message:', trimmedContent.substring(0, 50) + '...');
 
     // Add user message
-    const userMessage: Message = { 
-      role: 'user', 
+    const userMessage: Message = {
+      role: 'user',
       content: trimmedContent,
       timestamp: new Date()
     };
     const messagesToSend = [...messagesRef.current, userMessage];
     updateMessages(messagesToSend);
 
-    // All messages go through chat endpoint (which routes through coordinator)
+    // All messages go through chat endpoint (which routes through coordinator or ImageService)
     setIsStreaming(true);
     let assistantMessage = '';
     let chunkCount = 0;
@@ -82,10 +89,23 @@ export const useChat = (options?: UseChatOptions) => {
         })),
         stream: true,
         user_id: userIdRef.current,
-        enable_memory: true,
-        enable_reasoning: enableReasoning
+        enable_memory: !useNanoBanana,  // Disable memory for image generation
+        enable_reasoning: enableReasoning,
+        // Nano Banana image generation
+        use_nano_banana: useNanoBanana,
+        ...(useNanoBanana && {
+          image_resolution: '2K',
+          image_aspect_ratio: '16:9',
+          num_images: 1,
+          // Include attached images for editing/blending (only when Nano Banana is active)
+          ...(attachedImageData && attachedImageData.length > 0 && {
+            attached_images: attachedImageData
+          })
+        })
       };
       console.log('[STREAM] Reasoning enabled:', enableReasoning);
+      console.log('[STREAM] Nano Banana enabled:', useNanoBanana);
+      console.log('[STREAM] Attached images for editing:', attachedImageData?.length || 0);
 
       // Only include conversation_id if we have one (for existing conversations)
       if (conversationId) {
@@ -135,19 +155,20 @@ export const useChat = (options?: UseChatOptions) => {
       const decoder = new TextDecoder();
 
       // Add empty assistant message for streaming
-      updateMessages([...messagesRef.current, { 
-        role: 'assistant', 
+      updateMessages([...messagesRef.current, {
+        role: 'assistant',
         content: '',
         timestamp: new Date()
       }]);
 
       let streamDone = false;
-      
+      let buffer = ''; // Buffer for incomplete lines across chunks
+
       try {
         while (true) {
           console.log(`[STREAM] Reading chunk #${++chunkCount}...`);
           const { done, value } = await reader.read();
-          
+
           if (done) {
             console.log('[STREAM] [OK] Stream complete (done=true)');
             streamDone = true;
@@ -157,8 +178,20 @@ export const useChat = (options?: UseChatOptions) => {
           console.log(`[STREAM] Chunk #${chunkCount} received, length:`, value?.length || 0);
           const chunk = decoder.decode(value, { stream: true });
           console.log(`[STREAM] Decoded chunk (first 200 chars):`, chunk.substring(0, 200));
-          const lines = chunk.split('\n');
-          console.log(`[STREAM] Split into ${lines.length} lines`);
+
+          // Append to buffer and split by double newline (SSE event separator)
+          buffer += chunk;
+          const events = buffer.split('\n\n');
+          // Keep the last incomplete event in buffer
+          buffer = events.pop() || '';
+
+          // Process complete events
+          const lines: string[] = [];
+          for (const event of events) {
+            const eventLines = event.split('\n');
+            lines.push(...eventLines);
+          }
+          console.log(`[STREAM] Processing ${lines.length} lines from ${events.length} events`);
 
           for (const line of lines) {
             if (!line.trim()) {
@@ -194,6 +227,94 @@ export const useChat = (options?: UseChatOptions) => {
                   });
                   // Also set legacy toolStatus for backward compatibility
                   setToolStatus(parsed.detail || parsed.status);
+                  continue;
+                }
+
+                // Handle image generation response (Nano Banana)
+                if (parsed.type === 'images') {
+                  console.log(`[STREAM] [IMAGES] Received ${parsed.images?.length || 0} image(s)`);
+                  setToolStatus(null);
+                  setStatusInfo(null);
+
+                  // Update assistant message with images
+                  const current = [...messagesRef.current];
+                  const lastMsg = current[current.length - 1];
+
+                  if (lastMsg?.role === 'assistant') {
+                    current[current.length - 1] = {
+                      ...lastMsg,
+                      images: parsed.images,
+                      timestamp: lastMsg.timestamp || new Date()
+                    };
+                  } else {
+                    current.push({
+                      role: 'assistant',
+                      content: '',
+                      images: parsed.images,
+                      timestamp: new Date()
+                    });
+                  }
+                  updateMessages(current);
+                  continue;
+                }
+
+                // Handle content event (including from image generation completion message)
+                if (parsed.type === 'content') {
+                  console.log(`[STREAM] [CONTENT] Received content:`, parsed.content?.substring(0, 100));
+                  setToolStatus(null);
+                  setStatusInfo(null);
+                  assistantMessage += parsed.content || '';
+
+                  const current = [...messagesRef.current];
+                  const lastMsg = current[current.length - 1];
+
+                  if (lastMsg?.role === 'assistant') {
+                    current[current.length - 1] = {
+                      ...lastMsg,
+                      content: assistantMessage,
+                      timestamp: lastMsg.timestamp || new Date()
+                    };
+                  } else {
+                    current.push({
+                      role: 'assistant',
+                      content: assistantMessage,
+                      timestamp: new Date()
+                    });
+                  }
+                  updateMessages(current);
+                  continue;
+                }
+
+                // Handle done event
+                if (parsed.type === 'done') {
+                  console.log('[STREAM] [DONE] Stream complete signal received');
+                  streamDone = true;
+                  break;
+                }
+
+                // Handle error event
+                if (parsed.type === 'error') {
+                  console.error('[STREAM] [ERROR] Server error:', parsed.error);
+                  setToolStatus(null);
+                  setStatusInfo(null);
+
+                  const current = [...messagesRef.current];
+                  const lastMsg = current[current.length - 1];
+
+                  if (lastMsg?.role === 'assistant') {
+                    current[current.length - 1] = {
+                      ...lastMsg,
+                      content: `Error: ${parsed.error}`,
+                      timestamp: lastMsg.timestamp || new Date()
+                    };
+                  } else {
+                    current.push({
+                      role: 'assistant',
+                      content: `Error: ${parsed.error}`,
+                      timestamp: new Date()
+                    });
+                  }
+                  updateMessages(current);
                   continue;
                 }
 

@@ -25,3 +25,4 @@ greenlet==3.2.4
 # Testing dependencies
 pytest==8.4.2
 pytest-asyncio==1.2.0
+google-generativeai>=0.8.0

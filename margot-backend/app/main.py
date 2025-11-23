@@ -6,7 +6,7 @@ from fastapi import FastAPI, Response, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routers import health, chat, search, auth, tts, conversations, admin, google_cloud_connections, uploads
+from app.routers import health, chat, search, auth, tts, conversations, admin, google_cloud_connections, uploads, images
 
 # Configure logging
 logging.basicConfig(
@@ -212,6 +212,7 @@ app.include_router(tts.router, prefix="/api", tags=["tts"])
 app.include_router(conversations.router, prefix="/api", tags=["conversations"])
 app.include_router(admin.router, prefix="/api", tags=["admin"])
 app.include_router(uploads.router, prefix="/api", tags=["files"])
+app.include_router(images.router, tags=["images"])  # Nano Banana image generation
 
 
 # Log all registered routes for debugging

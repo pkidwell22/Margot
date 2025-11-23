@@ -308,7 +308,9 @@ class FileProcessor:
         return result
 
     async def _extract_image_metadata(self, file_path: Path, mime_type: str, result: Dict) -> Dict:
-        """Extract metadata from images."""
+        """Extract metadata from images and include base64 data for Nano Banana editing."""
+        import base64
+
         try:
             from PIL import Image
 
@@ -324,13 +326,21 @@ class FileProcessor:
                     if exif:
                         result["metadata"]["has_exif"] = True
 
-            # Create a description for the LLM
-            result["text_content"] = (
-                f"[Image file: {file_path.name}]\n"
-                f"Dimensions: {result['metadata'].get('width', '?')}x{result['metadata'].get('height', '?')}\n"
-                f"Format: {result['metadata'].get('format', mime_type)}"
-            )
+            # Read the raw image data as base64 for Nano Banana image editing
+            async with aiofiles.open(file_path, 'rb') as f:
+                image_bytes = await f.read()
+                base64_data = base64.b64encode(image_bytes).decode('utf-8')
+
+            # Store base64 in text_content for Nano Banana to use
+            # The frontend will pass this to the image editing API
+            result["text_content"] = base64_data
+            result["metadata"]["is_base64_image"] = True
+            result["metadata"]["base64_length"] = len(base64_data)
+
+            # Create a preview description
             result["preview_text"] = f"Image: {file_path.name} ({result['metadata'].get('width', '?')}x{result['metadata'].get('height', '?')})"
+
+            logger.info(f"[FILE_UPLOAD] Extracted base64 image data: {len(base64_data)} chars")
 
         except ImportError:
             result["metadata"]["extraction_error"] = "Image processing not available (Pillow not installed)"

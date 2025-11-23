@@ -10,6 +10,7 @@ from app.services.context_manager import get_context_manager
 from app.services.tool_summarizer import get_tool_summarizer
 from app.database import get_db_session
 from app.mcp.desktop_commander_client import get_desktop_commander_client
+from app.services.image_service import get_image_service, ImageGenerationError
 import asyncio
 import json
 import logging
@@ -473,6 +474,12 @@ class ChatRequest(BaseModel):
     enable_memory: bool = True  # Enable memory context and extraction
     connection_id: Optional[str] = None  # Google Cloud connection ID (uses default if None)
     enable_reasoning: bool = False  # Enable reasoning mode for Grok (shows chain-of-thought)
+    # Nano Banana image generation
+    use_nano_banana: bool = False  # When true, route to ImageService instead of Grok
+    image_resolution: Optional[str] = "2K"  # 1080p, 2K, or 4K
+    image_aspect_ratio: Optional[str] = "16:9"  # 1:1, 16:9, 9:16, 4:3, 3:4
+    num_images: int = 1  # Number of images to generate (1-4)
+    attached_images: Optional[List[str]] = None  # Base64-encoded images for editing (Nano Banana)
 
 
 def should_force_search(query: str, context: Optional[dict] = None) -> tuple[bool, str]:
@@ -1450,6 +1457,116 @@ async def inject_memory_context(
     return messages
 
 
+async def generate_image_stream(request: 'ChatRequest'):
+    """
+    Stream image generation response (Nano Banana route).
+
+    This generator yields SSE events for:
+    - status: Progress updates
+    - images: Generated image data
+    - content: Completion message
+    - done: End of stream
+    - error: Error messages
+
+    Behavior:
+    - If attached_images provided: Edit the first image using the prompt
+    - If no attached_images: Generate new image(s) from prompt
+    """
+    try:
+        # Get user prompt from last message
+        user_prompt = ""
+        for msg in reversed(request.messages):
+            if msg.role == "user":
+                user_prompt = msg.content
+                break
+
+        if not user_prompt:
+            yield f"data: {json.dumps({'type': 'error', 'error': 'No user message found'})}\n\n"
+            return
+
+        # Get ImageService
+        try:
+            image_service = get_image_service()
+        except ValueError as e:
+            logger.error(f"ImageService not configured: {e}")
+            yield f"data: {json.dumps({'type': 'error', 'error': 'Image generation not configured. Please set GOOGLE_AI_STUDIO_API_KEY.'})}\n\n"
+            return
+
+        # Check if this is an edit operation (images attached) or generation
+        has_attached_images = request.attached_images and len(request.attached_images) > 0
+
+        if has_attached_images:
+            # EDIT MODE: Use first image as base, prompt as edit instructions
+            num_attached = len(request.attached_images)
+            logger.info(f"[NANO_BANANA] EDIT MODE: {num_attached} image(s) attached")
+
+            # Send status update for editing
+            yield f"data: {json.dumps({'type': 'status', 'status': 'generating', 'detail': 'Editing image with Nano Banana Pro...'})}\n\n"
+
+            if num_attached == 1:
+                # Single image: Edit it
+                logger.info(f"[NANO_BANANA] Editing single image with prompt: {user_prompt[:100]}...")
+
+                result = await image_service.edit_image(
+                    base_image=request.attached_images[0],
+                    edit_prompt=user_prompt,
+                    resolution=request.image_resolution or "2K"
+                )
+                results = [result]
+                completion_msg = f"Edited image at {request.image_resolution} resolution."
+
+            else:
+                # Multiple images: Blend them
+                logger.info(f"[NANO_BANANA] Blending {num_attached} images with prompt: {user_prompt[:100]}...")
+
+                result = await image_service.blend_images(
+                    images=request.attached_images,
+                    blend_prompt=user_prompt,
+                    resolution=request.image_resolution or "2K"
+                )
+                results = [result]
+                completion_msg = f"Blended {num_attached} images at {request.image_resolution} resolution."
+
+        else:
+            # GENERATE MODE: Create new image(s) from prompt
+            # Send status update for generation
+            yield f"data: {json.dumps({'type': 'status', 'status': 'generating', 'detail': 'Creating image with Nano Banana Pro...'})}\n\n"
+
+            logger.info(f"[NANO_BANANA] GENERATE MODE: {request.num_images} image(s) at {request.image_resolution}")
+            logger.info(f"[NANO_BANANA] Prompt: {user_prompt[:100]}...")
+
+            results = await image_service.generate_image(
+                prompt=user_prompt,
+                resolution=request.image_resolution or "2K",
+                aspect_ratio=request.image_aspect_ratio or "16:9",
+                num_images=request.num_images
+            )
+            completion_msg = f"Generated {len(results)} image(s) at {request.image_resolution} resolution."
+
+        # Send images
+        yield f"data: {json.dumps({'type': 'images', 'images': results})}\n\n"
+
+        # Add cost to completion message
+        if len(results) > 0:
+            total_cost = sum(r['cost_estimate'] for r in results)
+            completion_msg += f" Estimated cost: ${total_cost:.3f}"
+
+        yield f"data: {json.dumps({'type': 'content', 'content': completion_msg})}\n\n"
+
+        # Send done signal
+        yield f"data: {json.dumps({'type': 'done'})}\n\n"
+
+        logger.info(f"[NANO_BANANA] Successfully processed {len(results)} image(s)")
+
+    except ImageGenerationError as e:
+        logger.error(f"[NANO_BANANA] Image operation failed: {str(e)}")
+        yield f"data: {json.dumps({'type': 'error', 'error': str(e)})}\n\n"
+
+    except Exception as e:
+        logger.error(f"[NANO_BANANA] Unexpected error: {str(e)}")
+        yield f"data: {json.dumps({'type': 'error', 'error': 'Image operation failed. Please try again.'})}\n\n"
+
+
 @router.post("/completions")
 async def create_completion(
     request: ChatRequest,
@@ -1459,6 +1576,20 @@ async def create_completion(
     logger.info(f"[TARGET] POST handler called in chat.py with {len(request.messages)} messages")
     logger.info(f"[REASONING] Reasoning mode: {'ENABLED' if request.enable_reasoning else 'DISABLED'}")
 
+    # ROUTE 1: Nano Banana Image Generation (bypass Grok entirely)
+    if request.use_nano_banana:
+        logger.info(f"[NANO_BANANA] Routing to image generation (resolution: {request.image_resolution}, aspect: {request.image_aspect_ratio})")
+        return StreamingResponse(
+            generate_image_stream(request),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            }
+        )
+
+    # ROUTE 2: Standard Grok 4.1 Chat (existing flow)
     # Convert Pydantic models to dicts
     messages = [msg.model_dump() for msg in request.messages]
 

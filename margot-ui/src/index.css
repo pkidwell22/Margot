@@ -349,16 +349,21 @@ body {
   /* Kept: padding, border-radius from .message base class */
 }
 
-/* Force ALL text in assistant messages to be white */
-.message-assistant * {
-  color: white !important;
+/* Assistant message text stays white */
+.message-assistant .message-content {
+  color: white;
 }
 
-/* Exception: Remove color override for syntax highlighter so inline styles can work */
-/* The syntax highlighter applies colors via inline styles on span elements */
-/* Use 'revert' to roll back and let inline styles show through */
-.message-assistant .syntax-highlighter-wrapper * {
-  color: revert !important;
+.message-assistant .message-content p,
+.message-assistant .message-content h1,
+.message-assistant .message-content h2,
+.message-assistant .message-content h3,
+.message-assistant .message-content li,
+.message-assistant .message-content strong,
+.message-assistant .message-content em,
+.message-assistant .message-content td,
+.message-assistant .message-content th {
+  color: white !important;
 }
 
 .message-assistant .message-timestamp {
@@ -400,6 +405,62 @@ body {
 
 .message:hover .message-timestamp {
   opacity: 1;
+}
+
+/* Generated Images (Nano Banana) */
+.message-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.generated-image-container {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.generated-image {
+  max-width: 100%;
+  max-height: 500px;
+  object-fit: contain;
+  display: block;
+  border-radius: 12px;
+}
+
+.generated-image-meta {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 8px 12px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));
+  display: flex;
+  gap: 12px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.image-resolution,
+.image-aspect,
+.image-cost {
+  background: rgba(0, 0, 0, 0.4);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.image-cost {
+  color: #22c55e;
+}
+
+/* Nano Banana indicator in chat input */
+.chat-input-nano-banana-indicator {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: #FFD700 !important;
+  filter: sepia(1) saturate(5) hue-rotate(0deg) brightness(1.1);
 }
 
 .fade-slide-up {
@@ -639,6 +700,10 @@ body {
 
 .chat-input-menu-item.active {
   color: #22c55e;
+}
+
+.chat-input-menu-item.active span {
+  filter: sepia(1) saturate(10) hue-rotate(85deg) brightness(0.9) !important;
 }
 
 .chat-input-menu-item.active:hover {
@@ -1223,48 +1288,137 @@ body {
   text-decoration: none !important;
 }
 
+/* ==========================================
+   Code Blocks - Enhanced Styling
+   ========================================== */
+
+/* Inline code */
 .markdown-code-inline {
   background: rgba(255, 255, 255, 0.1);
   padding: 2px 6px;
   border-radius: 4px;
-  font-family: 'Monaco', 'Menlo', monospace;
-  font-size: 14px;
+  font-family: 'SF Mono', Monaco, Menlo, 'Courier New', monospace;
+  font-size: 12px;
+  color: #22c55e;
+}
+
+/* Code block wrapper */
+.code-block-wrapper {
+  position: relative;
+  margin: 16px 0;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.3);
+}
+
+/* Copy button - positioned bottom right */
+.code-copy-button {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, 0.3);
+  padding: 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 150ms ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+}
+
+/* Show copy button on hover */
+.code-block-wrapper:hover .code-copy-button {
+  opacity: 1;
+}
+
+.code-copy-button:hover {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.code-copy-button:active {
+  transform: scale(0.9);
+}
+
+/* Copied state - green checkmark */
+.code-copy-button.copied {
+  opacity: 1;
+  color: #22c55e;
+}
+
+/* Plain code block content (no syntax highlighting) */
+.code-block-content {
+  background: transparent;
+  padding: 16px;
+  margin: 0;
+  font-family: 'SF Mono', Monaco, Menlo, 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-x: auto;
   color: white;
 }
 
-.markdown-code-block {
-  display: block;
-  background: rgba(255, 255, 255, 0.05);
-  padding: 12px;
-  border-radius: 8px;
-  font-family: 'Monaco', 'Menlo', monospace;
-  font-size: 14px;
-  line-height: 1.5;
-  overflow-x: auto;
-  margin: 12px 0;
+.code-block-content code {
+  font-family: inherit;
+  background: transparent;
   color: white;
 }
+
+/* File names in plain code blocks - orange highlight */
+.code-filename {
+  color: #f97316;
+  font-weight: 500;
+}
+
+/* Commands (pip, etc.) in plain code blocks - orange highlight */
+.code-command {
+  color: #f97316;
+  font-weight: 500;
+}
+
+/* Scrollbar styling for code blocks */
+.code-block-wrapper pre::-webkit-scrollbar,
+.code-block-content::-webkit-scrollbar {
+  height: 8px;
+}
+
+.code-block-wrapper pre::-webkit-scrollbar-track,
+.code-block-content::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 4px;
+}
+
+.code-block-wrapper pre::-webkit-scrollbar-thumb,
+.code-block-content::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+}
+
+.code-block-wrapper pre::-webkit-scrollbar-thumb:hover,
+.code-block-content::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+/* Syntax highlighter applies colors via inline styles - don't override them */
 
 /* For user messages */
 .message-user .markdown-code-inline {
-  background: rgba(255, 255, 255, 0.1) !important;
-  color: white !important;
+  background: rgba(255, 255, 255, 0.15) !important;
+  color: #22c55e !important;
 }
 
-.message-user .markdown-code-block {
-  background: rgba(255, 255, 255, 0.05) !important;
-  color: white !important;
+.message-user .code-block-wrapper {
+  background: rgba(0, 0, 0, 0.2);
+  border-color: rgba(255, 255, 255, 0.15);
 }
 
 /* For assistant messages */
 .message-assistant .markdown-code-inline {
   background: rgba(255, 255, 255, 0.1) !important;
-  color: white !important;
-}
-
-.message-assistant .markdown-code-block {
-  background: rgba(255, 255, 255, 0.05) !important;
-  color: white !important;
+  color: #22c55e !important;
 }
 
 /* Markdown Tables */

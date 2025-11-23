@@ -12,6 +12,8 @@ interface ChatInputProps {
   voiceButton?: ReactNode;
   reasoningEnabled?: boolean;
   onReasoningToggle?: () => void;
+  nanoBananaEnabled?: boolean;
+  onNanoBananaToggle?: () => void;
   onFilesSelected?: (files: FileList) => void;
   attachments?: FileAttachment[];
   onRemoveAttachment?: (id: string) => void;
@@ -36,6 +38,8 @@ export const ChatInput = ({
   voiceButton,
   reasoningEnabled = false,
   onReasoningToggle,
+  nanoBananaEnabled = false,
+  onNanoBananaToggle,
   onFilesSelected,
   attachments = [],
   onRemoveAttachment
@@ -237,14 +241,37 @@ export const ChatInput = ({
               )}
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setMenuOpen(false)}
-            className="chat-input-menu-item"
-          >
-            <span style={{ fontSize: '14px', filter: 'grayscale(1) brightness(10)' }}>🍌</span>
-            <span>Nano Banana</span>
-          </button>
+          {onNanoBananaToggle && (
+            <button
+              type="button"
+              onClick={() => {
+                onNanoBananaToggle();
+                setMenuOpen(false);
+              }}
+              className={`chat-input-menu-item ${nanoBananaEnabled ? 'active' : ''}`}
+            >
+              <span style={{ fontSize: '14px', filter: 'grayscale(1) brightness(10)' }}>🍌</span>
+              <span>Nano Banana</span>
+              {nanoBananaEnabled && (
+                <svg
+                  className="chat-input-menu-check"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    d="M13 4L6 11L3 8"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+            </button>
+          )}
         </div>
       )}
       <div className={`chat-input-wrapper ${isFocused ? 'focused' : ''}`}>
@@ -266,7 +293,7 @@ export const ChatInput = ({
               ref={buttonRef}
               type="button"
               onClick={() => setMenuOpen(!menuOpen)}
-              className={`chat-input-plus-button ${reasoningEnabled || attachments.length > 0 ? 'has-active' : ''}`}
+              className={`chat-input-plus-button ${reasoningEnabled || nanoBananaEnabled || attachments.length > 0 ? 'has-active' : ''}`}
               title="Options"
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -274,6 +301,9 @@ export const ChatInput = ({
                 <line x1="5" y1="12" x2="19" y2="12"/>
               </svg>
             </button>
+            {nanoBananaEnabled && (
+              <span className="chat-input-active-indicator chat-input-nano-banana-indicator">🍌 Nano Banana</span>
+            )}
             {reasoningEnabled && (
               <span className="chat-input-active-indicator">Reasoning</span>
             )}

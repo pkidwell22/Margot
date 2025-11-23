@@ -58,7 +58,7 @@ class Settings(BaseSettings):
     
     # Google AI Studio Configuration (for image generation)
     google_ai_studio_api_key: str = ""
-    image_model: str = "gemini-3-pro-image"
+    image_model: str = "gemini-3-pro-image-preview"
     image_default_resolution: str = "2K"
     image_enable_search_grounding: bool = True
 

@@ -73,6 +73,7 @@ function App() {
     },
   });
   const [reasoningEnabled, setReasoningEnabled] = useState(false);
+  const [nanoBananaEnabled, setNanoBananaEnabled] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const [showScrollButton, setShowScrollButton] = useState(false);
@@ -152,7 +153,7 @@ function App() {
     }
   }, []);
 
-  const handleSubmit = useCallback(() => {
+  const handleSubmit = useCallback(async () => {
     if (inputValue.trim() && !isStreaming && !isSearching) {
       // Stop any playing audio when sending new message
       stopPlayback();
@@ -160,9 +161,29 @@ function App() {
       // Get file attachments to include in message
       const fileAttachments = getAttachmentsForMessage();
 
-      // Build message content with file context
+      // For Nano Banana image editing: Extract base64 image data from image attachments
+      let attachedImageData: string[] | undefined;
+      if (nanoBananaEnabled && fileAttachments.length > 0) {
+        // Filter for image files only
+        const imageAttachments = fileAttachments.filter(f =>
+          f.mimeType.startsWith('image/')
+        );
+
+        if (imageAttachments.length > 0) {
+          // Read image files as base64
+          // Note: The textContent field contains base64 data for images (from file processor)
+          attachedImageData = imageAttachments
+            .filter(f => f.textContent) // Only include those with content
+            .map(f => f.textContent as string);
+
+          console.log(`[APP] Nano Banana: ${attachedImageData.length} image(s) attached for editing`);
+        }
+      }
+
+      // Build message content with file context (for non-image files or when not using Nano Banana)
       let messageContent = inputValue;
-      if (fileAttachments.length > 0) {
+      if (fileAttachments.length > 0 && !nanoBananaEnabled) {
+        // Standard file attachment: add text content as context
         const fileContext = fileAttachments
           .map((f) => {
             const content = f.textContent || f.previewText || '[Unable to extract content]';
@@ -172,13 +193,18 @@ function App() {
         messageContent = inputValue + fileContext;
       }
 
-      sendMessage(messageContent, reasoningEnabled);
+      sendMessage(messageContent, reasoningEnabled, nanoBananaEnabled, attachedImageData);
       setInputValue('');
 
       // Clear attachments after sending
       clearAttachments();
+
+      // Reset Nano Banana after sending (one-shot mode)
+      if (nanoBananaEnabled) {
+        setNanoBananaEnabled(false);
+      }
     }
-  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, getAttachmentsForMessage, clearAttachments]);
+  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, nanoBananaEnabled, getAttachmentsForMessage, clearAttachments]);
 
   const handleTTSToggle = useCallback((enabled: boolean) => {
     setTtsEnabled(enabled);
@@ -478,6 +504,8 @@ function App() {
           }
           reasoningEnabled={reasoningEnabled}
           onReasoningToggle={() => setReasoningEnabled(!reasoningEnabled)}
+          nanoBananaEnabled={nanoBananaEnabled}
+          onNanoBananaToggle={() => setNanoBananaEnabled(!nanoBananaEnabled)}
           onFilesSelected={uploadFiles}
           attachments={attachments}
           onRemoveAttachment={removeAttachment}
