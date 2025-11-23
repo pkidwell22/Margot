@@ -123,10 +123,15 @@ async def start_oauth_flow(
         Connection details after successful authentication
     """
     try:
-        # Select OAuth client secret path
-        client_secret_path = settings.google_client_secret_path
-        if use_secondary_client and settings.google_client_secret_path_2:
+        # Select OAuth client secret path based on connection type
+        # productivity → Mountain Meadow Systems client
+        # marketing → Default client (api.prolutions)
+        if connection_type == "productivity" and settings.google_client_secret_path_2:
             client_secret_path = settings.google_client_secret_path_2
+        elif use_secondary_client and settings.google_client_secret_path_2:
+            client_secret_path = settings.google_client_secret_path_2
+        else:
+            client_secret_path = settings.google_client_secret_path
 
         # Get OAuth service for this client
         oauth_service = get_oauth_service(client_secret_path)

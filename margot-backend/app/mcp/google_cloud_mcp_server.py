@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Custom Google Cloud MCP Server - FULL EXPANSION (Python 3.9 compatible)
-71 Tools: GA4 (19) + GSC (6) + GMC (6) + Gmail (14) + Drive (10) + Sheets (8) + PageSpeed (2) + Helpers (1) + Enhanced existing (5)
+84 Tools: GA4 (19) + GSC (6) + GMC (6) + Gmail (14) + Drive (10) + Sheets (8) + Calendar (13) + PageSpeed (2) + Helpers (1) + Enhanced existing (5)
 
 Implements MCP protocol manually using JSON-RPC 2.0 over stdin/stdout.
 No FastMCP dependency required.
@@ -51,6 +51,9 @@ from app.mcp.tools.sheets_tools import SheetsTools
 
 # Import PageSpeed tools
 from app.mcp.tools.pagespeed_tools import PageSpeedTools
+
+# Import Calendar tools
+from app.mcp.tools.calendar_tools import CalendarTools
 
 # Configure logging to stderr
 logging.basicConfig(
@@ -212,6 +215,17 @@ def get_sheets_tools() -> SheetsTools:
     """
     credentials = load_credentials()
     return SheetsTools(credentials=credentials)
+
+
+def get_calendar_tools() -> CalendarTools:
+    """
+    Get CalendarTools instance with current connection credentials.
+
+    Returns:
+        CalendarTools instance initialized with credentials
+    """
+    credentials = load_credentials()
+    return CalendarTools(credentials=credentials)
 
 
 # ============================================================================
@@ -1741,6 +1755,296 @@ def sheets_copy_paste(
 
 
 # ============================================================================
+# GOOGLE CALENDAR TOOLS (9 tools)
+# ============================================================================
+
+def gcal_list_calendars(
+    show_deleted: bool = False,
+    show_hidden: bool = False
+) -> Dict:
+    """List user's Google Calendars"""
+    try:
+        calendar = get_calendar_tools()
+        result = calendar.list_calendars(show_deleted, show_hidden)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"gcal_list_calendars failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def gcal_get_primary_calendar() -> Dict:
+    """Get primary calendar details"""
+    try:
+        calendar = get_calendar_tools()
+        result = calendar.get_primary_calendar()
+        return {"success": True, "calendar": result}
+    except Exception as e:
+        logger.error(f"gcal_get_primary_calendar failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def gcal_list_events(
+    calendar_id: str = "primary",
+    time_min: Optional[str] = None,
+    time_max: Optional[str] = None,
+    max_results: int = 10,
+    order_by: str = "startTime",
+    single_events: bool = True,
+    q: Optional[str] = None
+) -> Dict:
+    """List calendar events in a date range"""
+    try:
+        calendar = get_calendar_tools()
+        result = calendar.list_events(
+            calendar_id=calendar_id,
+            time_min=time_min,
+            time_max=time_max,
+            max_results=max_results,
+            order_by=order_by,
+            single_events=single_events,
+            q=q
+        )
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"gcal_list_events failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def gcal_get_event(
+    event_id: str,
+    calendar_id: str = "primary"
+) -> Dict:
+    """Get specific calendar event"""
+    try:
+        calendar = get_calendar_tools()
+        result = calendar.get_event(event_id, calendar_id)
+        return {"success": True, "event": result}
+    except Exception as e:
+        logger.error(f"gcal_get_event failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def gcal_search_events(
+    query: str,
+    calendar_id: str = "primary",
+    time_min: Optional[str] = None,
+    time_max: Optional[str] = None,
+    max_results: int = 25
+) -> Dict:
+    """Search calendar events by text"""
+    try:
+        calendar = get_calendar_tools()
+        result = calendar.search_events(
+            query=query,
+            calendar_id=calendar_id,
+            time_min=time_min,
+            time_max=time_max,
+            max_results=max_results
+        )
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"gcal_search_events failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def gcal_create_event(
+    summary: str,
+    start: str,
+    end: str,
+    calendar_id: str = "primary",
+    description: Optional[str] = None,
+    location: Optional[str] = None,
+    attendees: Optional[List[str]] = None,
+    all_day: bool = False,
+    timezone: Optional[str] = None
+) -> Dict:
+    """Create a calendar event"""
+    try:
+        calendar = get_calendar_tools()
+        result = calendar.create_event(
+            summary=summary,
+            start=start,
+            end=end,
+            calendar_id=calendar_id,
+            description=description,
+            location=location,
+            attendees=attendees,
+            all_day=all_day,
+            timezone=timezone
+        )
+        return {"success": True, "event": result}
+    except Exception as e:
+        logger.error(f"gcal_create_event failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def gcal_quick_add(
+    text: str,
+    calendar_id: str = "primary"
+) -> Dict:
+    """Create event from natural language (e.g., 'Lunch with John tomorrow at noon')"""
+    try:
+        calendar = get_calendar_tools()
+        result = calendar.quick_add_event(text, calendar_id)
+        return {"success": True, "event": result}
+    except Exception as e:
+        logger.error(f"gcal_quick_add failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def gcal_update_event(
+    event_id: str,
+    calendar_id: str = "primary",
+    summary: Optional[str] = None,
+    start: Optional[str] = None,
+    end: Optional[str] = None,
+    description: Optional[str] = None,
+    location: Optional[str] = None,
+    attendees: Optional[List[str]] = None,
+    all_day: Optional[bool] = None
+) -> Dict:
+    """Update an existing calendar event"""
+    try:
+        calendar = get_calendar_tools()
+        result = calendar.update_event(
+            event_id=event_id,
+            calendar_id=calendar_id,
+            summary=summary,
+            start=start,
+            end=end,
+            description=description,
+            location=location,
+            attendees=attendees,
+            all_day=all_day
+        )
+        return {"success": True, "event": result}
+    except Exception as e:
+        logger.error(f"gcal_update_event failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def gcal_delete_event(
+    event_id: str,
+    calendar_id: str = "primary",
+    send_notifications: bool = True
+) -> Dict:
+    """Delete a calendar event"""
+    try:
+        calendar = get_calendar_tools()
+        result = calendar.delete_event(event_id, calendar_id, send_notifications)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"gcal_delete_event failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+# ============================================================================
+# CALENDAR TOOLS - PHASE 4: ADVANCED FEATURES (4 tools)
+# ============================================================================
+
+def gcal_create_recurring_event(
+    summary: str,
+    start: str,
+    end: str,
+    recurrence_rule: str,
+    calendar_id: str = "primary",
+    description: Optional[str] = None,
+    location: Optional[str] = None,
+    attendees: Optional[List[str]] = None,
+    count: Optional[int] = None,
+    until: Optional[str] = None,
+    timezone: Optional[str] = None
+) -> Dict:
+    """Create a recurring calendar event"""
+    try:
+        calendar = get_calendar_tools()
+        result = calendar.create_recurring_event(
+            summary=summary,
+            start=start,
+            end=end,
+            recurrence_rule=recurrence_rule,
+            calendar_id=calendar_id,
+            description=description,
+            location=location,
+            attendees=attendees,
+            count=count,
+            until=until,
+            timezone=timezone
+        )
+        return {"success": True, "event": result}
+    except Exception as e:
+        logger.error(f"gcal_create_recurring_event failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def gcal_list_recurring_instances(
+    event_id: str,
+    calendar_id: str = "primary",
+    time_min: Optional[str] = None,
+    time_max: Optional[str] = None,
+    max_results: int = 10
+) -> Dict:
+    """List instances of a recurring event"""
+    try:
+        calendar = get_calendar_tools()
+        result = calendar.list_recurring_instances(
+            event_id=event_id,
+            calendar_id=calendar_id,
+            time_min=time_min,
+            time_max=time_max,
+            max_results=max_results
+        )
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"gcal_list_recurring_instances failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def gcal_check_freebusy(
+    time_min: str,
+    time_max: str,
+    calendar_ids: Optional[List[str]] = None
+) -> Dict:
+    """Check free/busy status for calendars"""
+    try:
+        calendar = get_calendar_tools()
+        result = calendar.check_freebusy(
+            time_min=time_min,
+            time_max=time_max,
+            calendar_ids=calendar_ids
+        )
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"gcal_check_freebusy failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def gcal_find_available_slots(
+    time_min: str,
+    time_max: str,
+    duration_minutes: int = 60,
+    calendar_id: str = "primary",
+    working_hours_start: int = 9,
+    working_hours_end: int = 17
+) -> Dict:
+    """Find available time slots in a date range"""
+    try:
+        calendar = get_calendar_tools()
+        result = calendar.find_available_slots(
+            time_min=time_min,
+            time_max=time_max,
+            duration_minutes=duration_minutes,
+            calendar_id=calendar_id,
+            working_hours_start=working_hours_start,
+            working_hours_end=working_hours_end
+        )
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"gcal_find_available_slots failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+# ============================================================================
 # PAGESPEED INSIGHTS TOOLS (2 tools)
 # ============================================================================
 
@@ -2693,6 +2997,198 @@ See run_ga4_report for full metric list.""",
         }
     },
 
+    # Google Calendar Tools
+    {
+        "name": "gcal_list_calendars",
+        "description": "List user's Google Calendars (primary and secondary calendars).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "show_deleted": {"type": "boolean", "description": "Include deleted calendars"},
+                "show_hidden": {"type": "boolean", "description": "Include hidden calendars"}
+            }
+        }
+    },
+    {
+        "name": "gcal_get_primary_calendar",
+        "description": "Get details of the user's primary Google Calendar.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {}
+        }
+    },
+    {
+        "name": "gcal_list_events",
+        "description": "List calendar events in a date range. Defaults to upcoming events from now.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "calendar_id": {"type": "string", "description": "Calendar ID (default: 'primary')"},
+                "time_min": {"type": "string", "description": "Start time (RFC3339 format, e.g., '2025-01-20T00:00:00Z')"},
+                "time_max": {"type": "string", "description": "End time (RFC3339 format)"},
+                "max_results": {"type": "number", "description": "Maximum events to return (1-2500, default: 10)"},
+                "order_by": {"type": "string", "description": "'startTime' or 'updated'"},
+                "single_events": {"type": "boolean", "description": "Expand recurring events into instances (default: true)"},
+                "q": {"type": "string", "description": "Free text search query"}
+            }
+        }
+    },
+    {
+        "name": "gcal_get_event",
+        "description": "Get details of a specific calendar event by ID.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "event_id": {"type": "string", "description": "Event ID"},
+                "calendar_id": {"type": "string", "description": "Calendar ID (default: 'primary')"}
+            },
+            "required": ["event_id"]
+        }
+    },
+    {
+        "name": "gcal_search_events",
+        "description": "Search calendar events by text query.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Text search query"},
+                "calendar_id": {"type": "string", "description": "Calendar ID (default: 'primary')"},
+                "time_min": {"type": "string", "description": "Start time (RFC3339 format)"},
+                "time_max": {"type": "string", "description": "End time (RFC3339 format)"},
+                "max_results": {"type": "number", "description": "Maximum results (1-2500, default: 25)"}
+            },
+            "required": ["query"]
+        }
+    },
+    {
+        "name": "gcal_create_event",
+        "description": "Create a new calendar event.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "summary": {"type": "string", "description": "Event title (required)"},
+                "start": {"type": "string", "description": "Start datetime (RFC3339, e.g., '2025-01-20T10:00:00-08:00') or date (YYYY-MM-DD for all-day)"},
+                "end": {"type": "string", "description": "End datetime (RFC3339) or date"},
+                "calendar_id": {"type": "string", "description": "Calendar ID (default: 'primary')"},
+                "description": {"type": "string", "description": "Event description"},
+                "location": {"type": "string", "description": "Event location"},
+                "attendees": {"type": "array", "items": {"type": "string"}, "description": "List of attendee email addresses"},
+                "all_day": {"type": "boolean", "description": "Whether this is an all-day event"},
+                "timezone": {"type": "string", "description": "Timezone (e.g., 'America/Los_Angeles')"}
+            },
+            "required": ["summary", "start", "end"]
+        }
+    },
+    {
+        "name": "gcal_quick_add",
+        "description": "Create event from natural language (e.g., 'Lunch with John tomorrow at noon', 'Team meeting next Tuesday 2-3pm').",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "text": {"type": "string", "description": "Natural language event description"},
+                "calendar_id": {"type": "string", "description": "Calendar ID (default: 'primary')"}
+            },
+            "required": ["text"]
+        }
+    },
+    {
+        "name": "gcal_update_event",
+        "description": "Update an existing calendar event. Only specified fields will be changed.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "event_id": {"type": "string", "description": "Event ID (required)"},
+                "calendar_id": {"type": "string", "description": "Calendar ID (default: 'primary')"},
+                "summary": {"type": "string", "description": "New event title"},
+                "start": {"type": "string", "description": "New start datetime (RFC3339) or date"},
+                "end": {"type": "string", "description": "New end datetime (RFC3339) or date"},
+                "description": {"type": "string", "description": "New description (empty string to clear)"},
+                "location": {"type": "string", "description": "New location (empty string to clear)"},
+                "attendees": {"type": "array", "items": {"type": "string"}, "description": "New attendee list (replaces existing)"},
+                "all_day": {"type": "boolean", "description": "Change to/from all-day event"}
+            },
+            "required": ["event_id"]
+        }
+    },
+    {
+        "name": "gcal_delete_event",
+        "description": "Delete a calendar event.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "event_id": {"type": "string", "description": "Event ID (required)"},
+                "calendar_id": {"type": "string", "description": "Calendar ID (default: 'primary')"},
+                "send_notifications": {"type": "boolean", "description": "Send cancellation emails to attendees (default: true)"}
+            },
+            "required": ["event_id"]
+        }
+    },
+    {
+        "name": "gcal_create_recurring_event",
+        "description": "Create a recurring calendar event with customizable patterns (daily, weekly, monthly, yearly, or custom RRULE).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "summary": {"type": "string", "description": "Event title (required)"},
+                "start": {"type": "string", "description": "Start datetime of first occurrence (RFC3339, e.g., '2025-01-20T10:00:00-05:00')"},
+                "end": {"type": "string", "description": "End datetime of first occurrence (RFC3339)"},
+                "recurrence_rule": {"type": "string", "description": "Recurrence pattern: 'DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY', or custom RRULE string"},
+                "calendar_id": {"type": "string", "description": "Calendar ID (default: 'primary')"},
+                "description": {"type": "string", "description": "Event description"},
+                "location": {"type": "string", "description": "Event location"},
+                "attendees": {"type": "array", "items": {"type": "string"}, "description": "List of attendee email addresses"},
+                "count": {"type": "integer", "description": "Number of occurrences (e.g., 10 for 10 repetitions)"},
+                "until": {"type": "string", "description": "End date for recurrence (YYYYMMDD format, e.g., '20250131')"},
+                "timezone": {"type": "string", "description": "Timezone (e.g., 'America/New_York')"}
+            },
+            "required": ["summary", "start", "end", "recurrence_rule"]
+        }
+    },
+    {
+        "name": "gcal_list_recurring_instances",
+        "description": "List all instances of a recurring event within a time range.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "event_id": {"type": "string", "description": "Recurring event ID (required)"},
+                "calendar_id": {"type": "string", "description": "Calendar ID (default: 'primary')"},
+                "time_min": {"type": "string", "description": "Lower bound (RFC3339 format)"},
+                "time_max": {"type": "string", "description": "Upper bound (RFC3339 format)"},
+                "max_results": {"type": "integer", "description": "Maximum instances to return (default: 10, max: 2500)"}
+            },
+            "required": ["event_id"]
+        }
+    },
+    {
+        "name": "gcal_check_freebusy",
+        "description": "Check free/busy status for one or more calendars in a time range. Useful for finding when someone is available.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "time_min": {"type": "string", "description": "Start time (RFC3339 format, required)"},
+                "time_max": {"type": "string", "description": "End time (RFC3339 format, required)"},
+                "calendar_ids": {"type": "array", "items": {"type": "string"}, "description": "Calendar IDs to check (default: ['primary'])"}
+            },
+            "required": ["time_min", "time_max"]
+        }
+    },
+    {
+        "name": "gcal_find_available_slots",
+        "description": "Find available time slots in a date range, respecting working hours and existing events. Useful for scheduling meetings.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "time_min": {"type": "string", "description": "Start of search range (RFC3339 format, required)"},
+                "time_max": {"type": "string", "description": "End of search range (RFC3339 format, required)"},
+                "duration_minutes": {"type": "integer", "description": "Required slot duration in minutes (default: 60)"},
+                "calendar_id": {"type": "string", "description": "Calendar ID to check (default: 'primary')"},
+                "working_hours_start": {"type": "integer", "description": "Start of working hours (24h format, default: 9)"},
+                "working_hours_end": {"type": "integer", "description": "End of working hours (24h format, default: 17)"}
+            },
+            "required": ["time_min", "time_max"]
+        }
+    },
+
     # PageSpeed Insights Tools
     {
         "name": "pagespeed_run_analysis",
@@ -2882,6 +3378,21 @@ TOOL_FUNCTIONS = {
     "sheets_batch_update": sheets_batch_update,
     "sheets_clear_range": sheets_clear_range,
     "sheets_copy_paste": sheets_copy_paste,
+
+    # Google Calendar Tools
+    "gcal_list_calendars": gcal_list_calendars,
+    "gcal_get_primary_calendar": gcal_get_primary_calendar,
+    "gcal_list_events": gcal_list_events,
+    "gcal_get_event": gcal_get_event,
+    "gcal_search_events": gcal_search_events,
+    "gcal_create_event": gcal_create_event,
+    "gcal_quick_add": gcal_quick_add,
+    "gcal_update_event": gcal_update_event,
+    "gcal_delete_event": gcal_delete_event,
+    "gcal_create_recurring_event": gcal_create_recurring_event,
+    "gcal_list_recurring_instances": gcal_list_recurring_instances,
+    "gcal_check_freebusy": gcal_check_freebusy,
+    "gcal_find_available_slots": gcal_find_available_slots,
 
     # PageSpeed Insights
     "pagespeed_run_analysis": lambda **kwargs: pagespeed_run_analysis(**kwargs),

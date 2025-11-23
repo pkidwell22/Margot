@@ -49,11 +49,19 @@ class GoogleOAuthService:
             "https://www.googleapis.com/auth/drive.metadata.readonly",
             # Sheets scopes
             "https://www.googleapis.com/auth/spreadsheets",
+            # Calendar scopes
+            "https://www.googleapis.com/auth/calendar",
             # Other scopes
             "https://www.googleapis.com/auth/userinfo.email",
             "https://www.googleapis.com/auth/userinfo.profile",
         ],
         "custom": [
+            "https://www.googleapis.com/auth/userinfo.email",
+            "https://www.googleapis.com/auth/userinfo.profile",
+        ],
+        # Minimal Calendar-only for testing
+        "calendar_test": [
+            "https://www.googleapis.com/auth/calendar",
             "https://www.googleapis.com/auth/userinfo.email",
             "https://www.googleapis.com/auth/userinfo.profile",
         ]
@@ -100,6 +108,11 @@ class GoogleOAuthService:
             Dict with authorization_url and state_token
         """
         try:
+            # Clear any stale OAuth state from previous attempts
+            self._oauth_code = None
+            self._oauth_state = None
+            self._state_metadata = None
+
             # Find available port and start server
             port = await self._start_oauth_server()
             redirect_uri = f"http://localhost:{port}/callback"
@@ -112,7 +125,8 @@ class GoogleOAuthService:
                 "connection_name": connection_name,
                 "connection_type": connection_type,
                 "description": description,
-                "db": db  # Store for callback handler
+                "db": db,  # Store for callback handler
+                "port": port  # Store actual port for token exchange
             }
 
             # Use default scopes if not provided
@@ -174,7 +188,7 @@ class GoogleOAuthService:
                 return None
 
             # Exchange code for tokens
-            port = 8080  # Default port, actual port from server state
+            port = self._state_metadata.get("port", 8080)
             redirect_uri = f"http://localhost:{port}/callback"
             tokens = await self._exchange_code_for_tokens(self._oauth_code, redirect_uri)
 

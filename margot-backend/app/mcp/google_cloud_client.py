@@ -53,6 +53,21 @@ TOOL_CONNECTION_MAPPING = {
     "sheets_clear_range": "productivity",
     "sheets_copy_paste": "productivity",
 
+    # Calendar tools → productivity connection
+    "gcal_list_calendars": "productivity",
+    "gcal_get_primary_calendar": "productivity",
+    "gcal_list_events": "productivity",
+    "gcal_get_event": "productivity",
+    "gcal_search_events": "productivity",
+    "gcal_create_event": "productivity",
+    "gcal_quick_add": "productivity",
+    "gcal_update_event": "productivity",
+    "gcal_delete_event": "productivity",
+    "gcal_create_recurring_event": "productivity",
+    "gcal_list_recurring_instances": "productivity",
+    "gcal_check_freebusy": "productivity",
+    "gcal_find_available_slots": "productivity",
+
     # PageSpeed Insights tools → productivity connection
     "pagespeed_run_analysis": "productivity",
     "pagespeed_compare_mobile_desktop": "productivity",
