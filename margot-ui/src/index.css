@@ -652,9 +652,6 @@ body {
 }
 
 .chat-input-menu {
-  position: absolute;
-  bottom: 68px;
-  left: 16px;
   min-width: 160px;
   padding: 6px;
   /* Apple glass aesthetic - matching chat library menu */
@@ -672,7 +669,7 @@ body {
     0 2px 8px rgba(0, 0, 0, 0.2),
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
   animation: menuFadeIn 150ms ease-out;
-  z-index: 200;
+  z-index: 9999;
 }
 
 .chat-input-menu-item {
@@ -765,9 +762,6 @@ body {
 
 /* Files dropdown menu - matches chat-input-menu styling */
 .chat-input-files-menu {
-  position: absolute;
-  bottom: 68px;
-  left: 110px;
   min-width: 200px;
   max-width: 300px;
   padding: 6px;
@@ -786,7 +780,7 @@ body {
     0 2px 8px rgba(0, 0, 0, 0.2),
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
   animation: menuFadeIn 150ms ease-out;
-  z-index: 200;
+  z-index: 9999;
 }
 
 .chat-input-files-menu-item {
@@ -1872,7 +1866,7 @@ body {
   flex-shrink: 0;
   width: 240px;
   text-align: center;
-  font-size: 14px;
+  font-size: 24px;
   display: flex;
   align-items: center;
   justify-content: center;

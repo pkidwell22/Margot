@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, KeyboardEvent, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { FileAttachment } from '../types';
 import { formatFileSize } from '../services/fileUploadApi';
 
@@ -50,6 +51,8 @@ export const ChatInput = ({
   const [isFocused, setIsFocused] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [filesMenuOpen, setFilesMenuOpen] = useState(false);
+  const [menuPosition, setMenuPosition] = useState<{ left: number; bottom: number } | null>(null);
+  const [filesMenuPosition, setFilesMenuPosition] = useState<{ left: number; bottom: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const filesMenuRef = useRef<HTMLDivElement>(null);
@@ -85,6 +88,28 @@ export const ChatInput = ({
       document.addEventListener('mousedown', handleClickOutside);
     }
     return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [filesMenuOpen]);
+
+  // Calculate menu position when it opens
+  useEffect(() => {
+    if (menuOpen && buttonRef.current) {
+      const rect = buttonRef.current.getBoundingClientRect();
+      setMenuPosition({
+        left: rect.left,
+        bottom: window.innerHeight - rect.top + 8
+      });
+    }
+  }, [menuOpen]);
+
+  // Calculate files menu position when it opens
+  useEffect(() => {
+    if (filesMenuOpen && filesButtonRef.current) {
+      const rect = filesButtonRef.current.getBoundingClientRect();
+      setFilesMenuPosition({
+        left: rect.left,
+        bottom: window.innerHeight - rect.top + 8
+      });
+    }
   }, [filesMenuOpen]);
 
   // Auto-resize textarea
@@ -145,9 +170,17 @@ export const ChatInput = ({
         style={{ display: 'none' }}
         multiple
       />
-      {/* Menu rendered OUTSIDE wrapper so backdrop-filter works */}
-      {filesMenuOpen && attachments.length > 1 && (
-        <div className="chat-input-files-menu" ref={filesMenuRef}>
+      {/* Files menu rendered via portal so backdrop-filter works */}
+      {filesMenuOpen && attachments.length > 1 && filesMenuPosition && createPortal(
+        <div
+          className="chat-input-files-menu"
+          ref={filesMenuRef}
+          style={{
+            position: 'fixed',
+            left: filesMenuPosition.left,
+            bottom: filesMenuPosition.bottom
+          }}
+        >
           {attachments.map((file) => (
             <div
               key={file.id}
@@ -170,10 +203,19 @@ export const ChatInput = ({
               )}
             </div>
           ))}
-        </div>
+        </div>,
+        document.body
       )}
-      {menuOpen && (
-        <div className="chat-input-menu" ref={menuRef}>
+      {menuOpen && menuPosition && createPortal(
+        <div
+          className="chat-input-menu"
+          ref={menuRef}
+          style={{
+            position: 'fixed',
+            left: menuPosition.left,
+            bottom: menuPosition.bottom
+          }}
+        >
           <button
             type="button"
             onClick={handleFileSelect}
@@ -272,7 +314,8 @@ export const ChatInput = ({
               )}
             </button>
           )}
-        </div>
+        </div>,
+        document.body
       )}
       <div className={`chat-input-wrapper ${isFocused ? 'focused' : ''}`}>
         <textarea
