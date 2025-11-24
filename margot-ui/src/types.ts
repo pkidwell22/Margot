@@ -23,6 +23,8 @@ export interface Message {
   searchError?: string;
   timestamp?: Date;
   images?: GeneratedImage[];  // Nano Banana generated images
+  reasoningBlocks?: string[];  // Freya coding mode reasoning steps
+  toolCalls?: { id: string; name: string; result?: Record<string, unknown> }[];  // Tool calls from coding mode
 }
 
 // Conversation types for chat history

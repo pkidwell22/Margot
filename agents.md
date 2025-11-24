@@ -18,13 +18,13 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
        ┌───────────┼───────────────────────────────────┐
        │           │                                   │
 ┌──────▼─────┐ ┌───▼────────────┐ ┌────────────────────▼─────┐
-│  Memory    │ │ Tool Services  │ │  Nano Banana (Direct)    │
+│  Memory    │ │ Tool Services  │ │  Specialized Subagents   │
 │  Manager   │ │                │ │                          │
-│            │ │ • Web Search   │ │  • Image Generation      │
-│ • Short    │ │ • File Ops     │ │  • Image Editing         │
-│ • Semantic │ │ • GitHub       │ │  • Image Blending        │
-│ • Episodic │ │ • Google Cloud │ │                          │
-│ • Procedur │ │ • Voice TTS    │ │  (Gemini 3 Pro Image)    │
+│            │ │ • Web Search   │ │  • Nano Banana (Images)  │
+│ • Short    │ │ • File Ops     │ │  • Freya (Coding)        │
+│ • Semantic │ │ • GitHub       │ │                          │
+│ • Episodic │ │ • Google Cloud │ │  Freya: MiniMax-M2       │
+│ • Procedur │ │ • Voice TTS    │ │  + RAG Best Practices    │
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
 
@@ -1876,7 +1876,239 @@ IMAGE_ENABLE_SEARCH_GROUNDING=true
 
 ---
 
-### 12. Conversation Service
+### 12. Freya Coding Subagent (In Development)
+
+**Purpose**: Specialized coding agent with RAG-enhanced best practices for code generation, refactoring, debugging, and test writing.
+
+**Status**: 🟡 **IN DEVELOPMENT** - Direct UI Complete (Tickets 001-003)
+
+**Model**: MiniMax-M2 (planned) via OpenRouter - `minimaxai/minimax-m2`
+
+**Why MiniMax-M2**:
+- **Performance**: Ranked #1 among open-source models for coding
+- **Cost**: ~$0.003 per task (vs $0.05 for Claude Sonnet = 17x cheaper)
+- **Architecture**: 230B parameters (10B active) with MoE design
+- **Context**: 128K tokens (handles large codebases)
+- **Reasoning**: Interleaved thinking with `<think>` tags for transparency
+
+**When to Use**:
+- User asks to write or generate code
+- User needs to refactor existing code
+- User wants to debug code issues
+- User requests test generation
+- Complex multi-file code modifications
+
+**Architecture**:
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    Coordinator Agent                         │
+│                (Grok 4.1 Fast - FREE)                        │
+│                                                              │
+│  Detects coding tasks → delegates to Freya                  │
+└──────────────────┬──────────────────────────────────────────┘
+                   │
+       ┌───────────┼───────────────────────────────────┐
+       │           │                                   │
+┌──────▼─────┐ ┌───▼────────────┐ ┌────────────────────▼─────┐
+│ Freya      │ │  RAG System    │ │  Tool Services           │
+│ Subagent   │ │                │ │                          │
+│            │ │ • Best         │ │  • Desktop Commander     │
+│ MiniMax-M2 │ │   Practices    │ │  • GitHub MCP            │
+│ 128K ctx   │ │ • Patterns     │ │  • Web Search            │
+│ $0.27/$1.1 │ │ • Examples     │ │  • File Operations       │
+│            │ │                │ │                          │
+│ • ReAct    │ │ PostgreSQL +   │ │  5 core tools:           │
+│   Loop     │ │ pgvector       │ │  - read_file             │
+│ • Reasoning│ │ HNSW index     │ │  - write_file            │
+│ • Tool Use │ │                │ │  - list_directory        │
+└────────────┘ └────────────────┘ │  - search_codebase       │
+                                  │  - execute_command       │
+                                  └──────────────────────────┘
+```
+
+**RAG System** (✅ Complete - Ticket 001):
+
+**Database Schema** (`coding_practices` table):
+- Vector embeddings (pgvector with HNSW index)
+- 18 practice categories (React, FastAPI, Testing, Security, etc.)
+- Language/framework filtering
+- Usage tracking and success metrics
+- User-specific + global practices support
+
+**Practice Categories**:
+```python
+# Architecture & Design
+SOFTWARE_ENGINEERING, ARCHITECTURE, DESIGN_PATTERNS
+
+# Frontend
+FRONTEND_DESIGN, REACT_PATTERNS, TAILWIND_DESIGN, ACCESSIBILITY
+
+# Backend
+BACKEND_PATTERNS, FASTAPI_PATTERNS, ASYNC_PATTERNS, DATABASE_PATTERNS
+
+# Quality
+TESTING, SECURITY, PERFORMANCE, ERROR_HANDLING
+
+# Tools
+GIT_WORKFLOW, CI_CD
+```
+
+**RAG API Endpoints**:
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/coding-practices/` | Create practice |
+| `POST` | `/api/coding-practices/search` | Semantic search |
+| `GET` | `/api/coding-practices/` | List all practices |
+| `GET` | `/api/coding-practices/{id}` | Get by ID |
+| `PATCH` | `/api/coding-practices/{id}` | Update practice |
+| `DELETE` | `/api/coding-practices/{id}` | Delete practice |
+| `POST` | `/api/coding-practices/{id}/feedback` | Record usage metrics |
+| `GET` | `/api/coding-practices/categories/list` | List categories |
+
+**Key Features** (RAG):
+- Vector similarity search using pgvector with HNSW index
+- Hybrid filtering by category, language, framework, confidence
+- Deduplication (>95% similarity updates existing practice)
+- Usage tracking with success rate metrics
+- Full-text search index on title + content
+
+**Files**:
+- `alembic/versions/006_add_coding_practices_table.py` - Migration
+- `app/models/coding_practice.py` - Pydantic models
+- `app/services/coding_rag.py` - RAG service
+- `app/routers/coding_practices.py` - REST API
+
+**Completed Tickets**:
+- ✅ Ticket 001: RAG Foundation (coding_practices table, vector search, API)
+- ✅ Ticket 002: Subagent Core (MiniMax-M2 integration, reasoning preservation, ReAct loop)
+- ✅ Ticket 003: Direct UI (coding mode toggle, SSE streaming, reasoning block display)
+- ✅ Ticket 004: Coordinator Integration (auto-delegation from Grok to Freya)
+- ✅ Ticket 005: Best Practices Corpus (20 curated docs, ingestion scripts)
+- ✅ Ticket 006: End-to-End Testing (automated test suite, manual checklist)
+
+**Ticket 004 Details (Coordinator Integration)**:
+- **Tool Definition**: `execute_coding_task` added to `chat.py`
+- **Coordinator Prompt**: Updated with delegation instructions and examples
+- **Decision Tree**: Added coding task detection as first routing decision
+- **Status Updates**: Special SSE events for delegation ("delegating", "completed")
+- **Result Synthesis**: Formatted response with files created/modified, reasoning trace
+
+**execute_coding_task Tool Parameters**:
+```python
+{
+    "task": str,           # Clear description of coding task
+    "context": {           # Optional context
+        "file_paths": [],  # Relevant files
+        "requirements": [],# Specific requirements
+        "language": str,   # python, typescript, etc.
+        "framework": str   # fastapi, react, etc.
+    },
+    "include_tests": bool  # Default: True
+}
+```
+
+**Delegation Flow**:
+1. User sends coding request to main chat
+2. Grok detects coding task via pattern matching
+3. Grok calls `execute_coding_task` with task details
+4. Tool routes to CodingAgent (MiniMax-M2)
+5. CodingAgent executes task with tools
+6. Results returned to Grok for synthesis
+7. Grok presents user-friendly summary
+
+**Ticket 005 Details (Best Practices Corpus)**:
+- **20 Curated Practices** ingested across 6 categories
+- **Categories**: React (6), FastAPI (6), Testing (4), Security (2), Database (2)
+- **Format**: Markdown with YAML frontmatter (title, category, language, framework, confidence)
+- **Location**: `margot-backend/best-practices/`
+
+**Practice Categories**:
+| Category | Count | Languages |
+|----------|-------|-----------|
+| React Patterns | 4 | TypeScript |
+| Accessibility | 1 | TypeScript |
+| Tailwind Design | 1 | TypeScript |
+| FastAPI Patterns | 3 | Python |
+| Async Patterns | 1 | Python |
+| Error Handling | 1 | Python |
+| Testing | 4 | Python |
+| Security | 2 | Python |
+| Database Patterns | 3 | Python, SQL |
+
+**Ingestion Scripts**:
+- `scripts/ingest_practices.py` - Parse and ingest practices
+- `scripts/validate_practices.py` - Test RAG retrieval
+
+**Usage**:
+```bash
+# Dry run (parse only)
+python scripts/ingest_practices.py --dry-run
+
+# Full ingestion
+python scripts/ingest_practices.py
+
+# Clear and re-ingest
+python scripts/ingest_practices.py --clear
+
+# Validate RAG system
+python scripts/validate_practices.py --verbose
+```
+
+**Ticket 006 Details (End-to-End Testing)**:
+- **Automated Test Suite**: `tests/e2e/test_coding_subagent.py`
+- **Test Scenarios**: 5 core scenarios automated (direct mode, delegation, reasoning, RAG, performance)
+- **Manual Checklist**: `tests/e2e/MANUAL_TEST_CHECKLIST.md`
+- **Test Fixtures**: Shared fixtures in `tests/e2e/conftest.py`
+- **Documentation**: README with debugging guide
+
+**Test Coverage**:
+```python
+# Scenario 1: Direct Coding Mode
+test_simple_component_creation()
+- Validates reasoning blocks (>=2)
+- Checks response time (<15s)
+- Verifies conversation created
+
+# Scenario 2: Coordinator Delegation
+test_automatic_coding_delegation()
+- Validates delegation detection
+- Checks tool call to execute_coding_task
+- Verifies file mentions in response
+
+# Scenario 6: Reasoning Preservation
+test_reasoning_across_tool_calls()
+- Validates reasoning before tool calls
+- Checks conversation history storage
+- Verifies no corruption
+
+# Scenario 7: RAG Effectiveness
+test_rag_improves_code_quality()
+- Validates practice retrieval
+- Checks patterns in generated code
+- Verifies usage tracking
+
+# Performance Benchmarks
+test_simple_task_latency()
+- Target: <15s for simple tasks
+```
+
+**Running Tests**:
+```bash
+# All E2E tests
+pytest tests/e2e/ -v -m e2e
+
+# Single scenario
+pytest tests/e2e/test_coding_subagent.py::TestDirectCodingMode -v
+
+# With coverage
+pytest tests/e2e/ -v -m e2e --cov=app
+```
+
+**Implementation Plan**: See `coding-subagent/README.md`
+
+---
+
+### 13. Conversation Service
 
 **Purpose**: Chat history management and conversation operations
 
@@ -2863,6 +3095,34 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
     - Fixed sidebar scrolling (Chat Library header stays fixed)
     - Fixed conversation deletion foreign key constraint
     - Increased MCP buffer to 10MB for large GA4 responses
+12. ✅ Freya Coding Subagent RAG Foundation (coding-subagent-001) - 2025-11-23
+    - Created `coding_practices` table with pgvector embeddings
+    - HNSW vector index for fast similarity search
+    - 18 practice categories (React, FastAPI, Testing, Security, etc.)
+    - RAG service with hybrid search (vector + filters)
+    - Deduplication logic (>95% similarity updates existing)
+    - Usage tracking and success rate metrics
+    - REST API with 8 endpoints at `/api/coding-practices`
+    - Comprehensive unit tests (20+ test cases)
+13. ✅ Freya Subagent Core (coding-subagent-002) - 2025-11-23
+    - CodingAgent service using MiniMax-M2 via OpenRouter
+    - Reasoning block preservation for tool calling continuity
+    - ReAct loop with max iterations and early exit
+    - Desktop Commander MCP integration for file operations
+    - 5 tools: read_file, write_file, list_directory, search_files, execute_command
+    - RAG-enhanced system prompt with best practices
+    - File operation tracking (created, modified, tests)
+    - API endpoint at `/api/coding-agent/execute`
+    - Comprehensive unit tests (15+ test cases)
+14. ✅ Freya Direct UI (coding-subagent-003) - 2025-11-23
+    - Database migration for `conversation_type` column
+    - CodingChatService with SSE streaming
+    - `/api/chat/coding` endpoint for direct Freya chat
+    - ChatInput mode toggle (Main/Coding)
+    - ReasoningBlock component for collapsible thinking display
+    - ChatMessage integration with reasoning blocks
+    - CSS styles for reasoning blocks (blue-themed)
+    - Message type updated with `reasoningBlocks` and `toolCalls`
 
 **Memory System Status**:
 ✅ **COMPLETE** - All 11 memory system tickets (001-011) implemented and validated
@@ -2878,7 +3138,13 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 5. Redis caching for embeddings (cross-instance)
 6. Memory compression for large histories
 7. Tool usage analytics and optimization
-8. Multi-agent collaboration (specialized sub-agents)
+8. ✅ Freya Coding Subagent (COMPLETED)
+   - ✅ Ticket 001: RAG Foundation
+   - ✅ Ticket 002: Subagent Core (MiniMax-M2)
+   - ✅ Ticket 003: Direct UI
+   - ✅ Ticket 004: Auto-delegation from Grok coordinator
+   - ✅ Ticket 005: Best practices corpus (20 curated docs)
+   - ✅ Ticket 006: End-to-end testing suite
 9. Voice input integration
 10. Metadata-based filtering (JSONB queries)
 

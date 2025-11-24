@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Message } from '../types';
 import { SearchResults } from './SearchResults';
 import { formatTimestamp } from '../utils/formatTimestamp';
+import { ReasoningBlock } from './ReasoningBlock';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { open } from '@tauri-apps/plugin-shell';
@@ -135,6 +136,15 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
         {/* Search results */}
         {isSearchResult && message.content && (
           <SearchResults content={message.content} />
+        )}
+
+        {/* Reasoning blocks (Coding mode) */}
+        {message.reasoningBlocks && message.reasoningBlocks.length > 0 && (
+          <div className="reasoning-blocks">
+            {message.reasoningBlocks.map((block, idx) => (
+              <ReasoningBlock key={idx} text={block} index={idx} />
+            ))}
+          </div>
         )}
 
         {/* Generated images (Nano Banana) */}

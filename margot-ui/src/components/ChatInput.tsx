@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { FileAttachment } from '../types';
 import { formatFileSize } from '../services/fileUploadApi';
 
+export type ChatMode = 'main' | 'coding';
+
 interface ChatInputProps {
   value: string;
   onChange: (value: string) => void;
@@ -18,6 +20,8 @@ interface ChatInputProps {
   onFilesSelected?: (files: FileList) => void;
   attachments?: FileAttachment[];
   onRemoveAttachment?: (id: string) => void;
+  chatMode?: ChatMode;
+  onChatModeChange?: (mode: ChatMode) => void;
 }
 
 // Truncate filename to max length
@@ -43,7 +47,9 @@ export const ChatInput = ({
   onNanoBananaToggle,
   onFilesSelected,
   attachments = [],
-  onRemoveAttachment
+  onRemoveAttachment,
+  chatMode = 'main',
+  onChatModeChange
 }: ChatInputProps) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const actualRef = inputRef || textareaRef;
@@ -314,6 +320,37 @@ export const ChatInput = ({
               )}
             </button>
           )}
+          {onChatModeChange && (
+            <button
+              type="button"
+              onClick={() => {
+                onChatModeChange(chatMode === 'main' ? 'coding' : 'main');
+                setMenuOpen(false);
+              }}
+              className={`chat-input-menu-item ${chatMode === 'coding' ? 'active' : ''}`}
+            >
+              <span style={{ fontSize: '14px', filter: 'grayscale(1) brightness(10)' }}>💻</span>
+              <span>Coding Mode (Freya)</span>
+              {chatMode === 'coding' && (
+                <svg
+                  className="chat-input-menu-check"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    d="M13 4L6 11L3 8"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+            </button>
+          )}
         </div>,
         document.body
       )}
@@ -344,6 +381,9 @@ export const ChatInput = ({
                 <line x1="5" y1="12" x2="19" y2="12"/>
               </svg>
             </button>
+            {chatMode === 'coding' && (
+              <span className="chat-input-active-indicator chat-input-coding-indicator">💻 Freya</span>
+            )}
             {nanoBananaEnabled && (
               <span className="chat-input-active-indicator chat-input-nano-banana-indicator">🍌 Nano Banana</span>
             )}

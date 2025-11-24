@@ -1,806 +1,595 @@
-# Ticket 003: Direct User Interface for Coding Subagent
+# Ticket 004: Coordinator Integration - Auto-Delegation to Coding Subagent
 
 **Status**: 🟡 Not Started  
 **Priority**: P1 - High  
-**Effort**: 2-3 days  
-**Dependencies**: Ticket 002 (Subagent Core)  
+**Effort**: 2 days  
+**Dependencies**: Ticket 002 (Subagent Core), Ticket 003 (Direct UI)  
 **Updated**: 2025-11-23
 
 ---
 
 ## Objective
 
-Create a direct chat interface that allows users to interact with the Coding Subagent independently from the main Coordinator, enabling focused coding sessions with persistent conversation history and specialized tools.
+Enable the Coordinator Agent (Grok 4.1 Fast) to automatically detect coding tasks and delegate them to the Coding Subagent (MiniMax-M2), with seamless result synthesis and user communication.
 
 ---
 
 ## Business Value
 
-- **Focused Coding Sessions**: Direct access to coding expert without coordinator overhead
-- **Faster Iterations**: Skip coordinator routing for pure coding tasks
-- **Learning Tool**: See MiniMax-M2's reasoning process explicitly
-- **Experimentation**: Test patterns and get immediate feedback
-- **Context Preservation**: Maintain long coding sessions with full context
+- **Automatic Routing**: Users don't need to manually switch modes
+- **Best Tool for Job**: Coding tasks go to coding expert
+- **Transparent Delegation**: User sees what's happening
+- **Cost Optimization**: Use free Grok for coordination, paid MiniMax only for coding
+- **Quality**: Coding specialist produces better code than generalist
 
 ---
 
 ## Technical Specifications
 
-### Architecture
+### Decision Flow
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                   Margot Frontend                            │
-│                                                              │
-│  Chat Interface with Mode Toggle:                           │
-│  • Main Chat (Grok 4.1 Fast - General)                      │
-│  • Coding Mode (MiniMax-M2 - Coding Subagent) ← NEW         │
-└──────────────────┬──────────────────────────────────────────┘
-                   │
-       ┌───────────┼───────────────────────────────────┐
-       │           │                                   │
-┌──────▼─────┐ ┌───▼────────────┐ ┌────────────────────▼─────┐
-│  Grok Chat │ │ Coding Subagent│ │  Shared Services         │
-│  Endpoint  │ │ Chat Endpoint  │ │                          │
-│            │ │                │ │  • Memory System         │
-│  /api/chat │ │ /api/coding-   │ │  • RAG System            │
-│            │ │  chat          │ │  • Tool Services         │
-└────────────┘ └────────────────┘ └──────────────────────────┘
+User: "Create a React component for user login"
+  ↓
+Coordinator (Grok 4.1 Fast)
+  ↓
+Detects: Coding task (create, refactor, fix, etc.)
+  ↓
+Delegates to: Coding Subagent (MiniMax-M2)
+  ↓
+Coding Subagent: Executes with RAG + tools
+  ↓
+Coordinator: Synthesizes results for user
+  ↓
+User: Sees final code + explanation
 ```
 
-### Database Schema Addition
+### Coding Task Detection Patterns
 
-```sql
--- Add conversation_type column to conversations table
-ALTER TABLE conversations 
-ADD COLUMN conversation_type VARCHAR(50) DEFAULT 'main';
+**Triggers** (delegate to Coding Subagent):
+- **Creation**: "create/build/make a component/feature/endpoint/function"
+- **Modification**: "refactor/update/modify/change this code"
+- **Debugging**: "fix the bug/error in...", "why is this not working"
+- **Testing**: "write tests for...", "add test coverage"
+- **Code Review**: "review this code", "improve this implementation"
+- **Architecture**: "design the structure for...", "plan the implementation"
 
--- Index for filtering by type
-CREATE INDEX idx_conversations_type 
-ON conversations(user_id, conversation_type, last_message_at DESC);
-
--- Values: 'main' (Grok), 'coding' (MiniMax-M2)
-```
+**Anti-Triggers** (keep with Coordinator):
+- **Questions**: "how do I...", "what is...", "explain..."
+- **Research**: "find examples of...", "compare frameworks"
+- **General Chat**: Conversational queries without code action
+- **Data Analysis**: Analytics, reports, calculations
+- **File Operations**: Simple read/list without code generation
 
 ---
 
 ## Implementation Steps
 
-### Phase 1: Database Migration
+### Phase 1: Enhanced Coordinator Prompt
 
-**File**: `alembic/versions/007_add_conversation_type.py`
+**File**: `prompts/coordinator.txt` (additions)
 
-```python
-"""add conversation_type to conversations
+```markdown
+## Coding Task Delegation
 
-Revision ID: 007
-Revises: 006
-Create Date: 2025-11-23
-"""
-from alembic import op
-import sqlalchemy as sa
+You have access to a specialized Coding Subagent (MiniMax-M2) that excels at:
+- Code generation and refactoring
+- Multi-file modifications
+- Test generation
+- Bug fixing and debugging
+- Architecture design
 
-def upgrade():
-    # Add conversation_type column
-    op.add_column(
-        'conversations',
-        sa.Column(
-            'conversation_type',
-            sa.String(50),
-            nullable=False,
-            server_default='main'
-        )
-    )
-    
-    # Create index for filtering
-    op.create_index(
-        'idx_conversations_type',
-        'conversations',
-        ['user_id', 'conversation_type', sa.text('last_message_at DESC')]
-    )
+### When to Delegate to Coding Subagent
 
-def downgrade():
-    op.drop_index('idx_conversations_type', 'conversations')
-    op.drop_column('conversations', 'conversation_type')
+Delegate when the user requests:
+
+**Code Creation**:
+- "Create/build/make a [component/feature/endpoint/function/class]"
+- "Generate code for..."
+- "Write a [script/module/service]"
+
+**Code Modification**:
+- "Refactor [file/function/class]"
+- "Update/modify/change this code"
+- "Improve the [implementation/structure]"
+- "Optimize [performance/readability]"
+
+**Debugging**:
+- "Fix the bug/error in..."
+- "Why is this not working?"
+- "Debug this [code/function]"
+
+**Testing**:
+- "Write tests for..."
+- "Add test coverage to..."
+- "Create unit/integration tests"
+
+**Code Review**:
+- "Review this code"
+- "Check this implementation"
+- "Suggest improvements"
+
+### How to Delegate
+
+When you detect a coding task:
+
+1. **Acknowledge the task**:
+   "I'll use our coding specialist to help with that."
+
+2. **Call the coding subagent tool**:
+   ```
+   execute_coding_task(
+     task="[clear description of what to build]",
+     context={
+       "file_paths": ["..."],
+       "requirements": ["..."],
+       "language": "python|typescript|...",
+       "framework": "fastapi|react|..."
+     }
+   )
+   ```
+
+3. **Synthesize the results**:
+   - Explain what was done
+   - Show key code snippets
+   - Highlight important decisions
+   - Provide file paths for full code
+
+### When NOT to Delegate
+
+Keep these tasks yourself:
+- Explanatory questions ("how do I...", "what is...")
+- Research queries ("find examples of...")
+- General conversation
+- Data analysis and reports
+- Simple file operations (read, list)
+- Web searches
+
+### Example Delegation
+
+**User**: "Create a FastAPI endpoint for user authentication"
+
+**Your Response**:
+"I'll use our coding specialist to build that for you."
+
+[Call execute_coding_task with clear requirements]
+
+**After Tool Execution**:
+"I've created a complete authentication endpoint with the following features:
+- JWT token generation
+- Password hashing with bcrypt
+- Login and registration endpoints
+- Proper error handling
+
+The implementation is in `app/routers/auth.py` and includes:
+[show key code snippet]
+
+Tests have been generated in `tests/test_auth.py`."
+
+### Important Notes
+
+- **Always delegate complex coding** - don't try to generate code yourself
+- **Provide clear context** - include file paths, requirements, constraints
+- **Synthesize results** - translate technical details for the user
+- **Show what was done** - list files created/modified
 ```
 
-**Run Migration**:
-```bash
-alembic upgrade head
-```
-
-### Phase 2: Enhanced Models
-
-**File**: `app/models/conversation.py` (update)
-
-```python
-from enum import Enum
-
-class ConversationType(str, Enum):
-    MAIN = "main"  # Grok coordinator
-    CODING = "coding"  # MiniMax-M2 coding subagent
-
-class ConversationCreate(BaseModel):
-    user_id: str
-    title: Optional[str] = None
-    conversation_type: ConversationType = ConversationType.MAIN
-
-class ConversationResponse(BaseModel):
-    # ... existing fields ...
-    conversation_type: ConversationType
-```
-
-**File**: `app/models/chat.py` (update)
-
-```python
-class ChatRequest(BaseModel):
-    message: str
-    user_id: str
-    conversation_id: Optional[str] = None
-    conversation_type: ConversationType = ConversationType.MAIN  # NEW
-    enable_memory: bool = True
-    
-    # Coding-specific options
-    include_tests: bool = True
-    target_language: Optional[str] = None
-    target_framework: Optional[str] = None
-```
-
-### Phase 3: Coding Chat Service
-
-**File**: `app/services/coding_chat_service.py`
-
-```python
-import asyncpg
-from typing import AsyncIterator, Optional
-import json
-import logging
-from uuid import UUID
-
-from app.services.coding_agent import CodingAgent
-from app.services.memory.memory_manager import MemoryManager
-from app.models.chat import ChatRequest
-from app.models.coding_task import ReasoningDetail
-
-logger = logging.getLogger(__name__)
-
-class CodingChatService:
-    """
-    Chat service for direct Coding Subagent interaction.
-    
-    Differences from main chat:
-    - Uses MiniMax-M2 instead of Grok
-    - Focused on coding tasks
-    - Streams reasoning blocks
-    - Maintains coding context
-    - Access to coding-specific tools
-    """
-    
-    def __init__(self):
-        self.coding_agent = CodingAgent()
-        self.memory_manager = MemoryManager()
-    
-    async def stream_response(
-        self,
-        db: asyncpg.Connection,
-        request: ChatRequest
-    ) -> AsyncIterator[str]:
-        """
-        Stream coding subagent response with reasoning.
-        
-        SSE Events:
-        - status: Agent status updates
-        - reasoning: Thinking process (visible)
-        - content: Code/text response
-        - tool_call: Tool execution
-        - tool_result: Tool output
-        - done: Completion metadata
-        
-        Args:
-            db: Database connection
-            request: Chat request
-        
-        Yields:
-            SSE-formatted strings
-        """
-        try:
-            # Load or create conversation
-            if request.conversation_id:
-                conversation_id = UUID(request.conversation_id)
-            else:
-                conversation_id = await self.memory_manager.create_conversation(
-                    db=db,
-                    user_id=request.user_id,
-                    title=f"Coding: {request.message[:50]}...",
-                    conversation_type="coding"
-                )
-            
-            yield self._emit_status("analyzing", "Understanding your coding task...")
-            
-            # Add user message
-            await self.memory_manager.add_message(
-                db=db,
-                conversation_id=conversation_id,
-                role="user",
-                content=request.message
-            )
-            
-            # Get recent conversation history
-            messages = await self.memory_manager.get_recent_messages(
-                db=db,
-                conversation_id=conversation_id,
-                limit=20
-            )
-            
-            # Get memory context (semantic + procedural practices)
-            if request.enable_memory:
-                memory_context = await self.memory_manager.get_context(
-                    db=db,
-                    user_id=request.user_id,
-                    query=request.message,
-                    conversation_id=conversation_id
-                )
-                
-                # Inject coding-relevant memories
-                system_context = self._format_memory_context(memory_context)
-            else:
-                system_context = ""
-            
-            # Build conversation with system prompt
-            conversation = self._build_conversation(
-                messages=messages,
-                system_context=system_context,
-                current_query=request.message
-            )
-            
-            yield self._emit_status("thinking", "Planning approach...")
-            
-            # Stream from MiniMax-M2
-            full_response = ""
-            reasoning_blocks = []
-            tool_calls_made = []
-            
-            async for chunk in self.coding_agent.llm_service.stream_completion_with_tools(
-                messages=conversation,
-                model=self.coding_agent.model,
-                temperature=self.coding_agent.temperature,
-                tools=self.coding_agent.tools,
-                reasoning={"enabled": True}
-            ):
-                # Handle different chunk types
-                if chunk.get("type") == "reasoning":
-                    # Stream reasoning/thinking
-                    reasoning_text = chunk.get("text", "")
-                    reasoning_blocks.append(reasoning_text)
-                    
-                    yield self._emit_reasoning(reasoning_text)
-                
-                elif chunk.get("type") == "content":
-                    # Stream content
-                    content = chunk.get("content", "")
-                    full_response += content
-                    
-                    yield self._emit_content(content)
-                
-                elif chunk.get("type") == "tool_call":
-                    # Tool execution
-                    tool_call = chunk.get("tool_call")
-                    tool_calls_made.append(tool_call)
-                    
-                    yield self._emit_tool_call(tool_call)
-                    
-                    # Execute tool
-                    yield self._emit_status(
-                        "tool_executing",
-                        f"Using {tool_call['function']['name']}..."
-                    )
-                    
-                    result = await self.coding_agent._execute_tool(
-                        tool_name=tool_call['function']['name'],
-                        arguments=json.loads(tool_call['function']['arguments']),
-                        files_modified=[],
-                        files_created=[]
-                    )
-                    
-                    yield self._emit_tool_result(tool_call['id'], result)
-            
-            # Save assistant response with reasoning
-            await self.memory_manager.add_message(
-                db=db,
-                conversation_id=conversation_id,
-                role="assistant",
-                content=full_response,
-                metadata={
-                    "reasoning_blocks": reasoning_blocks,
-                    "tool_calls": tool_calls_made,
-                    "model": self.coding_agent.model
-                }
-            )
-            
-            # Background: Extract memories
-            # (Focus on coding patterns, not semantic facts)
-            # TODO: Implement coding-specific memory extraction
-            
-            yield self._emit_done(conversation_id, len(reasoning_blocks))
-        
-        except Exception as e:
-            logger.error(f"[CODING_CHAT] Error: {e}")
-            yield self._emit_error(str(e))
-    
-    def _build_conversation(
-        self,
-        messages: list,
-        system_context: str,
-        current_query: str
-    ) -> list:
-        """Build conversation with system prompt"""
-        
-        system_prompt = f"""You are an expert coding assistant using MiniMax-M2.
-
-# Your Role
-Provide expert coding assistance with:
-- Clear explanations and reasoning
-- Production-quality code
-- Best practices adherence
-- Test generation when appropriate
-
-# Reasoning
-Your thinking process is visible to the user. Use reasoning blocks to:
-- Explain your approach
-- Show problem-solving steps
-- Justify decisions
-- Consider alternatives
-
-# Tools Available
-- read_file: Read file contents
-- write_file: Create/modify files
-- list_directory: Explore structure
-- search_codebase: Find patterns
-- execute_command: Run safe commands
-
-{system_context}
-
-Be concise but thorough. Show your reasoning, then provide solutions."""
-        
-        conversation = [{"role": "system", "content": system_prompt}]
-        
-        # Add conversation history (preserving reasoning_details!)
-        for msg in messages:
-            conv_msg = {
-                "role": msg["role"],
-                "content": msg["content"]
-            }
-            
-            # Preserve reasoning blocks
-            if msg.get("metadata", {}).get("reasoning_blocks"):
-                conv_msg["reasoning_details"] = [
-                    {
-                        "type": "reasoning.text",
-                        "format": "anthropic-claude-v1",
-                        "text": block
-                    }
-                    for block in msg["metadata"]["reasoning_blocks"]
-                ]
-            
-            # Preserve tool calls
-            if msg.get("metadata", {}).get("tool_calls"):
-                conv_msg["tool_calls"] = msg["metadata"]["tool_calls"]
-            
-            conversation.append(conv_msg)
-        
-        return conversation
-    
-    def _format_memory_context(self, memory_context: dict) -> str:
-        """Format memory context for system prompt"""
-        sections = []
-        
-        # Procedural memories (coding workflows)
-        if memory_context.get("procedural"):
-            workflows = "\n".join([
-                f"- {m['name']}: {m['description']}"
-                for m in memory_context["procedural"]
-            ])
-            sections.append(f"## Known Workflows\n{workflows}")
-        
-        # Semantic memories (preferences)
-        if memory_context.get("semantic"):
-            prefs = "\n".join([
-                f"- {m['content']}"
-                for m in memory_context["semantic"]
-                if m['category'] == 'PREFERENCE'
-            ])
-            if prefs:
-                sections.append(f"## User Preferences\n{prefs}")
-        
-        return "\n\n".join(sections) if sections else ""
-    
-    def _emit_status(self, status: str, detail: str) -> str:
-        """Emit status event"""
-        return f"data: {json.dumps({'type': 'status', 'status': status, 'detail': detail})}\n\n"
-    
-    def _emit_reasoning(self, text: str) -> str:
-        """Emit reasoning/thinking event"""
-        return f"data: {json.dumps({'type': 'reasoning', 'text': text})}\n\n"
-    
-    def _emit_content(self, content: str) -> str:
-        """Emit content chunk"""
-        return f"data: {json.dumps({'type': 'content', 'content': content})}\n\n"
-    
-    def _emit_tool_call(self, tool_call: dict) -> str:
-        """Emit tool call event"""
-        return f"data: {json.dumps({'type': 'tool_call', 'tool_call': tool_call})}\n\n"
-    
-    def _emit_tool_result(self, tool_id: str, result: dict) -> str:
-        """Emit tool result"""
-        return f"data: {json.dumps({'type': 'tool_result', 'tool_id': tool_id, 'result': result})}\n\n"
-    
-    def _emit_done(self, conversation_id: UUID, reasoning_count: int) -> str:
-        """Emit completion event"""
-        return f"data: {json.dumps({'type': 'done', 'conversation_id': str(conversation_id), 'reasoning_blocks': reasoning_count})}\n\n"
-    
-    def _emit_error(self, error: str) -> str:
-        """Emit error event"""
-        return f"data: {json.dumps({'type': 'error', 'error': error})}\n\n"
-```
-
-### Phase 4: Chat Endpoint
+### Phase 2: New Tool Definition
 
 **File**: `app/routers/chat.py` (update)
 
 ```python
-from app.services.coding_chat_service import CodingChatService
-from app.models.conversation import ConversationType
-
-coding_chat_service = CodingChatService()
-
-@router.post("/coding-chat")
-async def coding_chat_endpoint(
-    request: ChatRequest,
-    db: asyncpg.Connection = Depends(get_db)
-):
-    """
-    Direct chat with Coding Subagent (MiniMax-M2).
-    
-    Separate from main chat - focused on coding tasks.
-    Returns SSE stream with reasoning visibility.
-    """
-    return StreamingResponse(
-        coding_chat_service.stream_response(db, request),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no"
+# Add to TOOL_DEFINITIONS
+{
+    "type": "function",
+    "function": {
+        "name": "execute_coding_task",
+        "description": (
+            "Delegate a coding task to the specialized Coding Subagent (MiniMax-M2). "
+            "Use for code generation, refactoring, bug fixing, and test writing. "
+            "DO NOT use for explanatory questions or research."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "task": {
+                    "type": "string",
+                    "description": "Clear description of the coding task"
+                },
+                "context": {
+                    "type": "object",
+                    "description": "Additional context",
+                    "properties": {
+                        "file_paths": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Relevant file paths"
+                        },
+                        "requirements": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Specific requirements or constraints"
+                        },
+                        "language": {
+                            "type": "string",
+                            "description": "Target programming language"
+                        },
+                        "framework": {
+                            "type": "string",
+                            "description": "Target framework (fastapi, react, etc.)"
+                        }
+                    }
+                },
+                "include_tests": {
+                    "type": "boolean",
+                    "description": "Whether to generate tests",
+                    "default": True
+                }
+            },
+            "required": ["task"]
         }
-    )
-```
-
-### Phase 5: Frontend - Mode Toggle
-
-**File**: `margot-ui/src/components/ChatInput.tsx` (update)
-
-```typescript
-interface ChatInputProps {
-  // ... existing props ...
-  chatMode: 'main' | 'coding';
-  onModeChange: (mode: 'main' | 'coding') => void;
-}
-
-export function ChatInput({ chatMode, onModeChange, ...props }: ChatInputProps) {
-  return (
-    <div className="chat-input-container">
-      {/* Mode Toggle */}
-      <div className="chat-mode-toggle">
-        <button
-          className={`mode-button ${chatMode === 'main' ? 'active' : ''}`}
-          onClick={() => onModeChange('main')}
-          title="Main Chat (Grok 4.1 Fast)"
-        >
-          💬 Main
-        </button>
-        <button
-          className={`mode-button ${chatMode === 'coding' ? 'active' : ''}`}
-          onClick={() => onModeChange('coding')}
-          title="Coding Mode (MiniMax-M2)"
-        >
-          💻 Coding
-        </button>
-      </div>
-      
-      {/* Existing input area */}
-      {/* ... */}
-    </div>
-  );
+    }
 }
 ```
 
-**File**: `margot-ui/src/hooks/useChat.ts` (update)
+### Phase 3: Tool Implementation
 
-```typescript
-interface UseChatOptions {
-  chatMode?: 'main' | 'coding';
-}
+**File**: `app/routers/chat.py` (update TOOL_FUNCTIONS)
 
-export function useChat({ chatMode = 'main' }: UseChatOptions = {}) {
-  const [mode, setMode] = useState<'main' | 'coding'>(chatMode);
-  
-  const sendMessage = async (message: string) => {
-    const endpoint = mode === 'coding' 
-      ? '/api/coding-chat'
-      : '/api/chat';
+```python
+async def execute_coding_task_tool(
+    task: str,
+    context: Optional[Dict[str, Any]] = None,
+    include_tests: bool = True,
+    **kwargs
+) -> Dict[str, Any]:
+    """
+    Execute coding task via Coding Subagent.
     
-    // ... rest of implementation
-  };
-  
-  return {
-    // ... existing exports
-    mode,
-    setMode
-  };
-}
+    This is called by the Coordinator when it detects a coding task.
+    Results are returned to Coordinator for synthesis.
+    
+    Args:
+        task: Coding task description
+        context: Additional context (file paths, requirements, etc.)
+        include_tests: Whether to generate tests
+    
+    Returns:
+        Dict with execution results
+    """
+    from app.services.coding_agent import CodingAgent
+    from app.models.coding_task import CodingTaskRequest
+    
+    logger.info(f"[COORDINATOR] Delegating coding task: {task[:100]}...")
+    
+    agent = CodingAgent()
+    
+    # Get user_id from context
+    user_id = kwargs.get("user_id", "default-user")
+    
+    # Build request
+    request = CodingTaskRequest(
+        task=task,
+        user_id=user_id,
+        context=context or {},
+        include_tests=include_tests,
+        language=context.get("language") if context else None,
+        framework=context.get("framework") if context else None
+    )
+    
+    # Execute task
+    db = kwargs.get("db")
+    response = await agent.execute_coding_task(db, request)
+    
+    # Format results for Coordinator
+    result = {
+        "success": response.status == "completed",
+        "status": response.status,
+        "summary": response.summary,
+        "files_created": response.files_created,
+        "files_modified": response.files_modified,
+        "tests_generated": response.tests_generated,
+        "iterations": response.iterations,
+        "reasoning_trace": response.reasoning_trace[:3],  # First 3 steps
+        "execution_time_ms": response.execution_time_ms
+    }
+    
+    if response.error:
+        result["error"] = response.error
+    
+    logger.info(
+        f"[COORDINATOR] Coding task completed: "
+        f"{len(response.files_created)} created, "
+        f"{len(response.files_modified)} modified"
+    )
+    
+    return result
+
+# Add to TOOL_FUNCTIONS
+TOOL_FUNCTIONS["execute_coding_task"] = execute_coding_task_tool
 ```
 
-### Phase 6: Frontend - Reasoning Display
+### Phase 4: Status Updates During Delegation
 
-**File**: `margot-ui/src/components/ReasoningBlock.tsx` (new)
+**File**: `app/routers/chat.py` (update streaming)
 
-```typescript
-interface ReasoningBlockProps {
-  text: string;
-  index: number;
-}
+```python
+# In stream_chat function, when executing execute_coding_task:
 
-export function ReasoningBlock({ text, index }: ReasoningBlockProps) {
-  const [expanded, setExpanded] = useState(false);
-  
-  // Extract <think>...</think> content
-  const thinkingContent = text.match(/<think>(.*?)<\/think>/s)?.[1] || text;
-  
-  return (
-    <div className="reasoning-block">
-      <button
-        className="reasoning-toggle"
-        onClick={() => setExpanded(!expanded)}
-      >
-        <span className="reasoning-icon">🧠</span>
-        <span className="reasoning-label">
-          Reasoning Step {index + 1}
-        </span>
-        <span className="reasoning-expand-icon">
-          {expanded ? '▼' : '▶'}
-        </span>
-      </button>
-      
-      {expanded && (
-        <div className="reasoning-content">
-          <pre>{thinkingContent}</pre>
-        </div>
-      )}
-    </div>
-  );
-}
+elif tool_name == "execute_coding_task":
+    # Show delegation status
+    yield emit_status(
+        "delegating",
+        "Routing to coding specialist (MiniMax-M2)..."
+    )
+    
+    result = await tool_func(**tool_args, db=db, user_id=user_id)
+    
+    # Show completion
+    if result.get("success"):
+        yield emit_status(
+            "completed",
+            f"Code generation complete: "
+            f"{len(result.get('files_created', []))} files created"
+        )
+    else:
+        yield emit_status(
+            "error",
+            f"Coding task failed: {result.get('error', 'Unknown error')}"
+        )
 ```
 
-**File**: `margot-ui/src/components/ChatMessage.tsx` (update)
+### Phase 5: Result Synthesis Template
 
-```typescript
-// Add reasoning display for coding mode messages
-{message.reasoningBlocks && message.reasoningBlocks.length > 0 && (
-  <div className="reasoning-blocks">
-    {message.reasoningBlocks.map((block, idx) => (
-      <ReasoningBlock key={idx} text={block} index={idx} />
-    ))}
-  </div>
-)}
-```
+**File**: `prompts/coordinator.txt` (additions)
 
-### Phase 7: Styling
+```markdown
+## Synthesizing Coding Subagent Results
 
-**File**: `margot-ui/src/index.css` (additions)
+When the execute_coding_task tool returns, synthesize results for the user:
 
-```css
-/* Chat Mode Toggle */
-.chat-mode-toggle {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
-  padding: 8px;
-  background: rgba(0, 0, 0, 0.3);
-  border-radius: 8px;
-}
+### Structure Your Response:
 
-.mode-button {
-  flex: 1;
-  padding: 8px 16px;
-  background: transparent;
-  color: white;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  font-size: 14px;
-  font-weight: 500;
-}
+1. **Overview** (1-2 sentences):
+   "I've created [what was built] with [key features]."
 
-.mode-button:hover {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.4);
-}
+2. **Files Changed** (bullet list):
+   - Created: [file paths]
+   - Modified: [file paths]
+   - Tests: [test file paths]
 
-.mode-button.active {
-  background: white;
-  color: black;
-  border-color: white;
-}
+3. **Key Implementation Details** (2-3 points):
+   - Important architectural decisions
+   - Notable patterns or techniques used
+   - Security/performance considerations
 
-/* Reasoning Blocks */
-.reasoning-blocks {
-  margin: 12px 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
+4. **Code Preview** (optional, if helpful):
+   Show 10-20 lines of the most important code with markdown formatting.
 
-.reasoning-block {
-  background: rgba(0, 0, 0, 0.2);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 6px;
-  overflow: hidden;
-}
+5. **Next Steps** (if appropriate):
+   - How to test the code
+   - Integration requirements
+   - Potential improvements
 
-.reasoning-toggle {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  background: transparent;
-  color: white;
-  border: none;
-  cursor: pointer;
-  font-size: 13px;
-  transition: background 0.15s ease;
-}
+### Example Synthesis:
 
-.reasoning-toggle:hover {
-  background: rgba(255, 255, 255, 0.05);
-}
+"I've created a complete user authentication system with JWT tokens and password hashing.
 
-.reasoning-icon {
-  font-size: 16px;
-}
+**Files Changed:**
+- Created: `app/routers/auth.py` (authentication endpoints)
+- Created: `app/services/auth_service.py` (business logic)
+- Created: `tests/test_auth.py` (comprehensive tests)
+- Modified: `app/main.py` (registered auth router)
 
-.reasoning-label {
-  flex: 1;
-  text-align: left;
-  font-weight: 500;
-}
+**Key Features:**
+- Secure password hashing using bcrypt
+- JWT token generation and validation
+- Login and registration endpoints with proper validation
+- Comprehensive error handling
 
-.reasoning-expand-icon {
-  font-size: 10px;
-  color: rgba(255, 255, 255, 0.6);
-}
+The implementation follows FastAPI best practices and includes full test coverage."
 
-.reasoning-content {
-  padding: 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.reasoning-content pre {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: rgba(255, 255, 255, 0.9);
-  white-space: pre-wrap;
-  word-wrap: break-word;
-}
+### Important:
+- **Be concise** - users want results, not essays
+- **Show files** - always list what was created/modified
+- **Explain decisions** - highlight important choices made
+- **Offer help** - ask if they want modifications or explanations
 ```
 
 ---
 
 ## Testing Requirements
 
-### Backend Tests
+### Unit Tests
+
+**File**: `tests/test_coordinator_delegation.py`
 
 ```python
 @pytest.mark.asyncio
-async def test_coding_chat_stream(db):
-    """Test coding chat SSE stream"""
-    service = CodingChatService()
+async def test_coding_task_detection(db):
+    """Test that coordinator detects coding tasks"""
     
-    request = ChatRequest(
-        message="Create a FastAPI endpoint",
-        user_id="test-user",
-        conversation_type=ConversationType.CODING
-    )
+    coding_queries = [
+        "Create a React component for login",
+        "Fix the bug in authentication",
+        "Write tests for the user service",
+        "Refactor the database connection code"
+    ]
     
-    events = []
-    async for event in service.stream_response(db, request):
-        events.append(json.loads(event.split("data: ")[1]))
+    for query in coding_queries:
+        # Mock coordinator response
+        # Verify execute_coding_task tool is called
+        pass
+
+@pytest.mark.asyncio
+async def test_non_coding_task_handling(db):
+    """Test that coordinator keeps non-coding tasks"""
     
-    # Verify event sequence
-    assert any(e['type'] == 'reasoning' for e in events)
-    assert any(e['type'] == 'content' for e in events)
-    assert any(e['type'] == 'done' for e in events)
+    non_coding_queries = [
+        "How do I use FastAPI?",
+        "What's the difference between REST and GraphQL?",
+        "Show me Gate Depot revenue",
+        "Search for Python best practices"
+    ]
+    
+    for query in non_coding_queries:
+        # Mock coordinator response
+        # Verify execute_coding_task is NOT called
+        pass
+
+@pytest.mark.asyncio
+async def test_delegation_result_synthesis(db):
+    """Test coordinator synthesizes coding results well"""
+    
+    mock_result = {
+        "success": True,
+        "files_created": ["app/routers/auth.py"],
+        "files_modified": ["app/main.py"],
+        "tests_generated": ["tests/test_auth.py"],
+        "summary": "Authentication system created"
+    }
+    
+    # Verify coordinator produces user-friendly summary
+    pass
 ```
 
-### Frontend Tests
+### Integration Tests
 
-```typescript
-test('mode toggle switches between main and coding', () => {
-  const { getByText } = render(<ChatInput />);
-  
-  const codingButton = getByText('💻 Coding');
-  fireEvent.click(codingButton);
-  
-  expect(codingButton).toHaveClass('active');
-});
+```bash
+# Test full delegation flow
+curl -X POST http://localhost:8000/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{
+    "message": "Create a FastAPI endpoint for user registration",
+    "user_id": "test-user"
+  }'
 
-test('reasoning blocks display and expand', () => {
-  const message = {
-    content: 'Here is the code...',
-    reasoningBlocks: ['<think>First I need to...</think>']
-  };
-  
-  const { getByText } = render(<ChatMessage message={message} />);
-  
-  const toggle = getByText('Reasoning Step 1');
-  fireEvent.click(toggle);
-  
-  expect(getByText('First I need to...')).toBeInTheDocument();
-});
+# Expected:
+# 1. Status: "delegating"
+# 2. Status: "completed"
+# 3. Content: Synthesized results with file list
 ```
 
 ---
 
 ## Success Criteria
 
-✅ **Mode Toggle**:
-- Toggle visible in chat input
-- Switches between main/coding modes
-- Mode persists during session
+✅ **Task Detection**:
+- Coding tasks detected correctly (>90% accuracy)
+- Non-coding tasks stay with coordinator (>95% accuracy)
+- Clear triggers documented
 
-✅ **Coding Chat**:
-- SSE streaming working
-- Reasoning blocks streamed separately
-- Tool calls visible in real-time
-- Responses from MiniMax-M2
+✅ **Delegation**:
+- execute_coding_task tool working
+- Context passed correctly
+- Results returned to coordinator
 
-✅ **Reasoning Display**:
-- Reasoning blocks collapsible
-- Thinking content readable
-- Multiple steps tracked
+✅ **Synthesis**:
+- User-friendly result summaries
+- File lists always shown
+- Code snippets when helpful
+- Clear next steps
 
-✅ **Conversation Management**:
-- Coding conversations separate from main
-- Conversation list shows type filter
-- Context preserved across sessions
+✅ **Status Updates**:
+- "Delegating" status visible
+- "Completed" with file count
+- Errors handled gracefully
 
 ✅ **Performance**:
-- Mode switch: instant (<100ms)
-- First token: <2s
-- Reasoning overhead: <20%
+- Delegation overhead: <500ms
+- Total time: Similar to direct coding mode
+- Token efficiency: No double processing
 
 ---
 
 ## Rollback Plan
 
 ```bash
-# Revert migration
-alembic downgrade -1
+# Revert coordinator prompt
+git checkout HEAD -- prompts/coordinator.txt
 
-# Remove backend files
-rm app/services/coding_chat_service.py
+# Remove tool function
+# (Comment out in TOOL_FUNCTIONS/TOOL_DEFINITIONS)
 
-# Revert frontend files
-git checkout HEAD -- \
-  margot-ui/src/components/ChatInput.tsx \
-  margot-ui/src/hooks/useChat.ts \
-  margot-ui/src/index.css
-
-# Restart
+# Restart server
 supervisorctl restart margot-backend
-cd margot-ui && npm run dev
+```
+
+---
+
+## Edge Cases
+
+**Multiple Coding Tasks in One Query**:
+```
+User: "Create a login component and write tests for it"
+→ Single execute_coding_task with comprehensive instructions
+```
+
+**Hybrid Query (Coding + Non-Coding)**:
+```
+User: "Research authentication methods and implement the best one"
+→ 1. Web search for research
+→ 2. Synthesize findings
+→ 3. execute_coding_task for implementation
+```
+
+**Clarification Needed**:
+```
+User: "Fix the bug"
+Coordinator: "I'd be happy to help! Could you provide:
+- Which file has the bug?
+- What error are you seeing?
+- What should the expected behavior be?"
+```
+
+**Tool Integration**:
+```
+User: "Create a component and then add it to the main app"
+→ execute_coding_task creates component
+→ Coordinator uses Desktop Commander to integrate
+```
+
+---
+
+## Monitoring
+
+### Metrics to Track
+
+```python
+# Add to admin endpoint
+@router.get("/api/admin/coding-delegation-stats")
+async def get_delegation_stats(db: asyncpg.Connection = Depends(get_db)):
+    """Get coding task delegation statistics"""
+    
+    stats = await db.fetchrow("""
+        SELECT 
+            COUNT(*) FILTER (
+                WHERE metadata->>'delegated_to_coding' = 'true'
+            ) as total_delegations,
+            AVG(
+                (metadata->>'execution_time_ms')::int
+            ) FILTER (
+                WHERE metadata->>'delegated_to_coding' = 'true'
+            ) as avg_execution_time_ms,
+            COUNT(*) FILTER (
+                WHERE metadata->>'coding_task_success' = 'true'
+            ) as successful_tasks
+        FROM messages
+        WHERE role = 'assistant'
+            AND created_at > NOW() - INTERVAL '7 days'
+    """)
+    
+    return {
+        "period": "last_7_days",
+        "total_delegations": stats["total_delegations"],
+        "avg_execution_time_ms": stats["avg_execution_time_ms"],
+        "successful_tasks": stats["successful_tasks"],
+        "success_rate": (
+            stats["successful_tasks"] / stats["total_delegations"] * 100
+            if stats["total_delegations"] > 0
+            else 0
+        )
+    }
 ```
 
 ---
@@ -808,5 +597,6 @@ cd margot-ui && npm run dev
 ## Next Steps
 
 After completing this ticket:
-- **Ticket 004**: Coordinator Integration (auto-delegate to subagent)
-- **Ticket 005**: Best Practices Ingestion
+- **Ticket 005**: Ingest best practices corpus
+- **Ticket 006**: End-to-end testing and validation
+- Monitor delegation accuracy and adjust triggers
