@@ -1876,13 +1876,13 @@ IMAGE_ENABLE_SEARCH_GROUNDING=true
 
 ---
 
-### 12. Freya Coding Subagent (In Development)
+### 12. Freya Coding Subagent
 
 **Purpose**: Specialized coding agent with RAG-enhanced best practices for code generation, refactoring, debugging, and test writing.
 
-**Status**: 🟡 **IN DEVELOPMENT** - Direct UI Complete (Tickets 001-003)
+**Status**: ✅ **COMPLETE** - All tickets implemented (001-006 + Sandbox)
 
-**Model**: MiniMax-M2 (planned) via OpenRouter - `minimaxai/minimax-m2`
+**Model**: MiniMax-M2 via OpenRouter - `minimaxai/minimax-m2`
 
 **Why MiniMax-M2**:
 - **Performance**: Ranked #1 among open-source models for coding
@@ -1985,6 +1985,33 @@ GIT_WORKFLOW, CI_CD
 - ✅ Ticket 004: Coordinator Integration (auto-delegation from Grok to Freya)
 - ✅ Ticket 005: Best Practices Corpus (20 curated docs, ingestion scripts)
 - ✅ Ticket 006: End-to-End Testing (automated test suite, manual checklist)
+- ✅ Sandbox Configuration (path validation, security hardening)
+
+**Sandbox Configuration** (Security):
+- **Purpose**: Restrict Freya's file access to designated directories only
+- **Default Path**: `/Users/user/Desktop/Freya`
+- **Config Settings**:
+  - `coding_agent_sandbox_enabled`: bool (default: True)
+  - `coding_agent_allowed_paths`: list[str] (configurable)
+- **Path Validation**:
+  - Validates before ANY file operation (read, write, list, search)
+  - Blocks path traversal attacks (`../` sequences resolved and checked)
+  - Expands home directory shortcuts (`~`)
+  - Clear error messages on sandbox violations
+- **System Prompt**: Freya is informed of workspace restrictions and required to use absolute paths
+
+**UI Access**:
+- **Menu Item**: Lightning bolt icon (⚡) + "Coding Agent" in the + menu
+- **Indicator**: Purple "Coding Agent" text when active (transparent background)
+- **Placeholder**: "Ask Freya to write code..." when coding mode enabled
+- **Persistence**: Mode stays active until manually disabled (unlike Nano Banana's one-shot)
+- **Routing**: Messages go to `/api/chat/coding` instead of `/api/chat/completions`
+
+**ReAct Loop** (Agentic Execution):
+- **Max Iterations**: 10 (safety limit)
+- **Flow**: LLM call → tool execution → add results to context → repeat until final response
+- **Tool Results**: Added to conversation as `role: "tool"` messages with `tool_call_id`
+- **Exit Condition**: LLM returns response without tool calls
 
 **Ticket 004 Details (Coordinator Integration)**:
 - **Tool Definition**: `execute_coding_task` added to `chat.py`
