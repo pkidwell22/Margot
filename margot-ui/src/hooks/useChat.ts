@@ -6,10 +6,13 @@ import { getUserId } from '../utils/userManager';
 import { fetchConversationMessages } from '../services/conversationsApi';
 
 const API_URL = 'http://127.0.0.1:8000/api/chat/completions';
+const CODING_API_URL = 'http://127.0.0.1:8000/api/chat/coding';
 
 // Always use browser fetch for better streaming support
 // Tauri's HTTP plugin may not fully support ReadableStream
 const fetchFn = fetch;
+
+export type ChatMode = 'main' | 'coding';
 
 export interface UseChatOptions {
   onConversationUpdate?: (conversationId: string) => void;
@@ -26,6 +29,7 @@ export const useChat = (options?: UseChatOptions) => {
   const [toolStatus, setToolStatus] = useState<string | null>(null);
   const [statusInfo, setStatusInfo] = useState<StatusInfo | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);  // Start null, backend creates
+  const [chatMode, setChatMode] = useState<ChatMode>('main');  // 'main' = Grok coordinator, 'coding' = Freya
   const messagesRef = useRef<Message[]>([]);
   const userIdRef = useRef<string>(getUserId());
   const { onConversationUpdate } = options || {};
@@ -43,12 +47,14 @@ export const useChat = (options?: UseChatOptions) => {
     content: string,
     enableReasoning: boolean = false,
     useNanoBanana: boolean = false,
-    attachedImageData?: string[]  // Base64-encoded images for editing (Nano Banana)
+    attachedImageData?: string[],  // Base64-encoded images for editing (Nano Banana)
+    useCodingMode: boolean = false  // Route to Freya coding agent
   ) => {
     console.log('[STREAM] ========== sendMessage called ==========');
     console.log('[STREAM] Content:', content);
     console.log('[STREAM] isStreaming:', isStreaming);
     console.log('[STREAM] useNanoBanana:', useNanoBanana);
+    console.log('[STREAM] useCodingMode:', useCodingMode);
     console.log('[STREAM] attachedImageData:', attachedImageData?.length || 0, 'images');
 
     if (!content.trim() || isStreaming) {
@@ -68,51 +74,68 @@ export const useChat = (options?: UseChatOptions) => {
     const messagesToSend = [...messagesRef.current, userMessage];
     updateMessages(messagesToSend);
 
-    // All messages go through chat endpoint (which routes through coordinator or ImageService)
+    // Determine endpoint based on mode
+    const endpoint = useCodingMode ? CODING_API_URL : API_URL;
+    console.log('[STREAM] Using endpoint:', endpoint);
+
     setIsStreaming(true);
     let assistantMessage = '';
+    let reasoningBlocks: string[] = [];  // Track reasoning blocks for coding mode
     let chunkCount = 0;
     let lineCount = 0;
     let activeConversationId = conversationId;  // Track conversation ID for this request
 
     try {
-      console.log('[STREAM] Fetching from:', API_URL);
+      console.log('[STREAM] Fetching from:', endpoint);
       console.log('[STREAM] Using fetch function: Browser (native fetch)');
       console.log('[STREAM] User ID:', userIdRef.current);
       console.log('[STREAM] Conversation ID:', conversationId || '(will be created by backend)');
 
-      // Build request body - only include conversation_id if we have one
-      const requestBody: any = {
-        messages: messagesToSend.map(m => ({
-          role: m.role,
-          content: m.content
-        })),
-        stream: true,
-        user_id: userIdRef.current,
-        enable_memory: !useNanoBanana,  // Disable memory for image generation
-        enable_reasoning: enableReasoning,
-        // Nano Banana image generation
-        use_nano_banana: useNanoBanana,
-        ...(useNanoBanana && {
-          image_resolution: '2K',
-          image_aspect_ratio: '16:9',
-          num_images: 1,
-          // Include attached images for editing/blending (only when Nano Banana is active)
-          ...(attachedImageData && attachedImageData.length > 0 && {
-            attached_images: attachedImageData
+      // Build request body based on mode
+      let requestBody: any;
+
+      if (useCodingMode) {
+        // Coding mode uses different request format
+        requestBody = {
+          message: trimmedContent,
+          user_id: userIdRef.current,
+          conversation_id: conversationId || undefined
+        };
+        console.log('[STREAM] Coding mode request body:', requestBody);
+      } else {
+        // Standard chat request
+        requestBody = {
+          messages: messagesToSend.map(m => ({
+            role: m.role,
+            content: m.content
+          })),
+          stream: true,
+          user_id: userIdRef.current,
+          enable_memory: !useNanoBanana,  // Disable memory for image generation
+          enable_reasoning: enableReasoning,
+          // Nano Banana image generation
+          use_nano_banana: useNanoBanana,
+          ...(useNanoBanana && {
+            image_resolution: '2K',
+            image_aspect_ratio: '16:9',
+            num_images: 1,
+            // Include attached images for editing/blending (only when Nano Banana is active)
+            ...(attachedImageData && attachedImageData.length > 0 && {
+              attached_images: attachedImageData
+            })
           })
-        })
-      };
+        };
+        // Only include conversation_id if we have one (for existing conversations)
+        if (conversationId) {
+          requestBody.conversation_id = conversationId;
+        }
+      }
       console.log('[STREAM] Reasoning enabled:', enableReasoning);
       console.log('[STREAM] Nano Banana enabled:', useNanoBanana);
+      console.log('[STREAM] Coding mode enabled:', useCodingMode);
       console.log('[STREAM] Attached images for editing:', attachedImageData?.length || 0);
 
-      // Only include conversation_id if we have one (for existing conversations)
-      if (conversationId) {
-        requestBody.conversation_id = conversationId;
-      }
-
-      const response = await fetchFn(API_URL, {
+      const response = await fetchFn(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -227,6 +250,59 @@ export const useChat = (options?: UseChatOptions) => {
                   });
                   // Also set legacy toolStatus for backward compatibility
                   setToolStatus(parsed.detail || parsed.status);
+
+                  // Handle new conversation ID from coding mode
+                  if (parsed.conversation_id) {
+                    console.log('[STREAM] Got conversation ID from status:', parsed.conversation_id);
+                    activeConversationId = parsed.conversation_id;
+                    setConversationId(parsed.conversation_id);
+                  }
+                  continue;
+                }
+
+                // Handle reasoning blocks (Freya coding mode)
+                if (parsed.type === 'reasoning') {
+                  console.log(`[STREAM] [REASONING] Received reasoning block:`, parsed.text?.substring(0, 100));
+                  reasoningBlocks.push(parsed.text || '');
+
+                  // Update message with reasoning blocks
+                  const current = [...messagesRef.current];
+                  const lastMsg = current[current.length - 1];
+
+                  if (lastMsg?.role === 'assistant') {
+                    current[current.length - 1] = {
+                      ...lastMsg,
+                      reasoningBlocks: [...reasoningBlocks],
+                      timestamp: lastMsg.timestamp || new Date()
+                    };
+                  } else {
+                    current.push({
+                      role: 'assistant',
+                      content: '',
+                      reasoningBlocks: [...reasoningBlocks],
+                      timestamp: new Date()
+                    });
+                  }
+                  updateMessages(current);
+                  continue;
+                }
+
+                // Handle tool_call events (Freya coding mode)
+                if (parsed.type === 'tool_call') {
+                  console.log(`[STREAM] [TOOL_CALL] ${parsed.name}:`, parsed.arguments?.substring(0, 100));
+                  setToolStatus(`Using ${parsed.name}...`);
+                  setStatusInfo({
+                    status: 'tool_call',
+                    detail: `Using ${parsed.name}...`
+                  });
+                  continue;
+                }
+
+                // Handle tool_result events (Freya coding mode)
+                if (parsed.type === 'tool_result') {
+                  console.log(`[STREAM] [TOOL_RESULT] Tool completed:`, parsed.id);
+                  setToolStatus(null);
+                  setStatusInfo(null);
                   continue;
                 }
 
@@ -272,12 +348,15 @@ export const useChat = (options?: UseChatOptions) => {
                     current[current.length - 1] = {
                       ...lastMsg,
                       content: assistantMessage,
+                      // Preserve reasoning blocks if present
+                      reasoningBlocks: reasoningBlocks.length > 0 ? [...reasoningBlocks] : lastMsg.reasoningBlocks,
                       timestamp: lastMsg.timestamp || new Date()
                     };
                   } else {
                     current.push({
                       role: 'assistant',
                       content: assistantMessage,
+                      reasoningBlocks: reasoningBlocks.length > 0 ? [...reasoningBlocks] : undefined,
                       timestamp: new Date()
                     });
                   }
@@ -571,7 +650,9 @@ export const useChat = (options?: UseChatOptions) => {
     loadConversation,
     conversationId,
     toolStatus,
-    statusInfo
+    statusInfo,
+    chatMode,
+    setChatMode
   };
 };
 

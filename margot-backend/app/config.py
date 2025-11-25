@@ -96,6 +96,11 @@ class Settings(BaseSettings):
     
     # Allow all localhost origins in development
     allow_all_localhost: bool = True  # Set to False in production
+
+    # Coding Agent (Freya) Sandbox Configuration
+    # Restricts file system access to specified directories only
+    coding_agent_sandbox_enabled: bool = True
+    coding_agent_allowed_paths: list[str] = ["/Users/user/Desktop/Freya"]
     
     @field_validator("openrouter_api_key", "moonshot_api_key", "firecrawl_api_key", "github_token", "elevenlabs_api_key", "openai_api_key")
     @classmethod

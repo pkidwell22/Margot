@@ -1,8 +1,15 @@
 """Pydantic models for conversation schemas."""
 from datetime import datetime
 from typing import Optional
+from enum import Enum
 from pydantic import BaseModel, Field
 import uuid
+
+
+class ConversationType(str, Enum):
+    """Type of conversation/chat mode."""
+    MAIN = "main"  # Standard chat with Grok coordinator
+    CODING = "coding"  # Direct chat with Freya coding subagent (MiniMax-M2)
 
 
 class ConversationBase(BaseModel):
@@ -10,6 +17,7 @@ class ConversationBase(BaseModel):
     title: Optional[str] = Field(None, max_length=500)
     is_pinned: bool = False
     metadata: Optional[dict] = {}
+    conversation_type: ConversationType = ConversationType.MAIN
 
 
 class ConversationCreate(ConversationBase):
@@ -49,6 +57,7 @@ class ConversationListItem(BaseModel):
     last_message_at: datetime
     message_count: int
     created_at: datetime
+    conversation_type: ConversationType = ConversationType.MAIN
 
     class Config:
         from_attributes = True

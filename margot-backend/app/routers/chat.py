@@ -144,6 +144,9 @@ TOOL_DISPLAY_NAMES = {
     # Google Cloud - Merchant Center
     "gcloud_merchant_get_product": "Getting Product",
     "gcloud_merchant_list_products": "Listing Products",
+
+    # Coding Subagent (Freya)
+    "execute_coding_task": "Coding Specialist (Freya)",
 }
 
 
@@ -276,6 +279,59 @@ SEARCH_TOOL = {
     }
 }
 
+# Define coding subagent tool for function calling
+CODING_TASK_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "execute_coding_task",
+        "description": (
+            "Delegate a coding task to the specialized Coding Subagent (Freya - MiniMax-M2). "
+            "Use for: code generation, refactoring, bug fixing, test writing, implementing features. "
+            "DO NOT use for: explanatory questions, research, data analysis, simple file reads. "
+            "The subagent has access to file operations and can create/modify multiple files."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "task": {
+                    "type": "string",
+                    "description": "Clear, detailed description of the coding task to perform"
+                },
+                "context": {
+                    "type": "object",
+                    "description": "Additional context for the coding task",
+                    "properties": {
+                        "file_paths": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Relevant file paths to read or modify"
+                        },
+                        "requirements": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Specific requirements or constraints"
+                        },
+                        "language": {
+                            "type": "string",
+                            "description": "Target programming language (python, typescript, javascript, etc.)"
+                        },
+                        "framework": {
+                            "type": "string",
+                            "description": "Target framework (fastapi, react, nextjs, django, etc.)"
+                        }
+                    }
+                },
+                "include_tests": {
+                    "type": "boolean",
+                    "description": "Whether to generate tests for the code (default: true)",
+                    "default": True
+                }
+            },
+            "required": ["task"]
+        }
+    }
+}
+
 
 async def get_all_available_tools() -> List[Dict[str, Any]]:
     """Get all available tools from Firecrawl, Desktop Commander, and GitHub"""
@@ -325,6 +381,10 @@ async def initialize_tools_cache():
     # Always load web search
     tools.append(SEARCH_TOOL)
     logger.info(f"   - Loaded: 1 web search tool")
+
+    # Always load coding subagent tool
+    tools.append(CODING_TASK_TOOL)
+    logger.info(f"   - Loaded: 1 coding subagent tool (Freya)")
 
     # Always load Desktop Commander tools
     try:
@@ -802,8 +862,105 @@ async def execute_tool_call(
 ) -> dict:
     """Route tool call to appropriate service (Firecrawl, Desktop Commander, Google Cloud, or GitHub)"""
 
+    # Route to Coding Subagent (Freya)
+    if function_name == "execute_coding_task":
+        task = arguments.get("task", "")
+        context = arguments.get("context", {})
+        include_tests = arguments.get("include_tests", True)
+
+        logger.info(f"[CODING_DELEGATION] Delegating to Freya: {task[:100]}...")
+        logger.info(f"[CODING_DELEGATION] Context: language={context.get('language')}, framework={context.get('framework')}")
+
+        try:
+            from app.services.coding_agent import CodingAgent
+            from app.models.coding_task import CodingTaskRequest
+
+            agent = CodingAgent()
+
+            # Build request
+            request = CodingTaskRequest(
+                task=task,
+                user_id=user_id or "default-user",
+                include_tests=include_tests,
+                language=context.get("language"),
+                framework=context.get("framework"),
+                max_iterations=20
+            )
+
+            # Get database session and execute
+            from app.database import get_db_session
+            async with get_db_session() as db:
+                response = await agent.execute_coding_task(db, request)
+
+            # Format results for coordinator
+            if response.status == "completed":
+                result_summary = f"""## Coding Task Completed Successfully
+
+**Summary:** {response.summary}
+
+**Files Created ({len(response.files_created)}):**
+{chr(10).join(f'- `{f}`' for f in response.files_created) if response.files_created else '- None'}
+
+**Files Modified ({len(response.files_modified)}):**
+{chr(10).join(f'- `{f}`' for f in response.files_modified) if response.files_modified else '- None'}
+
+**Tests Generated ({len(response.tests_generated)}):**
+{chr(10).join(f'- `{f}`' for f in response.tests_generated) if response.tests_generated else '- None'}
+
+**Execution Stats:**
+- Iterations: {response.iterations}
+- Time: {response.execution_time_ms}ms
+
+**Reasoning Trace (first 3 steps):**
+{chr(10).join(f'{i+1}. {step[:200]}...' if len(step) > 200 else f'{i+1}. {step}' for i, step in enumerate(response.reasoning_trace[:3])) if response.reasoning_trace else '- No reasoning captured'}
+
+Use this information to provide a user-friendly summary of what was accomplished."""
+
+                logger.info(
+                    f"[CODING_DELEGATION] Task completed: "
+                    f"{len(response.files_created)} created, "
+                    f"{len(response.files_modified)} modified"
+                )
+
+                return {
+                    "success": True,
+                    "content": result_summary
+                }
+            else:
+                error_msg = f"""## Coding Task Failed
+
+**Status:** {response.status}
+**Error:** {response.error or 'Unknown error'}
+
+**Reasoning Trace:**
+{chr(10).join(f'{i+1}. {step[:200]}...' if len(step) > 200 else f'{i+1}. {step}' for i, step in enumerate(response.reasoning_trace[:5])) if response.reasoning_trace else '- No reasoning captured'}
+
+Please inform the user about the issue and offer to help troubleshoot."""
+
+                logger.error(f"[CODING_DELEGATION] Task failed: {response.error}")
+
+                return {
+                    "success": False,
+                    "content": error_msg
+                }
+
+        except ImportError as e:
+            logger.error(f"[CODING_DELEGATION] Import error: {e}")
+            return {
+                "success": False,
+                "content": f"Coding subagent not available: {str(e)}"
+            }
+        except Exception as e:
+            logger.error(f"[CODING_DELEGATION] Execution error: {e}")
+            import traceback
+            traceback.print_exc()
+            return {
+                "success": False,
+                "content": f"Coding task execution failed: {str(e)}"
+            }
+
     # Route to Firecrawl for web search
-    if function_name == "search_web":
+    elif function_name == "search_web":
         query = arguments.get("query")
         num_results = arguments.get("num_results", 10)
 
@@ -1177,7 +1334,17 @@ async def stream_with_tool_calling(
                     dependencies = analyze_tool_dependencies(tool_calls_list)
 
                     # Emit tool_call status with tool names
-                    if len(tool_calls_list) == 1:
+                    # Special case for coding delegation - show more descriptive message
+                    coding_tool_idx = next(
+                        (i for i, tc in enumerate(tool_calls_list)
+                         if tc["function"]["name"] == "execute_coding_task"),
+                        None
+                    )
+
+                    if coding_tool_idx is not None:
+                        # Coding task delegation - special status
+                        yield emit_status("delegating", "Routing to coding specialist (Freya - MiniMax-M2)...")
+                    elif len(tool_calls_list) == 1:
                         tool_name = tool_calls_list[0]["function"]["name"]
                         display_name = get_tool_display_name(tool_name)
                         yield emit_status("tool_call", f"Using {display_name}...")
@@ -1235,8 +1402,16 @@ async def stream_with_tool_calling(
 
                     execution_duration = time.time() - execution_start
 
-                    # Emit processing status after tool execution
-                    yield emit_status("processing", "Analyzing results...")
+                    # Emit appropriate status after tool execution
+                    if coding_tool_idx is not None:
+                        # Special status for coding task completion
+                        coding_result = results[coding_tool_idx] if coding_tool_idx < len(results) else None
+                        if coding_result and coding_result.get("success"):
+                            yield emit_status("completed", "Coding task completed - preparing summary...")
+                        else:
+                            yield emit_status("error", "Coding task encountered an issue...")
+                    else:
+                        yield emit_status("processing", "Analyzing results...")
 
                     # Log execution metrics
                     execution_mode = "PARALLEL" if (len(tool_calls_list) > 1 and dependencies["parallel_safe"]) else "SEQUENTIAL"
@@ -2069,3 +2244,58 @@ async def delete_semantic_memory(memory_id: str, user_id: str):
     except Exception as e:
         logger.error(f"Error deleting semantic memory: {e}")
         return {"error": str(e), "deleted": False}
+
+
+# =============================================================================
+# Coding Chat Endpoint (Freya - MiniMax-M2)
+# =============================================================================
+
+from app.services.coding_chat_service import get_coding_chat_service
+
+
+class CodingChatRequest(BaseModel):
+    """Request model for coding chat."""
+    message: str
+    user_id: str
+    conversation_id: Optional[str] = None
+    language: Optional[str] = None
+    framework: Optional[str] = None
+
+
+@router.post("/coding")
+async def coding_chat_endpoint(request: CodingChatRequest):
+    """
+    Direct chat with Freya coding subagent (MiniMax-M2).
+
+    Returns SSE stream with:
+    - status: Agent status updates
+    - reasoning: Thinking process (visible)
+    - content: Code/text response
+    - tool_call: Tool being executed
+    - tool_result: Tool output
+    - done: Completion metadata
+
+    This endpoint bypasses the Grok coordinator for focused coding tasks.
+    """
+    async def generate():
+        async with get_db_session() as db:
+            coding_chat = get_coding_chat_service()
+            async for event in coding_chat.stream_response(
+                db=db,
+                message=request.message,
+                user_id=request.user_id,
+                conversation_id=request.conversation_id,
+                language=request.language,
+                framework=request.framework
+            ):
+                yield event
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no"
+        }
+    )
