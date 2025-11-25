@@ -329,8 +329,10 @@ export const ChatInput = ({
               }}
               className={`chat-input-menu-item ${chatMode === 'coding' ? 'active' : ''}`}
             >
-              <span style={{ fontSize: '14px', filter: 'grayscale(1) brightness(10)' }}>💻</span>
-              <span>Coding Mode (Freya)</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="white" xmlns="http://www.w3.org/2000/svg">
+                <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+              </svg>
+              <span>Coding Agent</span>
               {chatMode === 'coding' && (
                 <svg
                   className="chat-input-menu-check"
@@ -382,7 +384,12 @@ export const ChatInput = ({
               </svg>
             </button>
             {chatMode === 'coding' && (
-              <span className="chat-input-active-indicator chat-input-coding-indicator">💻 Freya</span>
+              <span className="chat-input-active-indicator chat-input-coding-indicator">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style={{ marginRight: '4px' }}>
+                  <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+                </svg>
+                Coding Agent
+              </span>
             )}
             {nanoBananaEnabled && (
               <span className="chat-input-active-indicator chat-input-nano-banana-indicator">🍌 Nano Banana</span>

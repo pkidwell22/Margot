@@ -47,7 +47,7 @@ function App() {
     setCurrentId(conversationId);
   }, [loadConversations, setCurrentId]);
 
-  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId } = useChat({
+  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId, chatMode, setChatMode } = useChat({
     onConversationUpdate: handleConversationUpdate
   });
 
@@ -193,18 +193,20 @@ function App() {
         messageContent = inputValue + fileContext;
       }
 
-      sendMessage(messageContent, reasoningEnabled, nanoBananaEnabled, attachedImageData);
+      const useCodingMode = chatMode === 'coding';
+      sendMessage(messageContent, reasoningEnabled, nanoBananaEnabled, attachedImageData, useCodingMode);
       setInputValue('');
 
       // Clear attachments after sending
       clearAttachments();
 
       // Reset Nano Banana after sending (one-shot mode)
+      // NOTE: Freya mode is persistent (doesn't reset after sending)
       if (nanoBananaEnabled) {
         setNanoBananaEnabled(false);
       }
     }
-  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, nanoBananaEnabled, getAttachmentsForMessage, clearAttachments]);
+  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, nanoBananaEnabled, chatMode, getAttachmentsForMessage, clearAttachments]);
 
   const handleTTSToggle = useCallback((enabled: boolean) => {
     setTtsEnabled(enabled);
@@ -494,7 +496,17 @@ function App() {
           onChange={setInputValue}
           onSubmit={handleSubmit}
           disabled={isStreaming || isSearching || uploading}
-          placeholder={isSearching ? 'Searching...' : isStreaming ? 'Margot is typing...' : uploading ? 'Uploading files...' : 'The work is mysterious and important...'}
+          placeholder={
+            chatMode === 'coding'
+              ? 'Ask Freya to write code...'
+              : isSearching
+                ? 'Searching...'
+                : isStreaming
+                  ? 'Margot is typing...'
+                  : uploading
+                    ? 'Uploading files...'
+                    : 'The work is mysterious and important...'
+          }
           inputRef={inputRef}
           voiceButton={
             <VoiceInputButton
@@ -506,6 +518,8 @@ function App() {
           onReasoningToggle={() => setReasoningEnabled(!reasoningEnabled)}
           nanoBananaEnabled={nanoBananaEnabled}
           onNanoBananaToggle={() => setNanoBananaEnabled(!nanoBananaEnabled)}
+          chatMode={chatMode}
+          onChatModeChange={setChatMode}
           onFilesSelected={uploadFiles}
           attachments={attachments}
           onRemoveAttachment={removeAttachment}

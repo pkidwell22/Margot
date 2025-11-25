@@ -6,15 +6,18 @@ This service provides specialized coding assistance with:
 - Reasoning block preservation for tool calling continuity
 - Multi-step ReAct loop for complex tasks
 - Desktop Commander integration for file operations
+- Sandbox path validation for secure file access
 """
 import json
 import logging
+from pathlib import Path
 from typing import Dict, Any, List, Optional
 from uuid import uuid4, UUID
 from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.services.coding_rag import CodingRAGSystem
 from app.services.llm_service import LLMService
 from app.mcp.desktop_commander_client import get_desktop_commander_client
@@ -165,6 +168,46 @@ class CodingAgent:
         if self._desktop_commander is None:
             self._desktop_commander = await get_desktop_commander_client()
         return self._desktop_commander
+
+    def _validate_path(self, path: str) -> str:
+        """
+        Validate that path is within allowed sandbox directories.
+
+        Returns normalized absolute path if valid.
+        Raises ValueError if path is outside sandbox.
+
+        Args:
+            path: File or directory path to validate
+
+        Returns:
+            Normalized absolute path string
+
+        Raises:
+            ValueError: If path is outside allowed sandbox directories
+        """
+        # If sandbox is disabled, just normalize and return
+        if not settings.coding_agent_sandbox_enabled:
+            return str(Path(path).expanduser().resolve())
+
+        # Normalize and resolve the path (handles ~, .., symlinks, etc.)
+        resolved = Path(path).expanduser().resolve()
+
+        # Check against allowed paths
+        for allowed in settings.coding_agent_allowed_paths:
+            allowed_path = Path(allowed).resolve()
+            try:
+                # relative_to() raises ValueError if path is not relative to allowed_path
+                resolved.relative_to(allowed_path)
+                return str(resolved)
+            except ValueError:
+                continue
+
+        # Path not in any allowed directory
+        allowed_list = ", ".join(settings.coding_agent_allowed_paths)
+        raise ValueError(
+            f"Access denied: '{path}' is outside the sandbox. "
+            f"Allowed paths: {allowed_list}"
+        )
 
     async def execute_coding_task(
         self,
@@ -436,6 +479,20 @@ When appropriate, generate tests for the code you write:
 - Follow testing best practices (arrange-act-assert, isolation, etc.)
 """ if include_tests else ""
 
+        # Sandbox workspace section
+        if settings.coding_agent_sandbox_enabled:
+            allowed_paths = ", ".join(settings.coding_agent_allowed_paths)
+            workspace_section = f"""
+## Workspace (IMPORTANT)
+You are working in a sandboxed environment. Your file access is restricted to:
+- {allowed_paths}
+
+All file paths MUST be within these directories. Use absolute paths starting with the allowed directory.
+Any attempt to access files outside the sandbox will be blocked.
+"""
+        else:
+            workspace_section = ""
+
         return f"""You are Freya, an expert coding assistant specialized in generating high-quality, production-ready code.
 
 ## Your Capabilities
@@ -444,7 +501,7 @@ When appropriate, generate tests for the code you write:
 - Refactor and improve existing code
 - Debug and fix issues
 - Write comprehensive tests
-
+{workspace_section}
 ## Best Practices to Follow
 {practices_section}
 
@@ -491,11 +548,27 @@ Begin by analyzing the task and planning your approach."""
         tests_generated: List[str]
     ) -> Dict[str, Any]:
         """
-        Execute tool via Desktop Commander MCP.
+        Execute tool via Desktop Commander MCP with sandbox validation.
 
         Maps our tool names to Desktop Commander tool names and
         tracks file operations for the response.
+
+        All file/directory operations are validated against the sandbox
+        before execution to prevent access outside allowed paths.
         """
+        # Tools that require path validation
+        PATH_TOOLS = {"read_file", "write_file", "list_directory", "search_files"}
+
+        # Validate paths before any file operation
+        if tool_name in PATH_TOOLS:
+            path_key = "path"
+            if path_key in arguments:
+                try:
+                    arguments[path_key] = self._validate_path(arguments[path_key])
+                except ValueError as e:
+                    logger.warning(f"[FREYA] Sandbox violation: {e}")
+                    return {"success": False, "error": str(e)}
+
         try:
             dc = await self._get_desktop_commander()
 
