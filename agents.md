@@ -1874,6 +1874,13 @@ IMAGE_ENABLE_SEARCH_GROUNDING=true
 - API endpoint tests (17 tests)
 - Image upload/routing integration tests (8 tests)
 
+**Conversation Persistence** (✅ Added 2025-11-26):
+- IMAGE conversation type added (`ConversationType.IMAGE`)
+- User messages saved with attached image metadata
+- Assistant responses saved with image URLs, resolution, cost
+- `X-Conversation-ID` header returned for frontend state
+- Enables chat history for image generation sessions
+
 ---
 
 ### 12. Freya Coding Subagent
@@ -1892,38 +1899,43 @@ IMAGE_ENABLE_SEARCH_GROUNDING=true
 - **Reasoning**: Interleaved thinking with `<think>` tags for transparency
 
 **When to Use**:
+- User explicitly selects Freya mode in the UI (use_freya toggle)
 - User asks to write or generate code
 - User needs to refactor existing code
 - User wants to debug code issues
 - User requests test generation
 - Complex multi-file code modifications
 
+**Routing** (User-Selected):
+- Freya is **NOT** auto-delegated by Grok - users explicitly select Freya mode
+- Similar pattern to Nano Banana (`use_nano_banana` → `use_freya`)
+- Request flows directly to `CodingChatService`, bypassing Grok entirely
+- Provides cleaner UX with no unexpected handoffs
+
 **Architecture**:
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                    Coordinator Agent                         │
-│                (Grok 4.1 Fast - FREE)                        │
-│                                                              │
-│  Detects coding tasks → delegates to Freya                  │
+│                    Frontend UI                              │
+│         User selects "Freya" mode (use_freya=true)          │
 └──────────────────┬──────────────────────────────────────────┘
+                   │ (bypasses Grok entirely)
                    │
-       ┌───────────┼───────────────────────────────────┐
-       │           │                                   │
-┌──────▼─────┐ ┌───▼────────────┐ ┌────────────────────▼─────┐
-│ Freya      │ │  RAG System    │ │  Tool Services           │
-│ Subagent   │ │                │ │                          │
-│            │ │ • Best         │ │  • Desktop Commander     │
-│ MiniMax-M2 │ │   Practices    │ │  • GitHub MCP            │
-│ 128K ctx   │ │ • Patterns     │ │  • Web Search            │
-│ $0.27/$1.1 │ │ • Examples     │ │  • File Operations       │
-│            │ │                │ │                          │
-│ • ReAct    │ │ PostgreSQL +   │ │  5 core tools:           │
-│   Loop     │ │ pgvector       │ │  - read_file             │
-│ • Reasoning│ │ HNSW index     │ │  - write_file            │
-│ • Tool Use │ │                │ │  - list_directory        │
-└────────────┘ └────────────────┘ │  - search_codebase       │
-                                  │  - execute_command       │
-                                  └──────────────────────────┘
+┌──────────────────▼──────────────────────────────────────────┐
+│ Freya Coding Agent (MiniMax-M2)                             │
+│                                                              │
+│  ┌────────────┐ ┌────────────────┐ ┌──────────────────────┐ │
+│  │ ReAct Loop │ │  RAG System    │ │  Tool Services       │ │
+│  │            │ │                │ │                      │ │
+│  │ • Reasoning│ │ • Best         │ │  • read_file         │ │
+│  │ • Tool Use │ │   Practices    │ │  • write_file        │ │
+│  │ • Self-    │ │ • Patterns     │ │    (auto-lint!)      │ │
+│  │   correct  │ │ • Examples     │ │    (auto-commit!)    │ │
+│  │            │ │                │ │  • list_directory    │ │
+│  │            │ │ PostgreSQL +   │ │  • search_files      │ │
+│  │            │ │ pgvector       │ │  • execute_command   │ │
+│  │            │ │ HNSW index     │ │  • git_* tools       │ │
+│  └────────────┘ └────────────────┘ └──────────────────────┘ │
+└─────────────────────────────────────────────────────────────┘
 ```
 
 **RAG System** (✅ Complete - Ticket 001):
@@ -2025,7 +2037,7 @@ The Freya Harness is a series of upgrades to transform Freya from a chat-bot wit
 | Phase | Feature | Status | ROI |
 |-------|---------|--------|-----|
 | 1 | Lint-on-Save Middleware | ✅ Complete | HIGHEST |
-| 2 | Git Integration | 🔲 Planned | HIGH |
+| 2 | Git Integration | ✅ Complete | HIGH |
 | 3 | Test Runner Integration | 🔲 Planned | HIGH |
 | 4 | Code Intelligence (LSP + Tree-sitter) | 🔲 Planned | MEDIUM |
 | 5 | Containerization (Docker) | 🔲 Future | MEDIUM |
@@ -2075,37 +2087,75 @@ Automatic linting of written files with self-correction capability.
 
 **System Prompt Update**: Freya is instructed to read lint errors and immediately re-write files with corrections before declaring task complete.
 
----
+**Phase 2: Git Integration** (✅ Complete - 2025-11-26)
 
-**Ticket 004 Details (Coordinator Integration)**:
-- **Tool Definition**: `execute_coding_task` added to `chat.py`
-- **Coordinator Prompt**: Updated with delegation instructions and examples
-- **Decision Tree**: Added coding task detection as first routing decision
-- **Status Updates**: Special SSE events for delegation ("delegating", "completed")
-- **Result Synthesis**: Formatted response with files created/modified, reasoning trace
+Branch-based task isolation with auto-commit and rollback capabilities.
 
-**execute_coding_task Tool Parameters**:
-```python
-{
-    "task": str,           # Clear description of coding task
-    "context": {           # Optional context
-        "file_paths": [],  # Relevant files
-        "requirements": [],# Specific requirements
-        "language": str,   # python, typescript, etc.
-        "framework": str   # fastapi, react, etc.
-    },
-    "include_tests": bool  # Default: True
-}
+**How It Works**:
+1. User starts a task → `git_start_task` creates dedicated branch (`freya/task-name-timestamp`)
+2. Freya writes files → lint passes → auto-commit with `[Freya] Add/Update filename` message
+3. User says "undo" → `git_undo_last_change` performs hard reset to HEAD~1
+4. Task complete → `git_finish_task` optionally merges to original branch
+
+**Git Tools**:
+| Tool | Description |
+|------|-------------|
+| `git_start_task` | Create dedicated branch for task |
+| `git_commit` | Commit current changes with message |
+| `git_undo_last_change` | Rollback last commit (hard reset) |
+| `git_status` | Get branch info, modified files, commits ahead |
+| `git_diff` | Show diff from reference point |
+| `git_finish_task` | Complete task, optionally merge to original branch |
+
+**Files**:
+- `app/services/git_service.py` - GitService class, GitTaskContext, tool wrappers
+- `tests/test_git_service.py` - 25 test cases
+
+**Key Features**:
+- Async git command execution
+- Branch name sanitization (spaces → dashes, special chars removed)
+- Stash/unstash for uncommitted changes when starting task
+- Auto-commit integrated with write_file (after lint passes)
+- Non-blocking: git failures don't break file operations
+
+**Example Auto-Commit Flow**:
+```
+write_file("app.py", content)
+    ↓
+lint_after_write("app.py") → PASSED
+    ↓
+git_commit("Update app.py") → {"commit_hash": "abc123", "success": true}
+    ↓
+Tool response includes: {"git_commit": "abc123", ...}
 ```
 
-**Delegation Flow**:
-1. User sends coding request to main chat
-2. Grok detects coding task via pattern matching
-3. Grok calls `execute_coding_task` with task details
-4. Tool routes to CodingAgent (MiniMax-M2)
-5. CodingAgent executes task with tools
-6. Results returned to Grok for synthesis
-7. Grok presents user-friendly summary
+---
+
+**Ticket 004 Details (User-Selected Routing)**:
+
+> **Note**: Auto-delegation from Grok was removed in favor of user-selected routing (2025-11-26).
+> The `execute_coding_task` tool no longer exists. Users explicitly select Freya mode.
+
+**Current Routing** (`app/routers/chat.py`):
+```python
+# Route 1: Nano Banana (use_nano_banana=true)
+# Route 2: Freya (use_freya=true) ← NEW
+# Route 3: Standard Grok chat
+
+if request.use_freya:
+    # Direct to CodingChatService, bypasses Grok entirely
+    return StreamingResponse(freya_stream(), ...)
+```
+
+**ChatRequest Flags**:
+```python
+class ChatRequest:
+    use_freya: bool = False  # Route to Freya coding agent
+    language: Optional[str] = None  # Target programming language
+    framework: Optional[str] = None  # Target framework
+```
+
+---
 
 **Ticket 005 Details (Best Practices Corpus)**:
 - **20 Curated Practices** ingested across 6 categories
