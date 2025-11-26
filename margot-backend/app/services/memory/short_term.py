@@ -32,7 +32,8 @@ class ShortTermMemory(BaseMemory):
         db: AsyncSession,
         user_id: str,
         title: Optional[str] = None,
-        metadata: Optional[Dict[str, Any]] = None
+        metadata: Optional[Dict[str, Any]] = None,
+        conversation_type: str = "main"
     ) -> str:
         """
         Create a new conversation session.
@@ -42,6 +43,7 @@ class ShortTermMemory(BaseMemory):
             user_id: User identifier
             title: Optional conversation title
             metadata: Optional metadata
+            conversation_type: Type of conversation ('main', 'coding', 'image')
 
         Returns:
             Conversation ID
@@ -49,13 +51,14 @@ class ShortTermMemory(BaseMemory):
         conversation = Conversation(
             user_id=user_id,
             title=title,
-            meta=metadata or {}
+            meta=metadata or {},
+            conversation_type=conversation_type
         )
 
         db.add(conversation)
         await db.flush()
 
-        logger.info(f"Created conversation {conversation.id} for user {user_id}")
+        logger.info(f"Created {conversation_type} conversation {conversation.id} for user {user_id}")
         return str(conversation.id)
 
     async def add_message(

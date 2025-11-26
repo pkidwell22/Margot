@@ -35,6 +35,7 @@ class Conversation(Base):
     token_count = Column(Integer, default=0, nullable=False)
     preview_text = Column(Text)
     meta = Column('metadata', JSONB, default=dict, nullable=False)
+    conversation_type = Column(String(50), nullable=False, default='main')  # main, coding, image
 
     __table_args__ = (
         Index('idx_conversations_user_created', 'user_id', 'created_at'),

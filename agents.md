@@ -1986,6 +1986,7 @@ GIT_WORKFLOW, CI_CD
 - ✅ Ticket 005: Best Practices Corpus (20 curated docs, ingestion scripts)
 - ✅ Ticket 006: End-to-End Testing (automated test suite, manual checklist)
 - ✅ Sandbox Configuration (path validation, security hardening)
+- ✅ Harness Phase 1: Lint-on-Save Middleware (auto-linting, self-correction)
 
 **Sandbox Configuration** (Security):
 - **Purpose**: Restrict Freya's file access to designated directories only
@@ -2012,6 +2013,69 @@ GIT_WORKFLOW, CI_CD
 - **Flow**: LLM call → tool execution → add results to context → repeat until final response
 - **Tool Results**: Added to conversation as `role: "tool"` messages with `tool_call_id`
 - **Exit Condition**: LLM returns response without tool calls
+
+---
+
+#### Freya Harness Upgrades
+
+The Freya Harness is a series of upgrades to transform Freya from a chat-bot with file access to an autonomous software engineer with professional-grade capabilities.
+
+**Roadmap**: `/coding-subagent/harness-roadmap/freya-harness-roadmap.md`
+
+| Phase | Feature | Status | ROI |
+|-------|---------|--------|-----|
+| 1 | Lint-on-Save Middleware | ✅ Complete | HIGHEST |
+| 2 | Git Integration | 🔲 Planned | HIGH |
+| 3 | Test Runner Integration | 🔲 Planned | HIGH |
+| 4 | Code Intelligence (LSP + Tree-sitter) | 🔲 Planned | MEDIUM |
+| 5 | Containerization (Docker) | 🔲 Future | MEDIUM |
+
+**Phase 1: Lint-on-Save Middleware** (✅ Complete - 2025-11-25)
+
+Automatic linting of written files with self-correction capability.
+
+**How It Works**:
+1. Freya writes a file via `write_file` tool
+2. Middleware detects file extension and runs appropriate linter
+3. Lint results merged into tool response (`lint_status`, `lint_errors`, `lint_summary`)
+4. Freya sees errors and immediately self-corrects
+
+**Supported Linters**:
+| Extension | Linter | Install Command |
+|-----------|--------|-----------------|
+| `.py` | flake8 | `pip install flake8` |
+| `.ts`, `.tsx` | tsc | `npm install -g typescript` |
+| `.js`, `.jsx` | eslint | `npm install -g eslint` |
+| `.json` | Python built-in | (always available) |
+| `.yaml`, `.yml` | yamllint | `pip install yamllint` |
+
+**Files**:
+- `app/services/lint_middleware.py` - LintMiddleware class, parsers, convenience functions
+- `tests/test_lint_middleware.py` - 16 test cases
+
+**Key Features**:
+- Async linter execution with 30s timeout protection
+- Automatic linter availability detection on startup
+- Structured error output (line, column, code, message, severity)
+- Graceful skip for unsupported file types or missing linters
+
+**Example Tool Response with Lint Errors**:
+```json
+{
+  "success": true,
+  "path": "/Users/patrick/Desktop/Freya/app.py",
+  "bytes_written": 1234,
+  "lint_status": "ERROR",
+  "lint_errors": [
+    {"line": 12, "column": 5, "code": "E302", "message": "expected 2 blank lines, found 1"}
+  ],
+  "lint_summary": "1 error(s) found. Fix before proceeding."
+}
+```
+
+**System Prompt Update**: Freya is instructed to read lint errors and immediately re-write files with corrections before declaring task complete.
+
+---
 
 **Ticket 004 Details (Coordinator Integration)**:
 - **Tool Definition**: `execute_coding_task` added to `chat.py`

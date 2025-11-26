@@ -27,6 +27,17 @@ from app.models.coding_task import (
     ReasoningDetail
 )
 from app.models.coding_practice import PracticeSearchRequest
+from app.services.lint_middleware import lint_after_write
+from app.services.git_service import (
+    get_git_service,
+    git_start_task,
+    git_commit,
+    git_undo_last_change,
+    git_status,
+    git_diff,
+    git_finish_task,
+    git_log
+)
 
 logger = logging.getLogger(__name__)
 
@@ -158,6 +169,97 @@ class CodingAgent:
                             }
                         },
                         "required": ["command"]
+                    }
+                }
+            },
+            # Git tools for version control
+            {
+                "type": "function",
+                "function": {
+                    "name": "git_start_task",
+                    "description": "Start a new coding task on a dedicated branch. Creates a branch like 'freya/task-description-timestamp'. Call this at the start of a coding task to enable version control and rollback.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "task_description": {
+                                "type": "string",
+                                "description": "Short description of the task (used in branch name)"
+                            }
+                        },
+                        "required": ["task_description"]
+                    }
+                }
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "git_commit",
+                    "description": "Commit current changes with a descriptive message. Use after completing a logical unit of work or after writing/modifying files.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "message": {
+                                "type": "string",
+                                "description": "Commit message describing the change"
+                            }
+                        },
+                        "required": ["message"]
+                    }
+                }
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "git_undo_last_change",
+                    "description": "Undo the last commit by performing a hard reset to HEAD~1. Use when the user says 'undo' or when you need to revert a mistake. This permanently discards the last commit.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {}
+                    }
+                }
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "git_status",
+                    "description": "Get current git status including branch name, modified files, staged files, and commits ahead of the original branch.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {}
+                    }
+                }
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "git_diff",
+                    "description": "Show diff from a reference point. Use to see what changes have been made.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "ref": {
+                                "type": "string",
+                                "description": "Git reference to diff against (default: HEAD for unstaged changes)",
+                                "default": "HEAD"
+                            }
+                        }
+                    }
+                }
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "git_finish_task",
+                    "description": "Finish the current coding task. Optionally merge the task branch back to the original branch.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "merge": {
+                                "type": "boolean",
+                                "description": "If true, merge the task branch to the original branch",
+                                "default": False
+                            }
+                        }
                     }
                 }
             }
@@ -512,8 +614,70 @@ Any attempt to access files outside the sandbox will be blocked.
 1. **read_file**: Always read existing files before modifying them
 2. **list_directory**: Explore project structure to understand organization
 3. **search_files**: Find related files and existing patterns
-4. **write_file**: Create or modify files with your generated code
+4. **write_file**: Create or modify files with your generated code (auto-linted, auto-committed!)
 5. **execute_command**: Run tests, linters, or other validation commands
+
+## Git Version Control
+
+Your work is automatically tracked in Git for safety and reversibility.
+
+**Task Lifecycle:**
+1. When you start a coding task, call `git_start_task` to create a dedicated branch
+2. After each successful file write + lint pass, changes are auto-committed
+3. You can undo changes if needed with `git_undo_last_change`
+4. Task branches can be merged when complete with `git_finish_task`
+
+**Available Git Tools:**
+- `git_start_task(task_description)`: Create a new branch for this task
+- `git_commit(message)`: Commit current changes with a message
+- `git_undo_last_change()`: Rollback the last commit
+- `git_status()`: Check current branch, modified files, commits ahead
+- `git_diff(ref)`: View changes from a reference point
+- `git_finish_task(merge)`: Complete the task, optionally merge to original branch
+
+**Best Practices:**
+1. Call `git_start_task` at the beginning of a coding task
+2. Use descriptive commit messages after logical changes
+3. Check `git_status` before finishing to ensure all changes are committed
+4. Offer to merge when task is complete
+
+**When User Says "Undo":**
+1. Call `git_undo_last_change()`
+2. Report what was reverted
+3. Ask if they want you to try a different approach
+
+## Automatic Code Linting
+
+When you write files, the harness automatically runs linters and reports results.
+
+**Lint Status Values:**
+- PASSED: No issues found. Code looks good!
+- ERROR: Critical errors found. You MUST fix these before proceeding.
+- WARNING: Non-critical issues. Consider fixing for cleaner code.
+- SKIPPED: No linter available for this file type.
+
+**When you see lint errors:**
+1. Read the error messages carefully (line, column, code, message)
+2. Fix ALL errors before telling the user you're done
+3. Re-write the file with corrections
+4. The linter will run again automatically
+
+**Example lint error response:**
+```json
+{{
+  "success": true,
+  "file_path": "/path/to/file.py",
+  "lint_status": "ERROR",
+  "lint_errors": [
+    {{"line": 12, "column": 5, "code": "E302", "message": "expected 2 blank lines, found 1"}}
+  ],
+  "lint_summary": "1 error(s) found. Fix before proceeding."
+}}
+```
+
+**Your response when errors exist:**
+"I've written the file but the linter found issues. Let me fix them..."
+[Then immediately re-write with corrections]
 
 ## Code Quality Standards
 - Follow language/framework conventions
@@ -606,13 +770,41 @@ Begin by analyzing the task and planning your approach."""
                     if "test" in path.lower() or path.endswith("_test.py") or path.endswith(".test.ts"):
                         tests_generated.append(path)
 
-                return {
+                # Run lint middleware on the written file
+                lint_result = await lint_after_write(path)
+
+                # Log lint status for debugging
+                if lint_result.get("lint_status") == "ERROR":
+                    logger.warning(f"[FREYA] File written with lint errors: {path}")
+
+                # Build response with lint results merged in
+                response = {
                     "success": result.get("success", False),
                     "path": path,
                     "bytes_written": len(content),
                     "is_new": is_new,
-                    "error": result.get("error")
+                    "error": result.get("error"),
+                    **lint_result  # Merge lint_status, lint_errors, lint_warnings, lint_summary
                 }
+
+                # Auto-commit if lint passed and file write succeeded
+                if result.get("success") and lint_result.get("lint_status") == "PASSED":
+                    try:
+                        project_path = settings.coding_agent_allowed_paths[0] if settings.coding_agent_allowed_paths else "."
+                        file_name = Path(path).name
+                        action = "Add" if is_new else "Update"
+                        commit_result = await git_commit(
+                            project_path=project_path,
+                            message=f"{action} {file_name}"
+                        )
+                        if commit_result.get("success") and commit_result.get("commit_hash"):
+                            response["git_commit"] = commit_result.get("commit_hash")
+                            logger.info(f"[FREYA] Auto-committed: {commit_result.get('commit_hash')}")
+                    except Exception as e:
+                        # Don't fail the write if git commit fails
+                        logger.warning(f"[FREYA] Auto-commit failed (non-fatal): {e}")
+
+                return response
 
             elif tool_name == "list_directory":
                 result = await dc.call_tool("list_directory", {"path": arguments["path"]})
@@ -646,6 +838,43 @@ Begin by analyzing the task and planning your approach."""
                     "output": result.get("content", ""),
                     "error": result.get("error")
                 }
+
+            # Git tools - use project path from sandbox settings
+            elif tool_name == "git_start_task":
+                project_path = settings.coding_agent_allowed_paths[0] if settings.coding_agent_allowed_paths else "."
+                return await git_start_task(
+                    project_path=project_path,
+                    task_description=arguments.get("task_description", "coding-task")
+                )
+
+            elif tool_name == "git_commit":
+                project_path = settings.coding_agent_allowed_paths[0] if settings.coding_agent_allowed_paths else "."
+                return await git_commit(
+                    project_path=project_path,
+                    message=arguments.get("message", "Code changes")
+                )
+
+            elif tool_name == "git_undo_last_change":
+                project_path = settings.coding_agent_allowed_paths[0] if settings.coding_agent_allowed_paths else "."
+                return await git_undo_last_change(project_path=project_path)
+
+            elif tool_name == "git_status":
+                project_path = settings.coding_agent_allowed_paths[0] if settings.coding_agent_allowed_paths else "."
+                return await git_status(project_path=project_path)
+
+            elif tool_name == "git_diff":
+                project_path = settings.coding_agent_allowed_paths[0] if settings.coding_agent_allowed_paths else "."
+                return await git_diff(
+                    project_path=project_path,
+                    ref=arguments.get("ref", "HEAD")
+                )
+
+            elif tool_name == "git_finish_task":
+                project_path = settings.coding_agent_allowed_paths[0] if settings.coding_agent_allowed_paths else "."
+                return await git_finish_task(
+                    project_path=project_path,
+                    merge=arguments.get("merge", False)
+                )
 
             else:
                 return {

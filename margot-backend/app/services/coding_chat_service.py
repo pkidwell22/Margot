@@ -283,10 +283,26 @@ Provide expert coding assistance with clear reasoning and high-quality code.
 
 ## Available Tools
 - read_file: Read file contents (use absolute paths!)
-- write_file: Create/modify files (use absolute paths!)
+- write_file: Create/modify files (use absolute paths!) - auto-linted!
 - list_directory: Explore structure (use absolute paths!)
 - search_files: Find patterns (use absolute paths!)
 - execute_command: Run safe commands
+
+## Automatic Code Linting
+
+When you write files, the harness automatically runs linters and reports results.
+
+**Lint Status Values:**
+- PASSED: No issues found. Code looks good!
+- ERROR: Critical errors found. You MUST fix these before proceeding.
+- WARNING: Non-critical issues. Consider fixing for cleaner code.
+- SKIPPED: No linter available for this file type.
+
+**When you see lint errors:**
+1. Read the error messages carefully (line, column, code, message)
+2. Fix ALL errors before telling the user you're done
+3. Re-write the file with corrections
+4. The linter will run again automatically
 
 ## Guidelines
 - Show your reasoning process clearly
