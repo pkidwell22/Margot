@@ -144,9 +144,7 @@ TOOL_DISPLAY_NAMES = {
     # Google Cloud - Merchant Center
     "gcloud_merchant_get_product": "Getting Product",
     "gcloud_merchant_list_products": "Listing Products",
-
-    # Coding Subagent (Freya)
-    "execute_coding_task": "Coding Specialist (Freya)",
+    # NOTE: Freya (execute_coding_task) removed - now user-selected via use_freya flag
 }
 
 
@@ -279,58 +277,8 @@ SEARCH_TOOL = {
     }
 }
 
-# Define coding subagent tool for function calling
-CODING_TASK_TOOL = {
-    "type": "function",
-    "function": {
-        "name": "execute_coding_task",
-        "description": (
-            "Delegate a coding task to the specialized Coding Subagent (Freya - MiniMax-M2). "
-            "Use for: code generation, refactoring, bug fixing, test writing, implementing features. "
-            "DO NOT use for: explanatory questions, research, data analysis, simple file reads. "
-            "The subagent has access to file operations and can create/modify multiple files."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "task": {
-                    "type": "string",
-                    "description": "Clear, detailed description of the coding task to perform"
-                },
-                "context": {
-                    "type": "object",
-                    "description": "Additional context for the coding task",
-                    "properties": {
-                        "file_paths": {
-                            "type": "array",
-                            "items": {"type": "string"},
-                            "description": "Relevant file paths to read or modify"
-                        },
-                        "requirements": {
-                            "type": "array",
-                            "items": {"type": "string"},
-                            "description": "Specific requirements or constraints"
-                        },
-                        "language": {
-                            "type": "string",
-                            "description": "Target programming language (python, typescript, javascript, etc.)"
-                        },
-                        "framework": {
-                            "type": "string",
-                            "description": "Target framework (fastapi, react, nextjs, django, etc.)"
-                        }
-                    }
-                },
-                "include_tests": {
-                    "type": "boolean",
-                    "description": "Whether to generate tests for the code (default: true)",
-                    "default": True
-                }
-            },
-            "required": ["task"]
-        }
-    }
-}
+# NOTE: CODING_TASK_TOOL removed - Freya is now user-selected via use_freya flag
+# Users can select Freya directly in the UI instead of Grok auto-delegating
 
 
 async def get_all_available_tools() -> List[Dict[str, Any]]:
@@ -382,9 +330,8 @@ async def initialize_tools_cache():
     tools.append(SEARCH_TOOL)
     logger.info(f"   - Loaded: 1 web search tool")
 
-    # Always load coding subagent tool
-    tools.append(CODING_TASK_TOOL)
-    logger.info(f"   - Loaded: 1 coding subagent tool (Freya)")
+    # NOTE: Freya coding subagent is now user-selected via use_freya flag
+    # No longer auto-delegated by Grok - removed CODING_TASK_TOOL from tools
 
     # Always load Desktop Commander tools
     try:
@@ -534,6 +481,10 @@ class ChatRequest(BaseModel):
     enable_memory: bool = True  # Enable memory context and extraction
     connection_id: Optional[str] = None  # Google Cloud connection ID (uses default if None)
     enable_reasoning: bool = False  # Enable reasoning mode for Grok (shows chain-of-thought)
+    # Freya coding subagent
+    use_freya: bool = False  # When true, route to Freya coding agent instead of Grok
+    language: Optional[str] = None  # Target programming language for Freya
+    framework: Optional[str] = None  # Target framework for Freya
     # Nano Banana image generation
     use_nano_banana: bool = False  # When true, route to ImageService instead of Grok
     image_resolution: Optional[str] = "2K"  # 1080p, 2K, or 4K
@@ -862,105 +813,10 @@ async def execute_tool_call(
 ) -> dict:
     """Route tool call to appropriate service (Firecrawl, Desktop Commander, Google Cloud, or GitHub)"""
 
-    # Route to Coding Subagent (Freya)
-    if function_name == "execute_coding_task":
-        task = arguments.get("task", "")
-        context = arguments.get("context", {})
-        include_tests = arguments.get("include_tests", True)
-
-        logger.info(f"[CODING_DELEGATION] Delegating to Freya: {task[:100]}...")
-        logger.info(f"[CODING_DELEGATION] Context: language={context.get('language')}, framework={context.get('framework')}")
-
-        try:
-            from app.services.coding_agent import CodingAgent
-            from app.models.coding_task import CodingTaskRequest
-
-            agent = CodingAgent()
-
-            # Build request
-            request = CodingTaskRequest(
-                task=task,
-                user_id=user_id or "default-user",
-                include_tests=include_tests,
-                language=context.get("language"),
-                framework=context.get("framework"),
-                max_iterations=20
-            )
-
-            # Get database session and execute
-            from app.database import get_db_session
-            async with get_db_session() as db:
-                response = await agent.execute_coding_task(db, request)
-
-            # Format results for coordinator
-            if response.status == "completed":
-                result_summary = f"""## Coding Task Completed Successfully
-
-**Summary:** {response.summary}
-
-**Files Created ({len(response.files_created)}):**
-{chr(10).join(f'- `{f}`' for f in response.files_created) if response.files_created else '- None'}
-
-**Files Modified ({len(response.files_modified)}):**
-{chr(10).join(f'- `{f}`' for f in response.files_modified) if response.files_modified else '- None'}
-
-**Tests Generated ({len(response.tests_generated)}):**
-{chr(10).join(f'- `{f}`' for f in response.tests_generated) if response.tests_generated else '- None'}
-
-**Execution Stats:**
-- Iterations: {response.iterations}
-- Time: {response.execution_time_ms}ms
-
-**Reasoning Trace (first 3 steps):**
-{chr(10).join(f'{i+1}. {step[:200]}...' if len(step) > 200 else f'{i+1}. {step}' for i, step in enumerate(response.reasoning_trace[:3])) if response.reasoning_trace else '- No reasoning captured'}
-
-Use this information to provide a user-friendly summary of what was accomplished."""
-
-                logger.info(
-                    f"[CODING_DELEGATION] Task completed: "
-                    f"{len(response.files_created)} created, "
-                    f"{len(response.files_modified)} modified"
-                )
-
-                return {
-                    "success": True,
-                    "content": result_summary
-                }
-            else:
-                error_msg = f"""## Coding Task Failed
-
-**Status:** {response.status}
-**Error:** {response.error or 'Unknown error'}
-
-**Reasoning Trace:**
-{chr(10).join(f'{i+1}. {step[:200]}...' if len(step) > 200 else f'{i+1}. {step}' for i, step in enumerate(response.reasoning_trace[:5])) if response.reasoning_trace else '- No reasoning captured'}
-
-Please inform the user about the issue and offer to help troubleshoot."""
-
-                logger.error(f"[CODING_DELEGATION] Task failed: {response.error}")
-
-                return {
-                    "success": False,
-                    "content": error_msg
-                }
-
-        except ImportError as e:
-            logger.error(f"[CODING_DELEGATION] Import error: {e}")
-            return {
-                "success": False,
-                "content": f"Coding subagent not available: {str(e)}"
-            }
-        except Exception as e:
-            logger.error(f"[CODING_DELEGATION] Execution error: {e}")
-            import traceback
-            traceback.print_exc()
-            return {
-                "success": False,
-                "content": f"Coding task execution failed: {str(e)}"
-            }
+    # NOTE: execute_coding_task removed - Freya is now user-selected via use_freya flag
 
     # Route to Firecrawl for web search
-    elif function_name == "search_web":
+    if function_name == "search_web":
         query = arguments.get("query")
         num_results = arguments.get("num_results", 10)
 
@@ -1632,7 +1488,11 @@ async def inject_memory_context(
     return messages
 
 
-async def generate_image_stream(request: 'ChatRequest'):
+async def generate_image_stream(
+    request: 'ChatRequest',
+    memory_manager: Optional[MemoryManager] = None,
+    conv_id: Optional[str] = None
+):
     """
     Stream image generation response (Nano Banana route).
 
@@ -1646,6 +1506,11 @@ async def generate_image_stream(request: 'ChatRequest'):
     Behavior:
     - If attached_images provided: Edit the first image using the prompt
     - If no attached_images: Generate new image(s) from prompt
+
+    Args:
+        request: ChatRequest with user message and image options
+        memory_manager: Optional memory manager for conversation persistence
+        conv_id: Optional conversation ID for existing conversations
     """
     try:
         # Get user prompt from last message
@@ -1728,6 +1593,31 @@ async def generate_image_stream(request: 'ChatRequest'):
 
         yield f"data: {json.dumps({'type': 'content', 'content': completion_msg})}\n\n"
 
+        # Save assistant response to conversation (if memory enabled)
+        if memory_manager and conv_id:
+            try:
+                async with get_db_session() as db:
+                    # Build metadata with image info
+                    image_metadata = {
+                        "image_count": len(results),
+                        "resolution": request.image_resolution or "2K",
+                        "aspect_ratio": request.image_aspect_ratio or "16:9",
+                        "mode": "edit" if has_attached_images else "generate",
+                        "image_urls": [r.get("url") for r in results if r.get("url")],
+                        "total_cost": total_cost if results else 0
+                    }
+
+                    await memory_manager.add_message(
+                        db,
+                        conv_id,
+                        role="assistant",
+                        content=completion_msg,
+                        metadata=image_metadata
+                    )
+                    logger.info(f"[NANO_BANANA] Saved assistant response to conversation {conv_id}")
+            except Exception as e:
+                logger.error(f"[NANO_BANANA] Failed to save assistant response: {e}")
+
         # Send done signal
         yield f"data: {json.dumps({'type': 'done'})}\n\n"
 
@@ -1754,17 +1644,116 @@ async def create_completion(
     # ROUTE 1: Nano Banana Image Generation (bypass Grok entirely)
     if request.use_nano_banana:
         logger.info(f"[NANO_BANANA] Routing to image generation (resolution: {request.image_resolution}, aspect: {request.image_aspect_ratio})")
+
+        # Get user prompt for conversation title
+        user_prompt = ""
+        for msg in reversed(request.messages):
+            if msg.role == "user":
+                user_prompt = msg.content
+                break
+
+        # Memory integration for Nano Banana (if enabled and user_id provided)
+        nb_memory_manager = None
+        nb_conv_id = None
+
+        if request.enable_memory and request.user_id:
+            try:
+                nb_memory_manager = MemoryManager(user_id=request.user_id)
+                logger.info(f"[NANO_BANANA] Memory initialized for user {request.user_id}")
+
+                async with get_db_session() as db:
+                    if request.conversation_id:
+                        nb_conv_id = request.conversation_id
+                        logger.info(f"[NANO_BANANA] Using existing conversation {nb_conv_id}")
+                    else:
+                        # Create new image conversation
+                        title = f"Image: {user_prompt[:40]}..." if len(user_prompt) > 40 else f"Image: {user_prompt}"
+                        nb_conv_id = await nb_memory_manager.create_conversation(
+                            db,
+                            title=title,
+                            conversation_type="image"
+                        )
+                        logger.info(f"[NANO_BANANA] Created new image conversation {nb_conv_id}")
+
+                    # Store user message
+                    await nb_memory_manager.add_message(
+                        db,
+                        nb_conv_id,
+                        role="user",
+                        content=user_prompt,
+                        metadata={
+                            "has_attached_images": bool(request.attached_images),
+                            "num_attached_images": len(request.attached_images) if request.attached_images else 0
+                        }
+                    )
+                    logger.info(f"[NANO_BANANA] Stored user message")
+
+            except Exception as e:
+                logger.error(f"[NANO_BANANA] Memory integration error: {e}")
+                # Continue without memory if it fails
+
+        # Build response headers
+        response_headers = {
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        }
+
+        # Add conversation_id to response headers if memory enabled
+        if nb_conv_id:
+            response_headers["X-Conversation-ID"] = str(nb_conv_id)
+            logger.info(f"[NANO_BANANA] Adding X-Conversation-ID header: {nb_conv_id}")
+
         return StreamingResponse(
-            generate_image_stream(request),
+            generate_image_stream(request, nb_memory_manager, nb_conv_id),
+            media_type="text/event-stream",
+            headers=response_headers
+        )
+
+    # ROUTE 2: Freya Coding Subagent (user-selected)
+    if request.use_freya:
+        logger.info(f"[FREYA] Routing to coding subagent (language: {request.language}, framework: {request.framework})")
+
+        # Get user message
+        user_message = ""
+        for msg in reversed(request.messages):
+            if msg.role == "user":
+                user_message = msg.content
+                break
+
+        if not user_message:
+            return StreamingResponse(
+                iter([f"data: {json.dumps({'type': 'error', 'error': 'No user message found'})}\n\n"]),
+                media_type="text/event-stream"
+            )
+
+        # Import here to avoid circular imports
+        from app.services.coding_chat_service import get_coding_chat_service
+
+        async def freya_stream():
+            async with get_db_session() as db:
+                coding_chat = get_coding_chat_service()
+                async for event in coding_chat.stream_response(
+                    db=db,
+                    message=user_message,
+                    user_id=request.user_id or "anonymous",
+                    conversation_id=request.conversation_id,
+                    language=request.language,
+                    framework=request.framework
+                ):
+                    yield event
+
+        return StreamingResponse(
+            freya_stream(),
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",
                 "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",
+                "X-Accel-Buffering": "no"
             }
         )
 
-    # ROUTE 2: Standard Grok 4.1 Chat (existing flow)
+    # ROUTE 3: Standard Grok 4.1 Chat (existing flow)
     # Convert Pydantic models to dicts
     messages = [msg.model_dump() for msg in request.messages]
 
