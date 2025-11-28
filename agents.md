@@ -21,10 +21,10 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 │  Memory    │ │ Tool Services  │ │  Specialized Subagents   │
 │  Manager   │ │                │ │                          │
 │            │ │ • Web Search   │ │  • Nano Banana (Images)  │
-│ • Short    │ │ • File Ops     │ │  • Freya (Coding)        │
-│ • Semantic │ │ • GitHub       │ │                          │
-│ • Episodic │ │ • Google Cloud │ │  Freya: MiniMax-M2       │
-│ • Procedur │ │ • Voice TTS    │ │  + RAG Best Practices    │
+│ • Short    │ │ • File Ops     │ │  • Veo 3.1 (Video)       │
+│ • Semantic │ │ • GitHub       │ │  • Freya (Coding)        │
+│ • Episodic │ │ • Google Cloud │ │                          │
+│ • Procedur │ │ • Voice TTS    │ │                          │
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
 
@@ -2249,7 +2249,121 @@ pytest tests/e2e/ -v -m e2e --cov=app
 
 ---
 
-### 13. Conversation Service
+### 13. Veo 3.1 Video Generation
+
+**Purpose**: AI video generation using Google's Veo 3.1 model for text-to-video, image-to-video, and video extension
+
+**Status**: ✅ **FULLY IMPLEMENTED** (2025-11-28)
+
+**Model**: `veo-3.1-generate-preview` (Veo 3.1) via Google AI Studio
+
+**When to Use**:
+- User toggles "Veo 3.1" mode in chat input (play button icon)
+- User asks to create, generate, or make a video
+- User wants to animate an existing image (attach image + toggle Veo)
+- User wants to interpolate between two images (attach 2 images + toggle Veo)
+- User needs video content with native AI-generated audio
+
+**Architecture**:
+- **Backend Service**: `app/services/video_service.py` - `VideoService` class
+- **Chat Routing**: `app/routers/chat.py` - Direct routing when `use_veo=true`
+- **Frontend Toggle**: `ChatInput.tsx` - Veo 3.1 toggle button (Play icon)
+- **Video Display**: `ChatMessage.tsx` - Renders generated videos with download button
+
+**Core Methods** (3 operations):
+
+**Text-to-Video Generation** (`generate_video`):
+- Create videos from text prompts with native audio
+- Resolutions: 720p ($0.35/8s), 1080p ($0.50/8s)
+- Aspect ratios: 16:9, 9:16
+- Durations: 4, 6, or 8 seconds
+- Default: 1080p, 8 seconds (highest quality)
+- Fast model option: ~20% cheaper, optimized for speed
+
+**Image-to-Video** (`generate_video_from_image`):
+- Animate a single image into video
+- Triggered when: Veo ON + 1 image attached
+- Control animation with text prompt
+- Same resolution/duration options
+
+**Frame Interpolation** (`generate_video_from_image` with last_frame):
+- Create video between two keyframes
+- Triggered when: Veo ON + 2 images attached
+- First image = start frame, second image = end frame
+- Smooth interpolation with prompt guidance
+
+**Video Extension** (`extend_video`):
+- Extend existing Veo-generated videos by 7 seconds
+- Input video must be <= 141 seconds
+- Output can be up to 148 seconds total
+- Only supports 720p resolution
+
+**Key Features**:
+- Native audio generation (Veo 3.1 generates audio alongside video)
+- High-quality 1080p output at 24fps
+- Person generation controls (allow_all, allow_adult, dont_allow)
+- Negative prompts for content exclusion
+- SSE streaming for real-time status updates
+- Download button on generated videos
+
+**Chat Integration** (Primary usage):
+```
+User enables Veo 3.1 toggle
+  ↓
+Types prompt: "A cat walking through a garden"
+  ↓
+Backend routes to VideoService (bypasses Grok)
+  ↓
+Video generated with audio (1-3 minutes)
+  ↓
+Video streamed to chat with download option
+```
+
+**Image-to-Video Flow**:
+```
+User attaches image via file upload
+  ↓
+User enables Veo 3.1 toggle
+  ↓
+Types prompt: "Make the clouds move slowly"
+  ↓
+Backend detects: 1 image + Veo = generate_video_from_image()
+  ↓
+Animated video streamed to chat
+```
+
+**Pricing**:
+- 720p (8s): $0.35 per video
+- 1080p (8s): $0.50 per video
+- Fast model: ~20% discount
+- Shorter durations: Proportionally cheaper
+
+**Configuration** (`.env`):
+```bash
+GOOGLE_AI_STUDIO_API_KEY=your_key_here
+```
+
+**Safety Rules**:
+- Person generation controls for content safety
+- Negative prompts to exclude unwanted content
+- 10-minute timeout for generation (60 polls at 10s intervals)
+- Graceful error handling with user-friendly messages
+
+**Error Handling**:
+- `VideoGenerationError` raised on failures
+- SSE error events for real-time feedback
+- Comprehensive logging with `[VEO]` prefix
+- Automatic timeout handling
+
+**Frontend Features**:
+- Blue indicator when Veo mode active
+- Video player with native controls
+- Download button (top-right, appears on hover)
+- Clean UI without metadata overlays
+
+---
+
+### 14. Conversation Service
 
 **Purpose**: Chat history management and conversation operations
 

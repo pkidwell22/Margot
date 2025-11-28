@@ -498,7 +498,7 @@ class ChatRequest(BaseModel):
     include_gmail: bool = False  # Include Gmail in research sources
     # Veo 3.1 video generation
     use_veo: bool = False  # When true, route to VideoService instead of Grok
-    video_resolution: Optional[str] = "720p"  # 720p or 1080p
+    video_resolution: Optional[str] = "1080p"  # 720p or 1080p (1080p is highest quality)
     video_aspect_ratio: Optional[str] = "16:9"  # 16:9 or 9:16
     video_duration: int = 8  # 4, 6, or 8 seconds
     video_negative_prompt: Optional[str] = None  # What not to include
@@ -1703,7 +1703,7 @@ async def generate_video_stream(
             result = await video_service.generate_video_from_image(
                 prompt=user_prompt,
                 image_base64=first_image,
-                resolution=request.video_resolution or "720p",
+                resolution=request.video_resolution or "1080p",
                 aspect_ratio=request.video_aspect_ratio or "16:9",
                 duration_seconds=request.video_duration or 8,
                 last_frame_base64=last_image,
@@ -1723,7 +1723,7 @@ async def generate_video_stream(
 
             result = await video_service.generate_video(
                 prompt=user_prompt,
-                resolution=request.video_resolution or "720p",
+                resolution=request.video_resolution or "1080p",
                 aspect_ratio=request.video_aspect_ratio or "16:9",
                 duration_seconds=request.video_duration or 8,
                 negative_prompt=request.video_negative_prompt,

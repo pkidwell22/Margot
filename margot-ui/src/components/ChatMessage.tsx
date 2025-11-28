@@ -8,6 +8,7 @@ import remarkGfm from 'remark-gfm';
 import { open } from '@tauri-apps/plugin-shell';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import { Download } from 'lucide-react';
 
 interface ChatMessageProps {
   message: Message;
@@ -212,13 +213,20 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
                 autoPlay={false}
                 className="generated-video"
               />
-              <div className="generated-video-meta">
-                <span className="video-duration">{message.video.duration}s</span>
-                <span className="video-resolution">{message.video.resolution}</span>
-                <span className="video-aspect">{message.video.aspect_ratio}</span>
-                {message.video.has_audio && <span className="video-audio">with audio</span>}
-                <span className="video-cost">${message.video.cost_estimate.toFixed(3)}</span>
-              </div>
+              <button
+                className="video-download-button"
+                onClick={() => {
+                  const link = document.createElement('a');
+                  link.href = `data:${message.video!.mime_type};base64,${message.video!.video_data}`;
+                  link.download = `margot-video-${Date.now()}.mp4`;
+                  document.body.appendChild(link);
+                  link.click();
+                  document.body.removeChild(link);
+                }}
+                title="Download video"
+              >
+                <Download size={16} />
+              </button>
             </div>
           </div>
         )}

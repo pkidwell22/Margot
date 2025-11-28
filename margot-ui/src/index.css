@@ -573,6 +573,36 @@ body {
   color: #22c55e;
 }
 
+.video-download-button {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  background: rgba(0, 0, 0, 0.6);
+  border: none;
+  padding: 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  transition: background 0.2s ease, opacity 0.2s ease;
+  opacity: 0;
+}
+
+.generated-video-container:hover .video-download-button {
+  opacity: 1;
+}
+
+.video-download-button:hover {
+  background: rgba(59, 130, 246, 0.9);
+}
+
+.video-download-button svg {
+  width: 16px;
+  height: 16px;
+}
+
 /* Nano Banana indicator in chat input */
 .chat-input-nano-banana-indicator {
   background: transparent !important;
