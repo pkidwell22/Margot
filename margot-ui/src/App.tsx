@@ -74,6 +74,7 @@ function App() {
   });
   const [reasoningEnabled, setReasoningEnabled] = useState(false);
   const [nanoBananaEnabled, setNanoBananaEnabled] = useState(false);
+  const [deepResearchEnabled, setDeepResearchEnabled] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const [showScrollButton, setShowScrollButton] = useState(false);
@@ -194,7 +195,7 @@ function App() {
       }
 
       const useCodingMode = chatMode === 'coding';
-      sendMessage(messageContent, reasoningEnabled, nanoBananaEnabled, attachedImageData, useCodingMode);
+      sendMessage(messageContent, reasoningEnabled, nanoBananaEnabled, attachedImageData, useCodingMode, deepResearchEnabled);
       setInputValue('');
 
       // Clear attachments after sending
@@ -205,8 +206,13 @@ function App() {
       if (nanoBananaEnabled) {
         setNanoBananaEnabled(false);
       }
+
+      // Reset Deep Research after sending (one-shot mode)
+      if (deepResearchEnabled) {
+        setDeepResearchEnabled(false);
+      }
     }
-  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, nanoBananaEnabled, chatMode, getAttachmentsForMessage, clearAttachments]);
+  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, nanoBananaEnabled, deepResearchEnabled, chatMode, getAttachmentsForMessage, clearAttachments]);
 
   const handleTTSToggle = useCallback((enabled: boolean) => {
     setTtsEnabled(enabled);
@@ -518,6 +524,8 @@ function App() {
           onReasoningToggle={() => setReasoningEnabled(!reasoningEnabled)}
           nanoBananaEnabled={nanoBananaEnabled}
           onNanoBananaToggle={() => setNanoBananaEnabled(!nanoBananaEnabled)}
+          deepResearchEnabled={deepResearchEnabled}
+          onDeepResearchToggle={() => setDeepResearchEnabled(!deepResearchEnabled)}
           chatMode={chatMode}
           onChatModeChange={setChatMode}
           onFilesSelected={uploadFiles}

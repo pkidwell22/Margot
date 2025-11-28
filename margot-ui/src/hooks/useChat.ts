@@ -48,13 +48,15 @@ export const useChat = (options?: UseChatOptions) => {
     enableReasoning: boolean = false,
     useNanoBanana: boolean = false,
     attachedImageData?: string[],  // Base64-encoded images for editing (Nano Banana)
-    useCodingMode: boolean = false  // Route to Freya coding agent
+    useCodingMode: boolean = false,  // Route to Freya coding agent
+    useDeepResearch: boolean = false  // Route to Deep Research orchestrator
   ) => {
     console.log('[STREAM] ========== sendMessage called ==========');
     console.log('[STREAM] Content:', content);
     console.log('[STREAM] isStreaming:', isStreaming);
     console.log('[STREAM] useNanoBanana:', useNanoBanana);
     console.log('[STREAM] useCodingMode:', useCodingMode);
+    console.log('[STREAM] useDeepResearch:', useDeepResearch);
     console.log('[STREAM] attachedImageData:', attachedImageData?.length || 0, 'images');
 
     if (!content.trim() || isStreaming) {
@@ -115,6 +117,8 @@ export const useChat = (options?: UseChatOptions) => {
           enable_reasoning: enableReasoning,
           // Nano Banana image generation
           use_nano_banana: useNanoBanana,
+          // Deep Research
+          use_deep_research: useDeepResearch,
           ...(useNanoBanana && {
             image_resolution: '2K',
             image_aspect_ratio: '16:9',
@@ -132,6 +136,7 @@ export const useChat = (options?: UseChatOptions) => {
       }
       console.log('[STREAM] Reasoning enabled:', enableReasoning);
       console.log('[STREAM] Nano Banana enabled:', useNanoBanana);
+      console.log('[STREAM] Deep Research enabled:', useDeepResearch);
       console.log('[STREAM] Coding mode enabled:', useCodingMode);
       console.log('[STREAM] Attached images for editing:', attachedImageData?.length || 0);
 

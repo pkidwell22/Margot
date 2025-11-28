@@ -17,6 +17,8 @@ interface ChatInputProps {
   onReasoningToggle?: () => void;
   nanoBananaEnabled?: boolean;
   onNanoBananaToggle?: () => void;
+  deepResearchEnabled?: boolean;
+  onDeepResearchToggle?: () => void;
   onFilesSelected?: (files: FileList) => void;
   attachments?: FileAttachment[];
   onRemoveAttachment?: (id: string) => void;
@@ -45,6 +47,8 @@ export const ChatInput = ({
   onReasoningToggle,
   nanoBananaEnabled = false,
   onNanoBananaToggle,
+  deepResearchEnabled = false,
+  onDeepResearchToggle,
   onFilesSelected,
   attachments = [],
   onRemoveAttachment,
@@ -320,6 +324,42 @@ export const ChatInput = ({
               )}
             </button>
           )}
+          {onDeepResearchToggle && (
+            <button
+              type="button"
+              onClick={() => {
+                onDeepResearchToggle();
+                setMenuOpen(false);
+              }}
+              className={`chat-input-menu-item ${deepResearchEnabled ? 'active' : ''}`}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="11" cy="11" r="8"/>
+                <path d="M21 21l-4.35-4.35"/>
+                <path d="M11 8v6"/>
+                <path d="M8 11h6"/>
+              </svg>
+              <span>Deep Research</span>
+              {deepResearchEnabled && (
+                <svg
+                  className="chat-input-menu-check"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    d="M13 4L6 11L3 8"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+            </button>
+          )}
           {onChatModeChange && (
             <button
               type="button"
@@ -393,6 +433,15 @@ export const ChatInput = ({
             )}
             {nanoBananaEnabled && (
               <span className="chat-input-active-indicator chat-input-nano-banana-indicator">🍌 Nano Banana</span>
+            )}
+            {deepResearchEnabled && (
+              <span className="chat-input-active-indicator chat-input-deep-research-indicator">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginRight: '4px' }}>
+                  <circle cx="11" cy="11" r="8"/>
+                  <path d="M21 21l-4.35-4.35"/>
+                </svg>
+                Deep Research
+              </span>
             )}
             {reasoningEnabled && (
               <span className="chat-input-active-indicator">Reasoning</span>
