@@ -5,8 +5,12 @@ Cutting-edge research system inspired by:
 - OpenAI Deep Research
 - Anthropic's multi-agent research system
 - Stanford STORM
+
+Part 1: Perspective-based multi-agent research
+Part 2: Four specialized subagent architecture (Explorer, Analyst, Synthesizer, Specialist)
 """
 
+# Part 1: Original perspective-based architecture
 from .perspective import PerspectiveDiscoveryService
 from .subagent import ResearchSubagent, SubagentResult
 from .orchestrator import DeepResearchOrchestrator, create_orchestrator
@@ -15,7 +19,29 @@ from .citation import CitationAgent
 from .memory_integration import ResearchMemoryIntegration
 from .hybrid_sources import HybridSourceProvider, create_hybrid_subagent, get_recommended_sources
 
+# Part 2: Four specialized subagent architecture
+from .config import (
+    SubagentConfig,
+    SUBAGENT_CONFIGS,
+    ORCHESTRATOR_MODEL,
+    SYNTHESIS_MODEL,
+    DEEP_RESEARCH_CONFIG,
+    get_system_prompt,
+)
+from .base_subagent import BaseResearchSubagent
+from .model_client import (
+    MultiModelClient,
+    ModelResponse,
+    get_multi_model_client,
+    estimate_cost,
+)
+from .explorer import ExplorerAgent, run_explorer
+from .analyst import AnalystAgent, run_analyst
+from .synthesizer import SynthesizerAgent, run_synthesizer
+from .specialist import SpecialistAgent, run_specialist
+
 __all__ = [
+    # Part 1: Perspective-based
     "PerspectiveDiscoveryService",
     "ResearchSubagent",
     "SubagentResult",
@@ -27,4 +53,25 @@ __all__ = [
     "HybridSourceProvider",
     "create_hybrid_subagent",
     "get_recommended_sources",
+    # Part 2: Four specialized subagents
+    "SubagentConfig",
+    "SUBAGENT_CONFIGS",
+    "ORCHESTRATOR_MODEL",
+    "SYNTHESIS_MODEL",
+    "DEEP_RESEARCH_CONFIG",
+    "get_system_prompt",
+    "BaseResearchSubagent",
+    "MultiModelClient",
+    "ModelResponse",
+    "get_multi_model_client",
+    "estimate_cost",
+    # Specialized Agents
+    "ExplorerAgent",
+    "run_explorer",
+    "AnalystAgent",
+    "run_analyst",
+    "SynthesizerAgent",
+    "run_synthesizer",
+    "SpecialistAgent",
+    "run_specialist",
 ]

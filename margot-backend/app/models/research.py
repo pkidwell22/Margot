@@ -417,3 +417,130 @@ class ResearchSummary(BaseModel):
     completed_at: Optional[datetime] = None
 
     model_config = ConfigDict(use_enum_values=True)
+
+
+# ============================================================================
+# PART 2: FOUR SPECIALIZED SUBAGENT MODELS
+# ============================================================================
+
+class SpecializedAgentType(str, Enum):
+    """Types of specialized research subagents (Part 2 architecture)"""
+    EXPLORER = "explorer"
+    ANALYST = "analyst"
+    SYNTHESIZER = "synthesizer"
+    SPECIALIST = "specialist"
+
+
+class SourceCredibility(str, Enum):
+    """Credibility assessment of a source"""
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+
+class EntityType(str, Enum):
+    """Types of entities discovered during research"""
+    PERSON = "person"
+    ORGANIZATION = "org"
+    PRODUCT = "product"
+    CONCEPT = "concept"
+    EVENT = "event"
+    LOCATION = "location"
+    TECHNOLOGY = "technology"
+
+
+class SpecializedSource(BaseModel):
+    """A source discovered by a specialized subagent"""
+    url: str
+    title: str
+    type: SourceType
+    credibility: SourceCredibility
+    date: Optional[str] = None
+    snippet: Optional[str] = None
+    domain: Optional[str] = None
+
+    model_config = ConfigDict(use_enum_values=True)
+
+
+class SpecializedFact(BaseModel):
+    """A fact extracted by a specialized subagent"""
+    claim: str
+    confidence: float = Field(ge=0.0, le=1.0)
+    sources: List[str]  # URLs
+    date: Optional[str] = None
+    entities: List[str] = Field(default_factory=list)
+
+    model_config = ConfigDict(use_enum_values=True)
+
+
+class SpecializedEntity(BaseModel):
+    """An entity discovered by a specialized subagent"""
+    name: str
+    type: EntityType
+    description: str
+    mentions: int = 1
+
+    model_config = ConfigDict(use_enum_values=True)
+
+
+class SubagentOutput(BaseModel):
+    """
+    Standardized output format for all specialized subagents.
+
+    This is the common format returned by Explorer, Analyst,
+    Synthesizer, and Specialist agents for easy merging.
+    """
+    agent: SpecializedAgentType
+    summary: str
+    facts: List[SpecializedFact] = Field(default_factory=list)
+    sources: List[SpecializedSource] = Field(default_factory=list)
+    entities: List[SpecializedEntity] = Field(default_factory=list)
+    gaps: List[str] = Field(default_factory=list)
+    contradictions: List[str] = Field(default_factory=list)
+    tool_calls_made: int = 0
+    execution_time_seconds: float = 0.0
+
+    model_config = ConfigDict(use_enum_values=True)
+
+
+class SpecializedResearchState(str, Enum):
+    """Research pipeline states for Part 2 architecture"""
+    INITIALIZING = "initializing"
+    EXPLORING = "exploring"
+    ANALYZING = "analyzing"
+    SYNTHESIZING = "synthesizing"
+    SPECIALIZING = "specializing"
+    MERGING = "merging"
+    GENERATING_REPORT = "generating_report"
+    COMPLETE = "complete"
+    ERROR = "error"
+
+
+class SpecializedResearchProgress(BaseModel):
+    """Progress update for SSE streaming (Part 2)"""
+    state: SpecializedResearchState
+    progress_percent: int = Field(ge=0, le=100)
+    current_agent: Optional[SpecializedAgentType] = None
+    message: str = ""
+    sources_found: int = 0
+    facts_extracted: int = 0
+
+    model_config = ConfigDict(use_enum_values=True)
+
+
+class SpecializedResearchReport(BaseModel):
+    """Final research report from Part 2 architecture"""
+    id: str
+    query: str
+    summary: str
+    sections: List[Dict[str, Any]]  # {title, content, citations}
+    sources: List[SpecializedSource]
+    facts: List[SpecializedFact]
+    entities: List[SpecializedEntity]
+    contradictions: List[str]
+    gaps: List[str]
+    created_at: datetime
+    execution_time_seconds: float
+    agent_outputs: Dict[str, SubagentOutput] = Field(default_factory=dict)
+
+    model_config = ConfigDict(use_enum_values=True)

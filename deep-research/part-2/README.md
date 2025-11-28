@@ -76,11 +76,12 @@ Each subagent has access to the FULL tool suite:
 
 | Ticket | Status | Notes |
 |--------|--------|-------|
-| DRP2-001 | ✅ Created | Base infrastructure & shared output format |
-| DRP2-002 | ✅ Created | Explorer agent (GLM-4.6) |
-| DRP2-003 | ✅ Created | Analyst agent (Gemini 2.5 Flash Lite) |
-| DRP2-004 | ✅ Created | Synthesizer agent (DeepSeek V3) |
-| DRP2-005 | ✅ Created | Specialist agent (MiniMax-M2) |
+| DR2-001 | ✅ IMPLEMENTED | Multi-model config + MultiModelClient |
+| DRP2-001 | ✅ IMPLEMENTED | Base infrastructure & shared output format |
+| DRP2-002 | ✅ IMPLEMENTED | Explorer agent (GLM-4.6) |
+| DRP2-003 | ✅ IMPLEMENTED | Analyst agent (Gemini 2.5 Flash) |
+| DRP2-004 | ✅ IMPLEMENTED | Synthesizer agent (DeepSeek V3) |
+| DRP2-005 | ✅ IMPLEMENTED | Specialist agent (MiniMax-M2) |
 | DRP2-006 | ✅ Created | Parallel orchestration |
 | DRP2-007 | ✅ Created | Grok synthesis & knowledge graph |
 | DRP2-008 | ✅ Created | API endpoints & SSE streaming |
