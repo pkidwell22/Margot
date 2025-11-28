@@ -491,6 +491,10 @@ class ChatRequest(BaseModel):
     image_aspect_ratio: Optional[str] = "16:9"  # 1:1, 16:9, 9:16, 4:3, 3:4
     num_images: int = 1  # Number of images to generate (1-4)
     attached_images: Optional[List[str]] = None  # Base64-encoded images for editing (Nano Banana)
+    # Deep Research
+    use_deep_research: bool = False  # When true, route to Deep Research orchestrator
+    include_drive: bool = False  # Include Google Drive in research sources
+    include_gmail: bool = False  # Include Gmail in research sources
 
 
 def should_force_search(query: str, context: Optional[dict] = None) -> tuple[bool, str]:
@@ -1753,7 +1757,95 @@ async def create_completion(
             }
         )
 
-    # ROUTE 3: Standard Grok 4.1 Chat (existing flow)
+    # ROUTE 3: Deep Research (user-selected)
+    if request.use_deep_research:
+        logger.info(f"[DEEP_RESEARCH] Routing to research orchestrator")
+
+        # Get user message (the research query)
+        user_query = ""
+        for msg in reversed(request.messages):
+            if msg.role == "user":
+                user_query = msg.content
+                break
+
+        if not user_query:
+            return StreamingResponse(
+                iter([f"data: {json.dumps({'type': 'error', 'error': 'No research query found'})}\n\n"]),
+                media_type="text/event-stream"
+            )
+
+        # Import here to avoid circular imports
+        from app.services.deep_research import create_orchestrator
+        from app.models.research import ResearchRequest, ResearchOptions
+
+        async def deep_research_stream():
+            async with get_db_session() as db:
+                # Create orchestrator with database session for memory
+                orchestrator = create_orchestrator(
+                    llm_service=llm_service,
+                    search_service=search_service,
+                    db=db
+                )
+
+                # Build research request
+                research_request = ResearchRequest(
+                    query=user_query,
+                    user_id=request.user_id or "anonymous",
+                    conversation_id=request.conversation_id,
+                    options=ResearchOptions(
+                        include_memory=request.enable_memory,
+                        max_perspectives=5,
+                        max_iterations_per_subagent=5
+                    )
+                )
+
+                # Stream research events, converting to chat-compatible format
+                async for sse_event in orchestrator.research(research_request):
+                    # Parse the SSE event to extract data
+                    try:
+                        # SSE format: "data: {...}\n\n"
+                        if sse_event.startswith("data: "):
+                            event_json = sse_event[6:].strip()
+                            event_data = json.loads(event_json)
+
+                            # Convert to chat-compatible event format
+                            chat_event = {
+                                "type": "research_event",
+                                "event_type": event_data.get("event_type"),
+                                "phase": event_data.get("phase"),
+                                "progress": event_data.get("progress_percent", 0),
+                                "data": event_data.get("data", {})
+                            }
+
+                            # For complete event, include the full report as content
+                            if event_data.get("event_type") == "complete":
+                                report = event_data.get("data", {}).get("report", "")
+                                # Also emit as regular content for chat display
+                                yield f"data: {json.dumps({'type': 'content', 'content': report})}\n\n"
+
+                            yield f"data: {json.dumps(chat_event)}\n\n"
+                        else:
+                            yield sse_event
+                    except json.JSONDecodeError:
+                        yield sse_event
+
+        # Build response headers
+        response_headers = {
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        }
+
+        if request.conversation_id:
+            response_headers["X-Conversation-ID"] = str(request.conversation_id)
+
+        return StreamingResponse(
+            deep_research_stream(),
+            media_type="text/event-stream",
+            headers=response_headers
+        )
+
+    # ROUTE 4: Standard Grok 4.1 Chat (existing flow)
     # Convert Pydantic models to dicts
     messages = [msg.model_dump() for msg in request.messages]
 
