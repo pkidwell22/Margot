@@ -202,6 +202,27 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
           </div>
         )}
 
+        {/* Generated video (Veo 3.1) */}
+        {message.video && (
+          <div className="message-video">
+            <div className="generated-video-container">
+              <video
+                src={`data:${message.video.mime_type};base64,${message.video.video_data}`}
+                controls
+                autoPlay={false}
+                className="generated-video"
+              />
+              <div className="generated-video-meta">
+                <span className="video-duration">{message.video.duration}s</span>
+                <span className="video-resolution">{message.video.resolution}</span>
+                <span className="video-aspect">{message.video.aspect_ratio}</span>
+                {message.video.has_audio && <span className="video-audio">with audio</span>}
+                <span className="video-cost">${message.video.cost_estimate.toFixed(3)}</span>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Regular message content */}
         {message.content && !isSearchResult && (
           <div className="message-content">

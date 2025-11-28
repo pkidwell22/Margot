@@ -14,6 +14,18 @@ export interface GeneratedImage {
   metadata: Record<string, unknown>;
 }
 
+// Generated video from Veo 3.1
+export interface GeneratedVideo {
+  video_data: string;  // base64-encoded MP4
+  mime_type: string;   // video/mp4
+  duration: number;    // seconds (4, 6, or 8)
+  resolution: string;  // 720p or 1080p
+  aspect_ratio: string; // 16:9 or 9:16
+  has_audio: boolean;  // Veo 3.1 generates audio natively
+  cost_estimate: number;
+  metadata: Record<string, unknown>;
+}
+
 export interface Message {
   role: 'user' | 'assistant';
   content: string;
@@ -23,6 +35,7 @@ export interface Message {
   searchError?: string;
   timestamp?: Date;
   images?: GeneratedImage[];  // Nano Banana generated images
+  video?: GeneratedVideo;     // Veo 3.1 generated video
   reasoningBlocks?: string[];  // Freya coding mode reasoning steps
   toolCalls?: { id: string; name: string; result?: Record<string, unknown> }[];  // Tool calls from coding mode
 }

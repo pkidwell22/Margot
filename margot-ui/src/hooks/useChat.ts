@@ -47,9 +47,10 @@ export const useChat = (options?: UseChatOptions) => {
     content: string,
     enableReasoning: boolean = false,
     useNanoBanana: boolean = false,
-    attachedImageData?: string[],  // Base64-encoded images for editing (Nano Banana)
+    attachedImageData?: string[],  // Base64-encoded images for editing (Nano Banana) or video generation (Veo)
     useCodingMode: boolean = false,  // Route to Freya coding agent
-    useDeepResearch: boolean = false  // Route to Deep Research orchestrator
+    useDeepResearch: boolean = false,  // Route to Deep Research orchestrator
+    useVeo: boolean = false  // Route to Veo 3.1 video generation
   ) => {
     console.log('[STREAM] ========== sendMessage called ==========');
     console.log('[STREAM] Content:', content);
@@ -57,6 +58,7 @@ export const useChat = (options?: UseChatOptions) => {
     console.log('[STREAM] useNanoBanana:', useNanoBanana);
     console.log('[STREAM] useCodingMode:', useCodingMode);
     console.log('[STREAM] useDeepResearch:', useDeepResearch);
+    console.log('[STREAM] useVeo:', useVeo);
     console.log('[STREAM] attachedImageData:', attachedImageData?.length || 0, 'images');
 
     if (!content.trim() || isStreaming) {
@@ -119,11 +121,23 @@ export const useChat = (options?: UseChatOptions) => {
           use_nano_banana: useNanoBanana,
           // Deep Research
           use_deep_research: useDeepResearch,
+          // Veo 3.1 video generation
+          use_veo: useVeo,
           ...(useNanoBanana && {
             image_resolution: '4K',  // Highest resolution for best quality
             image_aspect_ratio: '16:9',
             num_images: 1,
             // Include attached images for editing/blending (only when Nano Banana is active)
+            ...(attachedImageData && attachedImageData.length > 0 && {
+              attached_images: attachedImageData
+            })
+          }),
+          ...(useVeo && {
+            video_resolution: '720p',  // 720p for now (faster), can upgrade to 1080p
+            video_aspect_ratio: '16:9',
+            video_duration: 8,  // Max duration
+            use_fast_video_model: false,  // Use full quality model
+            // Include attached images for image-to-video generation
             ...(attachedImageData && attachedImageData.length > 0 && {
               attached_images: attachedImageData
             })
@@ -137,8 +151,9 @@ export const useChat = (options?: UseChatOptions) => {
       console.log('[STREAM] Reasoning enabled:', enableReasoning);
       console.log('[STREAM] Nano Banana enabled:', useNanoBanana);
       console.log('[STREAM] Deep Research enabled:', useDeepResearch);
+      console.log('[STREAM] Veo enabled:', useVeo);
       console.log('[STREAM] Coding mode enabled:', useCodingMode);
-      console.log('[STREAM] Attached images for editing:', attachedImageData?.length || 0);
+      console.log('[STREAM] Attached images:', attachedImageData?.length || 0);
 
       const response = await fetchFn(endpoint, {
         method: 'POST',
@@ -332,6 +347,34 @@ export const useChat = (options?: UseChatOptions) => {
                       role: 'assistant',
                       content: '',
                       images: parsed.images,
+                      timestamp: new Date()
+                    });
+                  }
+                  updateMessages(current);
+                  continue;
+                }
+
+                // Handle video generation response (Veo 3.1)
+                if (parsed.type === 'video') {
+                  console.log(`[STREAM] [VIDEO] Received video: ${parsed.video?.duration}s at ${parsed.video?.resolution}`);
+                  setToolStatus(null);
+                  setStatusInfo(null);
+
+                  // Update assistant message with video
+                  const current = [...messagesRef.current];
+                  const lastMsg = current[current.length - 1];
+
+                  if (lastMsg?.role === 'assistant') {
+                    current[current.length - 1] = {
+                      ...lastMsg,
+                      video: parsed.video,
+                      timestamp: lastMsg.timestamp || new Date()
+                    };
+                  } else {
+                    current.push({
+                      role: 'assistant',
+                      content: '',
+                      video: parsed.video,
                       timestamp: new Date()
                     });
                   }
@@ -642,6 +685,12 @@ export const useChat = (options?: UseChatOptions) => {
         if (msg.metadata?.images) {
           console.log('[MEMORY] Restoring', msg.metadata.images.length, 'images from metadata');
           message.images = msg.metadata.images;
+        }
+
+        // Restore video from metadata (Veo 3.1 generations)
+        if (msg.metadata?.video) {
+          console.log('[MEMORY] Restoring video from metadata:', msg.metadata.video.duration + 's');
+          message.video = msg.metadata.video;
         }
 
         return message;

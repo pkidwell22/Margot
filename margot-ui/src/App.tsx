@@ -74,6 +74,7 @@ function App() {
   });
   const [reasoningEnabled, setReasoningEnabled] = useState(false);
   const [nanoBananaEnabled, setNanoBananaEnabled] = useState(false);
+  const [veoEnabled, setVeoEnabled] = useState(false);
   const [deepResearchEnabled, setDeepResearchEnabled] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
@@ -195,7 +196,7 @@ function App() {
       }
 
       const useCodingMode = chatMode === 'coding';
-      sendMessage(messageContent, reasoningEnabled, nanoBananaEnabled, attachedImageData, useCodingMode, deepResearchEnabled);
+      sendMessage(messageContent, reasoningEnabled, nanoBananaEnabled, attachedImageData, useCodingMode, deepResearchEnabled, veoEnabled);
       setInputValue('');
 
       // Clear attachments after sending
@@ -524,6 +525,8 @@ function App() {
           onReasoningToggle={() => setReasoningEnabled(!reasoningEnabled)}
           nanoBananaEnabled={nanoBananaEnabled}
           onNanoBananaToggle={() => setNanoBananaEnabled(!nanoBananaEnabled)}
+          veoEnabled={veoEnabled}
+          onVeoToggle={() => setVeoEnabled(!veoEnabled)}
           deepResearchEnabled={deepResearchEnabled}
           onDeepResearchToggle={() => setDeepResearchEnabled(!deepResearchEnabled)}
           chatMode={chatMode}

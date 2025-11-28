@@ -523,12 +523,83 @@ body {
   color: #22c55e;
 }
 
+/* Generated Videos (Veo 3.1) */
+.message-video {
+  margin-bottom: 12px;
+}
+
+.generated-video-container {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.generated-video {
+  max-width: 100%;
+  max-height: 500px;
+  display: block;
+  border-radius: 12px;
+}
+
+.generated-video-meta {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 8px 12px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));
+  display: flex;
+  gap: 12px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.video-duration,
+.video-resolution,
+.video-aspect,
+.video-audio,
+.video-cost {
+  background: rgba(0, 0, 0, 0.4);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.video-audio {
+  color: #3b82f6;
+}
+
+.video-cost {
+  color: #22c55e;
+}
+
 /* Nano Banana indicator in chat input */
 .chat-input-nano-banana-indicator {
   background: transparent !important;
   border-color: transparent !important;
   color: #FFD700 !important;
   filter: sepia(1) saturate(5) hue-rotate(0deg) brightness(1.1);
+}
+
+/* Veo indicator in chat input */
+.chat-input-veo-indicator {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: #3b82f6 !important;
+}
+
+/* Reasoning indicator in chat input */
+.chat-input-reasoning-indicator {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: #22c55e !important;
+}
+
+/* Deep Research indicator in chat input */
+.chat-input-deep-research-indicator {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: #22c55e !important;
 }
 
 .fade-slide-up {
@@ -717,6 +788,33 @@ body {
 
 .chat-input-plus-button.has-active:hover {
   border: 1px solid #ffffff;
+}
+
+.chat-input-brain-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  min-height: 40px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #ffffff;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.chat-input-brain-button:hover {
+  border-color: #ffffff;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.chat-input-brain-button svg {
+  color: #ffffff;
+}
+
+.chat-input-brain-button.has-active svg {
+  color: #22c55e;
 }
 
 .chat-input-menu {

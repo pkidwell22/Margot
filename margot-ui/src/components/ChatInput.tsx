@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FileAttachment } from '../types';
 import { formatFileSize } from '../services/fileUploadApi';
+import { Brain, Play, Plus, Paperclip, Banana, Zap, Link, Search, Send } from 'lucide-react';
 
 export type ChatMode = 'main' | 'coding';
 
@@ -17,6 +18,8 @@ interface ChatInputProps {
   onReasoningToggle?: () => void;
   nanoBananaEnabled?: boolean;
   onNanoBananaToggle?: () => void;
+  veoEnabled?: boolean;
+  onVeoToggle?: () => void;
   deepResearchEnabled?: boolean;
   onDeepResearchToggle?: () => void;
   onFilesSelected?: (files: FileList) => void;
@@ -47,6 +50,8 @@ export const ChatInput = ({
   onReasoningToggle,
   nanoBananaEnabled = false,
   onNanoBananaToggle,
+  veoEnabled = false,
+  onVeoToggle,
   deepResearchEnabled = false,
   onDeepResearchToggle,
   onFilesSelected,
@@ -60,11 +65,15 @@ export const ChatInput = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isFocused, setIsFocused] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [brainMenuOpen, setBrainMenuOpen] = useState(false);
   const [filesMenuOpen, setFilesMenuOpen] = useState(false);
   const [menuPosition, setMenuPosition] = useState<{ left: number; bottom: number } | null>(null);
+  const [brainMenuPosition, setBrainMenuPosition] = useState<{ left: number; bottom: number } | null>(null);
   const [filesMenuPosition, setFilesMenuPosition] = useState<{ left: number; bottom: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const brainMenuRef = useRef<HTMLDivElement>(null);
+  const brainButtonRef = useRef<HTMLButtonElement>(null);
   const filesMenuRef = useRef<HTMLDivElement>(null);
   const filesButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -83,6 +92,22 @@ export const ChatInput = ({
     }
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [menuOpen]);
+
+  // Close brain menu when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      const clickedMenu = brainMenuRef.current?.contains(target);
+      const clickedButton = brainButtonRef.current?.contains(target);
+      if (!clickedMenu && !clickedButton) {
+        setBrainMenuOpen(false);
+      }
+    };
+    if (brainMenuOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [brainMenuOpen]);
 
   // Close files menu when clicking outside
   useEffect(() => {
@@ -110,6 +135,17 @@ export const ChatInput = ({
       });
     }
   }, [menuOpen]);
+
+  // Calculate brain menu position when it opens
+  useEffect(() => {
+    if (brainMenuOpen && brainButtonRef.current) {
+      const rect = brainButtonRef.current.getBoundingClientRect();
+      setBrainMenuPosition({
+        left: rect.left,
+        bottom: window.innerHeight - rect.top + 8
+      });
+    }
+  }, [brainMenuOpen]);
 
   // Calculate files menu position when it opens
   useEffect(() => {
@@ -229,70 +265,11 @@ export const ChatInput = ({
           <button
             type="button"
             onClick={handleFileSelect}
-            className="chat-input-menu-item"
+            className={`chat-input-menu-item ${attachments.length > 0 ? 'active' : ''}`}
           >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 16 16"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <path
-                d="M14 10V12.6667C14 13.0203 13.8595 13.3594 13.6095 13.6095C13.3594 13.8595 13.0203 14 12.6667 14H3.33333C2.97971 14 2.64057 13.8595 2.39052 13.6095C2.14048 13.3594 2 13.0203 2 12.6667V10"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M11.3333 5.33333L8 2L4.66667 5.33333"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M8 2V10"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <Paperclip size={14} />
             <span>Add Files</span>
           </button>
-          {onReasoningToggle && (
-            <button
-              type="button"
-              onClick={() => {
-                onReasoningToggle();
-                setMenuOpen(false);
-              }}
-              className={`chat-input-menu-item ${reasoningEnabled ? 'active' : ''}`}
-            >
-              <span style={{ fontSize: '14px', filter: 'grayscale(1) brightness(10)' }}>🔗</span>
-              <span>Enable Reasoning</span>
-              {reasoningEnabled && (
-                <svg
-                  className="chat-input-menu-check"
-                  width="14"
-                  height="14"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  <path
-                    d="M13 4L6 11L3 8"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              )}
-            </button>
-          )}
           {onNanoBananaToggle && (
             <button
               type="button"
@@ -324,23 +301,18 @@ export const ChatInput = ({
               )}
             </button>
           )}
-          {onDeepResearchToggle && (
+          {onVeoToggle && (
             <button
               type="button"
               onClick={() => {
-                onDeepResearchToggle();
+                onVeoToggle();
                 setMenuOpen(false);
               }}
-              className={`chat-input-menu-item ${deepResearchEnabled ? 'active' : ''}`}
+              className={`chat-input-menu-item ${veoEnabled ? 'active' : ''}`}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="11" cy="11" r="8"/>
-                <path d="M21 21l-4.35-4.35"/>
-                <path d="M11 8v6"/>
-                <path d="M8 11h6"/>
-              </svg>
-              <span>Deep Research</span>
-              {deepResearchEnabled && (
+              <Play size={14} fill="currentColor" />
+              <span>Veo 3.1</span>
+              {veoEnabled && (
                 <svg
                   className="chat-input-menu-check"
                   width="14"
@@ -369,11 +341,84 @@ export const ChatInput = ({
               }}
               className={`chat-input-menu-item ${chatMode === 'coding' ? 'active' : ''}`}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="white" xmlns="http://www.w3.org/2000/svg">
-                <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
-              </svg>
+              <Zap size={14} fill="currentColor" />
               <span>Coding Agent</span>
               {chatMode === 'coding' && (
+                <svg
+                  className="chat-input-menu-check"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    d="M13 4L6 11L3 8"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+            </button>
+          )}
+        </div>,
+        document.body
+      )}
+      {brainMenuOpen && brainMenuPosition && createPortal(
+        <div
+          className="chat-input-menu"
+          ref={brainMenuRef}
+          style={{
+            position: 'fixed',
+            left: brainMenuPosition.left,
+            bottom: brainMenuPosition.bottom
+          }}
+        >
+          {onReasoningToggle && (
+            <button
+              type="button"
+              onClick={() => {
+                onReasoningToggle();
+                setBrainMenuOpen(false);
+              }}
+              className={`chat-input-menu-item ${reasoningEnabled ? 'active' : ''}`}
+            >
+              <Link size={14} />
+              <span>Enable Reasoning</span>
+              {reasoningEnabled && (
+                <svg
+                  className="chat-input-menu-check"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    d="M13 4L6 11L3 8"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+            </button>
+          )}
+          {onDeepResearchToggle && (
+            <button
+              type="button"
+              onClick={() => {
+                onDeepResearchToggle();
+                setBrainMenuOpen(false);
+              }}
+              className={`chat-input-menu-item ${deepResearchEnabled ? 'active' : ''}`}
+            >
+              <Search size={14} />
+              <span>Deep Research</span>
+              {deepResearchEnabled && (
                 <svg
                   className="chat-input-menu-check"
                   width="14"
@@ -415,36 +460,46 @@ export const ChatInput = ({
               ref={buttonRef}
               type="button"
               onClick={() => setMenuOpen(!menuOpen)}
-              className={`chat-input-plus-button ${reasoningEnabled || nanoBananaEnabled || attachments.length > 0 ? 'has-active' : ''}`}
+              className={`chat-input-plus-button ${nanoBananaEnabled || veoEnabled || chatMode === 'coding' || attachments.length > 0 ? 'has-active' : ''}`}
               title="Options"
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <line x1="12" y1="5" x2="12" y2="19"/>
-                <line x1="5" y1="12" x2="19" y2="12"/>
-              </svg>
+              <Plus size={16} />
+            </button>
+            <button
+              ref={brainButtonRef}
+              type="button"
+              onClick={() => setBrainMenuOpen(!brainMenuOpen)}
+              className={`chat-input-brain-button ${reasoningEnabled || deepResearchEnabled ? 'has-active' : ''}`}
+              title="Thinking Options"
+            >
+              <Brain size={16} />
             </button>
             {chatMode === 'coding' && (
-              <span className="chat-input-active-indicator chat-input-coding-indicator">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style={{ marginRight: '4px' }}>
-                  <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
-                </svg>
+              <span className="chat-input-active-indicator chat-input-coding-indicator" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <Zap size={12} fill="currentColor" />
                 Coding Agent
               </span>
             )}
             {nanoBananaEnabled && (
               <span className="chat-input-active-indicator chat-input-nano-banana-indicator">🍌 Nano Banana</span>
             )}
+            {veoEnabled && (
+              <span className="chat-input-active-indicator chat-input-veo-indicator" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <Play size={12} fill="currentColor" />
+                Veo 3.1
+              </span>
+            )}
             {deepResearchEnabled && (
-              <span className="chat-input-active-indicator chat-input-deep-research-indicator">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginRight: '4px' }}>
-                  <circle cx="11" cy="11" r="8"/>
-                  <path d="M21 21l-4.35-4.35"/>
-                </svg>
+              <span className="chat-input-active-indicator chat-input-deep-research-indicator" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <Search size={12} />
                 Deep Research
               </span>
             )}
             {reasoningEnabled && (
-              <span className="chat-input-active-indicator">Reasoning</span>
+              <span className="chat-input-active-indicator chat-input-reasoning-indicator" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <Link size={12} />
+                Reasoning
+              </span>
             )}
             {attachments.length === 1 && (
               <span

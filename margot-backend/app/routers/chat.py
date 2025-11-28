@@ -11,6 +11,7 @@ from app.services.tool_summarizer import get_tool_summarizer
 from app.database import get_db_session
 from app.mcp.desktop_commander_client import get_desktop_commander_client
 from app.services.image_service import get_image_service, ImageGenerationError
+from app.services.video_service import get_video_service, VideoGenerationError
 import asyncio
 import json
 import logging
@@ -495,6 +496,13 @@ class ChatRequest(BaseModel):
     use_deep_research: bool = False  # When true, route to Deep Research orchestrator
     include_drive: bool = False  # Include Google Drive in research sources
     include_gmail: bool = False  # Include Gmail in research sources
+    # Veo 3.1 video generation
+    use_veo: bool = False  # When true, route to VideoService instead of Grok
+    video_resolution: Optional[str] = "720p"  # 720p or 1080p
+    video_aspect_ratio: Optional[str] = "16:9"  # 16:9 or 9:16
+    video_duration: int = 8  # 4, 6, or 8 seconds
+    video_negative_prompt: Optional[str] = None  # What not to include
+    use_fast_video_model: bool = False  # Use Veo 3.1 Fast for quicker generation
 
 
 def should_force_search(query: str, context: Optional[dict] = None) -> tuple[bool, str]:
@@ -1638,6 +1646,141 @@ async def generate_image_stream(
         yield f"data: {json.dumps({'type': 'error', 'error': 'Image operation failed. Please try again.'})}\n\n"
 
 
+async def generate_video_stream(
+    request: 'ChatRequest',
+    memory_manager: Optional[MemoryManager] = None,
+    conv_id: Optional[str] = None
+):
+    """
+    Stream video generation response (Veo 3.1 route).
+
+    This generator yields SSE events for:
+    - status: Progress updates (including polling status)
+    - video: Generated video data
+    - content: Completion message
+    - done: End of stream
+    - error: Error messages
+
+    Args:
+        request: ChatRequest with user message and video options
+        memory_manager: Optional memory manager for conversation persistence
+        conv_id: Optional conversation ID for existing conversations
+    """
+    try:
+        # Get user prompt from last message
+        user_prompt = ""
+        for msg in reversed(request.messages):
+            if msg.role == "user":
+                user_prompt = msg.content
+                break
+
+        if not user_prompt:
+            yield f"data: {json.dumps({'type': 'error', 'error': 'No user message found'})}\n\n"
+            return
+
+        # Get VideoService
+        try:
+            video_service = get_video_service()
+        except ValueError as e:
+            logger.error(f"VideoService not configured: {e}")
+            yield f"data: {json.dumps({'type': 'error', 'error': 'Video generation not configured. Please set GOOGLE_AI_STUDIO_API_KEY.'})}\n\n"
+            return
+
+        # Check if this is an image-to-video operation (images attached)
+        has_attached_images = request.attached_images and len(request.attached_images) > 0
+
+        if has_attached_images:
+            # IMAGE-TO-VIDEO MODE
+            num_attached = len(request.attached_images)
+            logger.info(f"[VEO] IMAGE-TO-VIDEO MODE: {num_attached} image(s) attached")
+
+            yield f"data: {json.dumps({'type': 'status', 'status': 'generating', 'detail': 'Creating video from image with Veo 3.1... This may take 1-3 minutes.'})}\n\n"
+
+            # Use first image as start frame, second (if present) as end frame for interpolation
+            first_image = request.attached_images[0]
+            last_image = request.attached_images[1] if num_attached > 1 else None
+
+            result = await video_service.generate_video_from_image(
+                prompt=user_prompt,
+                image_base64=first_image,
+                resolution=request.video_resolution or "720p",
+                aspect_ratio=request.video_aspect_ratio or "16:9",
+                duration_seconds=request.video_duration or 8,
+                last_frame_base64=last_image,
+                negative_prompt=request.video_negative_prompt,
+                use_fast_model=request.use_fast_video_model
+            )
+
+            mode_desc = "interpolation" if last_image else "image-to-video"
+            completion_msg = f"Generated {result['duration']}s video from image ({mode_desc}) at {result['resolution']}."
+
+        else:
+            # TEXT-TO-VIDEO MODE
+            yield f"data: {json.dumps({'type': 'status', 'status': 'generating', 'detail': 'Creating video with Veo 3.1... This may take 1-3 minutes.'})}\n\n"
+
+            logger.info(f"[VEO] TEXT-TO-VIDEO MODE: {request.video_duration}s at {request.video_resolution}")
+            logger.info(f"[VEO] Prompt: {user_prompt[:100]}...")
+
+            result = await video_service.generate_video(
+                prompt=user_prompt,
+                resolution=request.video_resolution or "720p",
+                aspect_ratio=request.video_aspect_ratio or "16:9",
+                duration_seconds=request.video_duration or 8,
+                negative_prompt=request.video_negative_prompt,
+                use_fast_model=request.use_fast_video_model
+            )
+
+            completion_msg = f"Generated {result['duration']}s video at {result['resolution']} with audio."
+
+        # Send video data
+        yield f"data: {json.dumps({'type': 'video', 'video': result})}\n\n"
+
+        # Add cost to completion message
+        completion_msg += f" Estimated cost: ${result['cost_estimate']:.3f}"
+
+        yield f"data: {json.dumps({'type': 'content', 'content': completion_msg})}\n\n"
+
+        # Save assistant response to conversation (if memory enabled)
+        if memory_manager and conv_id:
+            try:
+                async with get_db_session() as db:
+                    # Build metadata with video info INCLUDING the base64 video data
+                    video_metadata = {
+                        "video_duration": result['duration'],
+                        "resolution": result['resolution'],
+                        "aspect_ratio": result['aspect_ratio'],
+                        "has_audio": result['has_audio'],
+                        "mode": "image_to_video" if has_attached_images else "text_to_video",
+                        "cost": result['cost_estimate'],
+                        # Store the full video result including base64 data
+                        "video": result
+                    }
+
+                    await memory_manager.add_message(
+                        db,
+                        conv_id,
+                        role="assistant",
+                        content=completion_msg,
+                        metadata=video_metadata
+                    )
+                    logger.info(f"[VEO] Saved assistant response with video to conversation {conv_id}")
+            except Exception as e:
+                logger.error(f"[VEO] Failed to save assistant response: {e}")
+
+        # Send done signal
+        yield f"data: {json.dumps({'type': 'done'})}\n\n"
+
+        logger.info(f"[VEO] Successfully generated video")
+
+    except VideoGenerationError as e:
+        logger.error(f"[VEO] Video generation failed: {str(e)}")
+        yield f"data: {json.dumps({'type': 'error', 'error': str(e)})}\n\n"
+
+    except Exception as e:
+        logger.error(f"[VEO] Unexpected error: {str(e)}")
+        yield f"data: {json.dumps({'type': 'error', 'error': 'Video generation failed. Please try again.'})}\n\n"
+
+
 @router.post("/completions")
 async def create_completion(
     request: ChatRequest,
@@ -1716,7 +1859,78 @@ async def create_completion(
             headers=response_headers
         )
 
-    # ROUTE 2: Freya Coding Subagent (user-selected)
+    # ROUTE 2: Veo 3.1 Video Generation (bypass Grok entirely)
+    if request.use_veo:
+        logger.info(f"[VEO] Routing to video generation (resolution: {request.video_resolution}, duration: {request.video_duration}s)")
+
+        # Get user prompt for conversation title
+        user_prompt = ""
+        for msg in reversed(request.messages):
+            if msg.role == "user":
+                user_prompt = msg.content
+                break
+
+        # Memory integration for Veo (if enabled and user_id provided)
+        veo_memory_manager = None
+        veo_conv_id = None
+
+        if request.enable_memory and request.user_id:
+            try:
+                veo_memory_manager = MemoryManager(user_id=request.user_id)
+                logger.info(f"[VEO] Memory initialized for user {request.user_id}")
+
+                async with get_db_session() as db:
+                    if request.conversation_id:
+                        veo_conv_id = request.conversation_id
+                        logger.info(f"[VEO] Using existing conversation {veo_conv_id}")
+                    else:
+                        # Create new video conversation
+                        title = f"Video: {user_prompt[:40]}..." if len(user_prompt) > 40 else f"Video: {user_prompt}"
+                        veo_conv_id = await veo_memory_manager.create_conversation(
+                            db,
+                            title=title,
+                            conversation_type="video"
+                        )
+                        logger.info(f"[VEO] Created new video conversation {veo_conv_id}")
+
+                    # Store user message
+                    await veo_memory_manager.add_message(
+                        db,
+                        veo_conv_id,
+                        role="user",
+                        content=user_prompt,
+                        metadata={
+                            "has_attached_images": bool(request.attached_images),
+                            "num_attached_images": len(request.attached_images) if request.attached_images else 0,
+                            "video_resolution": request.video_resolution,
+                            "video_duration": request.video_duration
+                        }
+                    )
+                    logger.info(f"[VEO] Stored user message")
+
+            except Exception as e:
+                logger.error(f"[VEO] Memory integration error: {e}")
+                # Continue without memory if it fails
+
+        # Build response headers
+        response_headers = {
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        }
+
+        # Add conversation_id to response headers if memory enabled
+        if veo_conv_id:
+            response_headers["X-Conversation-ID"] = str(veo_conv_id)
+            logger.info(f"[VEO] Adding X-Conversation-ID header: {veo_conv_id}")
+
+        return StreamingResponse(
+            generate_video_stream(request, veo_memory_manager, veo_conv_id),
+            media_type="text/event-stream",
+            headers=response_headers
+        )
+
+    # ROUTE 3: Freya Coding Subagent (user-selected)
     if request.use_freya:
         logger.info(f"[FREYA] Routing to coding subagent (language: {request.language}, framework: {request.framework})")
 
@@ -1759,7 +1973,7 @@ async def create_completion(
             }
         )
 
-    # ROUTE 3: Deep Research (user-selected)
+    # ROUTE 4: Deep Research (user-selected)
     if request.use_deep_research:
         logger.info(f"[DEEP_RESEARCH] Routing to research orchestrator")
 
@@ -1847,7 +2061,7 @@ async def create_completion(
             headers=response_headers
         )
 
-    # ROUTE 4: Standard Grok 4.1 Chat (existing flow)
+    # ROUTE 5: Standard Grok 4.1 Chat (existing flow)
     # Convert Pydantic models to dicts
     messages = [msg.model_dump() for msg in request.messages]
 
