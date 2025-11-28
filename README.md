@@ -22,10 +22,10 @@ Margot is a sophisticated AI assistant built on a multi-agent architecture with 
 ┌──────▼─────┐ ┌───▼────────────┐ ┌────────────────────▼─────┐
 │  Memory    │ │ Tool Services  │ │  Specialized Subagents   │
 │  Manager   │ │                │ │                          │
-│            │ │ • Web Search   │ │  • Nano Banana (Images)  │
-│ • Short    │ │ • File Ops     │ │  • Veo 3.1 (Video)       │
-│ • Semantic │ │ • GitHub       │ │  • Freya (Coding)        │
-│ • Episodic │ │ • Google Cloud │ │                          │
+│            │ │ • Web Search   │ │  • Deep Research         │
+│ • Short    │ │ • File Ops     │ │  • Nano Banana (Images)  │
+│ • Semantic │ │ • GitHub       │ │  • Veo 3.1 (Video)       │
+│ • Episodic │ │ • Google Cloud │ │  • Freya (Coding)        │
 │ • Procedur │ │ • Voice TTS    │ │                          │
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
@@ -51,6 +51,25 @@ Margot is a sophisticated AI assistant built on a multi-agent architecture with 
 - **GitHub** - Repository operations via MCP
 - **Google Cloud** - GA4, Search Console, Gmail, Drive, Sheets
 - **Voice** - Text-to-speech via ElevenLabs
+
+### Deep Research
+- **Multi-Perspective Research** - Inspired by OpenAI Deep Research, Anthropic's multi-agent systems, and Stanford STORM
+- **Parallel Subagents** - 3-5 perspective-specific research agents work concurrently
+- **Hybrid Sources** - Web search + Google Drive + Gmail + Memory system
+- **Citation Verification** - Every claim matched to supporting sources
+- **Real-Time Progress** - Live updates as research unfolds
+
+```
+Query → Perspective Discovery → Parallel Research → Synthesis → Cited Report
+              │                        │
+              ▼                        ▼
+        (3-5 angles)          ┌─────────────────┐
+                              │ Subagent 1 (Web)│
+                              │ Subagent 2 (Web)│
+                              │ Subagent 3 (Drive)│
+                              │ Subagent 4 (Memory)│
+                              └─────────────────┘
+```
 
 ### Coding Assistant
 - **Freya** - Specialized coding subagent with RAG-enhanced best practices
@@ -221,6 +240,7 @@ Margot uses a 4-layer memory architecture inspired by Mem0:
 ## Documentation
 
 - **[agents.md](./agents.md)** - Complete architecture documentation
+- **[deep-research/README.md](./deep-research/README.md)** - Deep Research system documentation
 - **[margot-backend/MODEL_CONFIGURATION.md](./margot-backend/MODEL_CONFIGURATION.md)** - Model configuration guide
 
 ## License
