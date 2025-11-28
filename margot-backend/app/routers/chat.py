@@ -1601,14 +1601,16 @@ async def generate_image_stream(
         if memory_manager and conv_id:
             try:
                 async with get_db_session() as db:
-                    # Build metadata with image info
+                    # Build metadata with image info INCLUDING the base64 image data
+                    # so images can be restored when conversation is loaded
                     image_metadata = {
                         "image_count": len(results),
                         "resolution": request.image_resolution or "2K",
                         "aspect_ratio": request.image_aspect_ratio or "16:9",
                         "mode": "edit" if has_attached_images else "generate",
-                        "image_urls": [r.get("url") for r in results if r.get("url")],
-                        "total_cost": total_cost if results else 0
+                        "total_cost": total_cost if results else 0,
+                        # Store the full image results including base64 data
+                        "images": results
                     }
 
                     await memory_manager.add_message(
@@ -1618,7 +1620,7 @@ async def generate_image_stream(
                         content=completion_msg,
                         metadata=image_metadata
                     )
-                    logger.info(f"[NANO_BANANA] Saved assistant response to conversation {conv_id}")
+                    logger.info(f"[NANO_BANANA] Saved assistant response with {len(results)} image(s) to conversation {conv_id}")
             except Exception as e:
                 logger.error(f"[NANO_BANANA] Failed to save assistant response: {e}")
 

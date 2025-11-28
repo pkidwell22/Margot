@@ -113,14 +113,14 @@ export const useChat = (options?: UseChatOptions) => {
           })),
           stream: true,
           user_id: userIdRef.current,
-          enable_memory: !useNanoBanana,  // Disable memory for image generation
+          enable_memory: true,  // Always enable memory to save conversation history
           enable_reasoning: enableReasoning,
           // Nano Banana image generation
           use_nano_banana: useNanoBanana,
           // Deep Research
           use_deep_research: useDeepResearch,
           ...(useNanoBanana && {
-            image_resolution: '2K',
+            image_resolution: '4K',  // Highest resolution for best quality
             image_aspect_ratio: '16:9',
             num_images: 1,
             // Include attached images for editing/blending (only when Nano Banana is active)
@@ -630,11 +630,22 @@ export const useChat = (options?: UseChatOptions) => {
       const data = await fetchConversationMessages(convId);
 
       // Convert backend messages to frontend Message type
-      const loadedMessages: Message[] = data.messages.map(msg => ({
-        role: msg.role as 'user' | 'assistant' | 'system',
-        content: msg.content,
-        timestamp: new Date(msg.timestamp)
-      }));
+      // Restore images from metadata if present (for Nano Banana generations)
+      const loadedMessages: Message[] = data.messages.map(msg => {
+        const message: Message = {
+          role: msg.role as 'user' | 'assistant' | 'system',
+          content: msg.content,
+          timestamp: new Date(msg.timestamp)
+        };
+
+        // Restore images from metadata (Nano Banana generations)
+        if (msg.metadata?.images) {
+          console.log('[MEMORY] Restoring', msg.metadata.images.length, 'images from metadata');
+          message.images = msg.metadata.images;
+        }
+
+        return message;
+      });
 
       console.log('[MEMORY] Loaded', loadedMessages.length, 'messages');
       updateMessages(loadedMessages);

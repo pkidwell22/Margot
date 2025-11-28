@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     # Google Cloud Configuration
     google_client_secret_path: str = "/Users/user/Desktop/Margot/margot-backend/secrets/google-client-secret.json"
 
+    # Google Programmable Search Engine (for Deep Research)
+    programmable_search_engine: str = ""  # Google Custom Search Engine ID
+
     # Google Cloud Multi-Connection Configuration
     encryption_key: str = ""  # 32-byte Fernet encryption key for storing OAuth tokens
     default_user_id: str = "default-user"  # Default user ID for migration

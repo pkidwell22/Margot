@@ -117,6 +117,10 @@ body {
   background: #000000;
   scrollbar-width: none; /* Firefox */
   -ms-overflow-style: none; /* IE/Edge */
+  /* Ensure text selection works in messages */
+  -webkit-app-region: no-drag;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .messages-container::-webkit-scrollbar {
@@ -242,6 +246,9 @@ body {
   white-space: pre-wrap;
   word-wrap: break-word;
   margin: 0;
+  /* Enable text selection */
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .card-appear {
@@ -327,10 +334,7 @@ body {
   color: white !important;
 }
 
-.message-user .message-timestamp {
-  color: rgba(255, 255, 255, 0.8) !important;
-  opacity: 0.8;
-}
+/* Timestamp color handled in .message-actions section */
 
 .message-user a {
   color: white !important;
@@ -366,9 +370,7 @@ body {
   color: white !important;
 }
 
-.message-assistant .message-timestamp {
-  color: rgba(255, 255, 255, 0.6);
-}
+/* Timestamp color handled in .message-actions section */
 
 .message-search-result {
   background: rgba(0, 0, 0, 0.8);
@@ -393,18 +395,84 @@ body {
 .message-content {
   font-size: 15px;
   line-height: 1.6;
+  /* Enable proper text selection */
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
 }
 
-.message-timestamp {
-  font-size: 12px;
-  color: var(--text-secondary);
+/* Ensure all message content is selectable */
+.message-content *,
+.message-content p,
+.message-content span,
+.message-content li,
+.message-content h1,
+.message-content h2,
+.message-content h3,
+.message-content strong,
+.message-content em,
+.message-content code {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Make messages container allow text selection */
+.messages-container {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Ensure message wrapper doesn't interfere with selection */
+.message-wrapper,
+.message {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Message actions container (copy button + timestamp) */
+.message-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-top: var(--space-xs);
   opacity: 0;
   transition: opacity 0.2s ease;
 }
 
-.message:hover .message-timestamp {
+.message:hover .message-actions {
   opacity: 1;
+}
+
+.message-timestamp {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+/* Message copy button */
+.message-copy-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, 0.4);
+  cursor: pointer;
+  transition: color 0.15s ease;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.message-copy-button:hover {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.message-copy-button.copied {
+  color: rgb(34, 197, 94);
+}
+
+.message-user .message-timestamp {
+  color: rgba(255, 255, 255, 0.6);
 }
 
 /* Generated Images (Nano Banana) */
@@ -1184,6 +1252,12 @@ body {
 }
 
 /* Markdown Styling */
+/* Ensure all markdown content is selectable */
+[class^="markdown-"] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 .markdown-h1 {
   font-size: 24px;
   font-weight: 700;
@@ -3485,6 +3559,9 @@ body {
   white-space: pre-wrap;
   word-wrap: break-word;
   font-family: 'SF Mono', Monaco, Menlo, 'Courier New', monospace;
+  /* Enable text selection */
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* Coding Agent Indicator */
@@ -3495,3 +3572,42 @@ body {
   border: none;
   color: #a78bfa;
 }
+
+
+/* ====================================================================
+   Global Text Selection Rules
+   ==================================================================== */
+
+/* Enable text selection for all readable content */
+.message,
+.message *:not(button):not(svg):not(path),
+.search-result-content,
+.search-result-content *,
+.reasoning-content,
+.reasoning-content *,
+pre,
+code {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+}
+
+/* Keep buttons and interactive elements with proper user-select */
+button,
+.code-copy-button,
+input,
+textarea {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Selection highlighting for better visibility */
+::selection {
+  background: rgba(139, 92, 246, 0.4);
+  color: white;
+}
+
+::-moz-selection {
+  background: rgba(139, 92, 246, 0.4);
+  color: white;
+}
+

@@ -109,6 +109,41 @@ const CopyButton = ({ code }: { code: string }) => {
   );
 };
 
+// Copy button for entire message
+const MessageCopyButton = ({ content }: { content: string }) => {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      console.error('Failed to copy message:', err);
+    }
+  };
+
+  return (
+    <button
+      className={`message-copy-button ${copied ? 'copied' : ''}`}
+      onClick={handleCopy}
+      title={copied ? 'Copied!' : 'Copy message'}
+    >
+      {copied ? (
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <polyline points="20 6 9 17 4 12" />
+        </svg>
+      ) : (
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+        </svg>
+      )}
+    </button>
+  );
+};
+
 export const ChatMessage = ({ message, index }: ChatMessageProps) => {
   const isUser = message.role === 'user';
   const isSearchResult = message.content?.includes('Search results for') || 
@@ -273,12 +308,17 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
           </div>
         )}
 
-        {/* Timestamp (shown on hover) */}
-        {message.timestamp && (
-          <div className="message-timestamp">
-            {formatTimestamp(message.timestamp)}
-          </div>
-        )}
+        {/* Message actions (copy button + timestamp) */}
+        <div className="message-actions">
+          {message.content && (
+            <MessageCopyButton content={message.content} />
+          )}
+          {message.timestamp && (
+            <span className="message-timestamp">
+              {formatTimestamp(message.timestamp)}
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );

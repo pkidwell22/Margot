@@ -444,11 +444,14 @@ User: {user_msg.content[:200]}"""
         messages = msg_result.scalars().all()
 
         # Format messages for response
+        # Include metadata (contains image data for Nano Banana generations)
+        # Note: The model field is 'meta' (mapped to 'metadata' column in DB)
         return [
             {
                 "role": msg.role,
                 "content": msg.content,
-                "timestamp": msg.created_at.isoformat()
+                "timestamp": msg.created_at.isoformat(),
+                "metadata": dict(msg.meta) if msg.meta else None
             }
             for msg in messages
         ]

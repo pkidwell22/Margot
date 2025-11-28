@@ -127,7 +127,7 @@ export async function searchConversations(
  */
 export async function fetchConversationMessages(
   conversationId: string
-): Promise<{ conversation_id: string; messages: Array<{ role: string; content: string; timestamp: string }> }> {
+): Promise<{ conversation_id: string; messages: Array<{ role: string; content: string; timestamp: string; metadata?: any }> }> {
   const userId = getUserId();
   const params = new URLSearchParams({ user_id: userId });
 
