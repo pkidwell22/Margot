@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FileAttachment } from '../types';
 import { formatFileSize } from '../services/fileUploadApi';
-import { Brain, Play, Plus, Paperclip, Banana, Zap, Link, Search, Send } from 'lucide-react';
+import { Brain, Play, Plus, Paperclip, Zap, Link, Search } from 'lucide-react';
 
 export type ChatMode = 'main' | 'coding';
 
@@ -12,7 +12,7 @@ interface ChatInputProps {
   onSubmit: () => void;
   disabled?: boolean;
   placeholder?: string;
-  inputRef?: React.RefObject<HTMLTextAreaElement>;
+  inputRef?: React.RefObject<HTMLTextAreaElement | null>;
   voiceButton?: ReactNode;
   reasoningEnabled?: boolean;
   onReasoningToggle?: () => void;
@@ -37,6 +37,14 @@ const truncateFilename = (filename: string, maxLength: number = 16): string => {
   const truncatedName = nameWithoutExt.slice(0, maxLength - ext.length - 3) + '...';
   return truncatedName + ext;
 };
+
+// Slash command menu options
+interface SlashCommand {
+  id: string;
+  label: string;
+  action: () => void;
+  isActive?: boolean;
+}
 
 export const ChatInput = ({
   value,
@@ -76,6 +84,12 @@ export const ChatInput = ({
   const brainButtonRef = useRef<HTMLButtonElement>(null);
   const filesMenuRef = useRef<HTMLDivElement>(null);
   const filesButtonRef = useRef<HTMLButtonElement>(null);
+
+  // Slash command menu state
+  const [slashMenuOpen, setSlashMenuOpen] = useState(false);
+  const [slashMenuIndex, setSlashMenuIndex] = useState(0);
+  const [slashFilter, setSlashFilter] = useState('');
+  const slashMenuRef = useRef<HTMLDivElement>(null);
 
   // Close menu when clicking outside
   useEffect(() => {
@@ -158,6 +172,78 @@ export const ChatInput = ({
     }
   }, [filesMenuOpen]);
 
+  // Build slash commands array
+  const slashCommands: SlashCommand[] = [
+    ...(onDeepResearchToggle ? [{
+      id: 'deep-research',
+      label: 'Deep Research',
+      action: () => { onDeepResearchToggle(); },
+      isActive: deepResearchEnabled,
+    }] : []),
+    ...(onReasoningToggle ? [{
+      id: 'reasoning',
+      label: 'Enable Reasoning',
+      action: () => { onReasoningToggle(); },
+      isActive: reasoningEnabled,
+    }] : []),
+    ...(onChatModeChange ? [{
+      id: 'coding',
+      label: 'Coding Agent',
+      action: () => { onChatModeChange(chatMode === 'main' ? 'coding' : 'main'); },
+      isActive: chatMode === 'coding',
+    }] : []),
+    ...(onNanoBananaToggle ? [{
+      id: 'nano-banana',
+      label: 'Nano Banana',
+      action: () => { onNanoBananaToggle(); },
+      isActive: nanoBananaEnabled,
+    }] : []),
+    ...(onVeoToggle ? [{
+      id: 'veo',
+      label: 'Veo 3.1',
+      action: () => { onVeoToggle(); },
+      isActive: veoEnabled,
+    }] : []),
+    {
+      id: 'files',
+      label: 'Add Files',
+      action: () => { fileInputRef.current?.click(); },
+      isActive: attachments.length > 0,
+    },
+  ];
+
+  // Filter commands based on slash input
+  const filteredCommands = slashCommands.filter(cmd =>
+    cmd.label.toLowerCase().includes(slashFilter.toLowerCase())
+  );
+
+  // Detect slash command input
+  useEffect(() => {
+    if (value.startsWith('/')) {
+      const filter = value.slice(1); // Everything after "/"
+      setSlashFilter(filter);
+      setSlashMenuOpen(true);
+      setSlashMenuIndex(0);
+    } else {
+      setSlashMenuOpen(false);
+      setSlashFilter('');
+    }
+  }, [value]);
+
+  // Close slash menu when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (!slashMenuRef.current?.contains(target) && !actualRef.current?.contains(target)) {
+        setSlashMenuOpen(false);
+      }
+    };
+    if (slashMenuOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [slashMenuOpen, actualRef]);
+
   // Auto-resize textarea
   useEffect(() => {
     const textarea = actualRef.current;
@@ -174,7 +260,41 @@ export const ChatInput = ({
     }
   }, [value, actualRef]);
 
+  // Select a slash command
+  const selectSlashCommand = (command: SlashCommand) => {
+    command.action();
+    onChange(''); // Clear the input
+    setSlashMenuOpen(false);
+    setSlashFilter('');
+  };
+
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Handle slash menu navigation
+    if (slashMenuOpen && filteredCommands.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSlashMenuIndex(prev => (prev + 1) % filteredCommands.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSlashMenuIndex(prev => (prev - 1 + filteredCommands.length) % filteredCommands.length);
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        selectSlashCommand(filteredCommands[slashMenuIndex]);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onChange(''); // Clear slash
+        setSlashMenuOpen(false);
+        return;
+      }
+    }
+
+    // Normal enter to send
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       if (value.trim() && !disabled) {
@@ -438,6 +558,49 @@ export const ChatInput = ({
               )}
             </button>
           )}
+        </div>,
+        document.body
+      )}
+      {/* Slash Command Menu */}
+      {slashMenuOpen && filteredCommands.length > 0 && actualRef.current && createPortal(
+        <div
+          className="slash-command-menu"
+          ref={slashMenuRef}
+          style={{
+            position: 'fixed',
+            left: actualRef.current.getBoundingClientRect().left,
+            bottom: window.innerHeight - actualRef.current.getBoundingClientRect().top + 8,
+            width: Math.min(400, actualRef.current.getBoundingClientRect().width),
+          }}
+        >
+          {filteredCommands.map((cmd, index) => (
+            <button
+              key={cmd.id}
+              type="button"
+              className={`slash-command-item ${index === slashMenuIndex ? 'selected' : ''} ${cmd.isActive ? 'active' : ''}`}
+              onClick={() => selectSlashCommand(cmd)}
+              onMouseEnter={() => setSlashMenuIndex(index)}
+            >
+              <span className="slash-command-label">{cmd.label}</span>
+              {cmd.isActive && (
+                <svg
+                  className="slash-command-check"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                >
+                  <path
+                    d="M13 4L6 11L3 8"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+            </button>
+          ))}
         </div>,
         document.body
       )}

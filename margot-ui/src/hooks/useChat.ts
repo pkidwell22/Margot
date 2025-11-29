@@ -23,6 +23,33 @@ export interface StatusInfo {
   detail: string;
 }
 
+// Deep Research agent progress tracking
+export type AgentType = 'explorer' | 'analyst' | 'synthesizer' | 'specialist';
+export type AgentStatus = 'pending' | 'running' | 'complete' | 'error';
+
+export interface AgentProgress {
+  status: AgentStatus;
+  iteration?: number;
+  toolCalls?: number;
+  sources?: number;
+  facts?: number;
+  executionTime?: number;
+  error?: string;
+}
+
+export interface DeepResearchProgress {
+  isActive: boolean;
+  agents: Record<AgentType, AgentProgress>;
+}
+
+// Initial state for deep research agents
+const initialAgentProgress: Record<AgentType, AgentProgress> = {
+  explorer: { status: 'pending' },
+  analyst: { status: 'pending' },
+  synthesizer: { status: 'pending' },
+  specialist: { status: 'pending' },
+};
+
 export const useChat = (options?: UseChatOptions) => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
@@ -30,6 +57,12 @@ export const useChat = (options?: UseChatOptions) => {
   const [statusInfo, setStatusInfo] = useState<StatusInfo | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);  // Start null, backend creates
   const [chatMode, setChatMode] = useState<ChatMode>('main');  // 'main' = Grok coordinator, 'coding' = Freya
+
+  // Deep Research progress state - tracks 4 specialized agents
+  const [deepResearchProgress, setDeepResearchProgress] = useState<DeepResearchProgress>({
+    isActive: false,
+    agents: { ...initialAgentProgress },
+  });
   const messagesRef = useRef<Message[]>([]);
   const userIdRef = useRef<string>(getUserId());
   const { onConversationUpdate } = options || {};
@@ -88,6 +121,15 @@ export const useChat = (options?: UseChatOptions) => {
     let chunkCount = 0;
     let lineCount = 0;
     let activeConversationId = conversationId;  // Track conversation ID for this request
+
+    // Initialize deep research progress if enabled
+    if (useDeepResearch) {
+      console.log('[STREAM] Initializing deep research progress tracking');
+      setDeepResearchProgress({
+        isActive: true,
+        agents: { ...initialAgentProgress },
+      });
+    }
 
     try {
       console.log('[STREAM] Fetching from:', endpoint);
@@ -277,6 +319,76 @@ export const useChat = (options?: UseChatOptions) => {
                     activeConversationId = parsed.conversation_id;
                     setConversationId(parsed.conversation_id);
                   }
+                  continue;
+                }
+
+                // Handle deep research agent events
+                if (parsed.type === 'subagent_started') {
+                  const agent = parsed.agent as AgentType;
+                  console.log(`[STREAM] [DEEP_RESEARCH] Agent started: ${agent}`);
+                  setDeepResearchProgress(prev => ({
+                    ...prev,
+                    agents: {
+                      ...prev.agents,
+                      [agent]: { status: 'running' as AgentStatus }
+                    }
+                  }));
+                  continue;
+                }
+
+                if (parsed.type === 'subagent_progress') {
+                  const agent = parsed.agent as AgentType;
+                  console.log(`[STREAM] [DEEP_RESEARCH] Agent progress: ${agent} - iter ${parsed.iteration}, tools ${parsed.tool_calls}, sources ${parsed.sources}, facts ${parsed.facts}`);
+                  setDeepResearchProgress(prev => ({
+                    ...prev,
+                    agents: {
+                      ...prev.agents,
+                      [agent]: {
+                        status: 'running' as AgentStatus,
+                        iteration: parsed.iteration,
+                        toolCalls: parsed.tool_calls,
+                        sources: parsed.sources,
+                        facts: parsed.facts,
+                      }
+                    }
+                  }));
+                  continue;
+                }
+
+                if (parsed.type === 'subagent_complete') {
+                  const agent = parsed.agent as AgentType;
+                  console.log(`[STREAM] [DEEP_RESEARCH] Agent complete: ${agent} - ${parsed.sources} sources, ${parsed.facts} facts, ${parsed.time?.toFixed(1)}s`);
+                  setDeepResearchProgress(prev => ({
+                    ...prev,
+                    agents: {
+                      ...prev.agents,
+                      [agent]: {
+                        status: 'complete' as AgentStatus,
+                        sources: parsed.sources,
+                        facts: parsed.facts,
+                        executionTime: parsed.time,
+                      }
+                    }
+                  }));
+                  continue;
+                }
+
+                if (parsed.type === 'agent_complete') {
+                  const agent = parsed.agent as AgentType;
+                  console.log(`[STREAM] [DEEP_RESEARCH] Agent final: ${agent} - success: ${parsed.success}`);
+                  setDeepResearchProgress(prev => ({
+                    ...prev,
+                    agents: {
+                      ...prev.agents,
+                      [agent]: {
+                        status: parsed.success ? 'complete' as AgentStatus : 'error' as AgentStatus,
+                        sources: parsed.sources_count,
+                        facts: parsed.facts_count,
+                        executionTime: parsed.execution_time,
+                        error: parsed.error,
+                      }
+                    }
+                  }));
                   continue;
                 }
 
@@ -634,6 +746,7 @@ export const useChat = (options?: UseChatOptions) => {
       // Clear status when stream completes
       setToolStatus(null);
       setStatusInfo(null);
+      // Keep deep research dashboard visible after completion (don't reset isActive)
       console.log('[STREAM] [OK] Stream handling complete');
 
       // DEBUG: Log values before callback
@@ -673,10 +786,12 @@ export const useChat = (options?: UseChatOptions) => {
       const data = await fetchConversationMessages(convId);
 
       // Convert backend messages to frontend Message type
-      // Restore images from metadata if present (for Nano Banana generations)
-      const loadedMessages: Message[] = data.messages.map(msg => {
+      // Filter out system messages and restore images from metadata
+      const loadedMessages: Message[] = data.messages
+        .filter(msg => msg.role === 'user' || msg.role === 'assistant')
+        .map(msg => {
         const message: Message = {
-          role: msg.role as 'user' | 'assistant' | 'system',
+          role: msg.role as 'user' | 'assistant',
           content: msg.content,
           timestamp: new Date(msg.timestamp)
         };
@@ -717,7 +832,8 @@ export const useChat = (options?: UseChatOptions) => {
     toolStatus,
     statusInfo,
     chatMode,
-    setChatMode
+    setChatMode,
+    deepResearchProgress,
   };
 };
 

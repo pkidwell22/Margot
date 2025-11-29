@@ -2419,10 +2419,17 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 | **Orchestrator/Synthesis** | Grok 4.1 Fast | Final Output | FREE tier, combine findings, generate report |
 
 **When to Use**:
-- User selects "Deep Research" option in chat menu
+- User selects "Deep Research" option in chat menu (chat bar toggle)
 - Complex research queries requiring multiple perspectives
 - Fact-checking and verification tasks
 - Comprehensive topic analysis with citations
+
+**Integration**:
+- Deep research is triggered via the main chat endpoint (`/api/chat/completions`) with `use_deep_research: true`
+- Progress events stream via SSE alongside normal chat responses
+- `useChat` hook tracks agent progress state (`deepResearchProgress`)
+- `DeepResearchProgress` component renders in the messages area during research
+- Final report is streamed as markdown content with "Agent Research Outputs" section
 
 **Performance Targets**:
 | Metric | Target |
@@ -2455,26 +2462,45 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 - `GET /api/specialized-research/history` - Past research
 
 **SSE Event Types**:
-- `progress` - State changes and progress updates
-- `source` - New source discovered
-- `fact` - Fact extracted
-- `agent_complete` - Agent finished (success/error)
+- `status` - Status updates with detail message
+- `subagent_started` - Agent began research (agent name, role)
+- `subagent_progress` - Agent iteration progress (iteration, tool_calls, sources, facts)
+- `subagent_complete` - Agent finished (sources count, facts count, execution time)
+- `agent_complete` - Final agent status (success/error, counts, time)
 - `complete` - Research finished, report ready
 - `error` - Error occurred
 
 **Backend Files**:
-- `app/services/deep_research/specialized_orchestrator.py` - Parallel execution
-- `app/services/deep_research/knowledge_graph.py` - Entity graph
+- `app/services/deep_research/specialized_orchestrator.py` - Parallel execution with asyncio.gather
+- `app/services/deep_research/base_subagent.py` - Base agent class with ReAct loop, emits progress events
+- `app/services/deep_research/explorer.py` - Explorer agent (GLM-4.6)
+- `app/services/deep_research/analyst.py` - Analyst agent (Gemini 2.5 Flash)
+- `app/services/deep_research/synthesizer.py` - Synthesizer agent (DeepSeek V3)
+- `app/services/deep_research/specialist.py` - Specialist agent (MiniMax-M2)
 - `app/services/deep_research/specialized_synthesis.py` - Grok synthesis
-- `app/routers/specialized_research.py` - API endpoints
+- `app/services/deep_research/knowledge_graph.py` - Entity relationship graph
+- `app/services/deep_research/config.py` - Model configs for all agents
+- `app/routers/chat.py` - Deep research via main chat endpoint (SSE streaming)
 
 **Frontend Files**:
-- `src/hooks/useSpecializedResearch.ts` - SSE hook
-- `src/components/specialized-research/SpecializedResearchDashboard.tsx`
+- `src/hooks/useChat.ts` - Main chat hook with deep research progress state
+- `src/hooks/useSpecializedResearch.ts` - Dedicated SSE hook (standalone mode)
+- `src/components/DeepResearchProgress.tsx` - Real-time 4-agent progress display
+- `src/components/DeepResearchProgress.css` - Progress component styling
+- `src/components/specialized-research/SpecializedResearchDashboard.tsx` - Standalone dashboard
 - `src/components/specialized-research/AgentStatusGrid.tsx`
 - `src/components/specialized-research/SpecializedSourcesFeed.tsx`
 - `src/components/specialized-research/SpecializedFactsList.tsx`
 - `src/components/specialized-research/SpecializedResearchReport.tsx`
+- `src/components/specialized-research/AgentOutputsCollapsible.tsx` - Collapsible agent outputs
+
+**Real-Time Progress Display**:
+When deep research is active, `DeepResearchProgress` component shows 4 columns:
+- Each column represents one agent (Explorer, Analyst, Synthesizer, Specialist)
+- Status indicators: pending (dot), running (spinner), complete (checkmark), error (X)
+- Live metrics during research: iteration count, tool calls, sources found, facts extracted
+- Final metrics after completion: total sources, facts, execution time
+- Responsive design: 4 cols > 2 cols > 1 col based on viewport
 
 **Output Format**:
 All agents return standardized `SubagentOutput`:

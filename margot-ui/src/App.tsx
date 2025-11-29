@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useChat } from './hooks/useChat';
 import { useConversationStore } from './store/conversationStore';
 import { useConversationSearch } from './hooks/useConversationSearch';
@@ -18,10 +18,10 @@ import { useToast } from './contexts/ToastContext';
 import { setupKeyboardShortcuts } from './utils/keyboardShortcuts';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { LoadingIndicator } from './components/LoadingIndicator';
+import { DeepResearchProgress } from './components/DeepResearchProgress';
 import { useAudioPlayback } from './hooks/useAudioPlayback';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { VoiceInputButton } from './components/VoiceInputButton';
-import { loadVoiceSettings, saveVoiceSettings } from './services/voiceSettings';
 import { exportConversation as apiExportConversation } from './services/conversationsApi';
 
 function App() {
@@ -47,7 +47,7 @@ function App() {
     setCurrentId(conversationId);
   }, [loadConversations, setCurrentId]);
 
-  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId, chatMode, setChatMode } = useChat({
+  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId, chatMode, setChatMode, deepResearchProgress } = useChat({
     onConversationUpdate: handleConversationUpdate
   });
 
@@ -78,8 +78,7 @@ function App() {
   const [deepResearchEnabled, setDeepResearchEnabled] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
-  const [showScrollButton, setShowScrollButton] = useState(false);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+    const inputRef = useRef<HTMLTextAreaElement>(null);
 
   // Toast notifications
   const { showToast } = useToast();
@@ -110,8 +109,7 @@ function App() {
   const [currentTime, setCurrentTime] = useState(new Date());
 
   // Voice features
-  const [ttsEnabled, setTtsEnabled] = useState(false);
-  const { stopPlayback, isPlaying } = useAudioPlayback();
+  const { stopPlayback } = useAudioPlayback();
 
   // Check if currently searching
   const isSearching = messages.some(m => m.isSearching);
@@ -128,12 +126,6 @@ function App() {
     }
   }, [conversationsError, showToast]);
 
-  // Load TTS settings on mount
-  useEffect(() => {
-    const settings = loadVoiceSettings();
-    setTtsEnabled(settings.ttsEnabled);
-  }, []);
-
   // Update clock every second
   useEffect(() => {
     const timer = setInterval(() => {
@@ -148,11 +140,7 @@ function App() {
   };
 
   const handleScroll = useCallback(() => {
-    if (messagesContainerRef.current) {
-      const { scrollTop, scrollHeight, clientHeight } = messagesContainerRef.current;
-      const isNearBottom = scrollHeight - scrollTop - clientHeight < 100;
-      setShowScrollButton(!isNearBottom);
-    }
+    // Scroll handling for auto-scroll behavior
   }, []);
 
   const handleSubmit = useCallback(async () => {
@@ -214,15 +202,6 @@ function App() {
       }
     }
   }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, nanoBananaEnabled, deepResearchEnabled, chatMode, getAttachmentsForMessage, clearAttachments]);
-
-  const handleTTSToggle = useCallback((enabled: boolean) => {
-    setTtsEnabled(enabled);
-    const settings = loadVoiceSettings();
-    saveVoiceSettings({ ...settings, ttsEnabled: enabled });
-    if (!enabled) {
-      stopPlayback();
-    }
-  }, [stopPlayback]);
 
   const handleVoiceTranscript = useCallback((text: string) => {
     setInputValue((prev) => prev + (prev ? ' ' : '') + text);
@@ -473,9 +452,23 @@ function App() {
           <EmptyState onPromptClick={handlePromptClick} />
         ) : (
           <>
-            {messages.map((message: Message, index: number) => (
-              <ChatMessage key={index} message={message} index={index} />
-            ))}
+            {messages.map((message: Message, index: number) => {
+              // Check if we should show deep research dashboard after this message
+              // Show after the second-to-last message if it's a user message and deep research is active
+              const isSecondToLast = index === messages.length - 2;
+              const isLastUserMessage = message.role === 'user' &&
+                (index === messages.length - 1 || (isSecondToLast && messages[messages.length - 1]?.role === 'assistant'));
+              const showDashboardAfter = deepResearchProgress.isActive && isLastUserMessage;
+
+              return (
+                <React.Fragment key={index}>
+                  <ChatMessage message={message} index={index} />
+                  {showDashboardAfter && (
+                    <DeepResearchProgress progress={deepResearchProgress} />
+                  )}
+                </React.Fragment>
+              );
+            })}
             {/* Loading Indicator - shows during tool calls */}
             {isStreaming && statusInfo && (
               <LoadingIndicator

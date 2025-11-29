@@ -908,6 +908,70 @@ body {
   color: #22c55e;
 }
 
+/* Slash Command Menu - Same styling as chat bar menus */
+.slash-command-menu {
+  min-width: 160px;
+  padding: 6px;
+  /* Apple glass aesthetic - matching chat input menu */
+  background: rgba(40, 40, 40, 0.3);
+  backdrop-filter: blur(15px) saturate(180%);
+  -webkit-backdrop-filter: blur(15px) saturate(180%);
+  /* Subtle border with light top/left edge for depth */
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-top-color: rgba(255, 255, 255, 0.25);
+  border-left-color: rgba(255, 255, 255, 0.2);
+  border-radius: 12px;
+  /* Layered shadow for depth */
+  box-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.3),
+    0 2px 8px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  animation: menuFadeIn 150ms ease-out;
+  z-index: 9999;
+}
+
+.slash-command-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 14px;
+  font-weight: 450;
+  cursor: pointer;
+  transition: all 150ms ease;
+  text-align: left;
+}
+
+.slash-command-item:hover,
+.slash-command-item.selected {
+  background: rgba(255, 255, 255, 0.15);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  color: white;
+}
+
+.slash-command-item.active {
+  color: #22c55e;
+}
+
+.slash-command-item.active:hover,
+.slash-command-item.active.selected {
+  background: rgba(34, 197, 94, 0.1);
+}
+
+.slash-command-label {
+  flex: 1;
+}
+
+.slash-command-check {
+  margin-left: auto;
+  color: #22c55e;
+}
+
 .chat-input-active-indicator {
   font-size: 12px;
   color: rgb(34, 197, 94);
