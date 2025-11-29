@@ -23,7 +23,7 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 │            │ │ • Web Search   │ │  • Nano Banana (Images)  │
 │ • Short    │ │ • File Ops     │ │  • Veo 3.1 (Video)       │
 │ • Semantic │ │ • GitHub       │ │  • Freya (Coding)        │
-│ • Episodic │ │ • Google Cloud │ │                          │
+│ • Episodic │ │ • Google Cloud │ │  • Deep Research (4 LLMs)│
 │ • Procedur │ │ • Voice TTS    │ │                          │
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
@@ -2363,7 +2363,156 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 
 ---
 
-### 14. Conversation Service
+### 14. Deep Research Part 2 - Specialized Four-Agent System
+
+**Purpose**: Comprehensive research using four specialized LLM agents working in parallel to gather, verify, synthesize, and analyze information.
+
+**Status**: ✅ **IMPLEMENTED** (2025-11-28)
+
+**Architecture**: Four specialized agents run in parallel, each with distinct roles:
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│                    Specialized Research Orchestrator                      │
+│                        (asyncio.gather parallel execution)                │
+└────────────────────────────────┬────────────────────────────────────────┘
+                                 │
+        ┌────────────────────────┼────────────────────────────────────┐
+        │                        │                                    │
+┌───────▼───────┐ ┌──────────────▼──────────────┐ ┌──────────────────▼────┐
+│   Explorer    │ │         Analyst              │ │    Synthesizer        │
+│   (GLM-4.6)   │ │   (Gemini 2.5 Flash)         │ │   (DeepSeek V3)       │
+│               │ │                              │ │                       │
+│ Broad         │ │ Fact verification            │ │ Pattern recognition   │
+│ discovery     │ │ Credibility assessment       │ │ Theme identification  │
+│ Entity        │ │ Source quality               │ │ Contradiction         │
+│ mapping       │ │ Primary sources              │ │ detection             │
+└───────────────┘ └──────────────────────────────┘ └───────────────────────┘
+                                 │
+                    ┌────────────▼────────────┐
+                    │       Specialist        │
+                    │      (MiniMax-M2)       │
+                    │                         │
+                    │ Technical depth         │
+                    │ Domain expertise        │
+                    │ Academic sources        │
+                    └─────────────────────────┘
+                                 │
+                    ┌────────────▼────────────┐
+                    │    Grok 4.1 Fast        │
+                    │  (Final Synthesis)      │
+                    │                         │
+                    │ • Knowledge graph       │
+                    │ • Report generation     │
+                    │ • Citation merging      │
+                    └─────────────────────────┘
+```
+
+**Agent Specifications**:
+
+| Agent | Model | Role | Focus |
+|-------|-------|------|-------|
+| **Explorer** | GLM-4.6 (ZhiPu) | Broad Discovery | Cast wide net, find diverse sources, identify key entities |
+| **Analyst** | Gemini 2.5 Flash | Fact Verification | Verify claims, check methodology, assess credibility |
+| **Synthesizer** | DeepSeek V3 | Pattern Recognition | Find connections, identify themes, spot contradictions |
+| **Specialist** | MiniMax-M2 | Domain Expert | Technical depth, proper terminology, expert sources |
+| **Orchestrator/Synthesis** | Grok 4.1 Fast | Final Output | FREE tier, combine findings, generate report |
+
+**When to Use**:
+- User selects "Deep Research" option in chat menu
+- Complex research queries requiring multiple perspectives
+- Fact-checking and verification tasks
+- Comprehensive topic analysis with citations
+
+**Performance Targets**:
+| Metric | Target |
+|--------|--------|
+| Total research time | < 120 seconds |
+| Per-agent timeout | 45 seconds |
+| Total orchestration timeout | 60 seconds |
+| Sources collected | 20-50 |
+| Facts extracted | 15-40 |
+| Citation accuracy | > 95% |
+
+**Cost Estimates** (per research query):
+| Component | Model | Est. Tokens | Cost |
+|-----------|-------|-------------|------|
+| Orchestrator | Grok 4.1 Fast | ~5K | $0.00 (FREE) |
+| Explorer | GLM-4.6 | ~8K | ~$0.01 |
+| Analyst | Gemini 2.5 Flash | ~8K | ~$0.005 |
+| Synthesizer | DeepSeek V3 | ~8K | ~$0.005 |
+| Specialist | MiniMax-M2 | ~8K | ~$0.01 |
+| Final Synthesis | Grok 4.1 Fast | ~15K | $0.00 (FREE) |
+| **Total** | | ~52K | **~$0.03** |
+
+**API Endpoints**:
+- `POST /api/specialized-research/start` - Start research (returns immediately)
+- `GET /api/specialized-research/{id}/stream` - SSE progress stream
+- `GET /api/specialized-research/{id}/status` - Current status
+- `GET /api/specialized-research/{id}/report` - Final report
+- `GET /api/specialized-research/{id}/knowledge-graph` - Entity relationships
+- `DELETE /api/specialized-research/{id}` - Cancel/delete
+- `GET /api/specialized-research/history` - Past research
+
+**SSE Event Types**:
+- `progress` - State changes and progress updates
+- `source` - New source discovered
+- `fact` - Fact extracted
+- `agent_complete` - Agent finished (success/error)
+- `complete` - Research finished, report ready
+- `error` - Error occurred
+
+**Backend Files**:
+- `app/services/deep_research/specialized_orchestrator.py` - Parallel execution
+- `app/services/deep_research/knowledge_graph.py` - Entity graph
+- `app/services/deep_research/specialized_synthesis.py` - Grok synthesis
+- `app/routers/specialized_research.py` - API endpoints
+
+**Frontend Files**:
+- `src/hooks/useSpecializedResearch.ts` - SSE hook
+- `src/components/specialized-research/SpecializedResearchDashboard.tsx`
+- `src/components/specialized-research/AgentStatusGrid.tsx`
+- `src/components/specialized-research/SpecializedSourcesFeed.tsx`
+- `src/components/specialized-research/SpecializedFactsList.tsx`
+- `src/components/specialized-research/SpecializedResearchReport.tsx`
+
+**Output Format**:
+All agents return standardized `SubagentOutput`:
+```json
+{
+  "agent": "explorer|analyst|synthesizer|specialist",
+  "summary": "2-3 sentence overview",
+  "facts": [
+    {
+      "claim": "Specific factual claim",
+      "confidence": 0.85,
+      "sources": ["url1", "url2"],
+      "entities": ["Entity1", "Entity2"]
+    }
+  ],
+  "sources": [
+    {
+      "url": "https://...",
+      "title": "Source Title",
+      "type": "academic|web|github",
+      "credibility": "high|medium|low"
+    }
+  ],
+  "entities": [
+    {
+      "name": "Entity Name",
+      "type": "person|org|product|concept|technology|event",
+      "description": "Brief description"
+    }
+  ],
+  "gaps": ["What couldn't be found"],
+  "contradictions": ["Conflicting information found"]
+}
+```
+
+---
+
+### 15. Conversation Service
 
 **Purpose**: Chat history management and conversation operations
 
