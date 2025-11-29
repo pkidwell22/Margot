@@ -40,6 +40,25 @@ from .analyst import AnalystAgent, run_analyst
 from .synthesizer import SynthesizerAgent, run_synthesizer
 from .specialist import SpecialistAgent, run_specialist
 
+# Part 2: Orchestration, Synthesis, Knowledge Graph
+from .specialized_orchestrator import (
+    SpecializedResearchOrchestrator,
+    OrchestrationResult,
+    AgentResult,
+    run_research_parallel,
+)
+from .knowledge_graph import (
+    KnowledgeGraph,
+    KGNode,
+    KGEdge,
+)
+from .specialized_synthesis import (
+    ResearchSynthesizer,
+    SynthesisResult,
+    synthesize_research,
+    run_full_research,
+)
+
 __all__ = [
     # Part 1: Perspective-based
     "PerspectiveDiscoveryService",
@@ -74,4 +93,16 @@ __all__ = [
     "run_synthesizer",
     "SpecialistAgent",
     "run_specialist",
+    # Part 2: Orchestration & Synthesis
+    "SpecializedResearchOrchestrator",
+    "OrchestrationResult",
+    "AgentResult",
+    "run_research_parallel",
+    "KnowledgeGraph",
+    "KGNode",
+    "KGEdge",
+    "ResearchSynthesizer",
+    "SynthesisResult",
+    "synthesize_research",
+    "run_full_research",
 ]
