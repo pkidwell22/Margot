@@ -151,6 +151,10 @@ class ResearchSynthesizer:
         # Create final report
         execution_time = time.time() - start_time + orchestration_result.total_time
 
+        # Process contradictions - convert dicts to strings if needed
+        raw_contradictions = report_data.get("contradictions", orchestration_result.contradictions)
+        contradictions_list = self._normalize_contradictions(raw_contradictions)
+
         report = SpecializedResearchReport(
             id=orchestration_result.research_id,
             query=orchestration_result.query,
@@ -159,7 +163,7 @@ class ResearchSynthesizer:
             sources=orchestration_result.all_sources,
             facts=orchestration_result.all_facts,
             entities=orchestration_result.all_entities,
-            contradictions=report_data.get("contradictions", orchestration_result.contradictions),
+            contradictions=contradictions_list,
             gaps=report_data.get("gaps", orchestration_result.gaps),
             created_at=datetime.utcnow(),
             execution_time_seconds=execution_time,
@@ -291,6 +295,41 @@ Execution Time: {agent_result.execution_time:.1f}s
             lines.append(f"- {entity.name} ({entity_type}): {entity.description}")
 
         return "\n".join(lines)
+
+    def _normalize_contradictions(self, contradictions: List[Any]) -> List[str]:
+        """
+        Normalize contradictions to List[str].
+
+        Grok may return contradictions as dicts with topic/positions/assessment,
+        but Pydantic model expects List[str]. This converts dict format to readable strings.
+        """
+        if not contradictions:
+            return []
+
+        result = []
+        for item in contradictions:
+            if isinstance(item, str):
+                result.append(item)
+            elif isinstance(item, dict):
+                # Convert structured contradiction to readable string
+                topic = item.get("topic", "Unknown topic")
+                positions = item.get("positions", [])
+                assessment = item.get("assessment", "")
+
+                # Build readable string
+                parts = [f"**{topic}**"]
+                if positions:
+                    for i, pos in enumerate(positions, 1):
+                        parts.append(f"Position {i}: {pos}")
+                if assessment:
+                    parts.append(f"Assessment: {assessment}")
+
+                result.append(" | ".join(parts))
+            else:
+                # Fallback - convert to string
+                result.append(str(item))
+
+        return result
 
     async def _generate_report(
         self,

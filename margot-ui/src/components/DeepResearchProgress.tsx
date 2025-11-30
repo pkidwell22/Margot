@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { DeepResearchProgress as ProgressState, AgentType, AgentProgress } from '../hooks/useChat';
+import { LightResearchProgress as ProgressState, AgentType, AgentProgress } from '../hooks/useChat';
 import './DeepResearchProgress.css';
 
 interface DeepResearchProgressProps {

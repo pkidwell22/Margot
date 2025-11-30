@@ -492,8 +492,10 @@ class ChatRequest(BaseModel):
     image_aspect_ratio: Optional[str] = "16:9"  # 1:1, 16:9, 9:16, 4:3, 3:4
     num_images: int = 1  # Number of images to generate (1-4)
     attached_images: Optional[List[str]] = None  # Base64-encoded images for editing (Nano Banana)
-    # Deep Research
-    use_deep_research: bool = False  # When true, route to Deep Research orchestrator
+    # Research modes (mutually exclusive)
+    use_light_research: bool = False  # Fast 4-agent research (~45s, ~$0.01)
+    use_deep_research: bool = False  # Backward compat: maps to light_research
+    use_deep_research_v2: bool = False  # Premium deep research with 4 agents + cross-pollination
     include_drive: bool = False  # Include Google Drive in research sources
     include_gmail: bool = False  # Include Gmail in research sources
     # Veo 3.1 video generation
@@ -1973,9 +1975,9 @@ async def create_completion(
             }
         )
 
-    # ROUTE 4: Deep Research (user-selected)
-    if request.use_deep_research:
-        logger.info(f"[DEEP_RESEARCH] Routing to research orchestrator")
+    # ROUTE 4: Deep Research V2 (Premium 4-agent research with cross-pollination)
+    if request.use_deep_research_v2:
+        logger.info(f"[DEEP_RESEARCH_V2] Routing to premium deep research")
 
         # Get user message (the research query)
         user_query = ""
@@ -1990,60 +1992,408 @@ async def create_completion(
                 media_type="text/event-stream"
             )
 
-        # Import here to avoid circular imports
-        from app.services.deep_research import create_orchestrator
-        from app.models.research import ResearchRequest, ResearchOptions
+        # Import Deep Research V2 system
+        from app.services.deep_research_v2.main_orchestrator import (
+            get_main_orchestrator,
+            start_deep_research,
+        )
 
-        async def deep_research_stream():
-            async with get_db_session() as db:
-                # Create orchestrator with database session for memory
-                orchestrator = create_orchestrator(
-                    llm_service=llm_service,
-                    search_service=search_service,
-                    db=db
-                )
+        # Memory management for deep research V2 conversations
+        drv2_memory_manager = None
+        drv2_conv_id = None
 
-                # Build research request
-                research_request = ResearchRequest(
+        if request.enable_memory and request.user_id:
+            try:
+                drv2_memory_manager = MemoryManager(user_id=request.user_id)
+                logger.info(f"[DEEP_RESEARCH_V2] Memory initialized for user {request.user_id}")
+
+                async with get_db_session() as db:
+                    if request.conversation_id:
+                        drv2_conv_id = request.conversation_id
+                        logger.info(f"[DEEP_RESEARCH_V2] Using existing conversation {drv2_conv_id}")
+                    else:
+                        # Create new research conversation
+                        title = f"Deep Research: {user_query[:35]}..." if len(user_query) > 35 else f"Deep Research: {user_query}"
+                        drv2_conv_id = await drv2_memory_manager.create_conversation(
+                            db,
+                            title=title,
+                            conversation_type="deep_research_v2"
+                        )
+                        logger.info(f"[DEEP_RESEARCH_V2] Created new conversation {drv2_conv_id}")
+
+                    # Store user message
+                    await drv2_memory_manager.add_message(
+                        db,
+                        drv2_conv_id,
+                        role="user",
+                        content=user_query,
+                        metadata={"research_mode": "deep_research_v2"}
+                    )
+                    logger.info(f"[DEEP_RESEARCH_V2] Stored user message")
+
+            except Exception as e:
+                logger.error(f"[DEEP_RESEARCH_V2] Memory integration error: {e}")
+                # Continue without memory if it fails
+
+        async def deep_research_v2_stream():
+            """Stream Deep Research V2 with real-time updates"""
+            nonlocal drv2_memory_manager, drv2_conv_id
+            synthesis_content = ""  # Track synthesis for saving
+
+            try:
+                # Start research
+                result = await start_deep_research(
                     query=user_query,
                     user_id=request.user_id or "anonymous",
-                    conversation_id=request.conversation_id,
-                    options=ResearchOptions(
-                        include_memory=request.enable_memory,
-                        max_perspectives=5,
-                        max_iterations_per_subagent=5
-                    )
+                    skip_clarification=False,  # Always ask clarifying questions
                 )
 
-                # Stream research events, converting to chat-compatible format
-                async for sse_event in orchestrator.research(research_request):
-                    # Parse the SSE event to extract data
-                    try:
-                        # SSE format: "data: {...}\n\n"
-                        if sse_event.startswith("data: "):
-                            event_json = sse_event[6:].strip()
-                            event_data = json.loads(event_json)
+                # Send initial status
+                yield f"data: {json.dumps({'type': 'deep_v2_qualifying', 'research_id': result.research_id, 'query': user_query})}\n\n"
 
-                            # Convert to chat-compatible event format
-                            chat_event = {
-                                "type": "research_event",
-                                "event_type": event_data.get("event_type"),
-                                "phase": event_data.get("phase"),
-                                "progress": event_data.get("progress_percent", 0),
-                                "data": event_data.get("data", {})
+                # If clarification needed, send questions
+                if result.needs_clarification and result.questions:
+                    yield f"data: {json.dumps({'type': 'deep_v2_clarification', 'research_id': result.research_id, 'questions': result.questions})}\n\n"
+                    # Note: Client should use /api/deep-research-v2/continue to respond
+                    return
+
+                # Send angles
+                if result.angles:
+                    angles_data = [
+                        {
+                            "angle_id": a.angle_id,
+                            "title": a.title,
+                            "description": a.description,
+                            "assigned_agent": a.assigned_agent,
+                        }
+                        for a in result.angles
+                    ]
+                    yield f"data: {json.dumps({'type': 'deep_v2_angles_generated', 'research_id': result.research_id, 'angles': angles_data, 'reasoning': result.reasoning})}\n\n"
+
+                # Subscribe to orchestrator events for this research
+                orchestrator = get_main_orchestrator()
+                event_queue = asyncio.Queue()
+
+                async def event_handler(event: dict):
+                    if event.get("research_id") == result.research_id:
+                        await event_queue.put(event)
+
+                # Register handler
+                original_emit = orchestrator.emit_event
+
+                async def wrapped_emit(event: dict):
+                    await event_handler(event)
+                    if original_emit:
+                        await original_emit(event)
+
+                orchestrator.emit_event = wrapped_emit
+
+                try:
+                    # Stream events until complete
+                    while True:
+                        try:
+                            event = await asyncio.wait_for(event_queue.get(), timeout=120.0)
+                            yield f"data: {json.dumps(event)}\n\n"
+
+                            # Capture synthesis from complete event
+                            if event.get("type") == "deep_v2_complete":
+                                synthesis_content = event.get("synthesis", "")
+                                break
+                            elif event.get("type") == "deep_v2_error":
+                                break
+                        except asyncio.TimeoutError:
+                            # Send keepalive
+                            yield f"data: {json.dumps({'type': 'keepalive'})}\n\n"
+                finally:
+                    # Restore original emit
+                    orchestrator.emit_event = original_emit
+
+                    # Save synthesis to conversation if memory enabled
+                    if drv2_memory_manager and drv2_conv_id and synthesis_content:
+                        try:
+                            async with get_db_session() as db:
+                                await drv2_memory_manager.add_message(
+                                    db,
+                                    drv2_conv_id,
+                                    role="assistant",
+                                    content=synthesis_content,
+                                    metadata={"research_mode": "deep_research_v2", "type": "synthesis"}
+                                )
+                                logger.info(f"[DEEP_RESEARCH_V2] Saved synthesis to conversation {drv2_conv_id}")
+                        except Exception as save_err:
+                            logger.error(f"[DEEP_RESEARCH_V2] Failed to save synthesis: {save_err}")
+
+            except Exception as e:
+                logger.error(f"[DEEP_RESEARCH_V2] Stream error: {e}", exc_info=True)
+                yield f"data: {json.dumps({'type': 'deep_v2_error', 'error': str(e)})}\n\n"
+
+        # Build headers with conversation ID if available
+        drv2_headers = {
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no"
+        }
+        if drv2_conv_id:
+            drv2_headers["X-Conversation-ID"] = drv2_conv_id
+
+        return StreamingResponse(
+            deep_research_v2_stream(),
+            media_type="text/event-stream",
+            headers=drv2_headers
+        )
+
+    # ROUTE 5: Light Research (4 specialized agents - fast, cheap)
+    # Supports both use_light_research and use_deep_research (backward compat)
+    if request.use_light_research or request.use_deep_research:
+        logger.info(f"[LIGHT_RESEARCH] Routing to 4-agent light research")
+
+        # Get user message (the research query)
+        user_query = ""
+        for msg in reversed(request.messages):
+            if msg.role == "user":
+                user_query = msg.content
+                break
+
+        if not user_query:
+            return StreamingResponse(
+                iter([f"data: {json.dumps({'type': 'error', 'error': 'No research query found'})}\n\n"]),
+                media_type="text/event-stream"
+            )
+
+        # Import Light Research system
+        from app.services.light_research import (
+            SpecializedResearchOrchestrator,
+            ResearchSynthesizer,
+        )
+        from app.models.research import SpecializedResearchState
+
+        # Memory management for light research conversations
+        lr_memory_manager = None
+        lr_conv_id = None
+
+        if request.enable_memory and request.user_id:
+            try:
+                lr_memory_manager = MemoryManager(user_id=request.user_id)
+                logger.info(f"[LIGHT_RESEARCH] Memory initialized for user {request.user_id}")
+
+                async with get_db_session() as db:
+                    if request.conversation_id:
+                        lr_conv_id = request.conversation_id
+                        logger.info(f"[LIGHT_RESEARCH] Using existing conversation {lr_conv_id}")
+                    else:
+                        # Create new research conversation
+                        title = f"Research: {user_query[:40]}..." if len(user_query) > 40 else f"Research: {user_query}"
+                        lr_conv_id = await lr_memory_manager.create_conversation(
+                            db,
+                            title=title,
+                            conversation_type="research"
+                        )
+                        logger.info(f"[LIGHT_RESEARCH] Created new research conversation {lr_conv_id}")
+
+                    # Store user message
+                    await lr_memory_manager.add_message(
+                        db,
+                        lr_conv_id,
+                        role="user",
+                        content=user_query,
+                        metadata={"research_mode": "light_4agent"}
+                    )
+                    logger.info(f"[LIGHT_RESEARCH] Stored user message")
+
+            except Exception as e:
+                logger.error(f"[LIGHT_RESEARCH] Memory integration error: {e}")
+                # Continue without memory if it fails
+
+        async def light_research_stream():
+            """Stream 4-agent light research with real-time updates"""
+            import asyncio
+            nonlocal lr_memory_manager, lr_conv_id
+
+            # Event queue for SSE streaming
+            event_queue: asyncio.Queue = asyncio.Queue()
+
+            # Create event emitter for progress updates
+            async def emit_event(event: dict) -> None:
+                await event_queue.put(event)
+
+            # Initialize Part 2 orchestrator
+            orchestrator = SpecializedResearchOrchestrator(
+                user_id=request.user_id or "anonymous",
+                connection_id=None,  # TODO: Get from request if needed
+                emit_event=emit_event,
+            )
+
+            # Send initial status
+            yield f"data: {json.dumps({'type': 'status', 'status': 'initializing', 'detail': 'Starting 4-agent deep research...'})}\n\n"
+
+            # Start research in background task
+            research_task = asyncio.create_task(orchestrator.run_parallel(user_query))
+
+            # Stream progress events while research runs
+            while not research_task.done():
+                try:
+                    event = await asyncio.wait_for(event_queue.get(), timeout=0.5)
+
+                    if event.get("type") == "research_progress":
+                        data = event.get("data", {})
+                        # Send progress update
+                        progress_event = {
+                            'type': 'status',
+                            'status': data.get('state', 'researching'),
+                            'detail': data.get('message', 'Researching...'),
+                            'progress': data.get('progress_percent', 0),
+                            'current_agent': data.get('current_agent'),
+                            'sources_found': data.get('sources_found', 0),
+                            'facts_extracted': data.get('facts_extracted', 0),
+                        }
+                        yield f"data: {json.dumps(progress_event)}\n\n"
+                    else:
+                        # Forward other events
+                        yield f"data: {json.dumps(event)}\n\n"
+
+                except asyncio.TimeoutError:
+                    # Send keepalive
+                    continue
+
+            # Get orchestration result
+            orchestration_result = await research_task
+
+            # Emit agent completion events
+            for ar in orchestration_result.agent_results:
+                agent_event = {
+                    'type': 'agent_complete',
+                    'agent': ar.agent_type.value,
+                    'success': ar.success,
+                    'sources_count': len(ar.output.sources) if ar.output else 0,
+                    'facts_count': len(ar.output.facts) if ar.output else 0,
+                    'execution_time': ar.execution_time,
+                    'error': ar.error,
+                }
+                yield f"data: {json.dumps(agent_event)}\n\n"
+
+            # Synthesize final report with Grok
+            yield f"data: {json.dumps({'type': 'status', 'status': 'synthesizing', 'detail': 'Synthesizing final report...'})}\n\n"
+
+            synthesizer = ResearchSynthesizer()
+            synthesis_result = await synthesizer.synthesize(orchestration_result)
+
+            # Build final report as markdown content
+            report = synthesis_result.report
+            report_content = f"""# Deep Research Report: {report.query}
+
+## Executive Summary
+{report.summary}
+
+"""
+            # Add sections
+            for section in report.sections:
+                report_content += f"## {section.get('title', 'Section')}\n{section.get('content', '')}\n\n"
+                if section.get('key_facts'):
+                    report_content += "**Key Facts:**\n"
+                    for fact in section['key_facts']:
+                        report_content += f"- {fact}\n"
+                    report_content += "\n"
+
+            # Add contradictions if any
+            if report.contradictions:
+                report_content += "## Contradictions Found\n"
+                for c in report.contradictions:
+                    report_content += f"- {c}\n"
+                report_content += "\n"
+
+            # Add gaps if any
+            if report.gaps:
+                report_content += "## Information Gaps\n"
+                for g in report.gaps:
+                    report_content += f"- {g}\n"
+                report_content += "\n"
+
+            # Add agent outputs section
+            if report.agent_outputs:
+                report_content += "---\n\n## Agent Research Outputs\n\n"
+
+                agent_info = {
+                    'explorer': {'name': 'Explorer', 'focus': 'Broad Discovery'},
+                    'analyst': {'name': 'Analyst', 'focus': 'Deep Analysis'},
+                    'synthesizer': {'name': 'Synthesizer', 'focus': 'Pattern Recognition'},
+                    'specialist': {'name': 'Specialist', 'focus': 'Domain Expertise'},
+                }
+
+                for agent_type in ['explorer', 'analyst', 'synthesizer', 'specialist']:
+                    output = report.agent_outputs.get(agent_type)
+                    if output:
+                        info = agent_info.get(agent_type, {})
+                        name = info.get('name', agent_type.title())
+                        focus = info.get('focus', '')
+
+                        report_content += f"### {name} Agent\n"
+                        report_content += f"*{focus}* | {len(output.sources)} sources | {len(output.facts)} facts | {output.execution_time_seconds:.1f}s\n\n"
+
+                        # Summary
+                        if output.summary:
+                            report_content += f"**Summary:** {output.summary}\n\n"
+
+                        # Key facts
+                        if output.facts:
+                            report_content += "**Facts Found:**\n"
+                            for fact in output.facts[:5]:  # Top 5
+                                conf_pct = int(fact.confidence * 100)
+                                report_content += f"- {fact.claim} ({conf_pct}% confidence)\n"
+                            if len(output.facts) > 5:
+                                report_content += f"- *...and {len(output.facts) - 5} more*\n"
+                            report_content += "\n"
+
+                        # Sources
+                        if output.sources:
+                            report_content += "**Sources:**\n"
+                            for src in output.sources[:5]:  # Top 5
+                                report_content += f"- [{src.title}]({src.url})\n"
+                            if len(output.sources) > 5:
+                                report_content += f"- *...and {len(output.sources) - 5} more*\n"
+                            report_content += "\n"
+
+                        # Gaps & contradictions
+                        if output.gaps:
+                            report_content += f"**Gaps:** {', '.join(output.gaps[:3])}\n\n"
+                        if output.contradictions:
+                            report_content += f"**Contradictions:** {', '.join(output.contradictions[:3])}\n\n"
+
+                        report_content += "---\n\n"
+
+            # Add sources section
+            report_content += f"## Sources ({len(report.sources)} found)\n"
+            for i, source in enumerate(report.sources[:20], 1):  # Limit to 20
+                cred = source.credibility if hasattr(source.credibility, 'value') else source.credibility
+                report_content += f"{i}. [{source.title}]({source.url}) - {cred} credibility\n"
+
+            report_content += f"\n---\n*Research completed in {report.execution_time_seconds:.1f} seconds using 4 specialized agents*"
+
+            # Save assistant message to conversation
+            if lr_memory_manager and lr_conv_id:
+                try:
+                    async with get_db_session() as db:
+                        await lr_memory_manager.add_message(
+                            db,
+                            lr_conv_id,
+                            role="assistant",
+                            content=report_content,
+                            metadata={
+                                "research_mode": "light_4agent",
+                                "sources_count": len(report.sources),
+                                "facts_count": len(report.facts),
+                                "execution_time": report.execution_time_seconds,
                             }
+                        )
+                        logger.info(f"[LIGHT_RESEARCH] Stored assistant response")
+                except Exception as e:
+                    logger.error(f"[LIGHT_RESEARCH] Failed to save assistant message: {e}")
 
-                            # For complete event, include the full report as content
-                            if event_data.get("event_type") == "complete":
-                                report = event_data.get("data", {}).get("report", "")
-                                # Also emit as regular content for chat display
-                                yield f"data: {json.dumps({'type': 'content', 'content': report})}\n\n"
+            # Send the final report as content
+            yield f"data: {json.dumps({'type': 'content', 'content': report_content})}\n\n"
 
-                            yield f"data: {json.dumps(chat_event)}\n\n"
-                        else:
-                            yield sse_event
-                    except json.JSONDecodeError:
-                        yield sse_event
+            # Send completion event
+            yield f"data: {json.dumps({'type': 'done'})}\n\n"
+            yield "data: [DONE]\n\n"
 
         # Build response headers
         response_headers = {
@@ -2052,11 +2402,15 @@ async def create_completion(
             "X-Accel-Buffering": "no",
         }
 
-        if request.conversation_id:
+        # Add conversation ID to headers
+        if lr_conv_id:
+            response_headers["X-Conversation-ID"] = str(lr_conv_id)
+            logger.info(f"[LIGHT_RESEARCH] Adding X-Conversation-ID header: {lr_conv_id}")
+        elif request.conversation_id:
             response_headers["X-Conversation-ID"] = str(request.conversation_id)
 
         return StreamingResponse(
-            deep_research_stream(),
+            light_research_stream(),
             media_type="text/event-stream",
             headers=response_headers
         )

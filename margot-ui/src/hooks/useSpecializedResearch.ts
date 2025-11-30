@@ -69,6 +69,18 @@ export interface ReportSection {
   key_facts?: string[];
 }
 
+export interface SubagentOutput {
+  agent: SpecializedAgentType;
+  summary: string;
+  facts: SpecializedFact[];
+  sources: SpecializedSource[];
+  entities: SpecializedEntity[];
+  gaps: string[];
+  contradictions: string[];
+  tool_calls_made: number;
+  execution_time_seconds: number;
+}
+
 export interface SpecializedResearchReport {
   id: string;
   query: string;
@@ -81,6 +93,7 @@ export interface SpecializedResearchReport {
   gaps: string[];
   created_at: string;
   execution_time_seconds: number;
+  agent_outputs?: Record<SpecializedAgentType, SubagentOutput>;
 }
 
 export interface KnowledgeGraph {

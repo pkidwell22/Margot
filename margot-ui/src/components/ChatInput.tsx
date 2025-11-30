@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FileAttachment } from '../types';
 import { formatFileSize } from '../services/fileUploadApi';
-import { Brain, Play, Plus, Paperclip, Zap, Link, Search } from 'lucide-react';
+import { Brain, Play, Plus, Paperclip, Zap, Link, Search, Microscope } from 'lucide-react';
 
 export type ChatMode = 'main' | 'coding';
 
@@ -22,6 +22,8 @@ interface ChatInputProps {
   onVeoToggle?: () => void;
   deepResearchEnabled?: boolean;
   onDeepResearchToggle?: () => void;
+  deepResearchV2Active?: boolean;
+  onDeepResearchV2Toggle?: () => void;
   onFilesSelected?: (files: FileList) => void;
   attachments?: FileAttachment[];
   onRemoveAttachment?: (id: string) => void;
@@ -62,6 +64,8 @@ export const ChatInput = ({
   onVeoToggle,
   deepResearchEnabled = false,
   onDeepResearchToggle,
+  deepResearchV2Active = false,
+  onDeepResearchV2Toggle,
   onFilesSelected,
   attachments = [],
   onRemoveAttachment,
@@ -175,10 +179,16 @@ export const ChatInput = ({
   // Build slash commands array
   const slashCommands: SlashCommand[] = [
     ...(onDeepResearchToggle ? [{
-      id: 'deep-research',
-      label: 'Deep Research',
+      id: 'light-research',
+      label: 'Light Research',
       action: () => { onDeepResearchToggle(); },
       isActive: deepResearchEnabled,
+    }] : []),
+    ...(onDeepResearchV2Toggle ? [{
+      id: 'deep-research',
+      label: 'Deep Research',
+      action: () => { onDeepResearchV2Toggle(); },
+      isActive: deepResearchV2Active,
     }] : []),
     ...(onReasoningToggle ? [{
       id: 'reasoning',
@@ -537,8 +547,39 @@ export const ChatInput = ({
               className={`chat-input-menu-item ${deepResearchEnabled ? 'active' : ''}`}
             >
               <Search size={14} />
-              <span>Deep Research</span>
+              <span>Light Research</span>
               {deepResearchEnabled && (
+                <svg
+                  className="chat-input-menu-check"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    d="M13 4L6 11L3 8"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+            </button>
+          )}
+          {onDeepResearchV2Toggle && (
+            <button
+              type="button"
+              onClick={() => {
+                onDeepResearchV2Toggle();
+                setBrainMenuOpen(false);
+              }}
+              className={`chat-input-menu-item ${deepResearchV2Active ? 'active' : ''}`}
+            >
+              <Microscope size={14} />
+              <span>Deep Research</span>
+              {deepResearchV2Active && (
                 <svg
                   className="chat-input-menu-check"
                   width="14"
@@ -632,7 +673,7 @@ export const ChatInput = ({
               ref={brainButtonRef}
               type="button"
               onClick={() => setBrainMenuOpen(!brainMenuOpen)}
-              className={`chat-input-brain-button ${reasoningEnabled || deepResearchEnabled ? 'has-active' : ''}`}
+              className={`chat-input-brain-button ${reasoningEnabled || deepResearchEnabled || deepResearchV2Active ? 'has-active' : ''}`}
               title="Thinking Options"
             >
               <Brain size={16} />
@@ -653,8 +694,14 @@ export const ChatInput = ({
               </span>
             )}
             {deepResearchEnabled && (
-              <span className="chat-input-active-indicator chat-input-deep-research-indicator" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <span className="chat-input-active-indicator chat-input-light-research-indicator" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                 <Search size={12} />
+                Light Research
+              </span>
+            )}
+            {deepResearchV2Active && (
+              <span className="chat-input-active-indicator chat-input-deep-research-indicator" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <Microscope size={12} />
                 Deep Research
               </span>
             )}

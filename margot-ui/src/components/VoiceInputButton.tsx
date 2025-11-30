@@ -13,7 +13,7 @@ interface VoiceInputButtonProps {
 export const VoiceInputButton = ({
   onTranscript,
   disabled = false,
-  autoSend = false,
+  autoSend: _autoSend = false,
 }: VoiceInputButtonProps) => {
   const {
     isListening,

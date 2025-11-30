@@ -6,7 +6,7 @@ from fastapi import FastAPI, Response, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routers import health, chat, search, auth, tts, conversations, admin, google_cloud_connections, uploads, images, coding_practices, coding_agent, specialized_research
+from app.routers import health, chat, search, auth, tts, conversations, admin, google_cloud_connections, uploads, images, coding_practices, coding_agent, specialized_research, light_research, deep_research_v2
 
 # Configure logging
 logging.basicConfig(
@@ -215,7 +215,9 @@ app.include_router(uploads.router, prefix="/api", tags=["files"])
 app.include_router(images.router, tags=["images"])  # Nano Banana image generation
 app.include_router(coding_practices.router, prefix="/api", tags=["coding-practices"])  # Freya RAG system
 app.include_router(coding_agent.router, prefix="/api", tags=["coding-agent"])  # Freya coding subagent
-app.include_router(specialized_research.router, tags=["specialized-research"])  # Deep Research Part 2
+app.include_router(specialized_research.router, tags=["specialized-research"])  # Legacy - backward compat
+app.include_router(light_research.router, tags=["light-research"])  # Light Research (4-agent, fast, cheap)
+app.include_router(deep_research_v2.router, tags=["deep-research-v2"])  # Deep Research V2 (coming soon)
 
 
 # Log all registered routes for debugging

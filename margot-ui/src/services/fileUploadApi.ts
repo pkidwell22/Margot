@@ -51,7 +51,7 @@ export function formatFileSize(bytes: number): string {
 /**
  * Get file icon based on MIME type
  */
-export function getFileIcon(mimeType: string): string {
+export function getFileIcon(_mimeType: string): string {
   // Return empty string - no icons
   return '';
 }

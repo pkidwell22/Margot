@@ -2,7 +2,7 @@ interface EmptyStateProps {
   onPromptClick?: (prompt: string) => void;
 }
 
-export const EmptyState = ({ onPromptClick }: EmptyStateProps) => {
+export const EmptyState = ({ onPromptClick: _onPromptClick }: EmptyStateProps) => {
   return (
     <div className="empty-state">
       <div className="empty-state-content">

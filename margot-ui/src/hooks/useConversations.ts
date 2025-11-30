@@ -13,7 +13,7 @@ interface UseConversationsOptions {
 }
 
 export function useConversations(
-  currentConversationId: string | null,
+  _currentConversationId: string | null,
   options?: UseConversationsOptions
 ) {
   const [conversations, setConversations] = useState<Conversation[]>([]);

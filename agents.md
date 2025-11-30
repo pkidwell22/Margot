@@ -23,7 +23,7 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 │            │ │ • Web Search   │ │  • Nano Banana (Images)  │
 │ • Short    │ │ • File Ops     │ │  • Veo 3.1 (Video)       │
 │ • Semantic │ │ • GitHub       │ │  • Freya (Coding)        │
-│ • Episodic │ │ • Google Cloud │ │  • Deep Research (4 LLMs)│
+│ • Episodic │ │ • Google Cloud │ │  • Light Research (4 LLMs)│
 │ • Procedur │ │ • Voice TTS    │ │                          │
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
@@ -2363,11 +2363,52 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 
 ---
 
-### 14. Deep Research Part 2 - Specialized Four-Agent System
+## Research Tiers
 
-**Purpose**: Comprehensive research using four specialized LLM agents working in parallel to gather, verify, synthesize, and analyze information.
+Margot offers three research capabilities:
+
+| Feature | Standard Margot | Light Research | Deep Research V2 |
+|---------|-----------------|----------------|------------------|
+| Agents | 1 (Grok) | 4 specialized | 4 independent |
+| Research depth | Single perspective | Role-based perspectives | Angle-based complete research |
+| Qualifying questions | No | No | Yes (when needed) |
+| Cross-pollination | N/A | No | Yes (Round 2) |
+| Source credibility | Basic | Basic | Required (4-tier) |
+| Criticism search | Optional | Optional | Required |
+| Report length | Varies | ~200-400 words/agent | 500-1500 words/agent |
+| Synthesis | N/A | Basic combination | Consensus/disagreement analysis |
+| Est. time | 5-15s | 30-90s | 90-180s |
+| Est. cost | ~$0.001 | ~$0.01 | ~$0.016 |
+| Best for | Quick questions | Multi-perspective overview | Thorough research |
+
+### Standard Chat
+- Single model (Grok 4.1 Fast)
+- Tool access for real-time data
+- Best for: Quick questions, tasks, conversations
+
+### Light Research
+- 4 specialized agents (Explorer, Analyst, Synthesizer, Specialist)
+- Parallel execution (~45-90 seconds)
+- ~$0.01 per query
+- Best for: Multi-perspective overviews, quick research
+
+### Deep Research V2 (Coming Soon)
+- 4 independent researchers with dynamic angle assignment
+- Qualifying questions for ambiguous queries
+- Cross-pollination between agents
+- Required criticism searches and source credibility
+- ~2-3 minutes, ~$0.02 per query
+- Best for: Thorough research, academic topics, complex questions
+
+---
+
+### 14. Light Research - Specialized Four-Agent System
+
+**Purpose**: Fast, cost-effective multi-perspective research (~$0.01 per query) using four specialized LLM agents working in parallel to gather, verify, synthesize, and analyze information.
 
 **Status**: ✅ **IMPLEMENTED** (2025-11-28)
+
+> **Note**: Light Research is the middle tier between standard Margot chat and the upcoming Deep Research V2. It was previously called "Deep Research Part 2".
 
 **Architecture**: Four specialized agents run in parallel, each with distinct roles:
 
@@ -2381,8 +2422,8 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
         │                        │                                    │
 ┌───────▼───────┐ ┌──────────────▼──────────────┐ ┌──────────────────▼────┐
 │   Explorer    │ │         Analyst              │ │    Synthesizer        │
-│   (GLM-4.6)   │ │   (Gemini 2.5 Flash)         │ │   (DeepSeek V3)       │
-│               │ │                              │ │                       │
+│(Gemini Flash) │ │   (Gemini Flash FREE)        │ │  (DeepSeek Chat)      │
+│    (FREE)     │ │                              │ │                       │
 │ Broad         │ │ Fact verification            │ │ Pattern recognition   │
 │ discovery     │ │ Credibility assessment       │ │ Theme identification  │
 │ Entity        │ │ Source quality               │ │ Contradiction         │
@@ -2391,7 +2432,7 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
                                  │
                     ┌────────────▼────────────┐
                     │       Specialist        │
-                    │      (MiniMax-M2)       │
+                    │    (DeepSeek Chat)      │
                     │                         │
                     │ Technical depth         │
                     │ Domain expertise        │
@@ -2412,31 +2453,39 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 
 | Agent | Model | Role | Focus |
 |-------|-------|------|-------|
-| **Explorer** | GLM-4.6 (ZhiPu) | Broad Discovery | Cast wide net, find diverse sources, identify key entities |
-| **Analyst** | Gemini 2.5 Flash | Fact Verification | Verify claims, check methodology, assess credibility |
-| **Synthesizer** | DeepSeek V3 | Pattern Recognition | Find connections, identify themes, spot contradictions |
-| **Specialist** | MiniMax-M2 | Domain Expert | Technical depth, proper terminology, expert sources |
-| **Orchestrator/Synthesis** | Grok 4.1 Fast | Final Output | FREE tier, combine findings, generate report |
+| **Explorer** | Gemini 2.0 Flash (FREE) | Broad Discovery | Cast wide net, find diverse sources, identify key entities |
+| **Analyst** | Gemini 2.0 Flash (FREE) | Fact Verification | Verify claims, check methodology, assess credibility |
+| **Synthesizer** | DeepSeek Chat | Pattern Recognition | Find connections, identify themes, spot contradictions |
+| **Specialist** | DeepSeek Chat | Domain Expert | Technical depth, proper terminology, expert sources |
+| **Orchestrator/Synthesis** | Grok 4.1 Fast (FREE) | Final Output | Combine findings, generate report |
 
 **When to Use**:
-- User selects "Deep Research" option in chat menu (chat bar toggle)
+- User selects "Light Research" option in chat menu (chat bar toggle)
 - Complex research queries requiring multiple perspectives
 - Fact-checking and verification tasks
 - Comprehensive topic analysis with citations
 
 **Integration**:
-- Deep research is triggered via the main chat endpoint (`/api/chat/completions`) with `use_deep_research: true`
+- Light research is triggered via the main chat endpoint (`/api/chat/completions`) with `use_light_research: true` (or `use_deep_research: true` for backward compatibility)
 - Progress events stream via SSE alongside normal chat responses
-- `useChat` hook tracks agent progress state (`deepResearchProgress`)
-- `DeepResearchProgress` component renders in the messages area during research
+- `useChat` hook tracks agent progress state (`lightResearchProgress`)
+- `LightResearchProgress` component renders between user query and assistant response
+- Dashboard remains visible after completion (shows "Light Research Complete")
 - Final report is streamed as markdown content with "Agent Research Outputs" section
+
+**Slash Command Menu**:
+- Typing "/" in chat input opens command menu
+- Options: Light Research, Enable Reasoning, Coding Agent, Nano Banana, Veo 3.1, Add Files
+- Keyboard navigation: Arrow keys, Enter/Tab to select, Escape to close
+- Glass aesthetic matching chat-input-menu styling
+- Filters as you type (e.g., "/light" shows only Light Research)
 
 **Performance Targets**:
 | Metric | Target |
 |--------|--------|
-| Total research time | < 120 seconds |
-| Per-agent timeout | 45 seconds |
-| Total orchestration timeout | 60 seconds |
+| Total research time | < 285 seconds |
+| Per-agent timeout | 225 seconds |
+| Total orchestration timeout | 285 seconds |
 | Sources collected | 20-50 |
 | Facts extracted | 15-40 |
 | Citation accuracy | > 95% |
@@ -2445,21 +2494,23 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 | Component | Model | Est. Tokens | Cost |
 |-----------|-------|-------------|------|
 | Orchestrator | Grok 4.1 Fast | ~5K | $0.00 (FREE) |
-| Explorer | GLM-4.6 | ~8K | ~$0.01 |
-| Analyst | Gemini 2.5 Flash | ~8K | ~$0.005 |
-| Synthesizer | DeepSeek V3 | ~8K | ~$0.005 |
-| Specialist | MiniMax-M2 | ~8K | ~$0.01 |
+| Explorer | Gemini 2.0 Flash | ~8K | $0.00 (FREE) |
+| Analyst | Gemini 2.0 Flash | ~8K | $0.00 (FREE) |
+| Synthesizer | DeepSeek Chat | ~8K | ~$0.005 |
+| Specialist | DeepSeek Chat | ~8K | ~$0.005 |
 | Final Synthesis | Grok 4.1 Fast | ~15K | $0.00 (FREE) |
-| **Total** | | ~52K | **~$0.03** |
+| **Total** | | ~52K | **~$0.01** |
 
 **API Endpoints**:
-- `POST /api/specialized-research/start` - Start research (returns immediately)
-- `GET /api/specialized-research/{id}/stream` - SSE progress stream
-- `GET /api/specialized-research/{id}/status` - Current status
-- `GET /api/specialized-research/{id}/report` - Final report
-- `GET /api/specialized-research/{id}/knowledge-graph` - Entity relationships
-- `DELETE /api/specialized-research/{id}` - Cancel/delete
-- `GET /api/specialized-research/history` - Past research
+- `POST /api/light-research/start` - Start research (returns immediately)
+- `GET /api/light-research/{id}/stream` - SSE progress stream
+- `GET /api/light-research/{id}/status` - Current status
+- `GET /api/light-research/{id}/report` - Final report
+- `GET /api/light-research/{id}/knowledge-graph` - Entity relationships
+- `DELETE /api/light-research/{id}` - Cancel/delete
+- `GET /api/light-research/history` - Past research
+
+> Legacy endpoints (`/api/specialized-research/*`) remain available for backward compatibility.
 
 **SSE Event Types**:
 - `status` - Status updates with detail message
@@ -2471,22 +2522,23 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 - `error` - Error occurred
 
 **Backend Files**:
-- `app/services/deep_research/specialized_orchestrator.py` - Parallel execution with asyncio.gather
-- `app/services/deep_research/base_subagent.py` - Base agent class with ReAct loop, emits progress events
-- `app/services/deep_research/explorer.py` - Explorer agent (GLM-4.6)
-- `app/services/deep_research/analyst.py` - Analyst agent (Gemini 2.5 Flash)
-- `app/services/deep_research/synthesizer.py` - Synthesizer agent (DeepSeek V3)
-- `app/services/deep_research/specialist.py` - Specialist agent (MiniMax-M2)
-- `app/services/deep_research/specialized_synthesis.py` - Grok synthesis
-- `app/services/deep_research/knowledge_graph.py` - Entity relationship graph
-- `app/services/deep_research/config.py` - Model configs for all agents
-- `app/routers/chat.py` - Deep research via main chat endpoint (SSE streaming)
+- `app/services/light_research/specialized_orchestrator.py` - Parallel execution with asyncio.gather
+- `app/services/light_research/base_subagent.py` - Base agent class with ReAct loop, emits progress events
+- `app/services/light_research/explorer.py` - Explorer agent (Gemini 2.0 Flash FREE)
+- `app/services/light_research/analyst.py` - Analyst agent (Gemini 2.0 Flash FREE)
+- `app/services/light_research/synthesizer.py` - Synthesizer agent (DeepSeek Chat)
+- `app/services/light_research/specialist.py` - Specialist agent (DeepSeek Chat)
+- `app/services/light_research/specialized_synthesis.py` - Grok synthesis
+- `app/services/light_research/knowledge_graph.py` - Entity relationship graph
+- `app/services/light_research/config.py` - Model configs for all agents
+- `app/routers/light_research.py` - Standalone Light Research API router
+- `app/routers/chat.py` - Light research via main chat endpoint (SSE streaming)
 
 **Frontend Files**:
-- `src/hooks/useChat.ts` - Main chat hook with deep research progress state
-- `src/hooks/useSpecializedResearch.ts` - Dedicated SSE hook (standalone mode)
-- `src/components/DeepResearchProgress.tsx` - Real-time 4-agent progress display
-- `src/components/DeepResearchProgress.css` - Progress component styling
+- `src/hooks/useChat.ts` - Main chat hook with light research progress state
+- `src/hooks/useLightResearch.ts` - Dedicated SSE hook (standalone mode)
+- `src/components/LightResearchProgress.tsx` - Real-time 4-agent progress display
+- `src/components/LightResearchProgress.css` - Progress component styling
 - `src/components/specialized-research/SpecializedResearchDashboard.tsx` - Standalone dashboard
 - `src/components/specialized-research/AgentStatusGrid.tsx`
 - `src/components/specialized-research/SpecializedSourcesFeed.tsx`
@@ -2495,11 +2547,15 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 - `src/components/specialized-research/AgentOutputsCollapsible.tsx` - Collapsible agent outputs
 
 **Real-Time Progress Display**:
-When deep research is active, `DeepResearchProgress` component shows 4 columns:
+When light research is active, `LightResearchProgress` component shows 4 columns:
 - Each column represents one agent (Explorer, Analyst, Synthesizer, Specialist)
-- Status indicators: pending (dot), running (spinner), complete (checkmark), error (X)
+- Unified logo green color (`rgb(34, 197, 94)`) for all agents
+- Status indicators: pending (dot), running (spinner), complete (green checkmark), error (X)
 - Live metrics during research: iteration count, tool calls, sources found, facts extracted
 - Final metrics after completion: total sources, facts, execution time
+- Glass aesthetic matching chat-input-menu (backdrop blur, layered shadows)
+- Header updates: "Light Research in Progress" → "Light Research Complete"
+- Positioned between user query and assistant response (not at end of messages)
 - Responsive design: 4 cols > 2 cols > 1 col based on viewport
 
 **Output Format**:

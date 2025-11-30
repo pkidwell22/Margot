@@ -8,3 +8,4 @@ export { AgentStatusGrid } from './AgentStatusGrid';
 export { SpecializedSourcesFeed } from './SpecializedSourcesFeed';
 export { SpecializedFactsList } from './SpecializedFactsList';
 export { SpecializedResearchReport } from './SpecializedResearchReport';
+export { AgentOutputsCollapsible } from './AgentOutputsCollapsible';

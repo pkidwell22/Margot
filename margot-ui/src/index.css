@@ -40,13 +40,19 @@
   color: rgba(255, 255, 255, 0.9);
 }
 
-/* Ensure top-level elements are black */
+/* Glass backdrop - subtle gradient for blur effect */
 html {
-  background: #000000;
+  background: radial-gradient(
+    ellipse at 30% 20%,
+    rgba(40, 45, 50, 1) 0%,
+    rgba(15, 15, 18, 1) 50%,
+    rgba(5, 5, 8, 1) 100%
+  );
+  background-attachment: fixed;
 }
 
 #root {
-  background: #000000;
+  background: transparent;
 }
 
 /* CSS Variables - Forest Color Scheme */
@@ -108,13 +114,13 @@ body {
 
 /* App Container with Background */
 .app-container {
-  background: #000000;
+  background: transparent;
   min-height: 100vh;
 }
 
 /* Messages Container */
 .messages-container {
-  background: #000000;
+  background: rgba(0, 0, 0, 0.85);
   scrollbar-width: none; /* Firefox */
   -ms-overflow-style: none; /* IE/Edge */
   /* Ensure text selection works in messages */
@@ -640,16 +646,27 @@ body {
 .typing-indicator {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   padding: var(--space-md);
 }
 
 .typing-dot {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background-color: var(--forest-sage);
-  animation: bounce 1.4s ease-in-out infinite;
+  background-color: rgba(255, 255, 255, 0.6);
+  animation: typingWave 1.4s ease-in-out infinite;
+}
+
+@keyframes typingWave {
+  0%, 100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-4px);
+  }
 }
 
 /* Error States */
@@ -698,19 +715,14 @@ body {
 .chat-input-wrapper {
   display: flex;
   flex-direction: column;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: var(--radius-lg);
+  border: none;
+  border-radius: 0;
   padding: var(--space-sm) var(--space-sm) 0;
-  background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  transition: all 0.2s ease;
-  box-shadow: 0 -1px 3px rgba(0, 0, 0, 0.3);
+  background: transparent;
 }
 
 .chat-input-wrapper.focused {
-  border-color: rgba(255, 255, 255, 0.4);
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.1);
+  /* No visual change on focus */
 }
 
 .chat-input-textarea {
@@ -744,32 +756,27 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #000000;
-  color: #ffffff;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  background: transparent;
+  color: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
   padding: var(--space-sm) var(--space-lg);
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all 0.15s ease;
   font-size: 14px;
   flex-shrink: 0;
 }
 
-.chat-input-send-button:hover {
-  border: 1px solid #ffffff;
-}
-
 .chat-input-send-button:hover:not(:disabled) {
-  background: #000000;
-  transform: scale(1.05);
-  box-shadow: var(--shadow-md);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.25);
 }
 
 .chat-input-send-button:disabled {
-  background: #000000;
-  color: #ffffff;
-  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.4);
+  border-color: rgba(255, 255, 255, 0.08);
   cursor: not-allowed;
 }
 
@@ -795,29 +802,27 @@ body {
   justify-content: center;
   min-width: 40px;
   min-height: 40px;
-  border: 1px solid transparent;
+  border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 8px;
   background: transparent;
-  color: #ffffff;
+  color: rgba(255, 255, 255, 0.9);
   cursor: pointer;
   transition: all 0.15s ease;
 }
 
 .chat-input-plus-button:hover {
-  border-color: #ffffff;
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.25);
 }
 
 .chat-input-plus-button.has-active {
-  background: #000000;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  color: #ffffff;
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.2);
 }
 
 .chat-input-plus-button.has-active:hover {
-  border: 1px solid #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.25);
 }
 
 .chat-input-brain-button {
@@ -826,21 +831,31 @@ body {
   justify-content: center;
   min-width: 40px;
   min-height: 40px;
-  border: 1px solid transparent;
+  border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 8px;
   background: transparent;
-  color: #ffffff;
+  color: rgba(255, 255, 255, 0.9);
   cursor: pointer;
   transition: all 0.15s ease;
 }
 
 .chat-input-brain-button:hover {
-  border-color: #ffffff;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.25);
 }
 
 .chat-input-brain-button svg {
-  color: #ffffff;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.chat-input-brain-button.has-active {
+  background: rgba(34, 197, 94, 0.1);
+  border-color: rgba(34, 197, 94, 0.3);
+}
+
+.chat-input-brain-button.has-active:hover {
+  background: rgba(34, 197, 94, 0.15);
+  border-color: rgba(34, 197, 94, 0.4);
 }
 
 .chat-input-brain-button.has-active svg {
@@ -1143,9 +1158,21 @@ body {
 /* Input Container Glass Effect */
 .input-container {
   position: relative;
-  background: #000000;
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  /* Apple glass aesthetic - matching chat menus */
+  background: rgba(40, 40, 40, 0.3);
+  backdrop-filter: blur(15px) saturate(180%);
+  -webkit-backdrop-filter: blur(15px) saturate(180%);
+  /* Subtle border with light top/left edge for depth */
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-top-color: rgba(255, 255, 255, 0.25);
+  border-left-color: rgba(255, 255, 255, 0.2);
+  border-radius: 12px;
+  /* Layered shadow for depth */
+  box-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.3),
+    0 2px 8px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  margin: 0 var(--space-md) var(--space-md);
 }
 
 /* Empty State */
@@ -1818,12 +1845,12 @@ body {
 
 .voice-input-button {
   padding: var(--space-sm);
-  background: #000000;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  color: #ffffff;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.9);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all 0.15s ease;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1833,21 +1860,20 @@ body {
 }
 
 .voice-input-button:hover:not(:disabled) {
-  background: #000000;
-  border: 1px solid #ffffff;
-  transform: scale(1.05);
-  box-shadow: var(--shadow-md);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.25);
 }
 
 .voice-input-button:disabled {
-  opacity: 0.5;
+  color: rgba(255, 255, 255, 0.4);
+  border-color: rgba(255, 255, 255, 0.08);
   cursor: not-allowed;
 }
 
 .voice-input-button.listening {
-  background: #ffffff;
-  color: #000000;
-  border-color: #000000;
+  background: rgba(239, 68, 68, 0.15);
+  color: #ef4444;
+  border-color: rgba(239, 68, 68, 0.4);
 }
 
 .voice-icon {

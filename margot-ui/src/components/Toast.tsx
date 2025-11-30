@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import { Toast as ToastType, useToast } from '../contexts/ToastContext';
 
 interface ToastProps {

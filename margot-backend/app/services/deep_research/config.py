@@ -17,7 +17,7 @@ class SubagentConfig:
     focus: str
     max_iterations: int = 8
     max_tool_calls: int = 15
-    timeout_seconds: int = 45
+    timeout_seconds: int = 180
     temperature: float = 0.3
 
 
@@ -27,39 +27,39 @@ class SubagentConfig:
 
 SUBAGENT_CONFIGS = {
     "explorer": SubagentConfig(
-        model="zhipu-ai/glm-4.6",
+        model="google/gemini-2.0-flash-exp:free",  # Fast, free, good for discovery
         role="Broad Discovery",
         focus="Cast wide net, find diverse sources, identify key entities",
         max_iterations=8,
         max_tool_calls=20,
-        timeout_seconds=45,
+        timeout_seconds=180,
         temperature=0.4,  # Slightly higher for creative discovery
     ),
     "analyst": SubagentConfig(
-        model="google/gemini-2.5-flash-preview-05-20",
+        model="google/gemini-2.0-flash-exp:free",  # Fast, free, good for analysis
         role="Deep Analysis",
         focus="Verify claims, check methodology, assess credibility",
         max_iterations=6,
         max_tool_calls=15,
-        timeout_seconds=45,
+        timeout_seconds=180,
         temperature=0.2,  # Lower for accuracy
     ),
     "synthesizer": SubagentConfig(
-        model="deepseek/deepseek-chat-v3-0324",
+        model="deepseek/deepseek-chat",  # Good for synthesis, low cost
         role="Pattern Recognition",
         focus="Find connections, identify themes, spot contradictions",
         max_iterations=6,
         max_tool_calls=15,
-        timeout_seconds=45,
+        timeout_seconds=180,
         temperature=0.3,
     ),
     "specialist": SubagentConfig(
-        model="minimax/minimax-m2",
+        model="deepseek/deepseek-chat",  # Good for technical depth, low cost
         role="Domain Expert",
         focus="Technical depth, terminology, expert sources",
         max_iterations=8,
         max_tool_calls=20,
-        timeout_seconds=45,
+        timeout_seconds=180,
         temperature=0.3,
     ),
 }
@@ -77,8 +77,8 @@ SYNTHESIS_MODEL = "x-ai/grok-4.1-fast"  # FREE, 2M context
 
 DEEP_RESEARCH_CONFIG = {
     # Timing
-    "max_total_time_seconds": 120,
-    "subagent_timeout_seconds": 45,
+    "max_total_time_seconds": 285,
+    "subagent_timeout_seconds": 225,
 
     # Limits per agent
     "max_sources_per_agent": 15,

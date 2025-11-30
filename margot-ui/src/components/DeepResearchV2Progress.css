@@ -1,0 +1,587 @@
+/**
+ * DeepResearchV2Progress - Inline progress display for Deep Research V2
+ * Apple glass aesthetic matching the existing LightResearchProgress
+ */
+
+.deep-research-v2-progress {
+  margin: 1rem 0;
+  padding: 1.5rem;
+  border-radius: 12px;
+  /* Apple glass aesthetic - matching chat bar */
+  background: rgba(40, 40, 40, 0.3);
+  backdrop-filter: blur(15px) saturate(180%);
+  -webkit-backdrop-filter: blur(15px) saturate(180%);
+  /* Subtle border with light top/left edge for depth */
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-top-color: rgba(255, 255, 255, 0.25);
+  border-left-color: rgba(255, 255, 255, 0.2);
+  /* Layered shadow for depth */
+  box-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.3),
+    0 2px 8px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+/* Header */
+.drv2-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 1.25rem;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.drv2-header-left h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.95);
+  letter-spacing: -0.01em;
+}
+
+.drv2-query {
+  margin: 0;
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.5);
+  font-style: italic;
+  max-width: 400px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drv2-header-right {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.drv2-metric-badge {
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.6);
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  padding: 0.25rem 0.5rem;
+  border-radius: 8px;
+}
+
+.drv2-metric-badge strong {
+  color: rgba(255, 255, 255, 0.9);
+  font-weight: 600;
+}
+
+/* Phase Section */
+.drv2-phase-section {
+  margin-bottom: 1rem;
+  padding: 0.75rem;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+}
+
+.drv2-phase-info {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.drv2-phase-badge {
+  display: inline-block;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-radius: 4px;
+  background: rgba(34, 197, 94, 0.2);
+  color: rgb(34, 197, 94);
+}
+
+.drv2-phase-badge.phase-error {
+  background: rgba(239, 68, 68, 0.2);
+  color: #ef4444;
+}
+
+.drv2-phase-badge.phase-synthesis,
+.drv2-phase-badge.phase-complete {
+  background: rgba(59, 130, 246, 0.2);
+  color: rgb(59, 130, 246);
+}
+
+.drv2-phase-desc {
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.drv2-progress-bar {
+  height: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 2px;
+  overflow: hidden;
+  margin-bottom: 0.5rem;
+}
+
+.drv2-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, rgb(34, 197, 94), rgb(59, 130, 246));
+  border-radius: 2px;
+  transition: width 0.3s ease;
+}
+
+.drv2-message {
+  margin: 0;
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+/* Clarification Questions */
+.drv2-clarification {
+  margin-bottom: 1rem;
+  padding: 0.75rem;
+  background: rgba(59, 130, 246, 0.1);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  border-radius: 8px;
+  transition: all 0.15s ease;
+}
+
+.drv2-clarification h4 {
+  margin: 0 0 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.drv2-clarification ul {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.drv2-clarification li {
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.7);
+  margin-bottom: 0.25rem;
+}
+
+/* Research Angles */
+.drv2-angles {
+  margin-bottom: 1rem;
+}
+
+.drv2-angles h4 {
+  margin: 0 0 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+  text-align: center;
+}
+
+.drv2-angles-list {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.75rem;
+}
+
+@media (max-width: 1200px) {
+  .drv2-angles-list {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .drv2-angles-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+.drv2-angle-item {
+  padding: 0.75rem;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.drv2-angle-title {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.85);
+  margin-bottom: 0.125rem;
+}
+
+.drv2-angle-desc {
+  display: block;
+  font-size: 0.7rem;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+/* Agent Cards Grid */
+.drv2-agents-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+@media (max-width: 900px) {
+  .drv2-agents-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 500px) {
+  .drv2-agents-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Agent Card */
+.drv2-agent-card {
+  padding: 0.75rem;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  transition: all 0.15s ease;
+}
+
+.drv2-agent-card.running {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.drv2-agent-card.complete {
+  background: rgba(34, 197, 94, 0.1);
+  border-color: rgba(34, 197, 94, 0.3);
+}
+
+.drv2-agent-card.error {
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(239, 68, 68, 0.3);
+}
+
+.drv2-agent-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.drv2-agent-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.drv2-agent-name {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drv2-agent-model {
+  font-size: 0.65rem;
+  color: rgba(255, 255, 255, 0.4);
+}
+
+/* Status Indicators */
+.drv2-status-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.15);
+  flex-shrink: 0;
+}
+
+.drv2-status-dot.pending {
+  animation: drv2-pulse 2s ease-in-out infinite;
+}
+
+@keyframes drv2-pulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 0.8; }
+}
+
+.drv2-status-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba(255, 255, 255, 0.1);
+  border-top-width: 2px;
+  border-radius: 50%;
+  animation: drv2-spin 1s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes drv2-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.drv2-status-check {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.drv2-status-check svg {
+  width: 10px;
+  height: 10px;
+}
+
+.drv2-status-error {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(239, 68, 68, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ef4444;
+  flex-shrink: 0;
+}
+
+.drv2-status-error svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* Agent Metrics */
+.drv2-agent-metrics {
+  min-height: 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.drv2-metric {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.7rem;
+}
+
+.drv2-metric-label {
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.drv2-metric-value {
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.8);
+  font-variant-numeric: tabular-nums;
+}
+
+.drv2-waiting-text {
+  font-size: 0.7rem;
+  color: rgba(255, 255, 255, 0.35);
+  font-style: italic;
+}
+
+.drv2-error-text {
+  font-size: 0.7rem;
+  color: #ef4444;
+  word-break: break-word;
+}
+
+/* Synthesis Section */
+.drv2-synthesis-section {
+  margin-bottom: 1rem;
+  padding: 1rem;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+}
+
+.drv2-synthesis-section h4 {
+  margin: 0 0 0.75rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: rgb(34, 197, 94);
+  text-align: center;
+}
+
+.drv2-consensus,
+.drv2-insights,
+.drv2-disagreements {
+  margin-bottom: 0.75rem;
+}
+
+.drv2-consensus:last-child,
+.drv2-insights:last-child,
+.drv2-disagreements:last-child {
+  margin-bottom: 0;
+}
+
+.drv2-synthesis-section h5 {
+  margin: 0 0 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.drv2-synthesis-section ul {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.drv2-synthesis-section li {
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.65);
+  margin-bottom: 0.25rem;
+}
+
+.drv2-disagreements h5 {
+  color: rgba(239, 68, 68, 0.8);
+}
+
+/* Error Section */
+.drv2-error-section {
+  margin-bottom: 1rem;
+  padding: 0.75rem;
+  background: rgba(239, 68, 68, 0.15);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  border-radius: 8px;
+}
+
+.drv2-error-section p {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #ef4444;
+}
+
+/* Complete Badge */
+.drv2-complete-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  color: rgb(34, 197, 94);
+}
+
+.drv2-complete-badge svg {
+  width: 18px;
+  height: 18px;
+}
+
+.drv2-complete-badge span {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+/* Light mode adjustments */
+@media (prefers-color-scheme: light) {
+  .deep-research-v2-progress {
+    background: rgba(255, 255, 255, 0.6);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    border-top-color: rgba(255, 255, 255, 0.9);
+    border-left-color: rgba(255, 255, 255, 0.7);
+    box-shadow:
+      0 8px 32px rgba(0, 0, 0, 0.1),
+      0 2px 8px rgba(0, 0, 0, 0.05),
+      inset 0 1px 1px rgba(255, 255, 255, 0.9);
+  }
+
+  .drv2-header-left h3 {
+    color: rgba(0, 0, 0, 0.9);
+  }
+
+  .drv2-query {
+    color: rgba(0, 0, 0, 0.5);
+  }
+
+  .drv2-metric-badge {
+    background: rgba(0, 0, 0, 0.05);
+    color: rgba(0, 0, 0, 0.6);
+  }
+
+  .drv2-metric-badge strong {
+    color: rgba(0, 0, 0, 0.85);
+  }
+
+  .drv2-phase-section {
+    background: rgba(0, 0, 0, 0.03);
+  }
+
+  .drv2-phase-desc {
+    color: rgba(0, 0, 0, 0.6);
+  }
+
+  .drv2-progress-bar {
+    background: rgba(0, 0, 0, 0.08);
+  }
+
+  .drv2-message {
+    color: rgba(0, 0, 0, 0.5);
+  }
+
+  .drv2-agent-card {
+    background: rgba(255, 255, 255, 0.5);
+    border-color: rgba(0, 0, 0, 0.08);
+  }
+
+  .drv2-agent-name {
+    color: rgba(0, 0, 0, 0.85);
+  }
+
+  .drv2-agent-model {
+    color: rgba(0, 0, 0, 0.4);
+  }
+
+  .drv2-status-dot {
+    background: rgba(0, 0, 0, 0.15);
+  }
+
+  .drv2-status-spinner {
+    border-color: rgba(0, 0, 0, 0.1);
+  }
+
+  .drv2-metric-label {
+    color: rgba(0, 0, 0, 0.5);
+  }
+
+  .drv2-metric-value {
+    color: rgba(0, 0, 0, 0.85);
+  }
+
+  .drv2-waiting-text {
+    color: rgba(0, 0, 0, 0.35);
+  }
+
+  .drv2-angle-item {
+    background: rgba(0, 0, 0, 0.03);
+  }
+
+  .drv2-angle-title {
+    color: rgba(0, 0, 0, 0.85);
+  }
+
+  .drv2-angle-desc {
+    color: rgba(0, 0, 0, 0.5);
+  }
+
+  .drv2-synthesis-section h4 {
+    color: rgb(22, 163, 74);
+  }
+
+  .drv2-synthesis-section h5 {
+    color: rgba(0, 0, 0, 0.8);
+  }
+
+  .drv2-synthesis-section li {
+    color: rgba(0, 0, 0, 0.65);
+  }
+}

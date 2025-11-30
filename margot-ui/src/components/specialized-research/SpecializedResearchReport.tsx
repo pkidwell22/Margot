@@ -4,6 +4,7 @@
 
 import React, { useState } from 'react';
 import { SpecializedResearchReport as Report } from '../../hooks/useSpecializedResearch';
+import { AgentOutputsCollapsible } from './AgentOutputsCollapsible';
 
 interface SpecializedResearchReportProps {
   report: Report;
@@ -36,6 +37,9 @@ export const SpecializedResearchReport: React.FC<SpecializedResearchReportProps>
           <span>{report.execution_time_seconds.toFixed(1)}s</span>
         </div>
       </div>
+
+      {/* Collapsible Agent Outputs - shows raw output from each of the 4 agents */}
+      <AgentOutputsCollapsible agentOutputs={report.agent_outputs} />
 
       <div className="report-tabs">
         <button

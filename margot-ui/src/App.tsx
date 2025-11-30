@@ -18,7 +18,8 @@ import { useToast } from './contexts/ToastContext';
 import { setupKeyboardShortcuts } from './utils/keyboardShortcuts';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { LoadingIndicator } from './components/LoadingIndicator';
-import { DeepResearchProgress } from './components/DeepResearchProgress';
+import { LightResearchProgress } from './components/LightResearchProgress';
+import { DeepResearchV2Progress } from './components/DeepResearchV2Progress';
 import { useAudioPlayback } from './hooks/useAudioPlayback';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { VoiceInputButton } from './components/VoiceInputButton';
@@ -47,7 +48,7 @@ function App() {
     setCurrentId(conversationId);
   }, [loadConversations, setCurrentId]);
 
-  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId, chatMode, setChatMode, deepResearchProgress } = useChat({
+  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId, chatMode, setChatMode, lightResearchProgress, deepResearchV2Progress } = useChat({
     onConversationUpdate: handleConversationUpdate
   });
 
@@ -75,7 +76,8 @@ function App() {
   const [reasoningEnabled, setReasoningEnabled] = useState(false);
   const [nanoBananaEnabled, setNanoBananaEnabled] = useState(false);
   const [veoEnabled, setVeoEnabled] = useState(false);
-  const [deepResearchEnabled, setDeepResearchEnabled] = useState(false);
+  const [deepResearchEnabled, setDeepResearchEnabled] = useState(false);  // Light Research (Part 2)
+  const [deepResearchV2Enabled, setDeepResearchV2Enabled] = useState(false);  // Deep Research V2 (Part 3)
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -184,7 +186,7 @@ function App() {
       }
 
       const useCodingMode = chatMode === 'coding';
-      sendMessage(messageContent, reasoningEnabled, nanoBananaEnabled, attachedImageData, useCodingMode, deepResearchEnabled, veoEnabled);
+      sendMessage(messageContent, reasoningEnabled, nanoBananaEnabled, attachedImageData, useCodingMode, deepResearchEnabled, veoEnabled, deepResearchV2Enabled);
       setInputValue('');
 
       // Clear attachments after sending
@@ -196,12 +198,17 @@ function App() {
         setNanoBananaEnabled(false);
       }
 
-      // Reset Deep Research after sending (one-shot mode)
+      // Reset Light Research after sending (one-shot mode)
       if (deepResearchEnabled) {
         setDeepResearchEnabled(false);
       }
+
+      // Reset Deep Research V2 after sending (one-shot mode)
+      if (deepResearchV2Enabled) {
+        setDeepResearchV2Enabled(false);
+      }
     }
-  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, nanoBananaEnabled, deepResearchEnabled, chatMode, getAttachmentsForMessage, clearAttachments]);
+  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, nanoBananaEnabled, deepResearchEnabled, deepResearchV2Enabled, chatMode, getAttachmentsForMessage, clearAttachments]);
 
   const handleVoiceTranscript = useCallback((text: string) => {
     setInputValue((prev) => prev + (prev ? ' ' : '') + text);
@@ -453,18 +460,22 @@ function App() {
         ) : (
           <>
             {messages.map((message: Message, index: number) => {
-              // Check if we should show deep research dashboard after this message
-              // Show after the second-to-last message if it's a user message and deep research is active
+              // Check if we should show research dashboard after this message
+              // Show after the second-to-last message if it's a user message and research is active
               const isSecondToLast = index === messages.length - 2;
               const isLastUserMessage = message.role === 'user' &&
                 (index === messages.length - 1 || (isSecondToLast && messages[messages.length - 1]?.role === 'assistant'));
-              const showDashboardAfter = deepResearchProgress.isActive && isLastUserMessage;
+              const showLightResearchAfter = lightResearchProgress.isActive && isLastUserMessage;
+              const showDeepResearchV2After = deepResearchV2Progress.isActive && isLastUserMessage;
 
               return (
                 <React.Fragment key={index}>
                   <ChatMessage message={message} index={index} />
-                  {showDashboardAfter && (
-                    <DeepResearchProgress progress={deepResearchProgress} />
+                  {showLightResearchAfter && (
+                    <LightResearchProgress progress={lightResearchProgress} />
+                  )}
+                  {showDeepResearchV2After && (
+                    <DeepResearchV2Progress progress={deepResearchV2Progress} />
                   )}
                 </React.Fragment>
               );
@@ -476,8 +487,9 @@ function App() {
                 detail={statusInfo.detail}
               />
             )}
-            {/* Typing Indicator - shows when waiting for initial response */}
-            {isStreaming && !messages[messages.length - 1]?.content && !toolStatus && !statusInfo && (
+            {/* Typing Indicator - shows when waiting for initial response (but not during research) */}
+            {isStreaming && !messages[messages.length - 1]?.content && !toolStatus && !statusInfo &&
+             !deepResearchV2Progress.isActive && !lightResearchProgress.isActive && (
               <div className="flex justify-start">
                 <div className="message message-assistant">
                   <TypingIndicator />
@@ -522,6 +534,8 @@ function App() {
           onVeoToggle={() => setVeoEnabled(!veoEnabled)}
           deepResearchEnabled={deepResearchEnabled}
           onDeepResearchToggle={() => setDeepResearchEnabled(!deepResearchEnabled)}
+          deepResearchV2Active={deepResearchV2Enabled}
+          onDeepResearchV2Toggle={() => setDeepResearchV2Enabled(!deepResearchV2Enabled)}
           chatMode={chatMode}
           onChatModeChange={setChatMode}
           onFilesSelected={uploadFiles}

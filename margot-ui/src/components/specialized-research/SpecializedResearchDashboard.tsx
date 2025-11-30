@@ -4,8 +4,8 @@
  */
 
 import React, { useState } from 'react';
-import { useSpecializedResearch, SpecializedAgentType } from '../../hooks/useSpecializedResearch';
-import { useUserManager } from '../../utils/userManager';
+import { useSpecializedResearch } from '../../hooks/useSpecializedResearch';
+import { getUserId } from '../../utils/userManager';
 import { AgentStatusGrid } from './AgentStatusGrid';
 import { SpecializedSourcesFeed } from './SpecializedSourcesFeed';
 import { SpecializedFactsList } from './SpecializedFactsList';
@@ -19,7 +19,7 @@ interface SpecializedResearchDashboardProps {
 export const SpecializedResearchDashboard: React.FC<SpecializedResearchDashboardProps> = ({
   onClose
 }) => {
-  const { userId } = useUserManager();
+  const userId = getUserId();
   const [query, setQuery] = useState('');
   const [isExpanded, setIsExpanded] = useState(false);
 

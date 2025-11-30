@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { Message } from '../types';
 import { SearchResults } from './SearchResults';
 import { formatTimestamp } from '../utils/formatTimestamp';
@@ -16,7 +16,7 @@ interface ChatMessageProps {
 }
 
 // Highlight file names and commands in plain code blocks
-const highlightCodeElements = (text: string): (string | JSX.Element)[] => {
+const highlightCodeElements = (text: string): (string | React.ReactElement)[] => {
   // Combined pattern for file names and pip commands
   const patterns = [
     // File names with extensions
@@ -51,7 +51,7 @@ const highlightCodeElements = (text: string): (string | JSX.Element)[] => {
     return match.index >= prev.index + prev.length;
   });
 
-  const parts: (string | JSX.Element)[] = [];
+  const parts: (string | React.ReactElement)[] = [];
   let lastIndex = 0;
 
   for (const match of filteredMatches) {

@@ -82,15 +82,15 @@ class SpecializedResearchOrchestrator:
     Architecture:
     1. Initialize all 4 agents
     2. Run in parallel via asyncio.gather
-    3. Individual timeout per agent (105s)
-    4. Total orchestration timeout (120s)
+    3. Individual timeout per agent (225s)
+    4. Total orchestration timeout (285s)
     5. Graceful failure handling - one failure doesn't stop others
     6. Result aggregation with deduplication
     """
 
     # Configuration
-    AGENT_TIMEOUT = 105  # seconds per agent
-    TOTAL_TIMEOUT = 120  # total orchestration timeout
+    AGENT_TIMEOUT = 225  # seconds per agent
+    TOTAL_TIMEOUT = 285  # total orchestration timeout
     MIN_SUCCESSFUL_AGENTS = 2  # minimum agents needed for valid research
 
     def __init__(
