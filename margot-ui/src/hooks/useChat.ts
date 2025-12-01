@@ -54,6 +54,7 @@ export interface DeepResearchV2Agent {
   sourcesFound: number;
   factsExtracted: number;
   reportWordCount: number;
+  reportContent: string;  // Streaming report content
   error?: string;
 }
 
@@ -580,6 +581,7 @@ export const useChat = (options?: UseChatOptions) => {
                         sourcesFound: 0,
                         factsExtracted: 0,
                         reportWordCount: 0,
+                        reportContent: '',
                       },
                     },
                     message: `Agent ${parsed.agent_id} researching: ${parsed.angle_title}`,
@@ -634,6 +636,28 @@ export const useChat = (options?: UseChatOptions) => {
                     },
                     totalFindings: prev.totalFindings + 1,
                   }));
+                  continue;
+                }
+
+                // Handle Deep Research V2 agent report chunk (streaming)
+                if (parsed.type === 'deep_v2_agent_report_chunk') {
+                  const agentId = `agent_${parsed.agent_id}`;
+                  console.log(`[STREAM] [DEEP_V2] Report chunk for ${agentId}: ${(parsed.chunk || '').length} chars`);
+                  setDeepResearchV2Progress(prev => {
+                    const newContent = (prev.agents[agentId]?.reportContent || '') + (parsed.chunk || '');
+                    console.log(`[STREAM] [DEEP_V2] ${agentId} reportContent now ${newContent.length} chars`);
+                    return {
+                      ...prev,
+                      agents: {
+                        ...prev.agents,
+                        [agentId]: {
+                          ...prev.agents[agentId],
+                          reportContent: newContent,
+                        },
+                      },
+                      message: `Agent ${parsed.agent_id} writing report...`,
+                    };
+                  });
                   continue;
                 }
 
@@ -735,9 +759,29 @@ export const useChat = (options?: UseChatOptions) => {
                 // Handle Deep Research V2 complete
                 if (parsed.type === 'deep_v2_complete') {
                   console.log(`[STREAM] [DEEP_V2] Research complete`);
+                  console.log(`[STREAM] [DEEP_V2] Agent reports:`, parsed.agent_reports);
                   const elapsed = deepResearchV2StartTimeRef.current
                     ? (Date.now() - deepResearchV2StartTimeRef.current) / 1000
                     : parsed.total_time_seconds || 0;
+
+                  // Update agents with their final reports from the complete event
+                  const updatedAgents: Record<string, DeepResearchV2Agent> = {};
+                  if (parsed.agent_reports) {
+                    for (const [agentKey, agentData] of Object.entries(parsed.agent_reports as Record<string, any>)) {
+                      updatedAgents[agentKey] = {
+                        agentId: agentKey,
+                        model: agentData.model || '',
+                        angleTitle: agentData.angle_title || '',
+                        status: agentData.status === 'complete' ? 'complete' : (agentData.status === 'error' ? 'error' : 'pending'),
+                        searchesCompleted: 0,
+                        sourcesFound: 0,
+                        factsExtracted: 0,
+                        reportWordCount: agentData.word_count || 0,
+                        reportContent: agentData.report || '',  // This is the key - populate reportContent from the final report
+                      };
+                    }
+                  }
+
                   setDeepResearchV2Progress(prev => ({
                     ...prev,
                     phase: 'complete' as DeepResearchV2Phase,
@@ -750,6 +794,20 @@ export const useChat = (options?: UseChatOptions) => {
                     consensusPoints: parsed.consensus_points || [],
                     disagreements: parsed.disagreements || [],
                     keyInsights: parsed.key_insights || [],
+                    // Merge existing agent data with final reports
+                    agents: Object.keys(updatedAgents).length > 0
+                      ? Object.keys(prev.agents).reduce((acc, key) => ({
+                          ...acc,
+                          [key]: {
+                            ...prev.agents[key],
+                            ...updatedAgents[key],
+                            // Prefer streaming reportContent if it exists and is longer
+                            reportContent: (prev.agents[key]?.reportContent?.length || 0) > (updatedAgents[key]?.reportContent?.length || 0)
+                              ? prev.agents[key].reportContent
+                              : (updatedAgents[key]?.reportContent || prev.agents[key]?.reportContent || ''),
+                          },
+                        }), {} as Record<string, DeepResearchV2Agent>)
+                      : prev.agents,
                   }));
 
                   // Update the assistant message content with synthesis text

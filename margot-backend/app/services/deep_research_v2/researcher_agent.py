@@ -530,7 +530,7 @@ Start with Phase 1 (Scope Definition), then proceed through the phases.
         messages: List[dict],
         start_time: float
     ) -> ResearchReport:
-        """Generate the final research report."""
+        """Generate the final research report with streaming."""
 
         # Ask LLM to produce final report
         report_prompt = """Now produce your final research report following the exact format specified in your system prompt.
@@ -551,14 +551,38 @@ Output the complete markdown report now."""
         messages.append({"role": "user", "content": report_prompt})
 
         try:
-            response = await self.llm_service.get_completion(
+            raw_report = ""
+            chunk_buffer = ""
+            CHUNK_SIZE = 80  # Characters to buffer before emitting
+
+            # Stream the report generation
+            async for chunk in self.llm_service.stream_completion(
                 messages=messages,
                 model=self.config.model,
                 temperature=0.3,  # Lower temperature for report
                 max_tokens=8192,
-            )
+            ):
+                raw_report += chunk
+                chunk_buffer += chunk
 
-            raw_report = response.get("content", "")
+                # Emit chunk event when buffer is full
+                if len(chunk_buffer) >= CHUNK_SIZE and self.emit_event:
+                    await self.emit_event({
+                        "type": "deep_v2_agent_report_chunk",
+                        "agent_id": self.agent_id,
+                        "chunk": chunk_buffer,
+                        "total_length": len(raw_report),
+                    })
+                    chunk_buffer = ""
+
+            # Emit any remaining buffer
+            if chunk_buffer and self.emit_event:
+                await self.emit_event({
+                    "type": "deep_v2_agent_report_chunk",
+                    "agent_id": self.agent_id,
+                    "chunk": chunk_buffer,
+                    "total_length": len(raw_report),
+                })
 
         except Exception as e:
             logger.error(f"[AGENT-{self.agent_id}] Report generation error: {e}")

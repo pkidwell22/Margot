@@ -164,121 +164,140 @@
   margin-bottom: 0.25rem;
 }
 
-/* Research Angles */
-.drv2-angles {
+/* Research Angles Overview Section */
+.drv2-angles-header-section {
   margin-bottom: 1rem;
 }
 
-.drv2-angles h4 {
-  margin: 0 0 0.5rem;
+.drv2-angles-header-section h4 {
+  margin: 0 0 0.75rem;
   font-size: 0.85rem;
   font-weight: 600;
   color: rgba(255, 255, 255, 0.9);
   text-align: center;
 }
 
-.drv2-angles-list {
+.drv2-angles-overview {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
 
 @media (max-width: 1200px) {
-  .drv2-angles-list {
+  .drv2-angles-overview {
     grid-template-columns: repeat(2, 1fr);
   }
 }
 
 @media (max-width: 600px) {
-  .drv2-angles-list {
+  .drv2-angles-overview {
     grid-template-columns: 1fr;
   }
 }
 
-.drv2-angle-item {
-  padding: 0.75rem;
+.drv2-angle-overview-item {
+  padding: 0.5rem 0.75rem;
   background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+}
+
+.drv2-angle-overview-header {
   display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
 }
 
 .drv2-angle-title {
-  display: block;
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   font-weight: 600;
   color: rgba(255, 255, 255, 0.85);
-  margin-bottom: 0.125rem;
 }
 
 .drv2-angle-desc {
-  display: block;
-  font-size: 0.7rem;
+  font-size: 0.65rem;
   color: rgba(255, 255, 255, 0.5);
+  line-height: 1.4;
 }
 
-/* Agent Cards Grid */
-.drv2-agents-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 0.75rem;
+/* Agent Reports Section - 4 Vertical Columns */
+.drv2-agent-reports-section {
   margin-bottom: 1rem;
 }
 
-@media (max-width: 900px) {
-  .drv2-agents-grid {
+.drv2-agent-reports-section h4 {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+  text-align: center;
+}
+
+.drv2-agent-reports-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.75rem;
+  align-items: stretch;
+}
+
+@media (max-width: 1400px) {
+  .drv2-agent-reports-grid {
     grid-template-columns: repeat(2, 1fr);
   }
 }
 
-@media (max-width: 500px) {
-  .drv2-agents-grid {
+@media (max-width: 768px) {
+  .drv2-agent-reports-grid {
     grid-template-columns: 1fr;
   }
 }
 
-/* Agent Card */
-.drv2-agent-card {
-  padding: 0.75rem;
+/* Individual Report Column */
+.drv2-agent-report-column {
+  display: flex;
+  flex-direction: column;
   background: transparent;
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 8px;
-  transition: all 0.15s ease;
+  overflow: hidden;
+  transition: all 0.2s ease;
 }
 
-.drv2-agent-card.running {
-  background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.25);
+.drv2-agent-report-column.running {
+  border-color: rgba(34, 197, 94, 0.4);
+  background: rgba(34, 197, 94, 0.05);
 }
 
-.drv2-agent-card.complete {
-  background: rgba(34, 197, 94, 0.1);
+.drv2-agent-report-column.complete {
   border-color: rgba(34, 197, 94, 0.3);
 }
 
-.drv2-agent-card.error {
-  background: rgba(239, 68, 68, 0.1);
+.drv2-agent-report-column.error {
   border-color: rgba(239, 68, 68, 0.3);
+  background: rgba(239, 68, 68, 0.05);
 }
 
-.drv2-agent-header {
+/* Report Column Header */
+.drv2-report-column-header {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  margin-bottom: 0.5rem;
+  padding: 0.75rem;
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-.drv2-agent-info {
+.drv2-report-column-info {
   display: flex;
   flex-direction: column;
   gap: 0.125rem;
   min-width: 0;
+  flex: 1;
 }
 
-.drv2-agent-name {
-  font-size: 0.8rem;
+.drv2-report-column-title {
+  font-size: 0.75rem;
   font-weight: 600;
   color: rgba(255, 255, 255, 0.9);
   overflow: hidden;
@@ -286,9 +305,195 @@
   white-space: nowrap;
 }
 
-.drv2-agent-model {
-  font-size: 0.65rem;
+.drv2-report-column-model {
+  font-size: 0.6rem;
   color: rgba(255, 255, 255, 0.4);
+}
+
+/* Report Metrics Bar */
+.drv2-report-metrics {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: rgba(0, 0, 0, 0.2);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.drv2-report-metric {
+  font-size: 0.6rem;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.drv2-report-metric strong {
+  color: rgba(255, 255, 255, 0.8);
+  font-weight: 600;
+}
+
+/* Report Content Wrapper */
+.drv2-report-content-wrapper {
+  flex: 1;
+  padding: 0.75rem;
+  min-height: 200px;
+  max-height: 600px;
+  overflow-y: auto;
+}
+
+/* Placeholder states */
+.drv2-report-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 150px;
+  gap: 0.75rem;
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 0.75rem;
+}
+
+/* Typing indicator animation */
+.drv2-typing-indicator {
+  display: flex;
+  gap: 4px;
+}
+
+.drv2-typing-indicator span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgb(34, 197, 94);
+  animation: drv2-typing 1.4s infinite ease-in-out both;
+}
+
+.drv2-typing-indicator span:nth-child(1) {
+  animation-delay: -0.32s;
+}
+
+.drv2-typing-indicator span:nth-child(2) {
+  animation-delay: -0.16s;
+}
+
+@keyframes drv2-typing {
+  0%, 80%, 100% {
+    transform: scale(0.6);
+    opacity: 0.4;
+  }
+  40% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* Error state in report */
+.drv2-report-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 150px;
+  gap: 0.5rem;
+  color: #ef4444;
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.drv2-error-icon {
+  font-size: 1.5rem;
+}
+
+/* Markdown Report Content */
+.drv2-report-markdown {
+  font-size: 0.7rem;
+  color: rgba(255, 255, 255, 0.75);
+  line-height: 1.6;
+}
+
+.drv2-report-markdown h1,
+.drv2-report-markdown h2,
+.drv2-report-markdown h3,
+.drv2-report-markdown h4,
+.drv2-report-markdown h5,
+.drv2-report-markdown h6 {
+  color: rgba(255, 255, 255, 0.9);
+  margin: 0.75rem 0 0.5rem;
+  font-weight: 600;
+}
+
+.drv2-report-markdown h1 { font-size: 0.9rem; }
+.drv2-report-markdown h2 { font-size: 0.85rem; }
+.drv2-report-markdown h3 { font-size: 0.8rem; }
+.drv2-report-markdown h4 { font-size: 0.75rem; }
+
+.drv2-report-markdown p {
+  margin: 0.5rem 0;
+}
+
+.drv2-report-markdown ul,
+.drv2-report-markdown ol {
+  margin: 0.5rem 0;
+  padding-left: 1.25rem;
+}
+
+.drv2-report-markdown li {
+  margin-bottom: 0.25rem;
+}
+
+.drv2-report-markdown strong {
+  color: rgba(255, 255, 255, 0.9);
+  font-weight: 600;
+}
+
+.drv2-report-markdown em {
+  font-style: italic;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.drv2-report-markdown a {
+  color: rgb(59, 130, 246);
+  text-decoration: none;
+}
+
+.drv2-report-markdown a:hover {
+  text-decoration: underline;
+}
+
+.drv2-report-markdown blockquote {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid rgba(34, 197, 94, 0.5);
+  background: rgba(255, 255, 255, 0.03);
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.drv2-report-markdown code {
+  font-family: 'SF Mono', Monaco, Consolas, monospace;
+  font-size: 0.65rem;
+  background: rgba(255, 255, 255, 0.1);
+  padding: 0.125rem 0.25rem;
+  border-radius: 3px;
+}
+
+.drv2-report-markdown pre {
+  margin: 0.5rem 0;
+  padding: 0.5rem;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 4px;
+  overflow-x: auto;
+}
+
+.drv2-report-markdown pre code {
+  background: none;
+  padding: 0;
+}
+
+.drv2-report-markdown hr {
+  margin: 0.75rem 0;
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* Legacy Agent Cards - kept for backward compatibility but not used */
+.drv2-agents-grid {
+  display: none;
 }
 
 /* Status Indicators */
@@ -573,6 +778,14 @@
     color: rgba(0, 0, 0, 0.5);
   }
 
+  .drv2-angle-report {
+    border-top-color: rgba(0, 0, 0, 0.1);
+  }
+
+  .drv2-report-content {
+    color: rgba(0, 0, 0, 0.7);
+  }
+
   .drv2-synthesis-section h4 {
     color: rgb(22, 163, 74);
   }
@@ -583,5 +796,98 @@
 
   .drv2-synthesis-section li {
     color: rgba(0, 0, 0, 0.65);
+  }
+
+  /* Light mode - Agent Reports Grid */
+  .drv2-angles-header-section h4,
+  .drv2-agent-reports-section h4 {
+    color: rgba(0, 0, 0, 0.9);
+  }
+
+  .drv2-angle-overview-item {
+    background: rgba(0, 0, 0, 0.02);
+    border-color: rgba(0, 0, 0, 0.1);
+  }
+
+  .drv2-agent-report-column {
+    background: rgba(255, 255, 255, 0.5);
+    border-color: rgba(0, 0, 0, 0.1);
+  }
+
+  .drv2-agent-report-column.running {
+    background: rgba(34, 197, 94, 0.05);
+    border-color: rgba(34, 197, 94, 0.3);
+  }
+
+  .drv2-agent-report-column.complete {
+    border-color: rgba(34, 197, 94, 0.25);
+  }
+
+  .drv2-report-column-header {
+    background: rgba(0, 0, 0, 0.03);
+    border-bottom-color: rgba(0, 0, 0, 0.08);
+  }
+
+  .drv2-report-column-title {
+    color: rgba(0, 0, 0, 0.85);
+  }
+
+  .drv2-report-column-model {
+    color: rgba(0, 0, 0, 0.4);
+  }
+
+  .drv2-report-metrics {
+    background: rgba(0, 0, 0, 0.05);
+    border-bottom-color: rgba(0, 0, 0, 0.05);
+  }
+
+  .drv2-report-metric {
+    color: rgba(0, 0, 0, 0.5);
+  }
+
+  .drv2-report-metric strong {
+    color: rgba(0, 0, 0, 0.8);
+  }
+
+  .drv2-report-placeholder {
+    color: rgba(0, 0, 0, 0.4);
+  }
+
+  .drv2-report-markdown {
+    color: rgba(0, 0, 0, 0.75);
+  }
+
+  .drv2-report-markdown h1,
+  .drv2-report-markdown h2,
+  .drv2-report-markdown h3,
+  .drv2-report-markdown h4,
+  .drv2-report-markdown h5,
+  .drv2-report-markdown h6 {
+    color: rgba(0, 0, 0, 0.9);
+  }
+
+  .drv2-report-markdown strong {
+    color: rgba(0, 0, 0, 0.9);
+  }
+
+  .drv2-report-markdown em {
+    color: rgba(0, 0, 0, 0.7);
+  }
+
+  .drv2-report-markdown blockquote {
+    background: rgba(0, 0, 0, 0.03);
+    color: rgba(0, 0, 0, 0.7);
+  }
+
+  .drv2-report-markdown code {
+    background: rgba(0, 0, 0, 0.08);
+  }
+
+  .drv2-report-markdown pre {
+    background: rgba(0, 0, 0, 0.05);
+  }
+
+  .drv2-report-markdown hr {
+    border-top-color: rgba(0, 0, 0, 0.1);
   }
 }

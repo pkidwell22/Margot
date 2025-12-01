@@ -1,9 +1,10 @@
 /**
  * DeepResearchV2Progress - Real-time progress display for Deep Research V2
- * Shows phase progress, 4 agent cards, and synthesis status inline in chat
+ * Shows phase progress, 4 agent reports in columns, and synthesis status inline in chat
  */
 
 import React from 'react';
+import ReactMarkdown from 'react-markdown';
 import { DeepResearchV2Progress as ProgressState, DeepResearchV2Agent, DeepResearchV2Phase } from '../hooks/useChat';
 import './DeepResearchV2Progress.css';
 
@@ -60,75 +61,12 @@ const StatusIndicator: React.FC<{ status: DeepResearchV2Agent['status'] }> = ({ 
   return null;
 };
 
-const AgentCard: React.FC<{ agent: DeepResearchV2Agent; angleTitle: string }> = ({ agent, angleTitle }) => {
-  return (
-    <div
-      className={`drv2-agent-card ${agent.status}`}
-      style={{ '--agent-color': AGENT_COLOR } as React.CSSProperties}
-    >
-      <div className="drv2-agent-header">
-        <StatusIndicator status={agent.status} />
-        <div className="drv2-agent-info">
-          <span className="drv2-agent-name">{angleTitle || `Agent ${agent.agentId}`}</span>
-          <span className="drv2-agent-model">{agent.model}</span>
-        </div>
-      </div>
-
-      <div className="drv2-agent-metrics">
-        {agent.status === 'pending' && (
-          <span className="drv2-waiting-text">Waiting...</span>
-        )}
-
-        {agent.status === 'running' && (
-          <>
-            <div className="drv2-metric">
-              <span className="drv2-metric-label">Searches</span>
-              <span className="drv2-metric-value">{agent.searchesCompleted}</span>
-            </div>
-            <div className="drv2-metric">
-              <span className="drv2-metric-label">Sources</span>
-              <span className="drv2-metric-value">{agent.sourcesFound}</span>
-            </div>
-            <div className="drv2-metric">
-              <span className="drv2-metric-label">Findings</span>
-              <span className="drv2-metric-value">{agent.factsExtracted}</span>
-            </div>
-          </>
-        )}
-
-        {agent.status === 'complete' && (
-          <>
-            <div className="drv2-metric">
-              <span className="drv2-metric-label">Sources</span>
-              <span className="drv2-metric-value">{agent.sourcesFound}</span>
-            </div>
-            <div className="drv2-metric">
-              <span className="drv2-metric-label">Findings</span>
-              <span className="drv2-metric-value">{agent.factsExtracted}</span>
-            </div>
-            <div className="drv2-metric">
-              <span className="drv2-metric-label">Report</span>
-              <span className="drv2-metric-value">{agent.reportWordCount} words</span>
-            </div>
-          </>
-        )}
-
-        {agent.status === 'error' && (
-          <span className="drv2-error-text">{agent.error || 'Failed'}</span>
-        )}
-      </div>
-    </div>
-  );
-};
-
 export const DeepResearchV2Progress: React.FC<DeepResearchV2ProgressProps> = ({ progress }) => {
   if (!progress.isActive) {
     return null;
   }
 
   const phaseInfo = PHASE_INFO[progress.phase];
-  const agentList = Object.values(progress.agents);
-  const hasAgents = agentList.length > 0;
 
   // Format elapsed time
   const formatTime = (seconds: number) => {
@@ -194,76 +132,100 @@ export const DeepResearchV2Progress: React.FC<DeepResearchV2ProgressProps> = ({ 
         </div>
       )}
 
-      {/* Research Angles */}
+      {/* Research Angles - Title and Descriptions */}
       {progress.angles.length > 0 && (
-        <div className="drv2-angles">
+        <div className="drv2-angles-header-section">
           <h4>Research Angles</h4>
-          <div className="drv2-angles-list">
-            {progress.angles.map((angle) => (
-              <div key={angle.angleId} className="drv2-angle-item">
-                <span className="drv2-angle-title">{angle.title}</span>
-                <span className="drv2-angle-desc">{angle.description}</span>
-              </div>
-            ))}
+          <div className="drv2-angles-overview">
+            {progress.angles.map((angle) => {
+              const agentId = `agent_${angle.angleId}`;
+              const agent = progress.agents[agentId];
+
+              return (
+                <div key={angle.angleId} className="drv2-angle-overview-item">
+                  <div className="drv2-angle-overview-header">
+                    <StatusIndicator status={agent?.status || 'pending'} />
+                    <span className="drv2-angle-title">{angle.title}</span>
+                  </div>
+                  <span className="drv2-angle-desc">{angle.description}</span>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
 
-      {/* Agent Cards */}
-      {hasAgents && (
-        <div className="drv2-agents-grid">
-          {agentList.map((agent) => {
-            const angle = progress.angles.find(a => a.angleId === parseInt(agent.agentId.replace('agent_', ''), 10));
-            return (
-              <AgentCard
-                key={agent.agentId}
-                agent={agent}
-                angleTitle={angle?.title || agent.angleTitle}
-              />
-            );
-          })}
-        </div>
-      )}
+      {/* 4 Agent Reports in Vertical Columns */}
+      {progress.angles.length > 0 && (
+        <div className="drv2-agent-reports-section">
+          <h4>Agent Research Reports</h4>
+          <div className="drv2-agent-reports-grid">
+            {progress.angles.map((angle) => {
+              const agentId = `agent_${angle.angleId}`;
+              const agent = progress.agents[agentId];
+              const reportContent = agent?.reportContent || '';
+              const hasReport = reportContent.trim().length > 0;
 
-      {/* Synthesis Status */}
-      {(progress.phase === 'synthesis' || progress.phase === 'complete') && (
-        <div className="drv2-synthesis-section">
-          <h4>
-            {progress.phase === 'synthesis' ? 'Synthesizing...' : 'Synthesis Complete'}
-          </h4>
+              return (
+                <div key={angle.angleId} className={`drv2-agent-report-column ${agent?.status || 'pending'}`}>
+                  {/* Column Header */}
+                  <div className="drv2-report-column-header">
+                    <StatusIndicator status={agent?.status || 'pending'} />
+                    <div className="drv2-report-column-info">
+                      <span className="drv2-report-column-title">{angle.title}</span>
+                      <span className="drv2-report-column-model">{agent?.model || 'Pending...'}</span>
+                    </div>
+                  </div>
 
-          {progress.consensusPoints.length > 0 && (
-            <div className="drv2-consensus">
-              <h5>Consensus Points</h5>
-              <ul>
-                {progress.consensusPoints.map((point, i) => (
-                  <li key={i}>{point}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+                  {/* Metrics Bar */}
+                  {agent && (
+                    <div className="drv2-report-metrics">
+                      <span className="drv2-report-metric">
+                        <strong>{agent.searchesCompleted}</strong> searches
+                      </span>
+                      <span className="drv2-report-metric">
+                        <strong>{agent.sourcesFound}</strong> sources
+                      </span>
+                      <span className="drv2-report-metric">
+                        <strong>{agent.reportWordCount}</strong> words
+                      </span>
+                    </div>
+                  )}
 
-          {progress.keyInsights.length > 0 && (
-            <div className="drv2-insights">
-              <h5>Key Insights</h5>
-              <ul>
-                {progress.keyInsights.map((insight, i) => (
-                  <li key={i}>{insight}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+                  {/* Report Content */}
+                  <div className="drv2-report-content-wrapper">
+                    {agent?.status === 'pending' && (
+                      <div className="drv2-report-placeholder">
+                        <span>Waiting to start...</span>
+                      </div>
+                    )}
 
-          {progress.disagreements.length > 0 && (
-            <div className="drv2-disagreements">
-              <h5>Points of Disagreement</h5>
-              <ul>
-                {progress.disagreements.map((d, i) => (
-                  <li key={i}>{d}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+                    {agent?.status === 'running' && !hasReport && (
+                      <div className="drv2-report-placeholder">
+                        <div className="drv2-typing-indicator">
+                          <span></span><span></span><span></span>
+                        </div>
+                        <span>Researching...</span>
+                      </div>
+                    )}
+
+                    {agent?.status === 'error' && (
+                      <div className="drv2-report-error">
+                        <span className="drv2-error-icon">⚠</span>
+                        <span>{agent.error || 'Research failed'}</span>
+                      </div>
+                    )}
+
+                    {hasReport && (
+                      <div className="drv2-report-markdown">
+                        <ReactMarkdown>{reportContent}</ReactMarkdown>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 

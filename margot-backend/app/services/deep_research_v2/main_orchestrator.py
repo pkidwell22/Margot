@@ -494,6 +494,18 @@ class MainOrchestrator:
 
             elapsed = (state.completed_at - state.started_at).total_seconds() if state.started_at else 0
 
+            # Build agent reports for the complete event
+            agent_reports = {}
+            for agent_key, progress in state.agents.items():
+                agent_reports[agent_key] = {
+                    "agent_id": progress.agent_id,
+                    "model": progress.model,
+                    "angle_title": progress.angle.title if progress.angle else "",
+                    "status": progress.status.value,
+                    "report": progress.report or "",  # Include the full report
+                    "word_count": progress.report_word_count,
+                }
+
             await self._emit_event({
                 "type": EventTypes.COMPLETE,
                 "research_id": state.research_id,
@@ -504,6 +516,7 @@ class MainOrchestrator:
                 "consensus_points": state.consensus_points,
                 "disagreements": state.disagreements,
                 "key_insights": state.key_insights,
+                "agent_reports": agent_reports,  # Include all agent reports
             })
 
             logger.info(
@@ -569,6 +582,7 @@ class MainOrchestrator:
                     state.agents[agent_key].sources_found = len(report.sources)
                     state.agents[agent_key].facts_extracted = len(report.findings)
                     state.agents[agent_key].report_word_count = report.word_count
+                    state.agents[agent_key].report = report.raw_report  # Store the full report
                 return report
             except asyncio.TimeoutError:
                 logger.warning(f"[MAIN_ORCH] Agent {agent_key} timed out")

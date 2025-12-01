@@ -24,7 +24,7 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 │ • Short    │ │ • File Ops     │ │  • Veo 3.1 (Video)       │
 │ • Semantic │ │ • GitHub       │ │  • Freya (Coding)        │
 │ • Episodic │ │ • Google Cloud │ │  • Light Research (4 LLMs)│
-│ • Procedur │ │ • Voice TTS    │ │                          │
+│ • Procedur │ │ • Voice TTS    │ │  • Deep Research V2      │
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
 
@@ -2392,17 +2392,223 @@ Margot offers three research capabilities:
 - ~$0.01 per query
 - Best for: Multi-perspective overviews, quick research
 
-### Deep Research V2 (Coming Soon)
+### Deep Research V2
 - 4 independent researchers with dynamic angle assignment
 - Qualifying questions for ambiguous queries
-- Cross-pollination between agents
-- Required criticism searches and source credibility
-- ~2-3 minutes, ~$0.02 per query
+- Cross-pollination between agents (Round 2)
+- Required criticism searches and source credibility (4-tier)
+- Real-time streaming of agent reports
+- ~2-3 minutes, ~$0.016 per query
 - Best for: Thorough research, academic topics, complex questions
 
 ---
 
-### 14. Light Research - Specialized Four-Agent System
+### 14. Deep Research V2 - Premium Multi-Agent Research System
+
+**Purpose**: Premium tier research (~$0.016 per query) with 4 independent researcher agents, qualifying questions, dynamic angle assignment, cross-pollination between agents, and comprehensive synthesis with consensus/disagreement analysis.
+
+**Status**: ✅ **IMPLEMENTED** (2025-11-30)
+
+> **Note**: Deep Research V2 is the premium tier, above Light Research. It provides the most thorough research with required criticism searches, source credibility assessment, and cross-pollination between agents.
+
+**Architecture**: Four independent researchers with dynamic angle assignment:
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│                    Deep Research V2 Orchestrator                         │
+│                         (Grok 4.1 Fast FREE)                            │
+│                                                                         │
+│  Phase 1: Query Analysis → Qualifying Questions (if needed)             │
+│  Phase 2: Generate 4 Research Angles → Assign to Agents                 │
+│  Phase 3: Round 1 - Independent Research (parallel)                     │
+│  Phase 4: Summary Extraction                                            │
+│  Phase 5: Round 2 - Cross-Pollination (parallel)                        │
+│  Phase 6: Final Synthesis                                               │
+└────────────────────────────────┬────────────────────────────────────────┘
+                                 │
+        ┌────────────────────────┼────────────────────────────────────────┐
+        │                        │                        │               │
+┌───────▼───────┐ ┌──────────────▼──────────────┐ ┌───────▼───────┐ ┌─────▼─────────┐
+│  Researcher   │ │      Researcher              │ │  Researcher   │ │  Researcher   │
+│    Alpha      │ │        Beta                  │ │    Gamma      │ │    Delta      │
+│(Gemini Flash) │ │   (MiniMax M2)               │ │ (GLM 4.6)     │ │ (DeepSeek V3) │
+│               │ │                              │ │               │ │               │
+│ Balanced      │ │ Fast iteration               │ │ Multi-lingual │ │ Deep technical│
+│ research      │ │ Broad coverage               │ │ Global view   │ │ analysis      │
+└───────────────┘ └──────────────────────────────┘ └───────────────┘ └───────────────┘
+                                 │
+                    ┌────────────▼────────────┐
+                    │    Grok 4.1 Fast        │
+                    │  (Final Synthesis)      │
+                    │                         │
+                    │ • Consensus points      │
+                    │ • Key insights          │
+                    │ • Disagreements         │
+                    │ • Final report          │
+                    └─────────────────────────┘
+```
+
+**Research Phases**:
+
+| Phase | Name | Description | Duration |
+|-------|------|-------------|----------|
+| 1 | Qualifying | Analyze query complexity, ask clarifying questions if needed | ~5s |
+| 2 | Angle Generation | Generate 4 distinct research angles tailored to the query | ~10s |
+| 3 | Round 1 | 4 agents research their angles independently in parallel | ~60-90s |
+| 4 | Summary Extraction | Extract key findings from each agent for cross-pollination | ~10s |
+| 5 | Round 2 | Agents review each other's summaries, find connections | ~30s |
+| 6 | Synthesis | Combine all findings into final report with analysis | ~15s |
+
+**Agent Specifications**:
+
+| Agent | Model | Role | Strengths |
+|-------|-------|------|-----------|
+| **Alpha** | Gemini 2.5 Flash | Balanced Research | Strong reasoning, structured analysis |
+| **Beta** | MiniMax M2 | Fast Iteration | Broad coverage, quick exploration |
+| **Gamma** | GLM 4.6 | Multi-lingual | Global perspective, diverse sources |
+| **Delta** | DeepSeek V3.2 Exp | Technical Analysis | Deep technical depth, expert analysis |
+| **Orchestrator** | Grok 4.1 Fast (FREE) | Query Analysis & Synthesis | 2M context, angle generation |
+
+**Research Requirements**:
+- **Searches**: 5-12 per agent
+- **Criticism Search**: Required (at least 1 counterargument search)
+- **Source Credibility**: Required (4-tier assessment)
+- **Report Length**: 500-1500 words per agent
+- **Cross-References**: Round 2 connections between agents
+
+**Source Credibility Tiers**:
+
+| Tier | Name | Examples | Weight |
+|------|------|----------|--------|
+| 1 | Primary/Official | Official docs, research papers, gov sites | 1.0 |
+| 2 | Expert/Reputable | Technical blogs, industry reports, reputable news | 0.8 |
+| 3 | Community/Secondary | Forums, social media, user content | 0.5 |
+| 4 | Unreliable/Unknown | Unknown sources, suspected bias, outdated | 0.2 |
+
+**When to Use**:
+- User selects "Deep Research" option in chat menu
+- Complex research topics requiring thorough analysis
+- Academic or technical questions needing multiple perspectives
+- Topics where consensus/disagreement analysis is valuable
+- Queries that benefit from qualifying questions
+
+**Integration**:
+- Deep research is triggered via the main chat endpoint (`/api/chat/completions`) with `use_deep_research_v2: true`
+- Progress events stream via SSE alongside normal chat responses
+- `useChat` hook tracks progress state (`deepResearchV2Progress`)
+- `DeepResearchV2Progress` component renders between user query and assistant response
+- Real-time streaming of agent reports under each research angle
+- Final report includes synthesis with consensus points and disagreements
+
+**Performance Targets**:
+
+| Metric | Target |
+|--------|--------|
+| Total research time | 90-180 seconds |
+| Per-agent timeout | 120 seconds |
+| Total timeout | 300 seconds (5 min) |
+| Searches per agent | 5-12 |
+| Report words per agent | 500-1500 |
+| Criticism searches | ≥1 per agent |
+
+**Cost Estimates** (per research query):
+
+| Component | Model | Est. Tokens | Cost |
+|-----------|-------|-------------|------|
+| Orchestrator | Grok 4.1 Fast | ~10K | $0.00 (FREE) |
+| Agent Alpha | Gemini 2.5 Flash | ~15K | ~$0.002 |
+| Agent Beta | MiniMax M2 | ~15K | ~$0.003 |
+| Agent Gamma | GLM 4.6 | ~15K | ~$0.003 |
+| Agent Delta | DeepSeek V3.2 | ~15K | ~$0.004 |
+| Synthesis | Grok 4.1 Fast | ~20K | $0.00 (FREE) |
+| **Total** | | ~90K | **~$0.016** |
+
+**API Endpoints**:
+- `POST /api/deep-research-v2/start` - Start research (returns research_id)
+- `GET /api/deep-research-v2/{id}/stream` - SSE progress stream
+- `GET /api/deep-research-v2/{id}/status` - Current status
+- `GET /api/deep-research-v2/{id}/report` - Final report
+- `GET /api/deep-research-v2/health` - Health check
+- Via chat: `POST /api/chat/completions` with `use_deep_research_v2: true`
+
+**SSE Event Types**:
+
+| Event | Description | Data |
+|-------|-------------|------|
+| `deep_v2_qualifying` | Query analysis/clarification | questions, complexity |
+| `deep_v2_angles_generated` | Research angles created | angles array |
+| `deep_v2_round1_started` | Round 1 beginning | agent count |
+| `deep_v2_agent_started` | Agent began research | agent_id, model, angle |
+| `deep_v2_agent_search` | Agent performed search | query, results_count |
+| `deep_v2_agent_source` | Agent found source | url, title, credibility |
+| `deep_v2_agent_fact` | Agent extracted fact | claim, confidence |
+| `deep_v2_agent_report_chunk` | Report streaming chunk | agent_id, chunk |
+| `deep_v2_agent_complete` | Agent finished | stats, word_count |
+| `deep_v2_round1_complete` | All agents finished Round 1 | summary stats |
+| `deep_v2_summaries_extracted` | Summaries ready for Round 2 | summaries |
+| `deep_v2_round2_started` | Cross-pollination starting | - |
+| `deep_v2_round2_agent_started` | Agent starting Round 2 | agent_id |
+| `deep_v2_round2_agent_complete` | Agent finished Round 2 | connections |
+| `deep_v2_round2_complete` | Cross-pollination done | cross_refs |
+| `deep_v2_synthesizing` | Final synthesis starting | - |
+| `deep_v2_complete` | Research finished | full report, agent_reports |
+| `deep_v2_error` | Error occurred | error message |
+
+**Backend Files**:
+- `app/services/deep_research_v2/config.py` - Agent and orchestrator configuration
+- `app/services/deep_research_v2/models.py` - Pydantic models for state, events, reports
+- `app/services/deep_research_v2/main_orchestrator.py` - Phase orchestration, parallel execution
+- `app/services/deep_research_v2/researcher_agent.py` - Independent researcher with ReAct loop
+- `app/services/deep_research_v2/tool_access.py` - Tool routing for agents (web_search, etc.)
+- `app/services/deep_research_v2/search_strategy.py` - Search query generation strategies
+- `app/services/deep_research_v2/source_assessor.py` - Source credibility assessment
+- `app/services/deep_research_v2/insight_generator.py` - Insight extraction
+- `app/services/deep_research_v2/summary_extractor.py` - Summary extraction for cross-pollination
+- `app/services/deep_research_v2/cross_pollination.py` - Round 2 cross-reference logic
+- `app/services/deep_research_v2/synthesis_service.py` - Final synthesis generation
+- `app/services/deep_research_v2/report_merger.py` - Report merging utilities
+- `app/services/deep_research_v2/phase_executor.py` - Phase execution helpers
+- `app/services/deep_research_v2/prompt_manager.py` - Prompt templates
+- `app/routers/deep_research_v2.py` - API router
+
+**Frontend Files**:
+- `src/hooks/useChat.ts` - Main chat hook with deep research V2 progress state
+- `src/components/DeepResearchV2Progress.tsx` - Real-time progress display
+- `src/components/DeepResearchV2Progress.css` - Progress component styling
+
+**Real-Time Progress Display**:
+When deep research V2 is active, `DeepResearchV2Progress` component shows:
+- **Header**: Query being researched, total sources/findings/elapsed time
+- **Phase Progress**: Current phase with progress bar and description
+- **Research Angles Overview**: Compact 4-column grid with angle titles, descriptions, and status indicators
+- **Agent Research Reports**: 4 vertical columns showing full Round 1 reports from each agent:
+  - Column header with status indicator, angle title, and model name
+  - Metrics bar showing searches, sources, and word count
+  - Full markdown-rendered report content (scrollable)
+  - Placeholder states for pending/running/error agents
+- Status indicators: pending (gray dot), running (green spinner), complete (green checkmark), error (red X)
+- Unified logo green color (`rgb(34, 197, 94)`)
+- Glass aesthetic with backdrop blur
+- Responsive layout: 4 cols → 2 cols (≤1400px) → 1 col (≤768px)
+
+**Researcher Agent Behavior**:
+Each researcher follows a 5-phase methodology:
+1. **Orientation** (~10%): Understand the angle, plan approach
+2. **Discovery** (~30%): Broad searches to map the landscape
+3. **Deep Dive** (~40%): Targeted searches on key findings
+4. **Critical Analysis** (~15%): Required counterargument/criticism search
+5. **Synthesis** (~5%): Generate report with findings, sources, gaps
+
+**Cross-Pollination (Round 2)**:
+After Round 1, agents receive summaries of other agents' findings and:
+- Look for connections (supports, contradicts, extends, questions)
+- Perform up to 3 additional searches to verify connections
+- Add cross-references to their reports
+- Identify contradictions that need resolution
+
+---
+
+### 15. Light Research - Specialized Four-Agent System
 
 **Purpose**: Fast, cost-effective multi-perspective research (~$0.01 per query) using four specialized LLM agents working in parallel to gather, verify, synthesize, and analyze information.
 
