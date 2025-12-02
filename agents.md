@@ -2405,7 +2405,7 @@ Margot offers three research capabilities:
 
 ### 14. Deep Research V2 - Premium Multi-Agent Research System
 
-**Purpose**: Premium tier research (~$0.016 per query) with 4 independent researcher agents, qualifying questions, dynamic angle assignment, cross-pollination between agents, and comprehensive synthesis with consensus/disagreement analysis.
+**Purpose**: Premium tier research (FREE with Grok 4.1 Fast) with 4 independent researcher agents, qualifying questions, dynamic angle assignment, cross-pollination between agents, and comprehensive synthesis with consensus/disagreement analysis.
 
 **Status**: ✅ **IMPLEMENTED** (2025-11-30)
 
@@ -2431,10 +2431,10 @@ Margot offers three research capabilities:
 ┌───────▼───────┐ ┌──────────────▼──────────────┐ ┌───────▼───────┐ ┌─────▼─────────┐
 │  Researcher   │ │      Researcher              │ │  Researcher   │ │  Researcher   │
 │    Alpha      │ │        Beta                  │ │    Gamma      │ │    Delta      │
-│(Gemini Flash) │ │   (MiniMax M2)               │ │ (GLM 4.6)     │ │ (DeepSeek V3) │
+│(Grok 4.1 Fast)│ │   (Grok 4.1 Fast)            │ │(Grok 4.1 Fast)│ │(Grok 4.1 Fast)│
 │               │ │                              │ │               │ │               │
-│ Balanced      │ │ Fast iteration               │ │ Multi-lingual │ │ Deep technical│
-│ research      │ │ Broad coverage               │ │ Global view   │ │ analysis      │
+│ Balanced      │ │ Fast iteration               │ │ Efficient     │ │ Fast          │
+│ research      │ │ Broad coverage               │ │ analysis      │ │ comprehensive │
 └───────────────┘ └──────────────────────────────┘ └───────────────┘ └───────────────┘
                                  │
                     ┌────────────▼────────────┐
@@ -2463,10 +2463,10 @@ Margot offers three research capabilities:
 
 | Agent | Model | Role | Strengths |
 |-------|-------|------|-----------|
-| **Alpha** | Gemini 2.5 Flash | Balanced Research | Strong reasoning, structured analysis |
-| **Beta** | MiniMax M2 | Fast Iteration | Broad coverage, quick exploration |
-| **Gamma** | GLM 4.6 | Multi-lingual | Global perspective, diverse sources |
-| **Delta** | DeepSeek V3.2 Exp | Technical Analysis | Deep technical depth, expert analysis |
+| **Alpha** | Grok 4.1 Fast (FREE) | Balanced Research | Strong reasoning, structured analysis |
+| **Beta** | Grok 4.1 Fast (FREE) | Fast Iteration | Broad coverage, quick exploration |
+| **Gamma** | Grok 4.1 Fast (FREE) | Efficient Analysis | Strong reasoning, comprehensive |
+| **Delta** | Grok 4.1 Fast (FREE) | Fast Comprehensive | Deep analysis, expert synthesis |
 | **Orchestrator** | Grok 4.1 Fast (FREE) | Query Analysis & Synthesis | 2M context, angle generation |
 
 **Research Requirements**:
@@ -2516,12 +2516,12 @@ Margot offers three research capabilities:
 | Component | Model | Est. Tokens | Cost |
 |-----------|-------|-------------|------|
 | Orchestrator | Grok 4.1 Fast | ~10K | $0.00 (FREE) |
-| Agent Alpha | Gemini 2.5 Flash | ~15K | ~$0.002 |
-| Agent Beta | MiniMax M2 | ~15K | ~$0.003 |
-| Agent Gamma | GLM 4.6 | ~15K | ~$0.003 |
-| Agent Delta | DeepSeek V3.2 | ~15K | ~$0.004 |
+| Agent Alpha | Grok 4.1 Fast | ~15K | $0.00 (FREE) |
+| Agent Beta | Grok 4.1 Fast | ~15K | $0.00 (FREE) |
+| Agent Gamma | Grok 4.1 Fast | ~15K | $0.00 (FREE) |
+| Agent Delta | Grok 4.1 Fast | ~15K | $0.00 (FREE) |
 | Synthesis | Grok 4.1 Fast | ~20K | $0.00 (FREE) |
-| **Total** | | ~90K | **~$0.016** |
+| **Total** | | ~90K | **$0.00 (FREE)** |
 
 **API Endpoints**:
 - `POST /api/deep-research-v2/start` - Start research (returns research_id)

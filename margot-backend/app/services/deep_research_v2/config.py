@@ -31,24 +31,24 @@ class ResearcherConfig:
 
 RESEARCHER_CONFIGS = {
     "agent_1": ResearcherConfig(
-        model="google/gemini-2.5-flash",
+        model="x-ai/grok-4.1-fast",
         name="Researcher Alpha",
         description="Balanced research with strong reasoning",
     ),
     "agent_2": ResearcherConfig(
-        model="minimax/minimax-m2",
+        model="x-ai/grok-4.1-fast",
         name="Researcher Beta",
         description="Fast iteration with broad coverage",
     ),
     "agent_3": ResearcherConfig(
-        model="z-ai/glm-4.6",
+        model="x-ai/grok-4.1-fast",
         name="Researcher Gamma",
-        description="Multi-lingual with global perspective",
+        description="Efficient analysis with strong reasoning",
     ),
     "agent_4": ResearcherConfig(
-        model="deepseek/deepseek-v3.2-exp",
+        model="x-ai/grok-4.1-fast",
         name="Researcher Delta",
-        description="Deep technical analysis",
+        description="Fast comprehensive analysis",
     ),
 }
 
@@ -103,8 +103,8 @@ DEEP_RESEARCH_V2_CONFIG = {
     "description": "Thorough research with independent researchers, qualifying questions, and cross-pollination",
 
     # Timing
-    "max_total_time_seconds": 300,  # 5 minutes max
-    "per_agent_timeout_seconds": 120,
+    "max_total_time_seconds": 360,  # 6 minutes max
+    "per_agent_timeout_seconds": 180,  # 3 min per agent (DeepSeek is slow)
 
     # Qualifying Questions
     "enable_qualifying_questions": True,

@@ -390,6 +390,7 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
         # ReAct loop
         iteration = 0
         max_iterations = 20  # Safety limit
+        min_searches_before_stop = 5  # Must do at least this many searches
 
         while iteration < max_iterations:
             iteration += 1
@@ -403,13 +404,21 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
                 break
 
             try:
+                # Force tool usage until minimum searches are done
+                # This prevents models from skipping research
+                search_count = len(self.searches_performed)
+                if search_count < min_searches_before_stop:
+                    current_tool_choice = "required"
+                else:
+                    current_tool_choice = "auto"
+
                 # Call LLM with tools
                 response = await self.llm_service.get_completion(
                     messages=messages,
                     model=self.config.model,
                     temperature=self.config.temperature,
                     tools=tools,
-                    tool_choice="auto",
+                    tool_choice=current_tool_choice,
                     max_tokens=8192,
                 )
 
@@ -480,10 +489,32 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
                         })
 
                 else:
-                    # No tool calls - agent is done researching
+                    # No tool calls from model
+                    search_count = len(self.searches_performed)
+
+                    if search_count < min_searches_before_stop:
+                        # Force model to use tools - it hasn't done enough research
+                        logger.warning(
+                            f"[AGENT-{self.agent_id}] Model returned no tool calls with only "
+                            f"{search_count} searches. Prompting for more research."
+                        )
+                        messages.append({
+                            "role": "assistant",
+                            "content": response.get("content", "")
+                        })
+                        messages.append({
+                            "role": "user",
+                            "content": f"You have only performed {search_count} searches so far. "
+                            f"You MUST use the web_search tool to continue researching. "
+                            f"Perform more searches to gather sufficient evidence before writing your report. "
+                            f"Minimum required: {min_searches_before_stop} searches."
+                        })
+                        continue
+
+                    # Agent has done enough research
                     logger.info(
                         f"[AGENT-{self.agent_id}] Research complete "
-                        f"({len(self.searches_performed)} searches)"
+                        f"({search_count} searches)"
                     )
                     break
 
@@ -532,6 +563,9 @@ Start with Phase 1 (Scope Definition), then proceed through the phases.
     ) -> ResearchReport:
         """Generate the final research report with streaming."""
 
+        logger.info(f"[AGENT-{self.agent_id}] === STARTING REPORT GENERATION ===")
+        logger.info(f"[AGENT-{self.agent_id}] emit_event callback present: {self.emit_event is not None}")
+
         # Ask LLM to produce final report
         report_prompt = """Now produce your final research report following the exact format specified in your system prompt.
 
@@ -555,6 +589,9 @@ Output the complete markdown report now."""
             chunk_buffer = ""
             CHUNK_SIZE = 80  # Characters to buffer before emitting
 
+            logger.info(f"[AGENT-{self.agent_id}] Starting LLM stream for report (model: {self.config.model})")
+            chunk_count = 0
+
             # Stream the report generation
             async for chunk in self.llm_service.stream_completion(
                 messages=messages,
@@ -562,27 +599,42 @@ Output the complete markdown report now."""
                 temperature=0.3,  # Lower temperature for report
                 max_tokens=8192,
             ):
+                chunk_count += 1
                 raw_report += chunk
                 chunk_buffer += chunk
 
+                # Log first chunk and every 50th chunk
+                if chunk_count == 1 or chunk_count % 50 == 0:
+                    logger.info(f"[AGENT-{self.agent_id}] Stream chunk #{chunk_count}: {len(chunk)} chars")
+
                 # Emit chunk event when buffer is full
-                if len(chunk_buffer) >= CHUNK_SIZE and self.emit_event:
+                if len(chunk_buffer) >= CHUNK_SIZE:
+                    if self.emit_event:
+                        logger.info(f"[AGENT-{self.agent_id}] REPORT CHUNK: {len(chunk_buffer)} chars (total: {len(raw_report)})")
+                        await self.emit_event({
+                            "type": "deep_v2_agent_report_chunk",
+                            "agent_id": self.agent_id,
+                            "chunk": chunk_buffer,
+                            "total_length": len(raw_report),
+                        })
+                    else:
+                        logger.warning(f"[AGENT-{self.agent_id}] Report chunk DROPPED (no emit_event): {len(chunk_buffer)} chars")
+                    chunk_buffer = ""
+
+            logger.info(f"[AGENT-{self.agent_id}] Stream complete: {chunk_count} total chunks, {len(raw_report)} total chars")
+
+            # Emit any remaining buffer
+            if chunk_buffer:
+                if self.emit_event:
+                    logger.info(f"[AGENT-{self.agent_id}] FINAL REPORT CHUNK: {len(chunk_buffer)} chars (total: {len(raw_report)})")
                     await self.emit_event({
                         "type": "deep_v2_agent_report_chunk",
                         "agent_id": self.agent_id,
                         "chunk": chunk_buffer,
                         "total_length": len(raw_report),
                     })
-                    chunk_buffer = ""
-
-            # Emit any remaining buffer
-            if chunk_buffer and self.emit_event:
-                await self.emit_event({
-                    "type": "deep_v2_agent_report_chunk",
-                    "agent_id": self.agent_id,
-                    "chunk": chunk_buffer,
-                    "total_length": len(raw_report),
-                })
+                else:
+                    logger.warning(f"[AGENT-{self.agent_id}] Final report chunk DROPPED (no emit_event): {len(chunk_buffer)} chars")
 
         except Exception as e:
             logger.error(f"[AGENT-{self.agent_id}] Report generation error: {e}")

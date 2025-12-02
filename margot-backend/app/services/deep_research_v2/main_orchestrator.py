@@ -743,14 +743,20 @@ class MainOrchestrator:
 
     async def _emit_event(self, event: dict):
         """Emit an SSE event."""
+        event_type = event.get("type", "unknown")
         if self.emit_event:
             try:
                 await self.emit_event(event)
+                logger.info(f"[MAIN_ORCH] Event emitted: {event_type}")
             except Exception as e:
                 logger.warning(f"[MAIN_ORCH] Event emission error: {e}")
+        else:
+            logger.warning(f"[MAIN_ORCH] Event DROPPED (no emit_event callback): {event_type}")
 
     async def _emit_event_wrapper(self, event: dict):
         """Wrapper for emit_event that can be passed to sub-components."""
+        event_type = event.get("type", "unknown")
+        logger.info(f"[MAIN_ORCH] _emit_event_wrapper received: {event_type}")
         await self._emit_event(event)
 
     # =========================================================================

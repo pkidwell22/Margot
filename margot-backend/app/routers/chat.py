@@ -2041,12 +2041,45 @@ async def create_completion(
             synthesis_content = ""  # Track synthesis for saving
 
             try:
-                # Start research
+                # CRITICAL: Set up emit_event BEFORE calling start_deep_research()
+                # The orchestrator emits events DURING start_deep_research(), not just after.
+                # We need to capture events from the very beginning.
+                orchestrator = get_main_orchestrator()
+                event_queue = asyncio.Queue()
+                research_id_holder = {"id": None}  # Will be set after start_deep_research returns
+
+                async def event_handler(event: dict):
+                    # Accept events that:
+                    # 1. We don't have research_id yet (before start_deep_research returns)
+                    # 2. Event has matching research_id
+                    # 3. Event has no research_id (agent events don't know the research_id)
+                    rid = research_id_holder.get("id")
+                    event_rid = event.get("research_id")
+                    if rid is None or event_rid is None or event_rid == rid:
+                        await event_queue.put(event)
+                        logger.debug(f"[DEEP_V2_STREAM] Event queued: {event.get('type')}")
+                    else:
+                        logger.debug(f"[DEEP_V2_STREAM] Event filtered: {event.get('type')} (rid={event_rid} != {rid})")
+
+                # Register handler BEFORE starting research
+                original_emit = orchestrator.emit_event
+
+                async def wrapped_emit(event: dict):
+                    await event_handler(event)
+                    if original_emit:
+                        await original_emit(event)
+
+                orchestrator.emit_event = wrapped_emit
+
+                # NOW start research - events will be captured
                 result = await start_deep_research(
                     query=user_query,
                     user_id=request.user_id or "anonymous",
                     skip_clarification=False,  # Always ask clarifying questions
                 )
+
+                # Store the research_id for filtering
+                research_id_holder["id"] = result.research_id
 
                 # Send initial status
                 yield f"data: {json.dumps({'type': 'deep_v2_qualifying', 'research_id': result.research_id, 'query': user_query})}\n\n"
@@ -2055,6 +2088,8 @@ async def create_completion(
                 if result.needs_clarification and result.questions:
                     yield f"data: {json.dumps({'type': 'deep_v2_clarification', 'research_id': result.research_id, 'questions': result.questions})}\n\n"
                     # Note: Client should use /api/deep-research-v2/continue to respond
+                    # Restore emit before returning
+                    orchestrator.emit_event = original_emit
                     return
 
                 # Send angles
@@ -2069,24 +2104,6 @@ async def create_completion(
                         for a in result.angles
                     ]
                     yield f"data: {json.dumps({'type': 'deep_v2_angles_generated', 'research_id': result.research_id, 'angles': angles_data, 'reasoning': result.reasoning})}\n\n"
-
-                # Subscribe to orchestrator events for this research
-                orchestrator = get_main_orchestrator()
-                event_queue = asyncio.Queue()
-
-                async def event_handler(event: dict):
-                    if event.get("research_id") == result.research_id:
-                        await event_queue.put(event)
-
-                # Register handler
-                original_emit = orchestrator.emit_event
-
-                async def wrapped_emit(event: dict):
-                    await event_handler(event)
-                    if original_emit:
-                        await original_emit(event)
-
-                orchestrator.emit_event = wrapped_emit
 
                 try:
                     # Stream events until complete

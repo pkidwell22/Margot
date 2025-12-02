@@ -106,7 +106,7 @@ async def _execute_firecrawl_tool(tool_name: str, arguments: dict) -> Any:
         )
 
     elif tool_name == "web_fetch":
-        return await service.fetch_page(
+        return await service.scrape_url(
             url=arguments.get("url", ""),
         )
 
