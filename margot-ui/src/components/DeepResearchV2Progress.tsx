@@ -3,13 +3,14 @@
  * Shows phase progress, 4 agent reports in columns, and synthesis status inline in chat
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { DeepResearchV2Progress as ProgressState, DeepResearchV2Agent, DeepResearchV2Phase } from '../hooks/useChat';
 import './DeepResearchV2Progress.css';
 
 interface DeepResearchV2ProgressProps {
   progress: ProgressState;
+  onContinueResearch?: (response: string) => void;
 }
 
 // Phase display info
@@ -61,10 +62,24 @@ const StatusIndicator: React.FC<{ status: DeepResearchV2Agent['status'] }> = ({ 
   return null;
 };
 
-export const DeepResearchV2Progress: React.FC<DeepResearchV2ProgressProps> = ({ progress }) => {
+export const DeepResearchV2Progress: React.FC<DeepResearchV2ProgressProps> = ({ progress, onContinueResearch }) => {
+  const [clarificationResponse, setClarificationResponse] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   if (!progress.isActive) {
     return null;
   }
+
+  const handleSubmitClarification = async () => {
+    if (!clarificationResponse.trim() || !onContinueResearch) return;
+    setIsSubmitting(true);
+    try {
+      await onContinueResearch(clarificationResponse);
+      setClarificationResponse('');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   const phaseInfo = PHASE_INFO[progress.phase];
 
@@ -123,12 +138,30 @@ export const DeepResearchV2Progress: React.FC<DeepResearchV2ProgressProps> = ({ 
       {/* Clarification Questions */}
       {progress.phase === 'qualifying' && progress.clarificationQuestions.length > 0 && (
         <div className="drv2-clarification">
-          <h4>Clarifying Questions</h4>
+          <h4>Before I begin researching, please help me understand:</h4>
           <ul>
             {progress.clarificationQuestions.map((q, i) => (
               <li key={i}>{q}</li>
             ))}
           </ul>
+          {onContinueResearch && (
+            <div className="drv2-clarification-input">
+              <textarea
+                value={clarificationResponse}
+                onChange={(e) => setClarificationResponse(e.target.value)}
+                placeholder="Type your response here..."
+                rows={3}
+                disabled={isSubmitting}
+              />
+              <button
+                onClick={handleSubmitClarification}
+                disabled={!clarificationResponse.trim() || isSubmitting}
+                className="drv2-clarification-submit"
+              >
+                {isSubmitting ? 'Processing...' : 'Continue Research'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -225,6 +258,16 @@ export const DeepResearchV2Progress: React.FC<DeepResearchV2ProgressProps> = ({ 
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {/* Synthesis Section */}
+      {(progress.phase === 'synthesis' || progress.phase === 'complete') && progress.synthesisText && (
+        <div className="drv2-synthesis-section">
+          <h4>Synthesis</h4>
+          <div className="drv2-synthesis-content">
+            <ReactMarkdown>{progress.synthesisText}</ReactMarkdown>
           </div>
         </div>
       )}

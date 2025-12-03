@@ -5,8 +5,9 @@ import { getToolMessage } from '../utils/toolMessages';
 import { getUserId } from '../utils/userManager';
 import { fetchConversationMessages } from '../services/conversationsApi';
 
-const API_URL = 'http://127.0.0.1:8000/api/chat/completions';
-const CODING_API_URL = 'http://127.0.0.1:8000/api/chat/coding';
+const API_BASE = 'http://127.0.0.1:8000';
+const API_URL = `${API_BASE}/api/chat/completions`;
+const CODING_API_URL = `${API_BASE}/api/chat/coding`;
 
 // Always use browser fetch for better streaming support
 // Tauri's HTTP plugin may not fully support ReadableStream
@@ -65,6 +66,7 @@ export interface DeepResearchV2Progress {
   progress: number;
   message: string;
   originalQuery: string;
+  triggerMessageIndex: number | null;  // Index of the message that triggered the research
   clarificationQuestions: string[];
   angles: Array<{ angleId: number; title: string; description: string; assignedAgent: string }>;
   agents: Record<string, DeepResearchV2Agent>;
@@ -94,6 +96,7 @@ const initialDeepResearchV2Progress: DeepResearchV2Progress = {
   progress: 0,
   message: '',
   originalQuery: '',
+  triggerMessageIndex: null,
   clarificationQuestions: [],
   angles: [],
   agents: {},
@@ -192,6 +195,30 @@ export const useChat = (options?: UseChatOptions) => {
     }
   }, [conversationId, deepResearchV2Progress]);
 
+  // Deep Research V2 elapsed time timer
+  useEffect(() => {
+    // Only run timer when research is active and not in terminal states
+    const isActivePhase = deepResearchV2Progress.isActive &&
+      !['idle', 'complete', 'error'].includes(deepResearchV2Progress.phase);
+
+    if (!isActivePhase) {
+      return;
+    }
+
+    // Update elapsed time every second
+    const intervalId = setInterval(() => {
+      if (deepResearchV2StartTimeRef.current) {
+        const elapsed = (Date.now() - deepResearchV2StartTimeRef.current) / 1000;
+        setDeepResearchV2Progress(prev => ({
+          ...prev,
+          elapsedSeconds: elapsed,
+        }));
+      }
+    }, 1000);
+
+    return () => clearInterval(intervalId);
+  }, [deepResearchV2Progress.isActive, deepResearchV2Progress.phase]);
+
   // Keep ref in sync with state
   const updateMessages = (newMessages: Message[]) => {
     messagesRef.current = newMessages;
@@ -259,10 +286,14 @@ export const useChat = (options?: UseChatOptions) => {
     if (useDeepResearchV2) {
       console.log('[STREAM] Initializing Deep Research V2 progress tracking');
       deepResearchV2StartTimeRef.current = Date.now();
+      // Track the index of the user message that triggered the research
+      const triggerIndex = messagesToSend.length - 1;
+      console.log('[STREAM] Deep Research V2 trigger message index:', triggerIndex);
       setDeepResearchV2Progress({
         ...initialDeepResearchV2Progress,
         isActive: true,
         originalQuery: trimmedContent,
+        triggerMessageIndex: triggerIndex,
         phase: 'qualifying',
         message: 'Analyzing your research query...',
       });
@@ -533,6 +564,37 @@ export const useChat = (options?: UseChatOptions) => {
 
                 // ====== DEEP RESEARCH V2 EVENT HANDLERS ======
 
+                // Handle Deep Research V2 qualifying (initial status)
+                if (parsed.type === 'deep_v2_qualifying') {
+                  console.log(`[STREAM] [DEEP_V2] Qualifying phase started for research ${parsed.research_id}`);
+                  setDeepResearchV2Progress(prev => ({
+                    ...prev,
+                    isActive: true,
+                    researchId: parsed.research_id || prev.researchId,
+                    originalQuery: parsed.query || prev.originalQuery,
+                    phase: 'qualifying' as DeepResearchV2Phase,
+                    message: 'Analyzing your research query...',
+                    progress: 5,
+                  }));
+                  continue;
+                }
+
+                // Handle Deep Research V2 clarification needed
+                if (parsed.type === 'deep_v2_clarification') {
+                  console.log(`[STREAM] [DEEP_V2] Clarification needed: ${parsed.questions?.length || 0} questions`);
+                  setDeepResearchV2Progress(prev => ({
+                    ...prev,
+                    isActive: true,
+                    researchId: parsed.research_id || prev.researchId,
+                    phase: 'qualifying' as DeepResearchV2Phase,
+                    clarificationQuestions: parsed.questions || [],
+                    message: parsed.message || 'Please answer the following questions to help focus the research:',
+                    progress: 5,
+                  }));
+                  setIsStreaming(false);
+                  continue;
+                }
+
                 // Handle Deep Research V2 angles generated
                 if (parsed.type === 'deep_v2_angles_generated') {
                   console.log(`[STREAM] [DEEP_V2] Angles generated:`, parsed.angles);
@@ -597,51 +659,89 @@ export const useChat = (options?: UseChatOptions) => {
                 // Handle Deep Research V2 agent search
                 if (parsed.type === 'deep_v2_agent_search') {
                   const agentId = `agent_${parsed.agent_id}`;
-                  console.log(`[STREAM] [DEEP_V2] Agent ${parsed.agent_id} search: ${parsed.query?.substring(0, 50)}...`);
-                  setDeepResearchV2Progress(prev => ({
-                    ...prev,
-                    agents: {
-                      ...prev.agents,
-                      [agentId]: {
-                        ...prev.agents[agentId],
-                        searchesCompleted: (prev.agents[agentId]?.searchesCompleted || 0) + 1,
+                  console.log(`[STREAM] [DEEP_V2] Agent ${parsed.agent_id} search #${parsed.search_count} (${parsed.source_count} sources): ${parsed.query?.substring(0, 50)}...`);
+                  setDeepResearchV2Progress(prev => {
+                    const existingAgent = prev.agents[agentId];
+                    // Use source_count from event if available, otherwise keep existing
+                    const newSourceCount = parsed.source_count ?? existingAgent?.sourcesFound ?? 0;
+                    return {
+                      ...prev,
+                      agents: {
+                        ...prev.agents,
+                        [agentId]: {
+                          // Default structure to prevent undefined spread issues
+                          agentId,
+                          model: existingAgent?.model || '',
+                          angleTitle: existingAgent?.angleTitle || '',
+                          status: existingAgent?.status || 'running',
+                          searchesCompleted: parsed.search_count || (existingAgent?.searchesCompleted || 0) + 1,
+                          sourcesFound: newSourceCount,
+                          factsExtracted: existingAgent?.factsExtracted || 0,
+                          reportWordCount: existingAgent?.reportWordCount || 0,
+                          reportContent: existingAgent?.reportContent || '',
+                        },
                       },
-                    },
-                  }));
+                      // Update global source count based on all agents
+                      totalSources: Object.values(prev.agents).reduce(
+                        (sum, agent) => sum + (agent?.sourcesFound || 0),
+                        0
+                      ) + newSourceCount - (existingAgent?.sourcesFound || 0),
+                    };
+                  });
                   continue;
                 }
 
                 // Handle Deep Research V2 agent source found
                 if (parsed.type === 'deep_v2_agent_source') {
                   const agentId = `agent_${parsed.agent_id}`;
-                  setDeepResearchV2Progress(prev => ({
-                    ...prev,
-                    agents: {
-                      ...prev.agents,
-                      [agentId]: {
-                        ...prev.agents[agentId],
-                        sourcesFound: (prev.agents[agentId]?.sourcesFound || 0) + 1,
+                  setDeepResearchV2Progress(prev => {
+                    const existingAgent = prev.agents[agentId];
+                    return {
+                      ...prev,
+                      agents: {
+                        ...prev.agents,
+                        [agentId]: {
+                          agentId,
+                          model: existingAgent?.model || '',
+                          angleTitle: existingAgent?.angleTitle || '',
+                          status: existingAgent?.status || 'running',
+                          searchesCompleted: existingAgent?.searchesCompleted || 0,
+                          sourcesFound: (existingAgent?.sourcesFound || 0) + 1,
+                          factsExtracted: existingAgent?.factsExtracted || 0,
+                          reportWordCount: existingAgent?.reportWordCount || 0,
+                          reportContent: existingAgent?.reportContent || '',
+                        },
                       },
-                    },
-                    totalSources: prev.totalSources + 1,
-                  }));
+                      totalSources: prev.totalSources + 1,
+                    };
+                  });
                   continue;
                 }
 
                 // Handle Deep Research V2 agent finding
                 if (parsed.type === 'deep_v2_agent_finding') {
                   const agentId = `agent_${parsed.agent_id}`;
-                  setDeepResearchV2Progress(prev => ({
-                    ...prev,
-                    agents: {
-                      ...prev.agents,
-                      [agentId]: {
-                        ...prev.agents[agentId],
-                        factsExtracted: (prev.agents[agentId]?.factsExtracted || 0) + 1,
+                  setDeepResearchV2Progress(prev => {
+                    const existingAgent = prev.agents[agentId];
+                    return {
+                      ...prev,
+                      agents: {
+                        ...prev.agents,
+                        [agentId]: {
+                          agentId,
+                          model: existingAgent?.model || '',
+                          angleTitle: existingAgent?.angleTitle || '',
+                          status: existingAgent?.status || 'running',
+                          searchesCompleted: existingAgent?.searchesCompleted || 0,
+                          sourcesFound: existingAgent?.sourcesFound || 0,
+                          factsExtracted: (existingAgent?.factsExtracted || 0) + 1,
+                          reportWordCount: existingAgent?.reportWordCount || 0,
+                          reportContent: existingAgent?.reportContent || '',
+                        },
                       },
-                    },
-                    totalFindings: prev.totalFindings + 1,
-                  }));
+                      totalFindings: prev.totalFindings + 1,
+                    };
+                  });
                   continue;
                 }
 
@@ -650,14 +750,22 @@ export const useChat = (options?: UseChatOptions) => {
                   const agentId = `agent_${parsed.agent_id}`;
                   console.log(`[STREAM] [DEEP_V2] Report chunk for ${agentId}: ${(parsed.chunk || '').length} chars`);
                   setDeepResearchV2Progress(prev => {
-                    const newContent = (prev.agents[agentId]?.reportContent || '') + (parsed.chunk || '');
+                    const existingAgent = prev.agents[agentId];
+                    const newContent = (existingAgent?.reportContent || '') + (parsed.chunk || '');
                     console.log(`[STREAM] [DEEP_V2] ${agentId} reportContent now ${newContent.length} chars`);
                     return {
                       ...prev,
                       agents: {
                         ...prev.agents,
                         [agentId]: {
-                          ...prev.agents[agentId],
+                          agentId,
+                          model: existingAgent?.model || '',
+                          angleTitle: existingAgent?.angleTitle || '',
+                          status: existingAgent?.status || 'running',
+                          searchesCompleted: existingAgent?.searchesCompleted || 0,
+                          sourcesFound: existingAgent?.sourcesFound || 0,
+                          factsExtracted: existingAgent?.factsExtracted || 0,
+                          reportWordCount: existingAgent?.reportWordCount || 0,
                           reportContent: newContent,
                         },
                       },
@@ -670,22 +778,28 @@ export const useChat = (options?: UseChatOptions) => {
                 // Handle Deep Research V2 agent complete
                 if (parsed.type === 'deep_v2_agent_complete') {
                   const agentId = `agent_${parsed.agent_id}`;
-                  console.log(`[STREAM] [DEEP_V2] Agent ${parsed.agent_id} complete`);
-                  setDeepResearchV2Progress(prev => ({
-                    ...prev,
-                    agents: {
-                      ...prev.agents,
-                      [agentId]: {
-                        ...prev.agents[agentId],
-                        status: 'complete',
-                        searchesCompleted: parsed.searches || prev.agents[agentId]?.searchesCompleted || 0,
-                        sourcesFound: parsed.sources || prev.agents[agentId]?.sourcesFound || 0,
-                        factsExtracted: parsed.findings || prev.agents[agentId]?.factsExtracted || 0,
-                        reportWordCount: parsed.word_count || 0,
+                  console.log(`[STREAM] [DEEP_V2] Agent ${parsed.agent_id} complete: ${parsed.searches} searches, ${parsed.sources} sources, ${parsed.word_count} words`);
+                  setDeepResearchV2Progress(prev => {
+                    const existingAgent = prev.agents[agentId];
+                    return {
+                      ...prev,
+                      agents: {
+                        ...prev.agents,
+                        [agentId]: {
+                          agentId,
+                          model: existingAgent?.model || '',
+                          angleTitle: existingAgent?.angleTitle || '',
+                          status: 'complete',
+                          searchesCompleted: parsed.searches || existingAgent?.searchesCompleted || 0,
+                          sourcesFound: parsed.sources || existingAgent?.sourcesFound || 0,
+                          factsExtracted: parsed.findings || existingAgent?.factsExtracted || 0,
+                          reportWordCount: parsed.word_count || 0,
+                          reportContent: existingAgent?.reportContent || '',
+                        },
                       },
-                    },
-                    message: `Agent ${parsed.agent_id} complete`,
-                  }));
+                      message: `Agent ${parsed.agent_id} complete`,
+                    };
+                  });
                   continue;
                 }
 
@@ -1309,6 +1423,265 @@ export const useChat = (options?: UseChatOptions) => {
     }
   }, []);
 
+  // Continue Deep Research V2 after user answers clarification questions
+  const continueDeepResearchV2 = useCallback(async (userResponse: string) => {
+    const researchId = deepResearchV2Progress.researchId;
+    if (!researchId) {
+      console.error('[DEEP_V2] No research ID for continue');
+      return;
+    }
+
+    console.log('[DEEP_V2] Continuing research with user response:', userResponse);
+    setIsStreaming(true);
+    setDeepResearchV2Progress(prev => ({
+      ...prev,
+      message: 'Processing your response...',
+    }));
+
+    try {
+      const response = await fetch(`${API_BASE}/api/deep-research-v2/continue`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          research_id: researchId,
+          user_response: userResponse,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Failed to continue research: ${response.statusText}`);
+      }
+
+      const result = await response.json();
+      console.log('[DEEP_V2] Continue response:', result);
+
+      if (result.status === 'qualifying') {
+        // Still needs more clarification
+        setDeepResearchV2Progress(prev => ({
+          ...prev,
+          clarificationQuestions: result.questions || [],
+          message: result.message || 'Please answer additional questions:',
+        }));
+        setIsStreaming(false);
+      } else if (result.status === 'started') {
+        // Research started, update with angles
+        console.log('[DEEP_V2] Research started, setting up state and SSE');
+        setDeepResearchV2Progress(prev => ({
+          ...prev,
+          isActive: true,  // Explicitly keep active
+          angles: (result.angles || []).map((a: Record<string, unknown>) => ({
+            angleId: a.angle_id as number,
+            title: a.title as string,
+            description: a.description as string,
+            assignedAgent: a.assigned_agent as string || '',
+          })),
+          phase: 'angle_generation' as DeepResearchV2Phase,
+          clarificationQuestions: [],
+          message: result.message || 'Research angles generated',
+          progress: 10,
+        }));
+
+        // Connect to SSE stream for real-time progress updates
+        console.log('[DEEP_V2] Connecting to SSE stream for research:', researchId);
+        const eventSource = new EventSource(`${API_BASE}/api/deep-research-v2/stream/${researchId}`);
+
+        eventSource.onmessage = (event) => {
+          try {
+            const parsed = JSON.parse(event.data);
+            console.log('[DEEP_V2] SSE event:', parsed.type);
+
+            // Handle different event types
+            if (parsed.type === 'deep_v2_agent_started') {
+              setDeepResearchV2Progress(prev => ({
+                ...prev,
+                isActive: true,  // Keep visible
+                phase: 'round_1',
+                agents: {
+                  ...prev.agents,
+                  [`agent_${parsed.agent_id}`]: {
+                    agentId: `agent_${parsed.agent_id}`,
+                    model: parsed.model || '',
+                    angleTitle: parsed.angle_title || '',
+                    status: 'running',
+                    searchesCompleted: 0,
+                    sourcesFound: 0,
+                    factsExtracted: 0,
+                    reportWordCount: 0,
+                    reportContent: '',
+                  },
+                },
+              }));
+            } else if (parsed.type === 'deep_v2_agent_search') {
+              setDeepResearchV2Progress(prev => {
+                const agentKey = `agent_${parsed.agent_id}`;
+                const existingAgent = prev.agents[agentKey];
+                return {
+                  ...prev,
+                  agents: {
+                    ...prev.agents,
+                    [agentKey]: {
+                      ...existingAgent,
+                      agentId: agentKey,
+                      model: existingAgent?.model || '',
+                      angleTitle: existingAgent?.angleTitle || '',
+                      status: existingAgent?.status || 'running',
+                      searchesCompleted: parsed.search_count || (existingAgent?.searchesCompleted || 0) + 1,
+                      sourcesFound: parsed.source_count || existingAgent?.sourcesFound || 0,
+                      factsExtracted: existingAgent?.factsExtracted || 0,
+                      reportWordCount: existingAgent?.reportWordCount || 0,
+                      reportContent: existingAgent?.reportContent || '',
+                    },
+                  },
+                };
+              });
+            } else if (parsed.type === 'deep_v2_agent_complete') {
+              setDeepResearchV2Progress(prev => {
+                const agentKey = `agent_${parsed.agent_id}`;
+                const existingAgent = prev.agents[agentKey];
+                return {
+                  ...prev,
+                  agents: {
+                    ...prev.agents,
+                    [agentKey]: {
+                      ...existingAgent,
+                      agentId: agentKey,
+                      model: existingAgent?.model || '',
+                      angleTitle: existingAgent?.angleTitle || '',
+                      status: 'complete',
+                      searchesCompleted: parsed.searches || existingAgent?.searchesCompleted || 0,
+                      sourcesFound: parsed.sources || existingAgent?.sourcesFound || 0,
+                      factsExtracted: existingAgent?.factsExtracted || 0,
+                      reportWordCount: parsed.word_count || existingAgent?.reportWordCount || 0,
+                      reportContent: existingAgent?.reportContent || '',
+                    },
+                  },
+                };
+              });
+            } else if (parsed.type === 'deep_v2_agent_report_chunk') {
+              setDeepResearchV2Progress(prev => {
+                const agentKey = `agent_${parsed.agent_id}`;
+                const existingAgent = prev.agents[agentKey];
+                return {
+                  ...prev,
+                  agents: {
+                    ...prev.agents,
+                    [agentKey]: {
+                      ...existingAgent,
+                      agentId: agentKey,
+                      model: existingAgent?.model || '',
+                      angleTitle: existingAgent?.angleTitle || '',
+                      status: existingAgent?.status || 'running',
+                      searchesCompleted: existingAgent?.searchesCompleted || 0,
+                      sourcesFound: existingAgent?.sourcesFound || 0,
+                      factsExtracted: existingAgent?.factsExtracted || 0,
+                      reportWordCount: parsed.total_length || existingAgent?.reportWordCount || 0,
+                      reportContent: (existingAgent?.reportContent || '') + parsed.chunk,
+                    },
+                  },
+                };
+              });
+            } else if (parsed.type === 'deep_v2_round1_complete') {
+              setDeepResearchV2Progress(prev => ({
+                ...prev,
+                phase: 'summary_extraction',
+                progress: 50,
+              }));
+            } else if (parsed.type === 'deep_v2_round2_started') {
+              setDeepResearchV2Progress(prev => ({
+                ...prev,
+                phase: 'round_2',
+                progress: 60,
+              }));
+            } else if (parsed.type === 'deep_v2_round2_complete') {
+              setDeepResearchV2Progress(prev => ({
+                ...prev,
+                progress: 80,
+              }));
+            } else if (parsed.type === 'deep_v2_synthesizing') {
+              setDeepResearchV2Progress(prev => ({
+                ...prev,
+                phase: 'synthesis',
+                progress: 85,
+              }));
+            } else if (parsed.type === 'deep_v2_synthesis_chunk') {
+              // Stream synthesis text as it comes in
+              setDeepResearchV2Progress(prev => ({
+                ...prev,
+                synthesisText: (prev.synthesisText || '') + (parsed.chunk || ''),
+              }));
+            } else if (parsed.type === 'deep_v2_complete') {
+              setDeepResearchV2Progress(prev => ({
+                ...prev,
+                // Keep isActive: true so results remain visible!
+                phase: 'complete',
+                progress: 100,
+                synthesisText: parsed.synthesis || prev.synthesisText || '',
+                totalSources: parsed.total_sources || prev.totalSources,
+                totalFindings: parsed.total_findings || prev.totalFindings,
+                // Update agents with final reports
+                agents: Object.keys(parsed.agent_reports || {}).reduce((acc, key) => {
+                  const report = parsed.agent_reports[key];
+                  acc[key] = {
+                    agentId: key,
+                    model: report.model || '',
+                    angleTitle: report.angle_title || '',
+                    status: 'complete',
+                    searchesCompleted: prev.agents[key]?.searchesCompleted || 0,
+                    sourcesFound: prev.agents[key]?.sourcesFound || 0,
+                    factsExtracted: prev.agents[key]?.factsExtracted || 0,
+                    reportWordCount: report.word_count || 0,
+                    reportContent: report.report || prev.agents[key]?.reportContent || '',
+                  };
+                  return acc;
+                }, { ...prev.agents } as Record<string, DeepResearchV2Agent>),
+              }));
+              eventSource.close();
+              setIsStreaming(false);
+            } else if (parsed.type === 'deep_v2_error') {
+              setDeepResearchV2Progress(prev => ({
+                ...prev,
+                phase: 'error',
+                error: parsed.error || 'Unknown error',
+              }));
+              eventSource.close();
+              setIsStreaming(false);
+            }
+          } catch (e) {
+            console.error('[DEEP_V2] Error parsing SSE event:', e);
+          }
+        };
+
+        eventSource.onerror = (error) => {
+          console.error('[DEEP_V2] SSE error:', error);
+          // Don't hide the component - just log the error
+          // The component stays visible so user can see the last state
+          eventSource.close();
+          setIsStreaming(false);
+          // Set an error state so user knows something went wrong
+          setDeepResearchV2Progress(prev => ({
+            ...prev,
+            message: 'Connection lost - results may be incomplete',
+          }));
+        };
+      } else if (result.status === 'error') {
+        setDeepResearchV2Progress(prev => ({
+          ...prev,
+          phase: 'error' as DeepResearchV2Phase,
+          error: result.error || 'Unknown error',
+        }));
+        setIsStreaming(false);
+      }
+    } catch (error) {
+      console.error('[DEEP_V2] Error continuing research:', error);
+      setDeepResearchV2Progress(prev => ({
+        ...prev,
+        phase: 'error' as DeepResearchV2Phase,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      }));
+      setIsStreaming(false);
+    }
+  }, [deepResearchV2Progress.researchId]);
+
   return {
     messages,
     sendMessage,
@@ -1323,6 +1696,7 @@ export const useChat = (options?: UseChatOptions) => {
     setChatMode,
     lightResearchProgress,
     deepResearchV2Progress,
+    continueDeepResearchV2,
   };
 };
 

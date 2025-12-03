@@ -137,6 +137,16 @@ from app.services.deep_research_v2.synthesis_service import (
     get_synthesis_service,
     generate_synthesis,
 )
+# Worker Service (token compression)
+from app.services.deep_research_v2.worker_service import (
+    WorkerService,
+    WorkerConfig,
+    CompressedSource,
+    AgentDigest,
+    get_worker_service,
+    reset_worker_service,
+    WORKER_CONFIG,
+)
 
 __all__ = [
     # Config
@@ -248,4 +258,12 @@ __all__ = [
     "ConflictingClaims",
     "get_synthesis_service",
     "generate_synthesis",
+    # Worker Service (token compression)
+    "WorkerService",
+    "WorkerConfig",
+    "CompressedSource",
+    "AgentDigest",
+    "get_worker_service",
+    "reset_worker_service",
+    "WORKER_CONFIG",
 ]

@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 # Model pricing per million tokens (input, output)
 MODEL_PRICING = {
-    "x-ai/grok-4.1-fast": (0.0, 0.0),  # FREE
+    "x-ai/grok-4.1-fast:free": (0.0, 0.0),  # FREE
     "zhipu-ai/glm-4.6": (0.20, 0.60),
     "google/gemini-2.5-flash-preview-05-20": (0.075, 0.30),
     "deepseek/deepseek-chat-v3-0324": (0.20, 0.80),

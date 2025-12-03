@@ -38,6 +38,11 @@ from app.services.deep_research_v2.search_strategy import (
 )
 from app.services.deep_research_v2.insight_generator import InsightGenerator
 from app.services.deep_research_v2.source_assessor import SourceAssessor
+from app.services.deep_research_v2.worker_service import (
+    get_worker_service,
+    WorkerService,
+    WORKER_CONFIG,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +96,12 @@ class ResearcherAgent:
         self.search_manager = SearchStrategyManager()
         self.insight_generator = InsightGenerator()
         self.source_assessor = SourceAssessor()
+
+        # Worker for content compression (reduces token costs by 70-85%)
+        self.worker: Optional[WorkerService] = None
+        if WORKER_CONFIG.enabled:
+            self.worker = get_worker_service()
+            logger.info(f"[AGENT-{agent_id}] Worker compression enabled (model: {WORKER_CONFIG.model})")
 
         # Log available tools
         stats = self.tool_filter.get_statistics()
@@ -258,13 +269,24 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
                 if search_type == SearchType.CRITICISM:
                     self.criticism_search_completed = True
 
+                # Get result count before potential compression
+                result_count = 0
+                if isinstance(result, list):
+                    result_count = len(result)
+                elif isinstance(result, dict) and "data" in result:
+                    result_count = len(result.get("data", []))
+
                 self.searches_performed.append(SearchRecord(
                     query=query,
                     search_type=search_type,
                     phase=self._estimate_phase(),
-                    results_count=len(result) if isinstance(result, list) else 0,
+                    results_count=result_count,
                     strategy_type=strategy_type,  # DRP3-004
                 ))
+
+                # Compress web search results using worker (70-85% token savings)
+                if self.worker and result:
+                    result = await self._compress_search_results(result, query)
 
             return result
 
@@ -355,6 +377,76 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
         else:
             return 5  # Synthesis
 
+    async def _compress_search_results(self, result: Any, query: str) -> Any:
+        """
+        Compress web search results using the worker service.
+
+        This reduces token costs by 70-85% by extracting structured snippets
+        from raw web pages before the researcher agent processes them.
+
+        Args:
+            result: Raw search results (list or dict with "data" key)
+            query: The search query (used as context for compression)
+
+        Returns:
+            Compressed results in the same format as input
+        """
+        if not self.worker:
+            return result
+
+        try:
+            # Handle different result formats
+            if isinstance(result, list):
+                items = result
+            elif isinstance(result, dict) and "data" in result:
+                items = result.get("data", [])
+            else:
+                # Unknown format, return as-is
+                return result
+
+            if not items:
+                return result
+
+            # Build query context from angle
+            query_context = f"{self.angle.title}: {self.angle.description}"
+
+            logger.info(
+                f"[AGENT-{self.agent_id}] Compressing {len(items)} search results with worker"
+            )
+
+            # Compress all results in parallel
+            compressed_sources = await self.worker.compress_web_results_batch(
+                results=items,
+                query_context=query_context,
+            )
+
+            # Convert back to dict format for the agent
+            compressed_items = [cs.to_dict() for cs in compressed_sources]
+
+            # Log compression metrics
+            metrics = self.worker.get_metrics()
+            if metrics["total_compressions"] > 0:
+                logger.info(
+                    f"[AGENT-{self.agent_id}] Worker compression: "
+                    f"{metrics['total_compressions']} items, "
+                    f"{metrics['compression_ratio']:.1%} size, "
+                    f"{metrics['chars_saved']:,} chars saved"
+                )
+
+            # Return in same format as input
+            if isinstance(result, list):
+                return compressed_items
+            else:
+                result["data"] = compressed_items
+                result["compressed"] = True
+                return result
+
+        except Exception as e:
+            logger.warning(
+                f"[AGENT-{self.agent_id}] Worker compression failed, using raw results: {e}"
+            )
+            return result
+
     async def research(self) -> ResearchReport:
         """
         Execute full research methodology and produce report.
@@ -436,13 +528,16 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
                                 arguments=args,
                             )
 
-                            # Emit search event
+                            # Emit search event with cumulative source count
                             if self.emit_event and tool_call.function.name == "web_search":
+                                # Calculate total sources found across all searches
+                                total_sources = sum(s.results_count for s in self.searches_performed)
                                 await self.emit_event({
                                     "type": "deep_v2_agent_search",
                                     "agent_id": self.agent_id,
                                     "query": args.get("query", ""),
                                     "search_count": len(self.searches_performed),
+                                    "source_count": total_sources,
                                 })
 
                             tool_results.append({

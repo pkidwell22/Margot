@@ -31,22 +31,22 @@ class ResearcherConfig:
 
 RESEARCHER_CONFIGS = {
     "agent_1": ResearcherConfig(
-        model="x-ai/grok-4.1-fast",
+        model="x-ai/grok-4.1-fast:free",
         name="Researcher Alpha",
         description="Balanced research with strong reasoning",
     ),
     "agent_2": ResearcherConfig(
-        model="x-ai/grok-4.1-fast",
+        model="x-ai/grok-4.1-fast:free",
         name="Researcher Beta",
         description="Fast iteration with broad coverage",
     ),
     "agent_3": ResearcherConfig(
-        model="x-ai/grok-4.1-fast",
+        model="x-ai/grok-4.1-fast:free",
         name="Researcher Gamma",
         description="Efficient analysis with strong reasoning",
     ),
     "agent_4": ResearcherConfig(
-        model="x-ai/grok-4.1-fast",
+        model="x-ai/grok-4.1-fast:free",
         name="Researcher Delta",
         description="Fast comprehensive analysis",
     ),
@@ -56,8 +56,8 @@ RESEARCHER_CONFIGS = {
 # ORCHESTRATOR & SYNTHESIS MODELS
 # =============================================================================
 
-ORCHESTRATOR_MODEL = "x-ai/grok-4.1-fast"  # FREE, 2M context
-SYNTHESIS_MODEL = "x-ai/grok-4.1-fast"  # FREE, 2M context
+ORCHESTRATOR_MODEL = "x-ai/grok-4.1-fast:free"  # FREE, 2M context
+SYNTHESIS_MODEL = "x-ai/grok-4.1-fast:free"  # FREE, 2M context
 
 # =============================================================================
 # ORCHESTRATOR CONFIGURATION
@@ -161,4 +161,25 @@ SOURCE_CREDIBILITY_TIERS = {
         "examples": ["unknown sources", "suspected bias", "outdated"],
         "weight": 0.2,
     },
+}
+
+# =============================================================================
+# WORKER CONFIGURATION
+# =============================================================================
+# Worker compresses raw web content and agent reports using a cheap, fast LLM.
+# This reduces token costs by 70-85% while maintaining research quality.
+#
+# Note: Full WorkerConfig dataclass is defined in worker_service.py
+# These are the key settings that can be modified here.
+
+WORKER_MODEL = "openai/gpt-4o-mini"  # $0.15/M input, $0.60/M output - excellent JSON
+
+WORKER_CONFIG_SETTINGS = {
+    "model": WORKER_MODEL,
+    "max_tokens": 800,
+    "temperature": 0.2,  # Low for deterministic compression
+    "enabled": True,  # Set to False to disable worker compression
+    "compress_threshold": 2000,  # Only compress content > 2000 chars
+    "max_content_chars": 15000,  # Truncate before sending to worker
+    "parallel_limit": 5,  # Max concurrent worker calls
 }

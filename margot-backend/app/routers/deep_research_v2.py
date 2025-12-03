@@ -163,6 +163,14 @@ async def stream_research(research_id: str):
         if snapshot:
             yield f"data: {json.dumps({'type': 'deep_v2_state', **snapshot.model_dump()})}\n\n"
 
+        # Drain any buffered events that occurred before SSE connected
+        buffered_events = orchestrator.drain_event_buffer(research_id)
+        for event in buffered_events:
+            yield f"data: {json.dumps(event)}\n\n"
+            # Check if research is already complete
+            if event.get("type") in ["deep_v2_complete", "deep_v2_error"]:
+                return
+
         # Subscribe to events for this research
         event_queue = asyncio.Queue()
 

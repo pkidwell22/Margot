@@ -53,6 +53,11 @@ from app.services.deep_research_v2.synthesis_service import (
     SynthesisResult,
     get_synthesis_service,
 )
+from app.services.deep_research_v2.worker_service import (
+    get_worker_service,
+    reset_worker_service,
+    WORKER_CONFIG,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +82,7 @@ class ResearchContinueResult(BaseModel):
     """Result of continuing a research session."""
     research_id: str
     status: str  # "qualifying", "started", "error"
+    needs_clarification: bool = False
     questions: Optional[List[str]] = None
     angles: Optional[List[AngleAssignment]] = None
     message: Optional[str] = None
@@ -121,6 +127,9 @@ class MainOrchestrator:
 
         # State storage (in-memory for now)
         self.active_research: Dict[str, DeepResearchState] = {}
+
+        # Per-session event buffers (for events emitted before SSE connects)
+        self._event_buffers: Dict[str, List[dict]] = {}
 
         # Round 2 configuration
         self.round2_config = Round2Config(
@@ -258,6 +267,7 @@ class MainOrchestrator:
                 return ResearchContinueResult(
                     research_id=research_id,
                     status="qualifying",
+                    needs_clarification=True,
                     questions=angles_result.questions,
                     message="A few more questions to ensure accurate research:",
                 )
@@ -268,6 +278,7 @@ class MainOrchestrator:
                 return ResearchContinueResult(
                     research_id=research_id,
                     status=result.status,
+                    needs_clarification=False,
                     angles=result.angles,
                     message=result.message,
                     error=result.error,
@@ -350,7 +361,25 @@ class MainOrchestrator:
 
         This runs in the background after angles are generated.
         """
+        # Create a research-specific event wrapper that injects research_id
+        async def research_emit_event(event: dict):
+            """Wrapper that ensures research_id is included in all events."""
+            if "research_id" not in event:
+                event["research_id"] = state.research_id
+            await self._emit_event(event)
+
         try:
+            # =========================================================
+            # WORKER INITIALIZATION
+            # =========================================================
+            # Reset worker metrics for this research session
+            reset_worker_service()
+            if WORKER_CONFIG.enabled:
+                logger.info(
+                    f"[MAIN_ORCH] {state.research_id}: Worker compression enabled "
+                    f"(model: {WORKER_CONFIG.model})"
+                )
+
             # =========================================================
             # ROUND 1: Parallel Independent Research
             # =========================================================
@@ -364,7 +393,7 @@ class MainOrchestrator:
 
             logger.info(f"[MAIN_ORCH] {state.research_id}: Starting Round 1")
 
-            round1_reports = await self._execute_round_1(state)
+            round1_reports = await self._execute_round_1(state, research_emit_event)
 
             await self._emit_event({
                 "type": EventTypes.ROUND1_COMPLETE,
@@ -383,7 +412,7 @@ class MainOrchestrator:
             # =========================================================
             state.current_phase = ResearchPhase.SUMMARY_EXTRACTION
 
-            extractor = get_summary_extractor(emit_event=self._emit_event_wrapper)
+            extractor = get_summary_extractor(emit_event=research_emit_event)
             summaries = await extractor.extract_all_summaries(round1_reports)
 
             await self._emit_event({
@@ -416,14 +445,14 @@ class MainOrchestrator:
                         agent_id=i + 1,
                         angle=angle,
                         user_id=state.user_id,
-                        emit_event=self._emit_event_wrapper,
+                        emit_event=research_emit_event,
                     )
                     agents.append(agent)
 
                 # Execute Round 2
                 round2_executor = get_round2_executor(
                     config=self.round2_config,
-                    emit_event=self._emit_event_wrapper,
+                    emit_event=research_emit_event,
                 )
 
                 round2_results = await round2_executor.execute(
@@ -474,7 +503,7 @@ class MainOrchestrator:
 
             logger.info(f"[MAIN_ORCH] {state.research_id}: Generating synthesis")
 
-            synthesis_result = await self._generate_synthesis(state, final_reports)
+            synthesis_result = await self._generate_synthesis(state, final_reports, research_emit_event)
 
             # Store synthesis components from SynthesisResult
             state.synthesis = synthesis_result.synthesis_text
@@ -506,6 +535,18 @@ class MainOrchestrator:
                     "word_count": progress.report_word_count,
                 }
 
+            # Get worker metrics for the complete event
+            worker_metrics = {}
+            if WORKER_CONFIG.enabled:
+                worker = get_worker_service()
+                worker_metrics = worker.get_metrics()
+                logger.info(
+                    f"[MAIN_ORCH] {state.research_id}: Worker compression summary: "
+                    f"{worker_metrics['total_compressions']} compressions, "
+                    f"{worker_metrics['chars_saved']:,} chars saved, "
+                    f"{worker_metrics['compression_ratio']:.1%} ratio"
+                )
+
             await self._emit_event({
                 "type": EventTypes.COMPLETE,
                 "research_id": state.research_id,
@@ -517,6 +558,7 @@ class MainOrchestrator:
                 "disagreements": state.disagreements,
                 "key_insights": state.key_insights,
                 "agent_reports": agent_reports,  # Include all agent reports
+                "worker_metrics": worker_metrics,  # Worker compression stats
             })
 
             logger.info(
@@ -538,12 +580,17 @@ class MainOrchestrator:
                 "phase": state.current_phase.value,
             })
 
-    async def _execute_round_1(self, state: DeepResearchState) -> List[ResearchReport]:
+    async def _execute_round_1(
+        self,
+        state: DeepResearchState,
+        emit_event: Optional[Callable[[dict], Awaitable[None]]] = None,
+    ) -> List[ResearchReport]:
         """
         Execute Round 1: Parallel independent research.
 
         Args:
             state: Current research state
+            emit_event: Optional event emitter with research_id injection
 
         Returns:
             List of research reports from all agents
@@ -555,7 +602,7 @@ class MainOrchestrator:
                 agent_id=i + 1,
                 angle=angle,
                 user_id=state.user_id,
-                emit_event=self._emit_event_wrapper,
+                emit_event=emit_event or self._emit_event_wrapper,
             )
             agents.append(agent)
 
@@ -632,6 +679,7 @@ class MainOrchestrator:
         self,
         state: DeepResearchState,
         reports: List[ResearchReport],
+        emit_event: Optional[Callable[[dict], Awaitable[None]]] = None,
     ) -> SynthesisResult:
         """
         Generate final synthesis combining all agent reports.
@@ -642,6 +690,7 @@ class MainOrchestrator:
         Args:
             state: Current research state
             reports: All research reports
+            emit_event: Optional event emitter with research_id injection
 
         Returns:
             SynthesisResult with full synthesis and parsed components
@@ -653,7 +702,7 @@ class MainOrchestrator:
         clarifications = state.clarification_responses or {}
 
         # Create synthesis service with event emitter
-        synthesis_service = get_synthesis_service(emit_event=self._emit_event_wrapper)
+        synthesis_service = get_synthesis_service(emit_event=emit_event or self._emit_event_wrapper)
 
         try:
             result = await synthesis_service.generate_synthesis(
@@ -742,8 +791,10 @@ class MainOrchestrator:
         return "\n".join(lines)
 
     async def _emit_event(self, event: dict):
-        """Emit an SSE event."""
+        """Emit an SSE event, buffering if no callback is set."""
         event_type = event.get("type", "unknown")
+        research_id = event.get("research_id")
+
         if self.emit_event:
             try:
                 await self.emit_event(event)
@@ -751,7 +802,14 @@ class MainOrchestrator:
             except Exception as e:
                 logger.warning(f"[MAIN_ORCH] Event emission error: {e}")
         else:
-            logger.warning(f"[MAIN_ORCH] Event DROPPED (no emit_event callback): {event_type}")
+            # Buffer the event for later delivery when SSE connects
+            if research_id:
+                if research_id not in self._event_buffers:
+                    self._event_buffers[research_id] = []
+                self._event_buffers[research_id].append(event)
+                logger.info(f"[MAIN_ORCH] Event BUFFERED: {event_type} (total buffered: {len(self._event_buffers[research_id])})")
+            else:
+                logger.warning(f"[MAIN_ORCH] Event DROPPED (no research_id): {event_type}")
 
     async def _emit_event_wrapper(self, event: dict):
         """Wrapper for emit_event that can be passed to sub-components."""
@@ -766,6 +824,24 @@ class MainOrchestrator:
     def get_state(self, research_id: str) -> Optional[DeepResearchState]:
         """Get current state of a research session."""
         return self.active_research.get(research_id)
+
+    def drain_event_buffer(self, research_id: str) -> List[dict]:
+        """
+        Get and clear all buffered events for a research session.
+
+        Called when SSE client connects to deliver any events
+        that occurred before the connection was established.
+
+        Args:
+            research_id: The research session ID
+
+        Returns:
+            List of buffered events (now cleared from buffer)
+        """
+        events = self._event_buffers.pop(research_id, [])
+        if events:
+            logger.info(f"[MAIN_ORCH] Draining {len(events)} buffered events for {research_id}")
+        return events
 
     def get_state_snapshot(self, research_id: str) -> Optional[ResearchStateSnapshot]:
         """Get a snapshot of research state for API responses."""

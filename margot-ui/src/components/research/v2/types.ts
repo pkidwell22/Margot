@@ -155,6 +155,7 @@ export interface DeepResearchV2State {
 // SSE event types
 export type DeepResearchV2EventType =
   | 'deep_v2_qualifying'
+  | 'deep_v2_clarification'
   | 'deep_v2_angles_generated'
   | 'deep_v2_round1_started'
   | 'deep_v2_agent_started'
@@ -186,7 +187,9 @@ export const MODEL_DISPLAY_NAMES: Record<string, string> = {
   'minimax/minimax-m2': 'MiniMax M2',
   'zhipu-ai/glm-4.6': 'GLM-4.6',
   'deepseek/deepseek-v3.2-exp': 'DeepSeek V3.2',
+  'deepseek/deepseek-v3.2-speciale': 'DeepSeek V3.2 Speciale',
   'x-ai/grok-4.1-fast': 'Grok 4.1 Fast',
+  'x-ai/grok-4.1-fast:free': 'Grok 4.1 Fast',
 };
 
 // Get display name for a model

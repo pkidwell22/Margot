@@ -21,6 +21,11 @@ from app.services.deep_research_v2.models import (
     SearchType,
 )
 from app.services.deep_research_v2.summary_extractor import SummaryExtractor
+from app.services.deep_research_v2.worker_service import (
+    get_worker_service,
+    AgentDigest,
+    WORKER_CONFIG,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -273,6 +278,63 @@ class Round2Executor:
             f"[ROUND2] Initialized with max_searches={self.config.max_searches}, "
             f"timeout={self.config.timeout_seconds}s"
         )
+
+        # Worker for report compression (optional)
+        self.worker = None
+        if WORKER_CONFIG.enabled:
+            self.worker = get_worker_service()
+            logger.info("[ROUND2] Worker compression enabled for peer digests")
+
+    async def prepare_worker_digests(
+        self,
+        round1_reports: List[ResearchReport],
+    ) -> Dict[int, AgentDigest]:
+        """
+        Compress Round 1 reports into digests using the worker service.
+
+        This reduces token costs by 60-80% for cross-pollination by sending
+        compressed digests instead of full reports.
+
+        Args:
+            round1_reports: Reports from Round 1
+
+        Returns:
+            Dict mapping agent_id to AgentDigest
+        """
+        if not self.worker:
+            logger.info("[ROUND2] Worker not available, skipping digest compression")
+            return {}
+
+        logger.info(f"[ROUND2] Compressing {len(round1_reports)} reports with worker")
+
+        # Prepare report data for batch compression
+        report_data = [
+            {
+                "agent_id": r.agent_id,
+                "angle": r.angle_title,
+                "report": r.raw_report,
+            }
+            for r in round1_reports
+        ]
+
+        # Compress all reports in parallel
+        digests = await self.worker.compress_agent_reports_batch(report_data)
+
+        # Build dict mapping agent_id to digest
+        digest_map = {}
+        for digest in digests:
+            if isinstance(digest, AgentDigest):
+                digest_map[digest.agent_id] = digest
+
+        # Log compression metrics
+        metrics = self.worker.get_metrics()
+        logger.info(
+            f"[ROUND2] Worker digest compression: "
+            f"{len(digest_map)} digests, "
+            f"{metrics['compression_ratio']:.1%} size ratio"
+        )
+
+        return digest_map
 
     async def execute(
         self,

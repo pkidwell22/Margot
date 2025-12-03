@@ -164,6 +164,59 @@
   margin-bottom: 0.25rem;
 }
 
+.drv2-clarification-input {
+  margin-top: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.drv2-clarification-input textarea {
+  width: 100%;
+  padding: 0.75rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(0, 0, 0, 0.2);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 0.85rem;
+  font-family: inherit;
+  resize: vertical;
+  min-height: 80px;
+}
+
+.drv2-clarification-input textarea:focus {
+  outline: none;
+  border-color: rgba(59, 130, 246, 0.6);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+}
+
+.drv2-clarification-input textarea::placeholder {
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.drv2-clarification-submit {
+  align-self: flex-end;
+  padding: 0.5rem 1.25rem;
+  border-radius: 8px;
+  border: none;
+  background: linear-gradient(135deg, rgb(34, 197, 94), rgb(22, 163, 74));
+  color: white;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.drv2-clarification-submit:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(34, 197, 94, 0.3);
+}
+
+.drv2-clarification-submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 /* Research Angles Overview Section */
 .drv2-angles-header-section {
   margin-bottom: 1rem;
@@ -649,6 +702,97 @@
   color: rgba(239, 68, 68, 0.8);
 }
 
+/* Synthesis Content - Markdown Styling */
+.drv2-synthesis-content {
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.85);
+  line-height: 1.7;
+}
+
+.drv2-synthesis-content h1,
+.drv2-synthesis-content h2,
+.drv2-synthesis-content h3,
+.drv2-synthesis-content h4,
+.drv2-synthesis-content h5,
+.drv2-synthesis-content h6 {
+  color: rgba(255, 255, 255, 0.95);
+  margin: 1rem 0 0.5rem;
+  font-weight: 600;
+}
+
+.drv2-synthesis-content h1 { font-size: 1.1rem; }
+.drv2-synthesis-content h2 { font-size: 1rem; }
+.drv2-synthesis-content h3 { font-size: 0.95rem; }
+.drv2-synthesis-content h4 { font-size: 0.9rem; }
+
+.drv2-synthesis-content p {
+  margin: 0.75rem 0;
+}
+
+.drv2-synthesis-content ul,
+.drv2-synthesis-content ol {
+  margin: 0.75rem 0;
+  padding-left: 1.5rem;
+}
+
+.drv2-synthesis-content li {
+  margin-bottom: 0.375rem;
+}
+
+.drv2-synthesis-content strong {
+  color: rgba(255, 255, 255, 0.95);
+  font-weight: 600;
+}
+
+.drv2-synthesis-content em {
+  font-style: italic;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.drv2-synthesis-content a {
+  color: rgb(59, 130, 246);
+  text-decoration: none;
+}
+
+.drv2-synthesis-content a:hover {
+  text-decoration: underline;
+}
+
+.drv2-synthesis-content blockquote {
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  border-left: 3px solid rgba(34, 197, 94, 0.5);
+  background: rgba(255, 255, 255, 0.03);
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.drv2-synthesis-content code {
+  font-family: 'SF Mono', Monaco, Consolas, monospace;
+  font-size: 0.8rem;
+  background: rgba(255, 255, 255, 0.1);
+  padding: 0.125rem 0.375rem;
+  border-radius: 3px;
+}
+
+.drv2-synthesis-content pre {
+  margin: 0.75rem 0;
+  padding: 0.75rem;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 6px;
+  overflow-x: auto;
+}
+
+.drv2-synthesis-content pre code {
+  background: none;
+  padding: 0;
+}
+
+.drv2-synthesis-content hr {
+  margin: 1rem 0;
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+}
+
 /* Error Section */
 .drv2-error-section {
   margin-bottom: 1rem;
@@ -889,5 +1033,44 @@
 
   .drv2-report-markdown hr {
     border-top-color: rgba(0, 0, 0, 0.1);
+  }
+
+  /* Light mode - Synthesis Content */
+  .drv2-synthesis-content {
+    color: rgba(0, 0, 0, 0.85);
+  }
+
+  .drv2-synthesis-content h1,
+  .drv2-synthesis-content h2,
+  .drv2-synthesis-content h3,
+  .drv2-synthesis-content h4,
+  .drv2-synthesis-content h5,
+  .drv2-synthesis-content h6 {
+    color: rgba(0, 0, 0, 0.95);
+  }
+
+  .drv2-synthesis-content strong {
+    color: rgba(0, 0, 0, 0.95);
+  }
+
+  .drv2-synthesis-content em {
+    color: rgba(0, 0, 0, 0.8);
+  }
+
+  .drv2-synthesis-content blockquote {
+    background: rgba(0, 0, 0, 0.03);
+    color: rgba(0, 0, 0, 0.75);
+  }
+
+  .drv2-synthesis-content code {
+    background: rgba(0, 0, 0, 0.08);
+  }
+
+  .drv2-synthesis-content pre {
+    background: rgba(0, 0, 0, 0.05);
+  }
+
+  .drv2-synthesis-content hr {
+    border-top-color: rgba(0, 0, 0, 0.15);
   }
 }

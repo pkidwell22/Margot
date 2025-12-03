@@ -68,8 +68,8 @@ SUBAGENT_CONFIGS = {
 # ORCHESTRATOR & SYNTHESIS MODELS
 # =============================================================================
 
-ORCHESTRATOR_MODEL = "x-ai/grok-4.1-fast"  # FREE, 2M context
-SYNTHESIS_MODEL = "x-ai/grok-4.1-fast"  # FREE, 2M context
+ORCHESTRATOR_MODEL = "x-ai/grok-4.1-fast:free"  # FREE, 2M context
+SYNTHESIS_MODEL = "x-ai/grok-4.1-fast:free"  # FREE, 2M context
 
 # =============================================================================
 # PERFORMANCE SETTINGS

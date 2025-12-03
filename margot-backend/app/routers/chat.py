@@ -2082,11 +2082,20 @@ async def create_completion(
                 research_id_holder["id"] = result.research_id
 
                 # Send initial status
+                logger.info(f"[DEEP_RESEARCH_V2] Sending qualifying event for {result.research_id}")
                 yield f"data: {json.dumps({'type': 'deep_v2_qualifying', 'research_id': result.research_id, 'query': user_query})}\n\n"
 
                 # If clarification needed, send questions
                 if result.needs_clarification and result.questions:
-                    yield f"data: {json.dumps({'type': 'deep_v2_clarification', 'research_id': result.research_id, 'questions': result.questions})}\n\n"
+                    logger.info(f"[DEEP_RESEARCH_V2] Sending clarification with {len(result.questions)} questions")
+                    clarification_event = {
+                        'type': 'deep_v2_clarification',
+                        'research_id': result.research_id,
+                        'questions': result.questions,
+                        'message': result.message or "I'd like to understand your research needs better before starting."
+                    }
+                    yield f"data: {json.dumps(clarification_event)}\n\n"
+                    logger.info(f"[DEEP_RESEARCH_V2] Clarification event yielded, ending stream")
                     # Note: Client should use /api/deep-research-v2/continue to respond
                     # Restore emit before returning
                     orchestrator.emit_event = original_emit

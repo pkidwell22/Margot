@@ -138,6 +138,7 @@ class DeepResearchOrchestrator:
 
         try:
             data = json.loads(json_str)
+            logger.info(f"[ORCHESTRATOR] Parsed JSON: needs_clarification={data.get('needs_clarification')}, has_angles={len(data.get('angles', []))}, has_questions={len(data.get('questions', []))}")
         except json.JSONDecodeError as e:
             logger.error(f"[ORCHESTRATOR] Failed to parse JSON: {e}")
             logger.debug(f"[ORCHESTRATOR] Raw content: {content}")
@@ -153,9 +154,17 @@ class DeepResearchOrchestrator:
 
         # Handle needs_clarification case
         if data.get("needs_clarification", False):
+            questions = data.get("questions", [])
+            # Ensure we always have questions if clarification is needed
+            if not questions:
+                questions = [
+                    "Could you provide more details about what you'd like me to research?",
+                    "What specific aspects are most important to you?"
+                ]
+            logger.info(f"[ORCHESTRATOR] Clarification needed with {len(questions)} questions")
             return ResearchAngles(
                 needs_clarification=True,
-                questions=data.get("questions", []),
+                questions=questions,
                 reasoning=data.get("reasoning", ""),
             )
 

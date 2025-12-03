@@ -48,7 +48,7 @@ function App() {
     setCurrentId(conversationId);
   }, [loadConversations, setCurrentId]);
 
-  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId, chatMode, setChatMode, lightResearchProgress, deepResearchV2Progress } = useChat({
+  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId, chatMode, setChatMode, lightResearchProgress, deepResearchV2Progress, continueDeepResearchV2 } = useChat({
     onConversationUpdate: handleConversationUpdate
   });
 
@@ -466,7 +466,15 @@ function App() {
               const isLastUserMessage = message.role === 'user' &&
                 (index === messages.length - 1 || (isSecondToLast && messages[messages.length - 1]?.role === 'assistant'));
               const showLightResearchAfter = lightResearchProgress.isActive && isLastUserMessage;
-              const showDeepResearchV2After = deepResearchV2Progress.isActive && isLastUserMessage;
+
+              // For Deep Research V2, show after the message that triggered the research (persists across follow-ups)
+              // Fall back to last user message if no trigger index set (for backwards compatibility with saved progress)
+              const hasTriggerIndex = deepResearchV2Progress.triggerMessageIndex != null; // handles both null and undefined
+              const showDeepResearchV2After = deepResearchV2Progress.isActive && (
+                hasTriggerIndex
+                  ? index === deepResearchV2Progress.triggerMessageIndex
+                  : isLastUserMessage
+              );
 
               return (
                 <React.Fragment key={index}>
@@ -475,7 +483,10 @@ function App() {
                     <LightResearchProgress progress={lightResearchProgress} />
                   )}
                   {showDeepResearchV2After && (
-                    <DeepResearchV2Progress progress={deepResearchV2Progress} />
+                    <DeepResearchV2Progress
+                      progress={deepResearchV2Progress}
+                      onContinueResearch={continueDeepResearchV2}
+                    />
                   )}
                 </React.Fragment>
               );
