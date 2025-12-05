@@ -2612,7 +2612,7 @@ When the orchestrator determines a query is ambiguous, it sends clarification qu
 - `app/services/deep_research_v2/summary_extractor.py` - Summary extraction for cross-pollination
 - `app/services/deep_research_v2/cross_pollination.py` - Round 2 cross-reference logic
 - `app/services/deep_research_v2/synthesis_service.py` - Final synthesis generation
-- `app/services/deep_research_v2/worker_service.py` - Content compression (70-85% token savings)
+- `app/services/deep_research_v2/worker_service.py` - GPT-4o-mini compression for all search tools (70-85% token savings)
 - `app/services/deep_research_v2/prompt_manager.py` - Prompt templates
 - `app/routers/deep_research_v2.py` - API router
 - `app/routers/chat.py` - Chat endpoint with deep research V2 integration
@@ -2652,6 +2652,76 @@ After Round 1, agents receive summaries of other agents' findings and:
 - Perform up to 3 additional searches to verify connections
 - Add cross-references to their reports
 - Identify contradictions that need resolution
+
+**Worker Service (Token Compression)**:
+
+The worker service uses GPT-4o-mini to compress search results before they reach the main researcher agents (Grok). This reduces input tokens by 70-85% while preserving key information.
+
+**How it works**:
+```
+Search Tool Result → GPT-4o-mini (compression) → Compressed JSON → Grok (researcher)
+                     ~$0.001 per result            300-500 tokens    Saves 5,000-15,000 tokens
+```
+
+**Compressed output structure**:
+```json
+{
+  "title": "Page title",
+  "url": "https://...",
+  "date": "2024-01-15",
+  "source_tier": "tier_1",
+  "credibility_notes": "Peer-reviewed journal article",
+  "stance": "Supports the hypothesis with strong evidence",
+  "key_claims": ["Specific claim 1", "Claim with data: 85% success rate"],
+  "entities": ["Organization X", "Dr. Smith", "Technology Y"],
+  "relevance_score": 0.85
+}
+```
+
+**Source-Specific Extraction**:
+
+All 6 search tools are compressed with tailored extraction prompts:
+
+| Tool | Default Tier | Extraction Focus |
+|------|--------------|------------------|
+| `web_search` | tier_2/tier_3 | General factual claims with evidence |
+| `search_arxiv` | tier_1 | Methodology, results, p-values, limitations, baselines |
+| `search_pubmed` | tier_1 | Study design, sample size, effect sizes, clinical implications |
+| `search_stackexchange` | tier_3 | Accepted answers, vote counts, code examples |
+| `lookup_wikipedia` | tier_2 | Definitions, citations, citation-needed flags |
+| `search_news` | tier_2 | Publication date, original reporting, outlet credibility |
+
+**Code flow**:
+```python
+# researcher_agent.py
+if tool_name in SEARCH_TOOLS:  # All 6 tools
+    result = await self._compress_search_results(result, query, tool_name)
+
+# _compress_search_results passes source_type to worker
+compressed = await self.worker.compress_web_results_batch(
+    results=items,
+    query_context=query_context,
+    source_type=tool_name,  # Triggers source-specific prompt
+)
+```
+
+**Token savings example** (single research session with 40 searches):
+- Without compression: ~200,000 input tokens to Grok (~$0.06)
+- With compression: ~40,000 input tokens to Grok (~$0.012) + ~$0.04 worker costs
+- Net savings: ~$0.008 per session + faster response times
+
+**Configuration** (`worker_service.py`):
+```python
+@dataclass
+class WorkerConfig:
+    model: str = "openai/gpt-4o-mini"
+    max_tokens: int = 800
+    temperature: float = 0.2
+    enabled: bool = True
+    compress_threshold: int = 2000   # Skip if content < threshold
+    max_content_chars: int = 15000   # Truncate before sending
+    parallel_limit: int = 5          # Max concurrent worker calls
+```
 
 ---
 

@@ -145,15 +145,19 @@ class WorkerService:
         title: str,
         content: str,
         query_context: str,
+        source_type: str = "web_search",
     ) -> CompressedSource:
         """
-        Compress a raw web page into a structured snippet.
+        Compress a raw web page or knowledge source result into a structured snippet.
 
         Args:
             url: Source URL
             title: Page title
             content: Raw page content (HTML/text)
             query_context: Research context for relevance scoring
+            source_type: The tool that produced this result (for source-specific handling)
+                Options: web_search, lookup_wikipedia, search_arxiv, search_pubmed,
+                         search_stackexchange, search_news
 
         Returns:
             CompressedSource with structured extraction
@@ -186,7 +190,7 @@ class WorkerService:
         if len(content) > self.config.max_content_chars:
             content = content[:self.config.max_content_chars] + "\n\n[CONTENT TRUNCATED]"
 
-        prompt = self._build_web_compression_prompt(url, title, content, query_context)
+        prompt = self._build_web_compression_prompt(url, title, content, query_context, source_type)
 
         async with self._semaphore:
             try:
@@ -309,13 +313,15 @@ class WorkerService:
         self,
         results: List[dict],
         query_context: str,
+        source_type: str = "web_search",
     ) -> List[CompressedSource]:
         """
-        Compress multiple web results in parallel.
+        Compress multiple web/knowledge source results in parallel.
 
         Args:
             results: List of {"url": ..., "title": ..., "content": ...}
             query_context: Research context
+            source_type: The tool that produced these results (web_search, search_arxiv, etc.)
 
         Returns:
             List of CompressedSource objects
@@ -326,6 +332,7 @@ class WorkerService:
                 title=r.get("title", ""),
                 content=r.get("content", r.get("snippet", r.get("markdown", ""))),
                 query_context=query_context,
+                source_type=source_type,
             )
             for r in results
         ]
@@ -394,26 +401,34 @@ class WorkerService:
         title: str,
         content: str,
         query_context: str,
+        source_type: str = "web_search",
     ) -> str:
-        """Build the prompt for web page compression."""
-        return f"""You are a research compression worker. Extract key information from this web page.
+        """Build the prompt for web page/knowledge source compression."""
+        
+        # Source-specific guidance for better extraction
+        source_guidance = self._get_source_specific_guidance(source_type)
+        
+        return f"""You are a research compression worker. Extract key information from this {source_guidance['source_name']}.
 
 RESEARCH CONTEXT: {query_context}
 
 SOURCE URL: {url}
 SOURCE TITLE: {title}
+SOURCE TYPE: {source_type}
 
 RAW CONTENT:
 {content}
 
 ---
 
+{source_guidance['extraction_notes']}
+
 Extract and return ONLY a JSON object (no markdown, no explanation):
 {{
   "title": "Page title",
   "url": "{url}",
   "date": "Publication date if found, else null",
-  "source_tier": "tier_1|tier_2|tier_3|tier_4",
+  "source_tier": "{source_guidance['default_tier']}",
   "credibility_notes": "Brief assessment of source reliability (1 sentence)",
   "stance": "The source's position/angle on the topic (1 sentence)",
   "key_claims": [
@@ -425,13 +440,106 @@ Extract and return ONLY a JSON object (no markdown, no explanation):
   "relevance_score": 0.0-1.0
 }}
 
-SOURCE TIER DEFINITIONS:
+{source_guidance['tier_notes']}
+
+CRITICAL: Output ONLY valid JSON. No markdown code blocks. No explanations."""
+
+    def _get_source_specific_guidance(self, source_type: str) -> dict:
+        """Get source-specific extraction guidance based on tool type."""
+        
+        guidance = {
+            "web_search": {
+                "source_name": "web page",
+                "default_tier": "tier_2|tier_3",
+                "extraction_notes": "Focus on factual claims with supporting evidence.",
+                "tier_notes": """SOURCE TIER DEFINITIONS:
 - tier_1: Primary sources - official documentation, peer-reviewed research, government sites (.gov), original announcements
 - tier_2: Expert sources - reputable news (NYT, Reuters), industry reports (Gartner, McKinsey), established tech blogs, company engineering blogs
 - tier_3: Community sources - forums, Reddit, Stack Overflow, personal blogs, user-generated content
-- tier_4: Unreliable - outdated (>2 years for tech topics), SEO spam, suspected bias, anonymous sources
-
-CRITICAL: Output ONLY valid JSON. No markdown code blocks. No explanations."""
+- tier_4: Unreliable - outdated (>2 years for tech topics), SEO spam, suspected bias, anonymous sources"""
+            },
+            "search_arxiv": {
+                "source_name": "arXiv preprint",
+                "default_tier": "tier_1",
+                "extraction_notes": """ACADEMIC PAPER FOCUS:
+- Extract methodology and key results
+- Note statistical significance if mentioned (p-values, confidence intervals)
+- Identify limitations acknowledged by authors
+- Look for comparison to prior work/baselines
+- Extract specific metrics and benchmarks
+- Note the paper's main contribution claim""",
+                "tier_notes": """SOURCE TIER FOR ACADEMIC:
+- tier_1: arXiv papers are preprints (not peer-reviewed) but from credible academic sources
+- Assign tier_1 if from major institutions/known researchers
+- Assign tier_2 if methodology seems sound but authors unknown
+- Note: arXiv content may not be peer-reviewed yet"""
+            },
+            "search_pubmed": {
+                "source_name": "PubMed/biomedical research paper",
+                "default_tier": "tier_1",
+                "extraction_notes": """BIOMEDICAL RESEARCH FOCUS:
+- Extract study design (RCT, cohort, meta-analysis, case study)
+- Note sample size and population studied
+- Extract primary outcomes and effect sizes
+- Identify statistical significance (p-values, CIs)
+- Note any conflicts of interest or funding sources
+- Extract clinical implications if stated
+- Look for limitations section""",
+                "tier_notes": """SOURCE TIER FOR BIOMEDICAL:
+- tier_1: Peer-reviewed research, meta-analyses, systematic reviews, clinical trials
+- tier_2: Case studies, observational studies from reputable journals
+- tier_3: Conference abstracts, preliminary findings
+- tier_4: Retracted papers, predatory journals"""
+            },
+            "search_stackexchange": {
+                "source_name": "Stack Exchange Q&A",
+                "default_tier": "tier_3",
+                "extraction_notes": """COMMUNITY Q&A FOCUS:
+- Prioritize ACCEPTED answers and high-vote answers
+- Extract specific solutions with code examples
+- Note vote counts as credibility signals
+- Look for official documentation links cited
+- Extract common pitfalls or gotchas mentioned
+- Note any updates or edits indicating evolving best practices""",
+                "tier_notes": """SOURCE TIER FOR COMMUNITY:
+- tier_2: Highly upvoted answers (100+), answers from recognized experts, with documentation links
+- tier_3: Standard accepted answers with moderate votes (10-99)
+- tier_4: Low-vote answers, disputed solutions, outdated content"""
+            },
+            "lookup_wikipedia": {
+                "source_name": "Wikipedia article",
+                "default_tier": "tier_2",
+                "extraction_notes": """WIKIPEDIA FOCUS:
+- Wikipedia is an encyclopedia - neutral, factual overview
+- Extract definitions and key concepts
+- Look for citations to primary sources
+- Note "citation needed" flags as credibility concerns
+- Extract key dates, figures, and established facts
+- Identify linked primary sources for deeper research""",
+                "tier_notes": """SOURCE TIER FOR WIKIPEDIA:
+- tier_2: Well-cited articles on established topics
+- tier_3: Articles with citation needed flags, stubs, or controversial topics
+- Use Wikipedia for overview, but prefer its cited sources for claims"""
+            },
+            "search_news": {
+                "source_name": "news article",
+                "default_tier": "tier_2",
+                "extraction_notes": """NEWS ARTICLE FOCUS:
+- Note publication date prominently (recency matters)
+- Extract primary source quotes and attributions
+- Identify if this is original reporting vs aggregation
+- Note the news outlet's credibility and potential biases
+- Extract specific facts, figures, and named sources
+- Look for official statements or documents cited""",
+                "tier_notes": """SOURCE TIER FOR NEWS:
+- tier_1: Original reporting from established outlets (NYT, Reuters, AP, WSJ)
+- tier_2: Major regional/specialty news, reputable aggregation with attribution
+- tier_3: Tabloids, opinion pieces, blogs with news-style content
+- tier_4: Known partisan sources, clickbait, unverified claims"""
+            },
+        }
+        
+        return guidance.get(source_type, guidance["web_search"])
 
     def _build_report_compression_prompt(
         self,

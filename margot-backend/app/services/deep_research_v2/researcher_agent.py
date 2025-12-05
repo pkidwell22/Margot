@@ -309,9 +309,11 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
                         "source_count": total_sources,
                     })
 
-                # Compress web search results using worker (70-85% token savings)
-                if self.worker and result and tool_name == "web_search":
-                    result = await self._compress_search_results(result, query)
+                # Compress ALL search tool results using worker (70-85% token savings)
+                # This includes: web_search, lookup_wikipedia, search_arxiv,
+                # search_pubmed, search_stackexchange, search_news
+                if self.worker and result and tool_name in SEARCH_TOOLS:
+                    result = await self._compress_search_results(result, query, tool_name)
 
             return result
 
@@ -402,16 +404,18 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
         else:
             return 5  # Synthesis
 
-    async def _compress_search_results(self, result: Any, query: str) -> Any:
+    async def _compress_search_results(self, result: Any, query: str, tool_name: str = "web_search") -> Any:
         """
-        Compress web search results using the worker service.
+        Compress search results using the worker service.
 
         This reduces token costs by 70-85% by extracting structured snippets
-        from raw web pages before the researcher agent processes them.
+        from raw web pages and knowledge source results before the researcher
+        agent processes them.
 
         Args:
             result: Raw search results (list or dict with "data" key)
             query: The search query (used as context for compression)
+            tool_name: The tool that produced these results (for source-specific handling)
 
         Returns:
             Compressed results in the same format as input
@@ -436,13 +440,14 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
             query_context = f"{self.angle.title}: {self.angle.description}"
 
             logger.info(
-                f"[AGENT-{self.agent_id}] Compressing {len(items)} search results with worker"
+                f"[AGENT-{self.agent_id}] Compressing {len(items)} {tool_name} results with worker"
             )
 
             # Compress all results in parallel
             compressed_sources = await self.worker.compress_web_results_batch(
                 results=items,
                 query_context=query_context,
+                source_type=tool_name,
             )
 
             # Convert back to dict format for the agent
