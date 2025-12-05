@@ -389,6 +389,12 @@
   min-height: 200px;
   max-height: 600px;
   overflow-y: auto;
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* IE/Edge */
+}
+
+.drv2-report-content-wrapper::-webkit-scrollbar {
+  display: none; /* Chrome/Safari/Opera */
 }
 
 /* Placeholder states */
@@ -531,6 +537,12 @@
   background: rgba(0, 0, 0, 0.3);
   border-radius: 4px;
   overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.drv2-report-markdown pre::-webkit-scrollbar {
+  display: none;
 }
 
 .drv2-report-markdown pre code {
@@ -780,6 +792,12 @@
   background: rgba(0, 0, 0, 0.3);
   border-radius: 6px;
   overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.drv2-synthesis-content pre::-webkit-scrollbar {
+  display: none;
 }
 
 .drv2-synthesis-content pre code {
