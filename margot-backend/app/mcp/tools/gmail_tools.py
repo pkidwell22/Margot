@@ -2,11 +2,14 @@
 
 import base64
 import logging
+import re
 from typing import List, Optional, Dict, Any
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
+
+from app.services.email_formatter import EmailFormatter
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +25,7 @@ class GmailTools:
         """
         self.service = build('gmail', 'v1', credentials=credentials)
         self.user_id = 'me'  # Special value for authenticated user
+        self.formatter = EmailFormatter()  # For markdown to HTML conversion
 
     # ========================================
     # Search & Listing
@@ -359,33 +363,51 @@ class GmailTools:
         cc: Optional[List[str]] = None,
         bcc: Optional[List[str]] = None,
         reply_to: Optional[str] = None,
-        is_html: bool = False
+        is_html: bool = False,
+        auto_format: bool = True
     ) -> Dict[str, Any]:
         """Send a new email.
 
         Args:
             to: Recipient addresses
             subject: Email subject
-            body: Email body
+            body: Email body (markdown, plain text, or HTML)
             cc: CC recipients
             bcc: BCC recipients
             reply_to: Reply-to address
-            is_html: Whether body is HTML
+            is_html: Whether body is already HTML (skip formatting)
+            auto_format: If True, auto-detect and convert markdown to HTML
 
         Returns:
             Sent message details
         """
         try:
-            # Create message
-            message = self._create_message(
-                to=to,
-                subject=subject,
-                body=body,
-                cc=cc,
-                bcc=bcc,
-                reply_to=reply_to,
-                is_html=is_html
-            )
+            # Auto-format markdown to HTML if detected
+            if auto_format and not is_html and self._looks_like_markdown(body):
+                logger.info("[GMAIL] Detected markdown content, converting to HTML")
+                html_body = self.formatter.markdown_to_html(body)
+                plain_body = self.formatter.to_plain_text(body)
+
+                message = self._create_multipart_message(
+                    to=to,
+                    subject=subject,
+                    plain_body=plain_body,
+                    html_body=html_body,
+                    cc=cc,
+                    bcc=bcc,
+                    reply_to=reply_to
+                )
+            else:
+                # Original behavior for plain text or pre-formatted HTML
+                message = self._create_message(
+                    to=to,
+                    subject=subject,
+                    body=body,
+                    cc=cc,
+                    bcc=bcc,
+                    reply_to=reply_to,
+                    is_html=is_html
+                )
 
             # Send message
             sent = self.service.users().messages().send(
@@ -410,15 +432,17 @@ class GmailTools:
         message_id: str,
         body: str,
         reply_all: bool = False,
-        is_html: bool = False
+        is_html: bool = False,
+        auto_format: bool = True
     ) -> Dict[str, Any]:
         """Reply to an existing message.
 
         Args:
             message_id: Message ID to reply to
-            body: Reply body
+            body: Reply body (markdown, plain text, or HTML)
             reply_all: Reply to all recipients
-            is_html: Whether body is HTML
+            is_html: Whether body is already HTML
+            auto_format: If True, auto-detect and convert markdown to HTML
 
         Returns:
             Sent reply details
@@ -434,31 +458,63 @@ class GmailTools:
 
             headers = {h['name']: h['value'] for h in original.get('payload', {}).get('headers', [])}
 
-            # Create reply
-            if is_html:
-                message = MIMEMultipart('alternative')
-                message.attach(MIMEText(body, 'html'))
-            else:
-                message = MIMEText(body)
-
-            # Set reply headers
-            message['to'] = headers.get('From', '')
-
+            # Build recipients
+            to_address = headers.get('From', '')
+            cc_addresses = None
             if reply_all:
+                cc_list = []
                 if headers.get('To'):
-                    message['cc'] = headers['To']
+                    cc_list.append(headers['To'])
                 if headers.get('Cc'):
-                    existing_cc = message.get('cc', '')
-                    message['cc'] = f"{existing_cc}, {headers['Cc']}" if existing_cc else headers['Cc']
+                    cc_list.append(headers['Cc'])
+                if cc_list:
+                    cc_addresses = ', '.join(cc_list)
 
+            # Build subject
             subject = headers.get('Subject', '')
-            if not subject.startswith('Re:'):
+            if not subject.lower().startswith('re:'):
                 subject = f"Re: {subject}"
-            message['subject'] = subject
 
-            if headers.get('Message-ID'):
-                message['In-Reply-To'] = headers['Message-ID']
-                message['References'] = headers['Message-ID']
+            # Auto-format markdown to HTML if detected
+            if auto_format and not is_html and self._looks_like_markdown(body):
+                logger.info("[GMAIL] Detected markdown in reply, converting to HTML")
+                html_body = self.formatter.markdown_to_html(body)
+                plain_body = self.formatter.to_plain_text(body)
+
+                # Create multipart message
+                message = MIMEMultipart('alternative')
+                message['to'] = to_address
+                message['subject'] = subject
+                if cc_addresses:
+                    message['cc'] = cc_addresses
+
+                if headers.get('Message-ID'):
+                    message['In-Reply-To'] = headers['Message-ID']
+                    message['References'] = headers['Message-ID']
+
+                # Attach plain text version (fallback)
+                part_plain = MIMEText(plain_body, 'plain', 'utf-8')
+                message.attach(part_plain)
+
+                # Attach HTML version (preferred)
+                part_html = MIMEText(html_body, 'html', 'utf-8')
+                message.attach(part_html)
+            else:
+                # Original behavior
+                if is_html:
+                    message = MIMEMultipart('alternative')
+                    message.attach(MIMEText(body, 'html'))
+                else:
+                    message = MIMEText(body)
+
+                message['to'] = to_address
+                message['subject'] = subject
+                if cc_addresses:
+                    message['cc'] = cc_addresses
+
+                if headers.get('Message-ID'):
+                    message['In-Reply-To'] = headers['Message-ID']
+                    message['References'] = headers['Message-ID']
 
             # Encode message
             raw = base64.urlsafe_b64encode(message.as_bytes()).decode()
@@ -803,3 +859,76 @@ class GmailTools:
                     })
 
         return attachments
+
+    def _looks_like_markdown(self, text: str) -> bool:
+        """Detect if text contains markdown formatting.
+
+        Args:
+            text: Text to check
+
+        Returns:
+            True if text appears to contain markdown
+        """
+        if not text:
+            return False
+
+        markdown_patterns = [
+            r'\*\*.+?\*\*',       # Bold: **text**
+            r'^#{1,3}\s',          # Headers: ## Header
+            r'^\|.+\|$',           # Tables: | col | col |
+            r'^\s*[-*]\s.+$',      # Lists: - item or * item
+            r'^\d+\.\s.+$',        # Numbered lists: 1. item
+            r'```',                # Code blocks
+        ]
+        for pattern in markdown_patterns:
+            if re.search(pattern, text, re.MULTILINE):
+                return True
+        return False
+
+    def _create_multipart_message(
+        self,
+        to: List[str],
+        subject: str,
+        plain_body: str,
+        html_body: str,
+        cc: Optional[List[str]] = None,
+        bcc: Optional[List[str]] = None,
+        reply_to: Optional[str] = None
+    ) -> Dict[str, str]:
+        """Create a multipart email with both HTML and plain text versions.
+
+        Args:
+            to: Recipient addresses
+            subject: Email subject
+            plain_body: Plain text version
+            html_body: HTML version
+            cc: CC recipients
+            bcc: BCC recipients
+            reply_to: Reply-to address
+
+        Returns:
+            Gmail message body with raw content
+        """
+        message = MIMEMultipart('alternative')
+        message['to'] = ', '.join(to)
+        message['subject'] = subject
+
+        if cc:
+            message['cc'] = ', '.join(cc)
+        if bcc:
+            message['bcc'] = ', '.join(bcc)
+        if reply_to:
+            message['reply-to'] = reply_to
+
+        # Attach plain text version (fallback for basic email clients)
+        part_plain = MIMEText(plain_body, 'plain', 'utf-8')
+        message.attach(part_plain)
+
+        # Attach HTML version (preferred)
+        part_html = MIMEText(html_body, 'html', 'utf-8')
+        message.attach(part_html)
+
+        # Encode the message
+        raw = base64.urlsafe_b64encode(message.as_bytes()).decode('utf-8')
+
+        return {'raw': raw}
