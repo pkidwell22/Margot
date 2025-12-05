@@ -30,6 +30,12 @@ TOOL_PREFIXES = {
     "dc_": "desktop_commander",
     # Memory tools
     "memory_": "memory",
+    # Knowledge source tools (agents choose which to use)
+    "lookup_wikipedia": "knowledge",
+    "search_arxiv": "knowledge",
+    "search_pubmed": "knowledge",
+    "search_stackexchange": "knowledge",
+    "search_news": "knowledge",
 }
 
 
@@ -89,6 +95,9 @@ async def execute_tool(
 
     elif client_type == "memory":
         return await _execute_memory_tool(tool_name, arguments, user_id)
+
+    elif client_type == "knowledge":
+        return await _execute_knowledge_tool(tool_name, arguments)
 
     raise ValueError(f"Unhandled client type for tool: {tool_name}")
 
@@ -184,6 +193,93 @@ async def _execute_memory_tool(
         )
 
     raise ValueError(f"Unknown memory tool: {tool_name}")
+
+
+async def _execute_knowledge_tool(tool_name: str, arguments: dict) -> Any:
+    """
+    Execute knowledge source tools (Wikipedia, arXiv, PubMed, Stack Exchange, NewsAPI).
+
+    NO routing logic - agents choose which sources to use based on research context.
+    """
+    from app.config import settings
+    from app.services.deep_research_v2.knowledge_sources import (
+        WikipediaSource,
+        ArxivSource,
+        PubMedSource,
+        StackExchangeSource,
+        NewsAPISource,
+    )
+
+    # Get API keys from settings
+    pubmed_key = settings.pubmed_api_key or None
+    newsapi_key = settings.newsapi_key or None
+
+    if tool_name == "lookup_wikipedia":
+        source = WikipediaSource()
+        results = await source.search(
+            query=arguments.get("query", ""),
+            max_results=arguments.get("max_results", 3),
+        )
+        return _format_knowledge_results(results)
+
+    elif tool_name == "search_arxiv":
+        source = ArxivSource()
+        results = await source.search(
+            query=arguments.get("query", ""),
+            max_results=arguments.get("max_results", 5),
+            category=arguments.get("category"),
+        )
+        return _format_knowledge_results(results)
+
+    elif tool_name == "search_pubmed":
+        source = PubMedSource(api_key=pubmed_key)
+        results = await source.search(
+            query=arguments.get("query", ""),
+            max_results=arguments.get("max_results", 5),
+        )
+        return _format_knowledge_results(results)
+
+    elif tool_name == "search_stackexchange":
+        source = StackExchangeSource()
+        results = await source.search(
+            query=arguments.get("query", ""),
+            max_results=arguments.get("max_results", 5),
+            site=arguments.get("site", "stackoverflow"),
+        )
+        return _format_knowledge_results(results)
+
+    elif tool_name == "search_news":
+        if not newsapi_key:
+            return {"error": "NewsAPI key not configured. Set NEWSAPI_KEY in .env"}
+
+        source = NewsAPISource(api_key=newsapi_key)
+        results = await source.search(
+            query=arguments.get("query", ""),
+            max_results=arguments.get("max_results", 5),
+            days_back=arguments.get("days_back", 7),
+        )
+        return _format_knowledge_results(results)
+
+    raise ValueError(f"Unknown knowledge tool: {tool_name}")
+
+
+def _format_knowledge_results(results: list) -> list[dict]:
+    """Format knowledge results for LLM consumption."""
+    if not results:
+        return []
+
+    formatted = []
+    for r in results:
+        formatted.append({
+            "title": r.title,
+            "content": r.content[:1000] + ("..." if len(r.content) > 1000 else ""),
+            "url": r.url,
+            "source": r.source,
+            "credibility_tier": r.credibility_tier,
+            "published_date": r.published_date,
+            "authors": r.authors,
+        })
+    return formatted
 
 
 def get_supported_tools() -> list[str]:

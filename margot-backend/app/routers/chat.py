@@ -402,6 +402,15 @@ async def initialize_tools_cache():
     except Exception as e:
         logger.warning(f"Could not load Google Cloud tools: {e}")
 
+    # Load Knowledge Source tools (Wikipedia, arXiv, PubMed, Stack Exchange, NewsAPI)
+    try:
+        from app.mcp.tool_definitions import get_knowledge_tools
+        knowledge_tools = get_knowledge_tools()
+        tools.extend(knowledge_tools)
+        logger.info(f"   - Loaded: {len(knowledge_tools)} Knowledge Source tools")
+    except Exception as e:
+        logger.warning(f"Could not load Knowledge Source tools: {e}")
+
     _TOOLS_CACHE = tools
     _TOOLS_CACHE_LOADED = True
 
@@ -960,6 +969,58 @@ RESULTS:
                     "error": str(e),
                     "success": False
                 })
+            }
+
+    # Route to Knowledge Sources (Wikipedia, arXiv, PubMed, Stack Exchange, NewsAPI)
+    elif function_name in ("lookup_wikipedia", "search_arxiv", "search_pubmed", "search_stackexchange", "search_news"):
+        logger.info(f"Knowledge Source tool call: {function_name}({arguments})")
+
+        try:
+            from app.mcp.tool_router import _execute_knowledge_tool
+            results = await _execute_knowledge_tool(function_name, arguments)
+
+            if isinstance(results, dict) and results.get("error"):
+                return {
+                    "success": False,
+                    "content": f"Knowledge source error: {results['error']}"
+                }
+
+            if not results:
+                return {
+                    "success": True,
+                    "content": f"No results found for query: {arguments.get('query', '')}"
+                }
+
+            # Format results for LLM
+            formatted = []
+            for i, r in enumerate(results, 1):
+                result_text = f"[Result {i}]\n"
+                result_text += f"Title: {r['title']}\n"
+                result_text += f"Source: {r['source']} (Credibility Tier {r['credibility_tier']})\n"
+                result_text += f"URL: {r['url']}\n"
+                if r.get('published_date'):
+                    result_text += f"Published: {r['published_date']}\n"
+                if r.get('authors'):
+                    result_text += f"Authors: {', '.join(r['authors'][:3])}\n"
+                result_text += f"Content: {r['content']}\n"
+                formatted.append(result_text)
+
+            content = f"""KNOWLEDGE SOURCE SEARCH COMPLETED for '{arguments.get('query', '')}'
+
+Found {len(results)} results from {function_name.replace('_', ' ').replace('lookup ', '').replace('search ', '').title()}:
+
+""" + "\n\n".join(formatted)
+
+            return {
+                "success": True,
+                "content": content
+            }
+
+        except Exception as e:
+            logger.error(f"Knowledge source execution error: {e}")
+            return {
+                "success": False,
+                "content": f"Knowledge source error: {str(e)}"
             }
 
     # Route all other tools to Desktop Commander

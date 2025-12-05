@@ -7,7 +7,7 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │                    Coordinator Agent                         │
-│          (Grok 4.1 Fast via OpenRouter - FREE)               │
+│          (Grok 4.1 Fast via OpenRouter)                      │
 │                                                              │
 │  • ReAct loop orchestration (max 15 iterations)              │
 │  • Tool routing and execution                                │
@@ -40,11 +40,11 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 
 **Key Specifications**:
 - Context window: 2,000,000 tokens (12x larger than previous - virtually unlimited conversations)
-- Input pricing: $0/M tokens (FREE!)
-- Output pricing: $0/M tokens (FREE!)
+- Input pricing: $0.30/M tokens
+- Output pricing: $0.60/M tokens
 - Max tokens: 4096 (extended for detailed responses)
 - Temperature: 0.3 (optimized for tool calling accuracy)
-- Prompt caching: Enabled (additional optimization despite free tier)
+- Prompt caching: Enabled (additional optimization)
 - Reasoning: Automatically enabled for complex multi-step workflows
 - Purpose-built: Agentic tool calling, deep research, customer support
 
@@ -63,7 +63,7 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 - Prompt caching: 5-minute TTL (additional optimization)
 
 **Performance Improvements** (2025-01-20 - Grok 4.1 Fast Upgrade):
-- **100% cost reduction**: FREE inference vs $0.24/M blended previous cost
+- **Significant cost reduction**: $0.30-0.60/M tokens vs $0.24/M blended previous cost
 - **12x larger context window**: 2M tokens vs 163K (virtually unlimited conversation length)
 - **Enhanced reasoning**: Automatically enabled for complex logic and multi-step workflows
 - **Purpose-built for agents**: Optimized for tool calling and research tasks
@@ -542,7 +542,34 @@ await global_proc.create_workflow(
 await search_service.search_web(query="latest AI news", num_results=10)
 ```
 
-### 2. Desktop Commander MCP
+### 2. Knowledge Sources (Deep Research)
+
+**Purpose**: Specialized knowledge APIs for research agents
+
+**Available Sources**:
+
+| Tool | Source | Best For | Credibility |
+|------|--------|----------|-------------|
+| `lookup_wikipedia` | Wikipedia API | Background facts, definitions, context | Tier 2 |
+| `search_arxiv` | arXiv API | CS/physics/math preprints, cutting-edge research | Tier 1 |
+| `search_pubmed` | PubMed/NCBI | Medical/biomedical peer-reviewed research | Tier 1 |
+| `search_stackexchange` | Stack Exchange | Programming Q&A, code examples | Tier 3 |
+| `search_news` | NewsAPI | Current events, recent developments (30 days) | Tier 2 |
+
+**LLM-Driven Selection**: Research agents autonomously choose which sources to use based on query context. No hardcoded routing rules - Grok decides based on the research angle.
+
+**Example Usage**:
+- Medical query → `search_pubmed`, `lookup_wikipedia`
+- ML/AI research → `search_arxiv`, `lookup_wikipedia`
+- Python debugging → `search_stackexchange`, `lookup_wikipedia`
+- Recent company news → `search_news`, `lookup_wikipedia`
+
+**Rate Limits**:
+- arXiv: 3 second delay between requests (strict)
+- PubMed: 0.35s without API key, 0.1s with key
+- NewsAPI: Requires API key
+
+### 4. Desktop Commander MCP
 
 **Purpose**: Local file system operations
 
@@ -2416,9 +2443,9 @@ Margot offers three research capabilities:
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                    Deep Research V2 Orchestrator                         │
-│                         (Grok 4.1 Fast FREE)                            │
+│                      (x-ai/grok-4.1-fast)                          │
 │                                                                         │
-│  Phase 1: Query Analysis → Qualifying Questions (if needed)             │
+│  Phase 1: Query Analysis → Clarification Questions (if ambiguous)       │
 │  Phase 2: Generate 4 Research Angles → Assign to Agents                 │
 │  Phase 3: Round 1 - Independent Research (parallel)                     │
 │  Phase 4: Summary Extraction                                            │
@@ -2431,21 +2458,21 @@ Margot offers three research capabilities:
 ┌───────▼───────┐ ┌──────────────▼──────────────┐ ┌───────▼───────┐ ┌─────▼─────────┐
 │  Researcher   │ │      Researcher              │ │  Researcher   │ │  Researcher   │
 │    Alpha      │ │        Beta                  │ │    Gamma      │ │    Delta      │
-│(Grok 4.1 Fast)│ │   (Grok 4.1 Fast)            │ │(Grok 4.1 Fast)│ │(Grok 4.1 Fast)│
+│  (Grok 4.1)   │ │     (Grok 4.1)               │ │  (Grok 4.1)   │ │  (Grok 4.1)   │
 │               │ │                              │ │               │ │               │
 │ Balanced      │ │ Fast iteration               │ │ Efficient     │ │ Fast          │
 │ research      │ │ Broad coverage               │ │ analysis      │ │ comprehensive │
 └───────────────┘ └──────────────────────────────┘ └───────────────┘ └───────────────┘
                                  │
                     ┌────────────▼────────────┐
-                    │    Grok 4.1 Fast        │
-                    │  (Final Synthesis)      │
-                    │                         │
-                    │ • Consensus points      │
-                    │ • Key insights          │
-                    │ • Disagreements         │
-                    │ • Final report          │
-                    └─────────────────────────┘
+                    │  x-ai/grok-4.1-fast │
+                    │    (Final Synthesis)     │
+                    │                          │
+                    │ • Consensus points       │
+                    │ • Key insights           │
+                    │ • Disagreements          │
+                    │ • Final report           │
+                    └──────────────────────────┘
 ```
 
 **Research Phases**:
@@ -2463,11 +2490,19 @@ Margot offers three research capabilities:
 
 | Agent | Model | Role | Strengths |
 |-------|-------|------|-----------|
-| **Alpha** | Grok 4.1 Fast (FREE) | Balanced Research | Strong reasoning, structured analysis |
-| **Beta** | Grok 4.1 Fast (FREE) | Fast Iteration | Broad coverage, quick exploration |
-| **Gamma** | Grok 4.1 Fast (FREE) | Efficient Analysis | Strong reasoning, comprehensive |
-| **Delta** | Grok 4.1 Fast (FREE) | Fast Comprehensive | Deep analysis, expert synthesis |
-| **Orchestrator** | Grok 4.1 Fast (FREE) | Query Analysis & Synthesis | 2M context, angle generation |
+| **Alpha** | `x-ai/grok-4.1-fast` | Balanced Research | Strong reasoning, structured analysis |
+| **Beta** | `x-ai/grok-4.1-fast` | Fast Iteration | Broad coverage, quick exploration |
+| **Gamma** | `x-ai/grok-4.1-fast` | Efficient Analysis | Strong reasoning, comprehensive |
+| **Delta** | `x-ai/grok-4.1-fast` | Fast Comprehensive | Deep analysis, expert synthesis |
+| **Orchestrator** | `x-ai/grok-4.1-fast` | Query Analysis & Synthesis | 2M context, angle generation |
+| **Synthesis** | `x-ai/grok-4.1-fast` | Final Report | Consensus/disagreement analysis |
+
+**Model Requirements for Tool Calling**:
+Research agents require models that reliably execute (not simulate) tool calls via OpenRouter:
+- ✅ **Reliable**: Grok, OpenAI (GPT-4o, GPT-4o-mini), Anthropic Claude, Google Gemini, some Mistral variants
+- ❌ **Unreliable**: DeepSeek (simulates tool calls instead of executing), many open-source models
+
+DeepSeek models tend to "role-play" tool usage - generating fake placeholder results like `https://www.example.com/article1` instead of actually calling the web_search function. This produces hallucinated research data.
 
 **Research Requirements**:
 - **Searches**: 5-12 per agent
@@ -2515,16 +2550,18 @@ Margot offers three research capabilities:
 
 | Component | Model | Est. Tokens | Cost |
 |-----------|-------|-------------|------|
-| Orchestrator | Grok 4.1 Fast | ~10K | $0.00 (FREE) |
-| Agent Alpha | Grok 4.1 Fast | ~15K | $0.00 (FREE) |
-| Agent Beta | Grok 4.1 Fast | ~15K | $0.00 (FREE) |
-| Agent Gamma | Grok 4.1 Fast | ~15K | $0.00 (FREE) |
-| Agent Delta | Grok 4.1 Fast | ~15K | $0.00 (FREE) |
-| Synthesis | Grok 4.1 Fast | ~20K | $0.00 (FREE) |
-| **Total** | | ~90K | **$0.00 (FREE)** |
+| Orchestrator | Grok 4.1 Fast | ~10K | ~$0.005 |
+| Agent Alpha | Grok 4.1 Fast | ~15K | ~$0.008 |
+| Agent Beta | Grok 4.1 Fast | ~15K | ~$0.008 |
+| Agent Gamma | Grok 4.1 Fast | ~15K | ~$0.008 |
+| Agent Delta | Grok 4.1 Fast | ~15K | ~$0.008 |
+| Synthesis | Grok 4.1 Fast | ~20K | ~$0.010 |
+| Worker (compression) | GPT-4o-mini | ~30K | ~$0.005 |
+| **Total** | | ~120K | **~$0.05** |
 
 **API Endpoints**:
 - `POST /api/deep-research-v2/start` - Start research (returns research_id)
+- `POST /api/deep-research-v2/continue` - Continue after clarification (research_id, user_response)
 - `GET /api/deep-research-v2/{id}/stream` - SSE progress stream
 - `GET /api/deep-research-v2/{id}/status` - Current status
 - `GET /api/deep-research-v2/{id}/report` - Final report
@@ -2535,15 +2572,16 @@ Margot offers three research capabilities:
 
 | Event | Description | Data |
 |-------|-------------|------|
-| `deep_v2_qualifying` | Query analysis/clarification | questions, complexity |
-| `deep_v2_angles_generated` | Research angles created | angles array |
+| `deep_v2_qualifying` | Query analysis starting | research_id, query |
+| `deep_v2_clarification` | Clarification questions needed | research_id, questions[], message |
+| `deep_v2_angles_generated` | Research angles created | angles array, reasoning |
 | `deep_v2_round1_started` | Round 1 beginning | agent count |
-| `deep_v2_agent_started` | Agent began research | agent_id, model, angle |
-| `deep_v2_agent_search` | Agent performed search | query, results_count |
-| `deep_v2_agent_source` | Agent found source | url, title, credibility |
-| `deep_v2_agent_fact` | Agent extracted fact | claim, confidence |
-| `deep_v2_agent_report_chunk` | Report streaming chunk | agent_id, chunk |
-| `deep_v2_agent_complete` | Agent finished | stats, word_count |
+| `deep_v2_agent_started` | Agent began research | agent_id, model, angle_title |
+| `deep_v2_agent_search` | Agent performed search | agent_id, query, search_count, source_count |
+| `deep_v2_agent_source` | Agent found source | agent_id, url, title, credibility |
+| `deep_v2_agent_finding` | Agent extracted finding | agent_id, claim, confidence |
+| `deep_v2_agent_report_chunk` | Report streaming chunk | agent_id, chunk, total_length |
+| `deep_v2_agent_complete` | Agent finished | agent_id, searches, sources, word_count |
 | `deep_v2_round1_complete` | All agents finished Round 1 | summary stats |
 | `deep_v2_summaries_extracted` | Summaries ready for Round 2 | summaries |
 | `deep_v2_round2_started` | Cross-pollination starting | - |
@@ -2554,27 +2592,36 @@ Margot offers three research capabilities:
 | `deep_v2_complete` | Research finished | full report, agent_reports |
 | `deep_v2_error` | Error occurred | error message |
 
+**Clarification Questions Flow**:
+When the orchestrator determines a query is ambiguous, it sends clarification questions:
+1. Backend emits `deep_v2_qualifying` → `deep_v2_clarification` with questions
+2. Frontend displays questions with input textarea and "Continue Research" button
+3. User responds via `POST /api/deep-research-v2/continue` with research_id and user_response
+4. Backend continues with `deep_v2_angles_generated` and proceeds to Round 1
+
 **Backend Files**:
 - `app/services/deep_research_v2/config.py` - Agent and orchestrator configuration
 - `app/services/deep_research_v2/models.py` - Pydantic models for state, events, reports
 - `app/services/deep_research_v2/main_orchestrator.py` - Phase orchestration, parallel execution
+- `app/services/deep_research_v2/orchestrator.py` - Query analysis and angle generation
 - `app/services/deep_research_v2/researcher_agent.py` - Independent researcher with ReAct loop
-- `app/services/deep_research_v2/tool_access.py` - Tool routing for agents (web_search, etc.)
+- `app/services/deep_research_v2/tool_access.py` - Read-only tool filter and execution guard
 - `app/services/deep_research_v2/search_strategy.py` - Search query generation strategies
 - `app/services/deep_research_v2/source_assessor.py` - Source credibility assessment
 - `app/services/deep_research_v2/insight_generator.py` - Insight extraction
 - `app/services/deep_research_v2/summary_extractor.py` - Summary extraction for cross-pollination
 - `app/services/deep_research_v2/cross_pollination.py` - Round 2 cross-reference logic
 - `app/services/deep_research_v2/synthesis_service.py` - Final synthesis generation
-- `app/services/deep_research_v2/report_merger.py` - Report merging utilities
-- `app/services/deep_research_v2/phase_executor.py` - Phase execution helpers
+- `app/services/deep_research_v2/worker_service.py` - Content compression (70-85% token savings)
 - `app/services/deep_research_v2/prompt_manager.py` - Prompt templates
 - `app/routers/deep_research_v2.py` - API router
+- `app/routers/chat.py` - Chat endpoint with deep research V2 integration
 
 **Frontend Files**:
-- `src/hooks/useChat.ts` - Main chat hook with deep research V2 progress state
-- `src/components/DeepResearchV2Progress.tsx` - Real-time progress display
+- `src/hooks/useChat.ts` - Main chat hook with deep research V2 progress state and `continueDeepResearchV2()`
+- `src/components/DeepResearchV2Progress.tsx` - Real-time progress display with clarification input
 - `src/components/DeepResearchV2Progress.css` - Progress component styling
+- `src/components/research/v2/types.ts` - TypeScript types and model display names
 
 **Real-Time Progress Display**:
 When deep research V2 is active, `DeepResearchV2Progress` component shows:
@@ -2628,8 +2675,8 @@ After Round 1, agents receive summaries of other agents' findings and:
         │                        │                                    │
 ┌───────▼───────┐ ┌──────────────▼──────────────┐ ┌──────────────────▼────┐
 │   Explorer    │ │         Analyst              │ │    Synthesizer        │
-│(Gemini Flash) │ │   (Gemini Flash FREE)        │ │  (DeepSeek Chat)      │
-│    (FREE)     │ │                              │ │                       │
+│(Gemini Flash) │ │      (Gemini Flash)          │ │  (DeepSeek Chat)      │
+│               │ │                              │ │                       │
 │ Broad         │ │ Fact verification            │ │ Pattern recognition   │
 │ discovery     │ │ Credibility assessment       │ │ Theme identification  │
 │ Entity        │ │ Source quality               │ │ Contradiction         │
@@ -2659,11 +2706,11 @@ After Round 1, agents receive summaries of other agents' findings and:
 
 | Agent | Model | Role | Focus |
 |-------|-------|------|-------|
-| **Explorer** | Gemini 2.0 Flash (FREE) | Broad Discovery | Cast wide net, find diverse sources, identify key entities |
-| **Analyst** | Gemini 2.0 Flash (FREE) | Fact Verification | Verify claims, check methodology, assess credibility |
+| **Explorer** | Gemini 2.0 Flash | Broad Discovery | Cast wide net, find diverse sources, identify key entities |
+| **Analyst** | Gemini 2.0 Flash | Fact Verification | Verify claims, check methodology, assess credibility |
 | **Synthesizer** | DeepSeek Chat | Pattern Recognition | Find connections, identify themes, spot contradictions |
 | **Specialist** | DeepSeek Chat | Domain Expert | Technical depth, proper terminology, expert sources |
-| **Orchestrator/Synthesis** | Grok 4.1 Fast (FREE) | Final Output | Combine findings, generate report |
+| **Orchestrator/Synthesis** | Grok 4.1 Fast | Final Output | Combine findings, generate report |
 
 **When to Use**:
 - User selects "Light Research" option in chat menu (chat bar toggle)
@@ -2699,13 +2746,13 @@ After Round 1, agents receive summaries of other agents' findings and:
 **Cost Estimates** (per research query):
 | Component | Model | Est. Tokens | Cost |
 |-----------|-------|-------------|------|
-| Orchestrator | Grok 4.1 Fast | ~5K | $0.00 (FREE) |
-| Explorer | Gemini 2.0 Flash | ~8K | $0.00 (FREE) |
-| Analyst | Gemini 2.0 Flash | ~8K | $0.00 (FREE) |
+| Orchestrator | Grok 4.1 Fast | ~5K | ~$0.003 |
+| Explorer | Gemini 2.0 Flash | ~8K | ~$0.001 |
+| Analyst | Gemini 2.0 Flash | ~8K | ~$0.001 |
 | Synthesizer | DeepSeek Chat | ~8K | ~$0.005 |
 | Specialist | DeepSeek Chat | ~8K | ~$0.005 |
-| Final Synthesis | Grok 4.1 Fast | ~15K | $0.00 (FREE) |
-| **Total** | | ~52K | **~$0.01** |
+| Final Synthesis | Grok 4.1 Fast | ~15K | ~$0.008 |
+| **Total** | | ~52K | **~$0.02** |
 
 **API Endpoints**:
 - `POST /api/light-research/start` - Start research (returns immediately)

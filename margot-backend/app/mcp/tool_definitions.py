@@ -17,6 +17,7 @@ def get_all_tool_definitions(
     include_github: bool = True,
     include_desktop_commander: bool = True,
     include_memory: bool = True,
+    include_knowledge: bool = True,
 ) -> List[Dict[str, Any]]:
     """
     Get all tool definitions for research subagents.
@@ -27,6 +28,7 @@ def get_all_tool_definitions(
         include_github: Include GitHub tools
         include_desktop_commander: Include file operation tools
         include_memory: Include memory system tools
+        include_knowledge: Include knowledge source tools (Wikipedia, arXiv, PubMed, etc.)
 
     Returns:
         List of OpenAI-compatible tool definitions
@@ -56,6 +58,9 @@ def get_all_tool_definitions(
 
     if include_memory:
         tools.extend(get_memory_tools())
+
+    if include_knowledge:
+        tools.extend(get_knowledge_tools())
 
     logger.debug(f"Loaded {len(tools)} tool definitions")
     return tools
@@ -476,6 +481,171 @@ def get_memory_tools() -> List[Dict[str, Any]]:
     ]
 
 
+def get_knowledge_tools() -> List[Dict[str, Any]]:
+    """
+    Knowledge source tool definitions for academic, medical, and general research.
+
+    NO routing logic - agents choose which sources to use based on research context.
+    Includes: Wikipedia, arXiv, PubMed, Stack Exchange, NewsAPI
+    """
+    return [
+        # Wikipedia - encyclopedic knowledge
+        {
+            "type": "function",
+            "function": {
+                "name": "lookup_wikipedia",
+                "description": (
+                    "Search Wikipedia for encyclopedic background, definitions, and established facts. "
+                    "Returns article summaries with source URLs. Good for establishing baseline understanding "
+                    "of topics, historical context, and widely-accepted information. "
+                    "Credibility: Tier 2 (reputable secondary source)."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {
+                            "type": "string",
+                            "description": "Search query or article title"
+                        },
+                        "max_results": {
+                            "type": "integer",
+                            "description": "Maximum results to return (1-5)",
+                            "default": 3
+                        }
+                    },
+                    "required": ["query"]
+                }
+            }
+        },
+        # arXiv - academic preprints
+        {
+            "type": "function",
+            "function": {
+                "name": "search_arxiv",
+                "description": (
+                    "Search arXiv for academic preprints in computer science, physics, mathematics, "
+                    "and quantitative sciences. Best for cutting-edge research, technical papers, "
+                    "and academic rigor. Returns paper titles, abstracts, and PDF links. "
+                    "Credibility: Tier 1 (primary research). Note: 3-second rate limit between requests."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {
+                            "type": "string",
+                            "description": "Search query"
+                        },
+                        "category": {
+                            "type": "string",
+                            "description": "Optional arXiv category filter (e.g., cs.AI, cs.LG, cs.CL, physics.gen-ph, math.CO)"
+                        },
+                        "max_results": {
+                            "type": "integer",
+                            "description": "Maximum results (1-10)",
+                            "default": 5
+                        }
+                    },
+                    "required": ["query"]
+                }
+            }
+        },
+        # PubMed - medical/biomedical research
+        {
+            "type": "function",
+            "function": {
+                "name": "search_pubmed",
+                "description": (
+                    "Search PubMed for peer-reviewed medical and biomedical research. Best for "
+                    "health topics, clinical studies, drug research, disease information, and biology. "
+                    "Returns citations with abstracts from MEDLINE database. "
+                    "Credibility: Tier 1 (peer-reviewed primary source)."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {
+                            "type": "string",
+                            "description": "Search query"
+                        },
+                        "max_results": {
+                            "type": "integer",
+                            "description": "Maximum results (1-10)",
+                            "default": 5
+                        }
+                    },
+                    "required": ["query"]
+                }
+            }
+        },
+        # Stack Exchange - technical Q&A
+        {
+            "type": "function",
+            "function": {
+                "name": "search_stackexchange",
+                "description": (
+                    "Search Stack Exchange network for technical Q&A and programming solutions. "
+                    "Best for code examples, debugging help, best practices, and practical implementation. "
+                    "Includes Stack Overflow (programming), Server Fault (sysadmin), and specialized sites. "
+                    "Credibility: Tier 3 (community source with voting system)."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {
+                            "type": "string",
+                            "description": "Search query"
+                        },
+                        "site": {
+                            "type": "string",
+                            "description": "Stack Exchange site: stackoverflow, serverfault, superuser, dba.stackexchange, security.stackexchange, stats.stackexchange",
+                            "default": "stackoverflow"
+                        },
+                        "max_results": {
+                            "type": "integer",
+                            "description": "Maximum results (1-10)",
+                            "default": 5
+                        }
+                    },
+                    "required": ["query"]
+                }
+            }
+        },
+        # NewsAPI - current events
+        {
+            "type": "function",
+            "function": {
+                "name": "search_news",
+                "description": (
+                    "Search NewsAPI for current events and recent news articles. Best for "
+                    "breaking news, recent developments, company announcements, and contemporary topics. "
+                    "Supports AND/OR/NOT operators and phrase search with quotes. "
+                    "Credibility: Tier 2 (reputable news, varies by source)."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {
+                            "type": "string",
+                            "description": "Search query (supports AND/OR/NOT, phrases in quotes)"
+                        },
+                        "days_back": {
+                            "type": "integer",
+                            "description": "How many days back to search (max 30)",
+                            "default": 7
+                        },
+                        "max_results": {
+                            "type": "integer",
+                            "description": "Maximum results (1-10)",
+                            "default": 5
+                        }
+                    },
+                    "required": ["query"]
+                }
+            }
+        },
+    ]
+
+
 def get_tool_count() -> Dict[str, int]:
     """Get count of tools by category"""
     return {
@@ -484,5 +654,6 @@ def get_tool_count() -> Dict[str, int]:
         "github": len(get_github_tools()),
         "desktop_commander": len(get_desktop_commander_tools()),
         "memory": len(get_memory_tools()),
+        "knowledge": len(get_knowledge_tools()),
         "total": len(get_all_tool_definitions()),
     }

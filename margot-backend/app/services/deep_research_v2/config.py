@@ -31,22 +31,22 @@ class ResearcherConfig:
 
 RESEARCHER_CONFIGS = {
     "agent_1": ResearcherConfig(
-        model="x-ai/grok-4.1-fast:free",
+        model="x-ai/grok-4.1-fast",
         name="Researcher Alpha",
         description="Balanced research with strong reasoning",
     ),
     "agent_2": ResearcherConfig(
-        model="x-ai/grok-4.1-fast:free",
+        model="x-ai/grok-4.1-fast",
         name="Researcher Beta",
         description="Fast iteration with broad coverage",
     ),
     "agent_3": ResearcherConfig(
-        model="x-ai/grok-4.1-fast:free",
+        model="x-ai/grok-4.1-fast",
         name="Researcher Gamma",
         description="Efficient analysis with strong reasoning",
     ),
     "agent_4": ResearcherConfig(
-        model="x-ai/grok-4.1-fast:free",
+        model="x-ai/grok-4.1-fast",
         name="Researcher Delta",
         description="Fast comprehensive analysis",
     ),
@@ -56,8 +56,8 @@ RESEARCHER_CONFIGS = {
 # ORCHESTRATOR & SYNTHESIS MODELS
 # =============================================================================
 
-ORCHESTRATOR_MODEL = "x-ai/grok-4.1-fast:free"  # FREE, 2M context
-SYNTHESIS_MODEL = "x-ai/grok-4.1-fast:free"  # FREE, 2M context
+ORCHESTRATOR_MODEL = "x-ai/grok-4.1-fast"  # 2M context
+SYNTHESIS_MODEL = "x-ai/grok-4.1-fast"  # 2M context
 
 # =============================================================================
 # ORCHESTRATOR CONFIGURATION

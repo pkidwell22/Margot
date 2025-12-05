@@ -142,6 +142,17 @@ TOOL_ACCESS_CONFIG: Dict[str, Dict[str, Any]] = {
     # BLOCKED
     "memory_store": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "memory"},
     "memory_delete": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "memory"},
+
+    # =========================================================================
+    # KNOWLEDGE SOURCES - FULL ACCESS (Read-only APIs)
+    # =========================================================================
+    # These are external read-only knowledge APIs - agents choose which to use
+    # NO routing logic - Grok decides based on research context
+    "lookup_wikipedia": {"allowed": True, "access": "full", "category": "knowledge"},
+    "search_arxiv": {"allowed": True, "access": "full", "category": "knowledge"},
+    "search_pubmed": {"allowed": True, "access": "full", "category": "knowledge"},
+    "search_stackexchange": {"allowed": True, "access": "full", "category": "knowledge"},
+    "search_news": {"allowed": True, "access": "full", "category": "knowledge"},
 }
 
 

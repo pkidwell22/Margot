@@ -252,6 +252,16 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
 
         self.tool_calls_made += 1
 
+        # Define all search-type tools (web + knowledge sources)
+        SEARCH_TOOLS = {
+            "web_search",
+            "lookup_wikipedia",
+            "search_arxiv",
+            "search_pubmed",
+            "search_stackexchange",
+            "search_news",
+        }
+
         try:
             result = await execute_tool(
                 tool_name=tool_name,
@@ -260,8 +270,8 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
                 connection_id=self.connection_id,
             )
 
-            # Track searches with strategy classification
-            if tool_name == "web_search":
+            # Track ALL search-type tools (web + knowledge sources)
+            if tool_name in SEARCH_TOOLS:
                 query = arguments.get("query", "")
                 search_type = self._classify_search_type(query)
                 strategy_type = self._classify_strategy_type(query)
@@ -275,6 +285,8 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
                     result_count = len(result)
                 elif isinstance(result, dict) and "data" in result:
                     result_count = len(result.get("data", []))
+                elif isinstance(result, dict) and "results" in result:
+                    result_count = len(result.get("results", []))
 
                 self.searches_performed.append(SearchRecord(
                     query=query,
@@ -282,10 +294,23 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
                     phase=self._estimate_phase(),
                     results_count=result_count,
                     strategy_type=strategy_type,  # DRP3-004
+                    tool_name=tool_name,  # Track which tool was used
                 ))
 
+                # Emit search event for ALL search tools (not just web_search)
+                if self.emit_event:
+                    total_sources = sum(s.results_count for s in self.searches_performed)
+                    await self.emit_event({
+                        "type": "deep_v2_agent_search",
+                        "agent_id": self.agent_id,
+                        "query": query,
+                        "tool": tool_name,
+                        "search_count": len(self.searches_performed),
+                        "source_count": total_sources,
+                    })
+
                 # Compress web search results using worker (70-85% token savings)
-                if self.worker and result:
+                if self.worker and result and tool_name == "web_search":
                     result = await self._compress_search_results(result, query)
 
             return result
@@ -527,18 +552,7 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
                                 tool_name=tool_call.function.name,
                                 arguments=args,
                             )
-
-                            # Emit search event with cumulative source count
-                            if self.emit_event and tool_call.function.name == "web_search":
-                                # Calculate total sources found across all searches
-                                total_sources = sum(s.results_count for s in self.searches_performed)
-                                await self.emit_event({
-                                    "type": "deep_v2_agent_search",
-                                    "agent_id": self.agent_id,
-                                    "query": args.get("query", ""),
-                                    "search_count": len(self.searches_performed),
-                                    "source_count": total_sources,
-                                })
+                            # Note: SSE search events are now emitted in execute_tool() for ALL search tools
 
                             tool_results.append({
                                 "tool_call_id": tool_call.id,

@@ -853,26 +853,14 @@ export const useChat = (options?: UseChatOptions) => {
 
                 // Handle Deep Research V2 synthesis chunk (streaming)
                 if (parsed.type === 'deep_v2_synthesis_chunk') {
-                  // Accumulate synthesis text and update message content
+                  // Accumulate synthesis text in progress state (shown in dashboard only)
                   setDeepResearchV2Progress(prev => ({
                     ...prev,
                     synthesisText: (prev.synthesisText || '') + (parsed.chunk || ''),
                     progress: Math.min(85 + Math.floor((parsed.total_length || 0) / 100), 98),
                     message: `Synthesizing... ${parsed.total_length || 0} characters`,
                   }));
-
-                  // Also update the assistant message content with synthesis
-                  const current = [...messagesRef.current];
-                  const lastMsg = current[current.length - 1];
-                  if (lastMsg?.role === 'assistant') {
-                    const newSynthesisText = (lastMsg.content || '') + (parsed.chunk || '');
-                    current[current.length - 1] = {
-                      ...lastMsg,
-                      content: newSynthesisText,
-                      timestamp: lastMsg.timestamp || new Date()
-                    };
-                    updateMessages(current);
-                  }
+                  // Note: Synthesis is only shown in the dashboard, not duplicated in chat
                   continue;
                 }
 
@@ -930,25 +918,8 @@ export const useChat = (options?: UseChatOptions) => {
                       : prev.agents,
                   }));
 
-                  // Update the assistant message content with synthesis text
-                  if (parsed.synthesis) {
-                    const current = [...messagesRef.current];
-                    const lastMsg = current[current.length - 1];
-                    if (lastMsg?.role === 'assistant') {
-                      current[current.length - 1] = {
-                        ...lastMsg,
-                        content: parsed.synthesis,
-                        timestamp: lastMsg.timestamp || new Date()
-                      };
-                    } else {
-                      current.push({
-                        role: 'assistant',
-                        content: parsed.synthesis,
-                        timestamp: new Date()
-                      });
-                    }
-                    updateMessages(current);
-                  }
+                  // Synthesis is shown in the dashboard only (not duplicated below)
+                  // The chat input remains available for follow-up questions
                   continue;
                 }
 

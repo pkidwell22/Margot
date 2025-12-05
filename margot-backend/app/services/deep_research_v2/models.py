@@ -146,6 +146,7 @@ class SearchRecord(BaseModel):
     results_count: int = 0
     useful_results: int = 0
     strategy_type: str = "general"  # DRP3-004: Track strategy category
+    tool_name: str = "web_search"  # Track which tool was used (web_search, search_arxiv, etc.)
     timestamp: datetime = Field(default_factory=datetime.utcnow)
 
 

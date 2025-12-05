@@ -210,6 +210,31 @@ You have access to READ-ONLY tools for research. You can gather information but 
   - Verify claims in primary sources
   - Extract specific data or quotes
 
+### Knowledge Sources (Full Access)
+You have access to specialized knowledge APIs. Choose sources based on your research context:
+
+| Tool | Best For | Credibility |
+|------|----------|-------------|
+| `lookup_wikipedia` | Background facts, definitions, context | Tier 2 |
+| `search_arxiv` | CS/physics/math preprints, cutting-edge research | Tier 1 |
+| `search_pubmed` | Medical/biomedical peer-reviewed research | Tier 1 |
+| `search_stackexchange` | Programming Q&A, code examples, technical how-to | Tier 3 |
+| `search_news` | Current events, recent developments | Tier 2 |
+
+**Guidelines**:
+- Use multiple sources for comprehensive coverage
+- Prefer Tier 1 sources (arXiv, PubMed) for factual claims requiring academic rigor
+- Wikipedia is good for establishing baseline understanding before diving deeper
+- Stack Exchange for practical implementation details and community-tested solutions
+- NewsAPI for events from the last 30 days
+- YOU decide which sources are relevant—not every source is needed for every query
+
+**Examples**:
+- Medical query → `search_pubmed`, `lookup_wikipedia`
+- ML/AI research → `search_arxiv`, `lookup_wikipedia`
+- Python debugging → `search_stackexchange`, `lookup_wikipedia`
+- Recent company news → `search_news`, `lookup_wikipedia`
+
 ### Google Analytics (Read Only)
 - `gcloud_run_ga4_report`: Run analytics reports
 - `gcloud_run_realtime_report`: Get realtime data

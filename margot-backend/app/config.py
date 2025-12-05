@@ -55,7 +55,7 @@ class Settings(BaseSettings):
     embedding_dimensions: int = 1536
 
     # Model Configuration (loaded from .env, these are fallback defaults)
-    coordinator_model: str = "x-ai/grok-4.1-fast:free"  # Main orchestrator via OpenRouter - Grok 4.1 Fast (2M context, free tier, reasoning-enabled)
+    coordinator_model: str = "x-ai/grok-4.1-fast"  # Main orchestrator via OpenRouter - Grok 4.1 Fast (2M context, reasoning-enabled)
     writer_model: str = "gpt-oss-120b"  # Writing model via OpenRouter
     fast_model: str = "gpt-4o-mini"  # Fast queries via OpenRouter
     
@@ -77,7 +77,11 @@ class Settings(BaseSettings):
     debug: bool = False
     api_host: str = "127.0.0.1"
     api_port: int = 8000
-    
+
+    # Knowledge Source APIs (Deep Research V2)
+    pubmed_api_key: str = ""  # Optional, increases rate limit from 3/s to 10/s
+    newsapi_key: str = ""  # Required for news search
+
     # CORS Settings
     # Development: Allow all localhost/127.0.0.1 ports for easier dev workflow
     # Production: Should be restricted to specific origins
