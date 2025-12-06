@@ -3978,7 +3978,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Version
 
-**Current Version**: 1.3.0 (November 2025)
+**Current Version**: 1.4.0 (December 2025)
 
 **Status**:
 - ✅ Core architecture implemented
@@ -4951,5 +4951,92 @@ const CopyButton = ({ code }: { code: string }) => {
   - Added `.code-copy-button` styles
   - Added `.code-filename` and `.code-command` styles
   - Added `.code-block-content` and `.code-block-wrapper` styles
+
+---
+
+## Recent Updates (2025-12-05)
+
+### Markdown Tree Structure Rendering
+
+**Status**: ✅ **IMPLEMENTED**
+
+**Overview**: Tree structures in code blocks (├──, └──) are now rendered as styled React components with professional directory listing appearance.
+
+#### Features
+
+- ✅ **Tree Structure Detection** (`ChatMessage.tsx`)
+  - Detects tree characters (├──, └──) in code blocks
+  - Parses directory/file names and descriptions (after #)
+  - Renders as React components (not HTML strings)
+
+- ✅ **Styled Components**
+  - `.tree-list` - Flex container with vertical layout
+  - `.tree-item` - Row with name and description
+  - `.tree-name` - Green monospace badge (matches inline code style)
+  - `.tree-desc` - Muted gray description text
+
+#### Example Rendering
+
+**Input** (in code block):
+```
+├── data_pipeline/     # Real-time + historical data
+├── feature_engineer/  # ML features (TA, sentiment)
+└── backtester/        # Simulate years of trades
+```
+
+**Output**: Styled directory listing with green name badges and gray descriptions.
+
+#### CSS Styles
+
+```css
+.tree-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0;
+}
+
+.tree-name {
+  font-family: 'SF Mono', Monaco, Menlo, monospace;
+  color: #22c55e;
+  background: rgba(34, 197, 94, 0.1);
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(34, 197, 94, 0.2);
+}
+
+.tree-desc {
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 0.9em;
+}
+```
+
+#### Files Modified
+
+- `margot-ui/src/components/ChatMessage.tsx`
+  - Added tree structure detection in code block handler
+  - Renders tree items as React components directly
+
+- `margot-ui/src/index.css`
+  - Added `.tree-list`, `.tree-item`, `.tree-name`, `.tree-desc` styles
+
+---
+
+### Fullscreen Header Positioning
+
+**Status**: ✅ **IMPLEMENTED**
+
+**Overview**: Titlebar controls reposition to top-left corner when app is in fullscreen mode.
+
+#### Implementation
+
+- Fullscreen detection using Tauri's `getCurrentWindow().isFullscreen()`
+- Body class toggle: `is-fullscreen`
+- CSS repositions `.titlebar-controls` to `left: 12px; top: 12px`
+
+#### Files Modified
+
+- `margot-ui/src/App.tsx` - Added fullscreen detection effect
+- `margot-ui/src/index.css` - Added `.is-fullscreen .titlebar-controls` rule
 
 ---

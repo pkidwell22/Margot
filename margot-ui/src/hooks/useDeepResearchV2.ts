@@ -455,7 +455,7 @@ function mapAngle(angle: Record<string, unknown>): AngleAssignment {
 function mapReport(agent: Record<string, unknown>): ResearchReport {
   return {
     agentId: agent.agent_id as number || 0,
-    agentModel: agent.model as string || '',
+    agentModel: agent.agent_model as string || '',
     angleTitle: agent.angle_title as string || '',
     angleDescription: agent.angle_description as string || '',
     title: agent.title as string || '',
@@ -486,9 +486,9 @@ function mapReport(agent: Record<string, unknown>): ResearchReport {
       searchQuery: cr.search_query as string,
     })),
     wordCount: agent.word_count as number || 0,
-    searchesPerformed: agent.searches as number || 0,
+    searchesPerformed: agent.searches_performed as number || 0,
     criticismSearchCompleted: agent.criticism_search_completed as boolean || false,
-    executionTimeSeconds: agent.execution_time as number || 0,
+    executionTimeSeconds: agent.execution_time_seconds as number || 0,
     rawReport: agent.raw_report as string || '',
     round2Additions: agent.round_2_additions as string,
   };

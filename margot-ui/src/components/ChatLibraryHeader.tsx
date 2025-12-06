@@ -8,6 +8,7 @@ export interface ChatLibraryHeaderProps {
   onPinnedToggle: () => void;
   onNewChat: () => void;
   onScheduledTasks: () => void;
+  onContacts: () => void;
 }
 
 export function ChatLibraryHeader({
@@ -17,7 +18,8 @@ export function ChatLibraryHeader({
   pinnedOnly,
   onPinnedToggle,
   onNewChat,
-  onScheduledTasks
+  onScheduledTasks,
+  onContacts
 }: ChatLibraryHeaderProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -234,6 +236,37 @@ export function ChatLibraryHeader({
                 />
               </svg>
               <span>Tasks</span>
+            </button>
+
+            <button
+              className="chat-library-menu-item"
+              onClick={() => {
+                setIsMenuOpen(false);
+                onContacts();
+              }}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <circle
+                  cx="8"
+                  cy="5"
+                  r="3"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                />
+                <path
+                  d="M2 14c0-2.5 2.5-4.5 6-4.5s6 2 6 4.5"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+              </svg>
+              <span>Contacts</span>
             </button>
 
             <div className="chat-library-menu-divider" />

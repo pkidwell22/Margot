@@ -252,9 +252,10 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
 
         self.tool_calls_made += 1
 
-        # Define all search-type tools (web + knowledge sources)
+        # Define all search-type tools (web + knowledge sources + fetch)
         SEARCH_TOOLS = {
             "web_search",
+            "web_fetch",
             "lookup_wikipedia",
             "search_arxiv",
             "search_pubmed",
@@ -272,7 +273,8 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
 
             # Track ALL search-type tools (web + knowledge sources)
             if tool_name in SEARCH_TOOLS:
-                query = arguments.get("query", "")
+                # web_fetch uses "url" instead of "query"
+                query = arguments.get("query") or arguments.get("url", "")
                 search_type = self._classify_search_type(query)
                 strategy_type = self._classify_strategy_type(query)
 
@@ -848,26 +850,48 @@ Output the complete markdown report now."""
         """Extract sources from the report."""
         sources = []
 
-        # Find sources section
+        # Find sources section - flexible header matching
+        # Matches: ## Sources, ### Sources, **Sources**, Sources (standalone)
+        # Also matches: References, Citations, Sources Used, Works Cited
         sources_match = re.search(
-            r'##\s+Sources\s*\n(.*?)(?=\n##|---|\Z)',
+            r'(?:#{1,4}\s+|\*\*)?(?:Sources?|References|Citations?|Works\s+Cited)\*?\*?(?:\s+Used|\s+Consulted)?\s*:?\s*\n(.*?)(?=\n#{1,4}\s+[A-Z]|\n\*\*[A-Z]|---|\nResearch Statistics|\n\n#{1,4}|\Z)',
             raw_report,
             re.DOTALL | re.IGNORECASE
         )
 
         if not sources_match:
+            # Fallback: Try to find any section with URLs
+            logger.debug(f"[AGENT-{self.agent_id}] No sources section found via regex, trying URL fallback")
+            # Extract all URLs with surrounding context
+            url_matches = re.findall(r'(?:\d+\.|\-|\*)\s*\[?([^\]]*?)\]?\s*\(?https?://([^\s\)]+)\)?', raw_report)
+            for title, url_part in url_matches[:10]:  # Limit to 10 sources
+                title = title.strip(' []()') or f"Source from {url_part.split('/')[0]}"
+                sources.append(Source(
+                    url=f"https://{url_part}",
+                    title=title[:200],
+                    credibility_tier=3,
+                ))
+            if sources:
+                logger.info(f"[AGENT-{self.agent_id}] Extracted {len(sources)} sources via URL fallback")
             return sources
 
         sources_text = sources_match.group(1)
+        logger.debug(f"[AGENT-{self.agent_id}] Found sources section: {len(sources_text)} chars")
 
-        # Parse numbered list
+        # Parse numbered list or bullet list
         for line in sources_text.strip().split('\n'):
             line = line.strip()
-            if not line or not (line[0].isdigit() or line.startswith('-')):
+            # Skip empty lines or lines that don't look like source entries
+            if not line:
+                continue
+            # Accept: numbered (1. 2.), bullets (- *), or markdown links [
+            if not (line[0].isdigit() or line.startswith('-') or line.startswith('*') or line.startswith('[')):
                 continue
 
-            # Try to extract URL
+            # Try to extract URL - handle both markdown links and bare URLs
             url_match = re.search(r'\((https?://[^\)]+)\)', line)
+            if not url_match:
+                url_match = re.search(r'(https?://[^\s\)]+)', line)
             url = url_match.group(1) if url_match else ""
 
             # Try to extract tier
@@ -875,28 +899,30 @@ Output the complete markdown report now."""
             tier = int(tier_match.group(1)) if tier_match else 3
 
             # Get title (text before URL or tier)
-            title = re.sub(r'^\d+\.\s*', '', line)  # Remove number prefix
+            title = re.sub(r'^[\d\.\-\*\s]+', '', line)  # Remove number/bullet prefix
             title = re.sub(r'\[([^\]]+)\].*', r'\1', title)  # Extract markdown link text
-            title = re.sub(r'\(https?://[^\)]+\)', '', title)  # Remove URL
+            title = re.sub(r'\(https?://[^\)]+\)', '', title)  # Remove URL in parens
+            title = re.sub(r'https?://[^\s]+', '', title)  # Remove bare URLs
             title = re.sub(r'-?\s*\*?\*?Tier\s*\d.*', '', title, flags=re.IGNORECASE)  # Remove tier
-            title = title.strip(' -')
+            title = title.strip(' -:*')
 
-            if title:
+            if title and len(title) > 3:  # Require meaningful title
                 sources.append(Source(
                     url=url,
                     title=title[:200],  # Limit length
                     credibility_tier=tier,
                 ))
 
+        logger.info(f"[AGENT-{self.agent_id}] Extracted {len(sources)} sources from report")
         return sources
 
     def _extract_findings(self, raw_report: str) -> List[Finding]:
         """Extract findings from the report."""
         findings = []
 
-        # Find findings section
+        # Find findings section - flexible header matching
         findings_match = re.search(
-            r'##\s+Findings\s*\n(.*?)(?=\n##\s+[A-Z]|\Z)',
+            r'(?:#{1,4}\s+|\*\*)?(?:Key\s+)?Findings?\*?\*?\s*\n(.*?)(?=\n#{1,4}\s+[A-Z]|\n\*\*[A-Z]|---|\Z)',
             raw_report,
             re.DOTALL | re.IGNORECASE
         )

@@ -239,21 +239,49 @@ async def get_report(research_id: str):
     if not state:
         raise HTTPException(status_code=404, detail="Research session not found")
 
-    # Build report response
+    # Build report response - flatten ResearchReport fields for frontend
     agents = {}
     for agent_id, progress in state.agents.items():
-        agents[agent_id] = {
+        # Start with progress data
+        agent_data = {
             "agent_id": progress.agent_id,
             "model": progress.model,
             "angle_title": progress.angle.title if progress.angle else "",
             "angle_description": progress.angle.description if progress.angle else "",
             "status": progress.status.value,
-            "searches": progress.searches_completed,
-            "sources": progress.sources_found,
-            "findings": progress.facts_extracted,
-            "word_count": progress.report_word_count,
-            "report": progress.report,
         }
+
+        # Merge ResearchReport fields if available
+        if progress.report:
+            report = progress.report
+            agent_data.update({
+                "agent_model": report.agent_model,
+                "title": report.title,
+                "executive_summary": report.executive_summary,
+                "key_questions": report.key_questions,
+                "findings": [f.model_dump() for f in report.findings],
+                "contradictions": report.contradictions,
+                "information_gaps": report.information_gaps,
+                "novel_insights": report.novel_insights,
+                "sources": [s.model_dump() for s in report.sources],
+                "cross_references": [cr.model_dump() for cr in report.cross_references],
+                "word_count": report.word_count,
+                "searches_performed": report.searches_performed,
+                "criticism_search_completed": report.criticism_search_completed,
+                "execution_time_seconds": report.execution_time_seconds,
+                "raw_report": report.raw_report,
+                "round_2_additions": report.round_2_additions,
+            })
+        else:
+            # Fallback to progress tracking data
+            agent_data.update({
+                "searches_performed": progress.searches_completed,
+                "sources": [],
+                "findings": [],
+                "word_count": progress.report_word_count,
+            })
+
+        agents[agent_id] = agent_data
 
     return {
         "research_id": research_id,

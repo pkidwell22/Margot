@@ -24,6 +24,8 @@ import { useAudioPlayback } from './hooks/useAudioPlayback';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { VoiceInputButton } from './components/VoiceInputButton';
 import { exportConversation as apiExportConversation } from './services/conversationsApi';
+import { useContacts } from './hooks/useContacts';
+import { ContactsPanel } from './components/ContactsPanel';
 
 function App() {
   // Conversations management with Zustand store
@@ -106,6 +108,9 @@ function App() {
   // Filters state
   const [pinnedOnly, setPinnedOnly] = useState(false);
 
+  // Contacts
+  const { contacts, addContact, removeContact, updateContact } = useContacts();
+  const [contactsPanelOpen, setContactsPanelOpen] = useState(false);
 
   // Digital clock state
   const [currentTime, setCurrentTime] = useState(new Date());
@@ -410,6 +415,7 @@ function App() {
             onPinnedToggle={() => setPinnedOnly(!pinnedOnly)}
             onNewChat={handleNewChat}
             onScheduledTasks={() => alert('Tasks coming soon!')}
+            onContacts={() => setContactsPanelOpen(true)}
           />
         }
       >
@@ -577,6 +583,7 @@ function App() {
           onFilesSelected={uploadFiles}
           attachments={attachments}
           onRemoveAttachment={removeAttachment}
+          contacts={contacts}
         />
       </div>
       </div>
@@ -598,6 +605,16 @@ function App() {
           />
         </>
       )}
+
+      {/* Contacts Panel */}
+      <ContactsPanel
+        isOpen={contactsPanelOpen}
+        onClose={() => setContactsPanelOpen(false)}
+        contacts={contacts}
+        onAddContact={addContact}
+        onRemoveContact={removeContact}
+        onUpdateContact={updateContact}
+      />
 
       {/* Toast Notifications */}
       <ToastContainer />

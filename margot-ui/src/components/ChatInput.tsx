@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { FileAttachment } from '../types';
 import { formatFileSize } from '../services/fileUploadApi';
 import { Brain, Play, Plus, Paperclip, Zap, Link, Search, Microscope } from 'lucide-react';
+import { Contact } from '../hooks/useContacts';
 
 export type ChatMode = 'main' | 'coding';
 
@@ -29,6 +30,7 @@ interface ChatInputProps {
   onRemoveAttachment?: (id: string) => void;
   chatMode?: ChatMode;
   onChatModeChange?: (mode: ChatMode) => void;
+  contacts?: Contact[];
 }
 
 // Truncate filename to max length
@@ -70,7 +72,8 @@ export const ChatInput = ({
   attachments = [],
   onRemoveAttachment,
   chatMode = 'main',
-  onChatModeChange
+  onChatModeChange,
+  contacts = []
 }: ChatInputProps) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const actualRef = inputRef || textareaRef;
@@ -94,6 +97,13 @@ export const ChatInput = ({
   const [slashMenuIndex, setSlashMenuIndex] = useState(0);
   const [slashFilter, setSlashFilter] = useState('');
   const slashMenuRef = useRef<HTMLDivElement>(null);
+
+  // @ Mention menu state
+  const [mentionMenuOpen, setMentionMenuOpen] = useState(false);
+  const [mentionMenuIndex, setMentionMenuIndex] = useState(0);
+  const [mentionFilter, setMentionFilter] = useState('');
+  const [mentionStartIndex, setMentionStartIndex] = useState(-1);
+  const mentionMenuRef = useRef<HTMLDivElement>(null);
 
   // Close menu when clicking outside
   useEffect(() => {
@@ -227,6 +237,50 @@ export const ChatInput = ({
     cmd.label.toLowerCase().includes(slashFilter.toLowerCase())
   );
 
+  // Filter contacts based on @ mention
+  const filteredContacts = contacts.filter(contact =>
+    contact.name.toLowerCase().includes(mentionFilter.toLowerCase()) ||
+    contact.email.toLowerCase().includes(mentionFilter.toLowerCase())
+  );
+
+  // Detect @ mention input
+  useEffect(() => {
+    // Find the last @ symbol that's not part of an email
+    const lastAtIndex = value.lastIndexOf('@');
+    if (lastAtIndex >= 0) {
+      // Check if this @ is at the start or preceded by whitespace (not part of email)
+      const charBefore = lastAtIndex > 0 ? value[lastAtIndex - 1] : ' ';
+      if (charBefore === ' ' || charBefore === '\n' || lastAtIndex === 0) {
+        const textAfterAt = value.slice(lastAtIndex + 1);
+        // Only show menu if there's no space after @ (still typing the mention)
+        if (!textAfterAt.includes(' ')) {
+          setMentionFilter(textAfterAt);
+          setMentionStartIndex(lastAtIndex);
+          setMentionMenuOpen(true);
+          setMentionMenuIndex(0);
+          return;
+        }
+      }
+    }
+    setMentionMenuOpen(false);
+    setMentionFilter('');
+    setMentionStartIndex(-1);
+  }, [value]);
+
+  // Close mention menu when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (!mentionMenuRef.current?.contains(target) && !actualRef.current?.contains(target)) {
+        setMentionMenuOpen(false);
+      }
+    };
+    if (mentionMenuOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [mentionMenuOpen, actualRef]);
+
   // Detect slash command input
   useEffect(() => {
     if (value.startsWith('/')) {
@@ -278,7 +332,43 @@ export const ChatInput = ({
     setSlashFilter('');
   };
 
+  // Select a contact mention
+  const selectMention = (contact: Contact) => {
+    // Replace @filter with @Name (email)
+    const beforeMention = value.slice(0, mentionStartIndex);
+    const afterMention = value.slice(mentionStartIndex + 1 + mentionFilter.length);
+    const newValue = `${beforeMention}@${contact.name} (${contact.email})${afterMention ? afterMention : ' '}`;
+    onChange(newValue);
+    setMentionMenuOpen(false);
+    setMentionFilter('');
+    setMentionStartIndex(-1);
+  };
+
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Handle mention menu navigation
+    if (mentionMenuOpen && filteredContacts.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setMentionMenuIndex(prev => (prev + 1) % filteredContacts.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setMentionMenuIndex(prev => (prev - 1 + filteredContacts.length) % filteredContacts.length);
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        selectMention(filteredContacts[mentionMenuIndex]);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMentionMenuOpen(false);
+        return;
+      }
+    }
+
     // Handle slash menu navigation
     if (slashMenuOpen && filteredCommands.length > 0) {
       if (e.key === 'ArrowDown') {
@@ -642,6 +732,47 @@ export const ChatInput = ({
               )}
             </button>
           ))}
+        </div>,
+        document.body
+      )}
+      {/* @ Mention Menu */}
+      {mentionMenuOpen && actualRef.current && createPortal(
+        <div
+          className="mention-menu"
+          ref={mentionMenuRef}
+          style={{
+            position: 'fixed',
+            left: actualRef.current.getBoundingClientRect().left,
+            bottom: window.innerHeight - actualRef.current.getBoundingClientRect().top + 8,
+            width: Math.min(300, actualRef.current.getBoundingClientRect().width),
+          }}
+        >
+          {filteredContacts.length === 0 ? (
+            <div className="mention-empty">
+              {contacts.length === 0
+                ? 'No contacts yet. Add contacts from the menu.'
+                : 'No matching contacts'
+              }
+            </div>
+          ) : (
+            filteredContacts.map((contact, index) => (
+              <button
+                key={contact.id}
+                type="button"
+                className={`mention-item ${index === mentionMenuIndex ? 'selected' : ''}`}
+                onClick={() => selectMention(contact)}
+                onMouseEnter={() => setMentionMenuIndex(index)}
+              >
+                <div className="mention-item-avatar">
+                  {contact.name.charAt(0).toUpperCase()}
+                </div>
+                <div className="mention-item-details">
+                  <span className="mention-item-name">{contact.name}</span>
+                  <span className="mention-item-email">{contact.email}</span>
+                </div>
+              </button>
+            ))
+          )}
         </div>,
         document.body
       )}
