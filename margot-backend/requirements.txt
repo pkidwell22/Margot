@@ -25,6 +25,9 @@ greenlet==3.2.4
 # Email formatting
 markdown>=3.5.0
 
+# SMS (Twilio)
+twilio>=8.10.0
+
 # Testing dependencies
 pytest==8.4.2
 pytest-asyncio==1.2.0

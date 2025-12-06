@@ -5,6 +5,7 @@ import { formatTimestamp } from '../utils/formatTimestamp';
 import { ReasoningBlock } from './ReasoningBlock';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import rehypeRaw from 'rehype-raw';
 import { open } from '@tauri-apps/plugin-shell';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
@@ -74,40 +75,72 @@ const highlightCodeElements = (text: string): (string | React.ReactElement)[] =>
   return parts.length > 0 ? parts : [text];
 };
 
-// Copy button component for code blocks
-const CopyButton = ({ code }: { code: string }) => {
-  const [copied, setCopied] = useState(false);
+// Remove all emojis from text
+const stripEmojis = (text: string): string => {
+  // Comprehensive emoji regex pattern
+  return text.replace(/[\u{1F600}-\u{1F64F}]|[\u{1F300}-\u{1F5FF}]|[\u{1F680}-\u{1F6FF}]|[\u{1F1E0}-\u{1F1FF}]|[\u{2600}-\u{26FF}]|[\u{2700}-\u{27BF}]|[\u{1F900}-\u{1F9FF}]|[\u{1FA00}-\u{1FA6F}]|[\u{1FA70}-\u{1FAFF}]|[\u{231A}-\u{231B}]|[\u{23E9}-\u{23F3}]|[\u{23F8}-\u{23FA}]|[\u{25AA}-\u{25AB}]|[\u{25B6}]|[\u{25C0}]|[\u{25FB}-\u{25FE}]|[\u{2614}-\u{2615}]|[\u{2648}-\u{2653}]|[\u{267F}]|[\u{2693}]|[\u{26A1}]|[\u{26AA}-\u{26AB}]|[\u{26BD}-\u{26BE}]|[\u{26C4}-\u{26C5}]|[\u{26CE}]|[\u{26D4}]|[\u{26EA}]|[\u{26F2}-\u{26F3}]|[\u{26F5}]|[\u{26FA}]|[\u{26FD}]|[\u{2702}]|[\u{2705}]|[\u{2708}-\u{270D}]|[\u{270F}]|[\u{2712}]|[\u{2714}]|[\u{2716}]|[\u{271D}]|[\u{2721}]|[\u{2728}]|[\u{2733}-\u{2734}]|[\u{2744}]|[\u{2747}]|[\u{274C}]|[\u{274E}]|[\u{2753}-\u{2755}]|[\u{2757}]|[\u{2763}-\u{2764}]|[\u{2795}-\u{2797}]|[\u{27A1}]|[\u{27B0}]|[\u{27BF}]|[\u{2934}-\u{2935}]|[\u{2B05}-\u{2B07}]|[\u{2B1B}-\u{2B1C}]|[\u{2B50}]|[\u{2B55}]|[\u{3030}]|[\u{303D}]|[\u{3297}]|[\u{3299}]|[\u{FE0F}]|[\u{200D}]/gu, '');
+};
 
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error('Failed to copy:', err);
-    }
-  };
+// Process content to transform priority labels and tree structures into styled HTML
+const processContent = (content: string): string => {
+  // First strip all emojis
+  let processed = stripEmojis(content);
 
-  return (
-    <button
-      className={`code-copy-button ${copied ? 'copied' : ''}`}
-      onClick={handleCopy}
-      title={copied ? 'Copied!' : 'Copy code'}
-    >
-      {copied ? (
-        // Checkmark icon
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <polyline points="20 6 9 17 4 12" />
-        </svg>
-      ) : (
-        // Copy icon
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-        </svg>
-      )}
-    </button>
+  // Transform priority labels with metadata
+  // HIGH PRIORITY (Do First - 2-4 hours each) -> styled span with metadata
+  processed = processed.replace(
+    /HIGH PRIORITY\s*(\([^)]+\))?/gi,
+    (_, meta) => `<span class="priority-high">HIGH PRIORITY</span>${meta ? ` <span class="priority-meta">${meta}</span>` : ''}`
   );
+  processed = processed.replace(
+    /MEDIUM PRIORITY\s*(\([^)]+\))?/gi,
+    (_, meta) => `<span class="priority-medium">MEDIUM PRIORITY</span>${meta ? ` <span class="priority-meta">${meta}</span>` : ''}`
+  );
+  processed = processed.replace(
+    /LOW PRIORITY\s*(\([^)]+\))?/gi,
+    (_, meta) => `<span class="priority-low">LOW PRIORITY</span>${meta ? ` <span class="priority-meta">${meta}</span>` : ''}`
+  );
+
+  // Transform tree structures into styled lists
+  // Look for lines starting with tree characters: ├──, └──, │
+  const lines = processed.split('\n');
+  let inTreeBlock = false;
+  let treeLines: string[] = [];
+  const resultLines: string[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const isTreeLine = /^[│├└─\s]*[├└]──/.test(line);
+
+    if (isTreeLine) {
+      if (!inTreeBlock) {
+        inTreeBlock = true;
+        treeLines = [];
+      }
+      // Clean the tree line and wrap in styled span
+      const cleanedLine = line
+        .replace(/^[│\s]*├──\s*/, '')
+        .replace(/^[│\s]*└──\s*/, '');
+      treeLines.push(cleanedLine);
+    } else {
+      if (inTreeBlock && treeLines.length > 0) {
+        // Close the tree block and output as styled list
+        const listItems = treeLines.map(item => `<li class="tree-list-item">${item}</li>`).join('\n');
+        resultLines.push(`<ul class="tree-list">\n${listItems}\n</ul>`);
+        treeLines = [];
+        inTreeBlock = false;
+      }
+      resultLines.push(line);
+    }
+  }
+
+  // Handle any remaining tree lines
+  if (treeLines.length > 0) {
+    const listItems = treeLines.map(item => `<li class="tree-list-item">${item}</li>`).join('\n');
+    resultLines.push(`<ul class="tree-list">\n${listItems}\n</ul>`);
+  }
+
+  return resultLines.join('\n');
 };
 
 // Copy button for entire message
@@ -236,17 +269,21 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
           <div className="message-content">
             <ReactMarkdown
               remarkPlugins={[remarkGfm]}
+              rehypePlugins={[rehypeRaw]}
               components={{
                 h1: ({node, ...props}) => <h1 className="markdown-h1" {...props} />,
                 h2: ({node, ...props}) => <h2 className="markdown-h2" {...props} />,
                 h3: ({node, ...props}) => <h3 className="markdown-h3" {...props} />,
+                h4: ({node, ...props}) => <h4 className="markdown-h4" {...props} />,
                 p: ({node, ...props}) => <p className="markdown-p" {...props} />,
                 strong: ({node, ...props}) => <strong className="markdown-bold" {...props} />,
                 em: ({node, ...props}) => <em className="markdown-italic" {...props} />,
                 ul: ({node, ...props}) => <ul className="markdown-ul" {...props} />,
                 ol: ({node, ...props}) => <ol className="markdown-ol" {...props} />,
                 li: ({node, ...props}) => <li className="markdown-li" {...props} />,
-                table: ({node, ...props}) => <table className="markdown-table" {...props} />,
+                blockquote: ({node, ...props}) => <blockquote className="markdown-blockquote" {...props} />,
+                hr: ({node, ...props}) => <hr className="markdown-hr" {...props} />,
+                table: ({node, ...props}) => <div className="markdown-table-wrapper"><table className="markdown-table" {...props} /></div>,
                 thead: ({node, ...props}) => <thead className="markdown-thead" {...props} />,
                 tbody: ({node, ...props}) => <tbody className="markdown-tbody" {...props} />,
                 tr: ({node, ...props}) => <tr className="markdown-tr" {...props} />,
@@ -280,8 +317,45 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
                   const language = match ? match[1] : '';
                   const codeString = String(children).replace(/\n$/, '');
 
+                  // Determine if this is truly inline code:
+                  // - No language specified
+                  // - No newlines in content
+                  // - inline prop is true OR not explicitly false
+                  const isInlineCode = !language && !codeString.includes('\n') && inline !== false;
+
+                  // Inline code - render immediately with inline styles
+                  if (isInlineCode) {
+                    return (
+                      <span style={{
+                        fontFamily: "'SF Mono', Monaco, Menlo, 'Courier New', monospace",
+                        fontSize: '0.9em',
+                        color: '#22c55e',
+                        background: 'transparent',
+                        padding: '0 2px',
+                      }}>
+                        {children}
+                      </span>
+                    );
+                  }
+
+                  // Check if this is structured content (priority lists, tree structures)
+                  const isStructuredContent = !language && (
+                    /(?:HIGH|MEDIUM|LOW)\s*PRIORITY/i.test(codeString) ||
+                    /[├└]──/.test(codeString)
+                  );
+
+                  if (isStructuredContent) {
+                    const styledContent = processContent(codeString);
+                    return (
+                      <div
+                        className="structured-content"
+                        dangerouslySetInnerHTML={{ __html: styledContent }}
+                      />
+                    );
+                  }
+
                   // Syntax highlighted code block (with language specified)
-                  if (!inline && language) {
+                  if (language) {
                     return (
                       <div className="code-block-wrapper">
                         <SyntaxHighlighter
@@ -306,33 +380,22 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
                         >
                           {codeString}
                         </SyntaxHighlighter>
-                        <CopyButton code={codeString} />
                       </div>
                     );
                   }
 
-                  // Plain code block (no language specified)
-                  if (!inline) {
-                    return (
-                      <div className="code-block-wrapper">
-                        <pre className="code-block-content">
-                          <code {...props}>{highlightCodeElements(codeString)}</code>
-                        </pre>
-                        <CopyButton code={codeString} />
-                      </div>
-                    );
-                  }
-
-                  // Inline code
+                  // Plain code block (no language specified, multiline)
                   return (
-                    <code className="markdown-code-inline" {...props}>
-                      {children}
-                    </code>
+                    <div className="code-block-wrapper">
+                      <pre className="code-block-content">
+                        <code {...props}>{highlightCodeElements(codeString)}</code>
+                      </pre>
+                    </div>
                   );
                 },
               }}
             >
-              {message.content}
+              {processContent(message.content)}
             </ReactMarkdown>
           </div>
         )}

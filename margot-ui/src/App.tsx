@@ -385,6 +385,7 @@ function App() {
             pinnedOnly={pinnedOnly}
             onPinnedToggle={() => setPinnedOnly(!pinnedOnly)}
             onNewChat={handleNewChat}
+            onScheduledTasks={() => alert('Tasks coming soon!')}
           />
         }
       >

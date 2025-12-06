@@ -2,8 +2,29 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Override Tailwind base button styles for header buttons */
+/* Override Tailwind base styles */
 @layer base {
+  /* Reset Tailwind preflight for code elements in messages */
+  code {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+    background: transparent;
+    padding: 0;
+    border-radius: 0;
+  }
+
+  .markdown-code-inline {
+    font-family: 'SF Mono', Monaco, Menlo, 'Courier New', monospace;
+    font-size: 0.9em;
+    color: #22c55e;
+    background: transparent;
+    padding: 0 2px;
+    border-radius: 0;
+    border: none;
+    display: inline;
+    white-space: normal;
+  }
 }
 
 /* Window Drag Bar - For moving the window on macOS */
@@ -320,6 +341,7 @@ body {
 
 .message {
   max-width: 85%;
+  width: fit-content;
   padding: var(--space-md);
   border-radius: var(--radius-lg);
   word-wrap: break-word;
@@ -1470,39 +1492,66 @@ body {
   box-shadow: var(--shadow-lg);
 }
 
-/* Markdown Styling */
+/* ==========================================
+   Markdown Styling - Professional Polish
+   ========================================== */
+
 /* Ensure all markdown content is selectable */
 [class^="markdown-"] {
   -webkit-user-select: text;
   user-select: text;
 }
 
+/* Reset Tailwind/browser defaults for code elements in messages */
+.message code,
+.message-content code {
+  all: unset;
+}
+
+/* Headers with clear visual hierarchy */
 .markdown-h1 {
-  font-size: 24px;
+  font-size: 1.5rem;
   font-weight: 700;
-  margin: 16px 0 12px 0;
-  line-height: 1.2;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+  padding-bottom: 8px;
+  margin: 24px 0 16px 0;
+  line-height: 1.3;
+  width: fit-content;
+}
+
+.markdown-h1:first-child {
+  margin-top: 0;
 }
 
 .markdown-h2 {
-  font-size: 20px;
+  font-size: 1.25rem;
   font-weight: 600;
-  margin: 14px 0 10px 0;
+  margin: 20px 0 12px 0;
   line-height: 1.3;
 }
 
 .markdown-h3 {
-  font-size: 18px;
+  font-size: 1.1rem;
   font-weight: 600;
-  margin: 12px 0 8px 0;
-  line-height: 1.3;
+  margin: 16px 0 8px 0;
+  line-height: 1.4;
 }
 
+.markdown-h4 {
+  font-size: 1rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.7);
+  margin: 12px 0 8px 0;
+  line-height: 1.4;
+}
+
+/* Paragraphs */
 .markdown-p {
-  margin: 8px 0;
+  margin: 12px 0;
   line-height: 1.6;
 }
 
+/* Bold/Italic */
 .markdown-bold {
   font-weight: 600;
 }
@@ -1511,22 +1560,106 @@ body {
   font-style: italic;
 }
 
+/* Lists with proper hierarchy */
 .markdown-ul, .markdown-ol {
   margin: 12px 0;
   padding-left: 24px;
 }
 
 .markdown-li {
-  margin: 4px 0;
+  margin: 6px 0;
   line-height: 1.6;
 }
 
-.markdown-ul .markdown-li {
+/* Unordered list bullet styles */
+.markdown-ul {
   list-style-type: disc;
 }
 
-.markdown-ol .markdown-li {
+.markdown-ul .markdown-ul {
+  list-style-type: circle;
+  margin: 4px 0;
+}
+
+.markdown-ul .markdown-ul .markdown-ul {
+  list-style-type: square;
+}
+
+/* Ordered list styling */
+.markdown-ol {
   list-style-type: decimal;
+}
+
+.markdown-ol .markdown-ol {
+  list-style-type: lower-alpha;
+  margin: 4px 0;
+}
+
+/* Bullet/number color */
+.markdown-li::marker {
+  color: rgba(255, 255, 255, 0.5);
+}
+
+/* Blockquotes */
+.markdown-blockquote {
+  border-left: 3px solid #22c55e;
+  background: rgba(255, 255, 255, 0.03);
+  padding: 12px 16px;
+  margin: 16px 0;
+  font-style: italic;
+  color: rgba(255, 255, 255, 0.85);
+  border-radius: 0 4px 4px 0;
+}
+
+.markdown-blockquote p {
+  margin: 0;
+}
+
+/* Horizontal Rule */
+.markdown-hr {
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  margin: 24px 0;
+}
+
+/* Tables - sized to content, not full width */
+.markdown-table-wrapper {
+  display: block !important;
+  width: fit-content !important;
+  min-width: 0 !important;
+  overflow-x: auto;
+  margin: 16px 0;
+  border-radius: 8px;
+  max-width: 100%;
+}
+
+.markdown-table {
+  width: auto !important;
+  min-width: 0 !important;
+  table-layout: auto !important;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.markdown-th,
+.markdown-td {
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  padding: 8px 12px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.markdown-th {
+  background: rgba(255, 255, 255, 0.05);
+  font-weight: 600;
+}
+
+.markdown-tr:nth-child(even) {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.markdown-tr:hover {
+  background: rgba(255, 255, 255, 0.05);
 }
 
 .markdown-link {
@@ -1576,82 +1709,148 @@ body {
 }
 
 /* ==========================================
+   Priority Labels
+   ========================================== */
+
+.priority-high {
+  color: #ef4444;
+  font-weight: 600;
+}
+
+.priority-medium {
+  color: #f59e0b;
+  font-weight: 600;
+}
+
+.priority-low {
+  color: #22c55e;
+  font-weight: 600;
+}
+
+/* Subtle metadata text (e.g., "Do First - 2-4 hours each") */
+.priority-meta {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 0.9em;
+  font-weight: 400;
+}
+
+/* ==========================================
+   Tree List Styling
+   ========================================== */
+
+.tree-list {
+  list-style: none;
+  padding-left: 0;
+  margin: 8px 0;
+}
+
+.tree-list-item {
+  position: relative;
+  padding-left: 24px;
+  margin: 6px 0;
+  line-height: 1.5;
+}
+
+.tree-list-item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 50%;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.tree-list-item::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 16px;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.25);
+}
+
+/* Connect tree lines between items */
+.tree-list-item:not(:last-child)::before {
+  bottom: -6px;
+}
+
+.tree-list-item:last-child::before {
+  bottom: 50%;
+}
+
+/* ==========================================
+   Structured Content (Priority Lists)
+   ========================================== */
+
+.structured-content {
+  white-space: pre-line;
+  line-height: 1.6;
+  margin: 8px 0;
+}
+
+/* ==========================================
    Code Blocks - Enhanced Styling
    ========================================== */
 
-/* Inline code */
+/* Inline code - subtle green text, flows inline with prose */
 .markdown-code-inline {
-  background: rgba(255, 255, 255, 0.1);
-  padding: 2px 6px;
-  border-radius: 4px;
-  font-family: 'SF Mono', Monaco, Menlo, 'Courier New', monospace;
-  font-size: 12px;
-  color: #22c55e;
+  font-family: 'SF Mono', Monaco, Menlo, 'Courier New', monospace !important;
+  font-size: 0.9em !important;
+  color: #22c55e !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  padding: 0 2px !important;
+  border-radius: 0 !important;
+  border: none !important;
+  display: inline !important;
+  white-space: normal !important;
 }
 
-/* Code block wrapper */
+/* Also target the code element directly within messages */
+.message-content code:not([class*="hljs"]):not(.code-block-content code) {
+  font-family: 'SF Mono', Monaco, Menlo, 'Courier New', monospace !important;
+  font-size: 0.9em !important;
+  color: #22c55e !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  padding: 0 2px !important;
+  border-radius: 0 !important;
+  border: none !important;
+  display: inline !important;
+}
+
+/* Code block wrapper - minimal styling */
 .code-block-wrapper {
-  position: relative;
-  margin: 16px 0;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 8px;
-  overflow: hidden;
-  background: rgba(0, 0, 0, 0.3);
-}
-
-/* Copy button - positioned bottom right */
-.code-copy-button {
-  position: absolute;
-  bottom: 8px;
-  right: 8px;
-  background: transparent;
-  border: none;
-  color: rgba(255, 255, 255, 0.3);
-  padding: 6px;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: all 150ms ease;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 0;
-}
-
-/* Show copy button on hover */
-.code-block-wrapper:hover .code-copy-button {
-  opacity: 1;
-}
-
-.code-copy-button:hover {
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.code-copy-button:active {
-  transform: scale(0.9);
-}
-
-/* Copied state - green checkmark */
-.code-copy-button.copied {
-  opacity: 1;
-  color: #22c55e;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 8px 0;
+  padding: 12px 16px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+  border-left: 2px solid rgba(255, 255, 255, 0.15);
 }
 
 /* Plain code block content (no syntax highlighting) */
 .code-block-content {
   background: transparent;
-  padding: 16px;
+  padding: 0;
   margin: 0;
   font-family: 'SF Mono', Monaco, Menlo, 'Courier New', monospace;
   font-size: 13px;
   line-height: 1.6;
   overflow-x: auto;
-  color: white;
+  color: rgba(255, 255, 255, 0.9);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .code-block-content code {
   font-family: inherit;
   background: transparent;
-  color: white;
+  color: inherit;
 }
 
 /* File names in plain code blocks - orange highlight */
@@ -1693,8 +1892,7 @@ body {
 
 /* For user messages */
 .message-user .markdown-code-inline {
-  background: rgba(255, 255, 255, 0.15) !important;
-  color: #22c55e !important;
+  color: #22c55e;
 }
 
 .message-user .code-block-wrapper {
@@ -1704,8 +1902,7 @@ body {
 
 /* For assistant messages */
 .message-assistant .markdown-code-inline {
-  background: rgba(255, 255, 255, 0.1) !important;
-  color: #22c55e !important;
+  color: #22c55e;
 }
 
 /* Markdown Tables */
@@ -3811,7 +4008,6 @@ code {
 
 /* Keep buttons and interactive elements with proper user-select */
 button,
-.code-copy-button,
 input,
 textarea {
   -webkit-user-select: none;

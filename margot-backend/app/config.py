@@ -82,6 +82,20 @@ class Settings(BaseSettings):
     pubmed_api_key: str = ""  # Optional, increases rate limit from 3/s to 10/s
     newsapi_key: str = ""  # Required for news search
 
+    # Twilio SMS Configuration
+    twilio_account_sid: str = ""
+    twilio_auth_token: str = ""
+    twilio_phone_number: str = ""
+    twilio_webhook_secret: str = ""
+    allowed_sms_numbers: str = ""  # Comma-separated list of authorized phone numbers
+
+    @property
+    def allowed_sms_numbers_list(self) -> list[str]:
+        """Parse allowed SMS numbers into a list."""
+        if not self.allowed_sms_numbers:
+            return []
+        return [n.strip() for n in self.allowed_sms_numbers.split(",") if n.strip()]
+
     # CORS Settings
     # Development: Allow all localhost/127.0.0.1 ports for easier dev workflow
     # Production: Should be restricted to specific origins
