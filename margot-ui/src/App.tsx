@@ -137,6 +137,30 @@ function App() {
     return () => clearInterval(timer);
   }, []);
 
+  // Detect fullscreen mode and add class to body
+  useEffect(() => {
+    const checkFullscreen = async () => {
+      try {
+        const window = getCurrentWindow();
+        const isFullscreen = await window.isFullscreen();
+        document.body.classList.toggle('is-fullscreen', isFullscreen);
+      } catch (e) {
+        // Fallback for non-Tauri environments
+      }
+    };
+
+    // Check on mount
+    checkFullscreen();
+
+    // Listen for resize which may indicate fullscreen change
+    const handleResize = () => {
+      checkFullscreen();
+    };
+
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };

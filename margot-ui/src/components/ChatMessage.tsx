@@ -101,46 +101,7 @@ const processContent = (content: string): string => {
     (_, meta) => `<span class="priority-low">LOW PRIORITY</span>${meta ? ` <span class="priority-meta">${meta}</span>` : ''}`
   );
 
-  // Transform tree structures into styled lists
-  // Look for lines starting with tree characters: ├──, └──, │
-  const lines = processed.split('\n');
-  let inTreeBlock = false;
-  let treeLines: string[] = [];
-  const resultLines: string[] = [];
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const isTreeLine = /^[│├└─\s]*[├└]──/.test(line);
-
-    if (isTreeLine) {
-      if (!inTreeBlock) {
-        inTreeBlock = true;
-        treeLines = [];
-      }
-      // Clean the tree line and wrap in styled span
-      const cleanedLine = line
-        .replace(/^[│\s]*├──\s*/, '')
-        .replace(/^[│\s]*└──\s*/, '');
-      treeLines.push(cleanedLine);
-    } else {
-      if (inTreeBlock && treeLines.length > 0) {
-        // Close the tree block and output as styled list
-        const listItems = treeLines.map(item => `<li class="tree-list-item">${item}</li>`).join('\n');
-        resultLines.push(`<ul class="tree-list">\n${listItems}\n</ul>`);
-        treeLines = [];
-        inTreeBlock = false;
-      }
-      resultLines.push(line);
-    }
-  }
-
-  // Handle any remaining tree lines
-  if (treeLines.length > 0) {
-    const listItems = treeLines.map(item => `<li class="tree-list-item">${item}</li>`).join('\n');
-    resultLines.push(`<ul class="tree-list">\n${listItems}\n</ul>`);
-  }
-
-  return resultLines.join('\n');
+  return processed;
 };
 
 // Copy button for entire message
@@ -338,13 +299,35 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
                     );
                   }
 
-                  // Check if this is structured content (priority lists, tree structures)
-                  const isStructuredContent = !language && (
-                    /(?:HIGH|MEDIUM|LOW)\s*PRIORITY/i.test(codeString) ||
-                    /[├└]──/.test(codeString)
-                  );
+                  // Check if this is a tree structure (directory listing)
+                  const isTreeStructure = !language && /[├└]──/.test(codeString);
 
-                  if (isStructuredContent) {
+                  if (isTreeStructure) {
+                    // Parse tree lines and render as React components
+                    const treeItems = codeString.split('\n')
+                      .filter(line => /[├└]──/.test(line))
+                      .map((line, idx) => {
+                        const cleaned = line
+                          .replace(/^[│\s]*├──\s*/, '')
+                          .replace(/^[│\s]*└──\s*/, '');
+                        const match = cleaned.match(/^([^\s#]+(?:\/)?)\s*#?\s*(.*)$/);
+                        const name = match ? match[1].trim() : cleaned.trim();
+                        const desc = match ? match[2].trim() : '';
+                        return (
+                          <div key={idx} className="tree-item">
+                            <span className="tree-name">{name}</span>
+                            {desc && <span className="tree-desc">{desc}</span>}
+                          </div>
+                        );
+                      });
+
+                    return <div className="tree-list">{treeItems}</div>;
+                  }
+
+                  // Check if this has priority labels
+                  const hasPriorityLabels = !language && /(?:HIGH|MEDIUM|LOW)\s*PRIORITY/i.test(codeString);
+
+                  if (hasPriorityLabels) {
                     const styledContent = processContent(codeString);
                     return (
                       <div
