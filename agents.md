@@ -25,7 +25,7 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 │ • Semantic │ │ • GitHub       │ │  • Freya (Coding)        │
 │ • Episodic │ │ • Google Cloud │ │  • Light Research (4 LLMs)│
 │ • Procedur │ │ • Voice TTS    │ │  • Deep Research V2      │
-│            │ │ • SMS (Twilio) │ │                          │
+│            │ │                │ │                          │
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
 
@@ -4251,58 +4251,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ---
 
-### 16. SMS Service (Twilio Integration)
-
-**Status**: ✅ **IMPLEMENTED** (2025-12-05)
-
-**Overview**: Two-way SMS communication with Margot via Twilio. Users can text Margot and receive AI-powered responses with full tool access.
-
-**Technology Stack**:
-- Twilio REST API (twilio>=8.10.0)
-- Phone number authorization (whitelist)
-- Webhook signature validation (security)
-- E.164 phone number normalization
-
-**Configuration** (environment variables):
-```
-TWILIO_ACCOUNT_SID=ACxxxxxxxxxx
-TWILIO_AUTH_TOKEN=xxxxxxxxxx
-TWILIO_PHONE_NUMBER=+1234567890
-TWILIO_WEBHOOK_SECRET=optional_secret
-ALLOWED_SMS_NUMBERS=+1234567890,+0987654321
-```
-
-**API Endpoints**:
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/api/sms/webhook` | POST | Twilio webhook for incoming SMS |
-| `/api/sms/send` | POST | Programmatic SMS sending |
-| `/api/sms/status` | GET | Service configuration status |
-
-**Key Features**:
-- **Authorization**: Whitelist of allowed phone numbers
-- **Message Formatting**: Strips markdown, simplifies tables for SMS
-- **Truncation**: Max 1600 chars (~10 SMS segments)
-- **Tool Access**: GA4, Gmail, Calendar, Drive search, Web search
-- **Conversation Memory**: In-memory context per phone number (last 20 messages)
-- **SMS-Optimized Prompts**: Short, no-markdown responses
-
-**SMS Tool Subset**:
-```
-search_web, gcloud_run_ga4_report, gcloud_run_ga4_realtime_report,
-gcloud_gmail_search_messages, gcloud_gmail_list_messages,
-gcloud_gmail_send_message, gcloud_gcal_list_events,
-gcloud_gcal_quick_add, gcloud_drive_search_files
-```
-
-**Files**:
-- `margot-backend/app/services/sms_service.py` - Core SMS service
-- `margot-backend/app/routers/sms.py` - API endpoints and webhook handler
-- `margot-backend/tests/test_sms_service.py` - 13 unit tests
-
----
-
-### 17. Email Formatter Service
+### 16. Email Formatter Service
 
 **Status**: ✅ **IMPLEMENTED** (2025-12-04)
 
@@ -4881,7 +4830,6 @@ html_email = format_email_html(markdown_content)
 - ✅ Coordinator model: Grok 4.1 Fast active (FREE tier)
 - ✅ Memory system: **Fully functional** and compatible with Grok
 - ✅ Tool services: All 132+ tools loaded and operational (21 Desktop Commander + 26 GitHub + 84 Google Cloud [incl. 13 Calendar] + 1 Web Search)
-- ✅ SMS Integration: Twilio two-way SMS with tool access
 - ✅ Email Formatter: Professional HTML email generation
 - ✅ Cost efficiency: **100% cost reduction** (FREE inference)
 - ✅ Context capacity: 12x improvement (2M tokens vs 163K)
