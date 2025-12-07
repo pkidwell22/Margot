@@ -334,10 +334,10 @@ export const ChatInput = ({
 
   // Select a contact mention
   const selectMention = (contact: Contact) => {
-    // Replace @filter with @Name (email)
+    // Replace @filter with just the email address
     const beforeMention = value.slice(0, mentionStartIndex);
     const afterMention = value.slice(mentionStartIndex + 1 + mentionFilter.length);
-    const newValue = `${beforeMention}@${contact.name} (${contact.email})${afterMention ? afterMention : ' '}`;
+    const newValue = `${beforeMention}${contact.email}${afterMention ? afterMention : ' '}`;
     onChange(newValue);
     setMentionMenuOpen(false);
     setMentionFilter('');
