@@ -17,7 +17,7 @@ struct StatusIndicatorView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(.ultraThinMaterial)
+            .background(Color(white: 0.12))
             .clipShape(Capsule())
             .overlay(
                 Capsule()

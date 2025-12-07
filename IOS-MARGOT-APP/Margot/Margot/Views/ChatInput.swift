@@ -23,7 +23,7 @@ struct ChatInput: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            // Attach menu button with glass effect
+            // Attach menu button
             Menu {
                 Button(action: { showingPhotoPicker = true }) {
                     Label("Photo Library", systemImage: "photo.on.rectangle")
@@ -39,16 +39,15 @@ struct ChatInput: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(.white.opacity(0.9))
                     .frame(width: 36, height: 36)
-                    .background(.thinMaterial)
+                    .background(Color(white: 0.12))
                     .clipShape(Circle())
                     .overlay(
                         Circle()
                             .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
                     )
-                    .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
             }
 
-            // Text field with glass effect
+            // Text field
             TextField("The work is mysterious and important...", text: $text, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.body)
@@ -56,13 +55,12 @@ struct ChatInput: View {
                 .tint(.white)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-                .background(.ultraThinMaterial)
+                .background(Color(white: 0.12))
                 .clipShape(RoundedRectangle(cornerRadius: 24))
                 .overlay(
                     RoundedRectangle(cornerRadius: 24)
                         .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
                 )
-                .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
                 .focused($isFocused)
                 .lineLimit(1...6)
                 .submitLabel(.send)
@@ -72,7 +70,7 @@ struct ChatInput: View {
                     }
                 }
 
-            // Send/Cancel button with glass effect
+            // Send/Cancel button
             Button(action: {
                 if isLoading {
                     onCancel?()
@@ -84,23 +82,12 @@ struct ChatInput: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(isLoading ? .red : (canSend ? .white : .white.opacity(0.4)))
                     .frame(width: 36, height: 36)
-                    .background(
-                        Group {
-                            if canSend && !isLoading {
-                                Color.margotGreen
-                            } else if isLoading {
-                                Color.clear.overlay(.thinMaterial)
-                            } else {
-                                Color.clear.overlay(.thinMaterial)
-                            }
-                        }
-                    )
+                    .background(canSend && !isLoading ? Color.margotGreen : Color(white: 0.12))
                     .clipShape(Circle())
                     .overlay(
                         Circle()
                             .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
                     )
-                    .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
             }
             .disabled(!canSend && !isLoading)
         }
