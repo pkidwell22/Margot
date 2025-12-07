@@ -80,11 +80,11 @@ struct ChatView: View {
                             .font(.system(size: 18, weight: .medium))
                             .foregroundColor(.white.opacity(0.9))
                             .frame(width: 44, height: 44)
-                            .background(Color(white: 0.12))
+                            .background(.ultraThinMaterial)
                             .clipShape(Circle())
                             .overlay(
                                 Circle()
-                                    .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
+                                    .stroke(Color.white.opacity(0.2), lineWidth: 0.5)
                             )
                     }
 
@@ -96,11 +96,11 @@ struct ChatView: View {
                             .font(.system(size: 16, weight: .medium))
                             .foregroundColor(.white.opacity(0.9))
                             .frame(width: 44, height: 44)
-                            .background(Color(white: 0.12))
+                            .background(.ultraThinMaterial)
                             .clipShape(Circle())
                             .overlay(
                                 Circle()
-                                    .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
+                                    .stroke(Color.white.opacity(0.2), lineWidth: 0.5)
                             )
                     }
                 }

@@ -39,11 +39,11 @@ struct ChatInput: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(.white.opacity(0.9))
                     .frame(width: 36, height: 36)
-                    .background(Color(white: 0.12))
+                    .background(.ultraThinMaterial)
                     .clipShape(Circle())
                     .overlay(
                         Circle()
-                            .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
+                            .stroke(Color.white.opacity(0.2), lineWidth: 0.5)
                     )
             }
 
@@ -55,11 +55,11 @@ struct ChatInput: View {
                 .tint(.white)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-                .background(Color(white: 0.12))
+                .background(.ultraThinMaterial)
                 .clipShape(RoundedRectangle(cornerRadius: 24))
                 .overlay(
                     RoundedRectangle(cornerRadius: 24)
-                        .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
+                        .stroke(Color.white.opacity(0.2), lineWidth: 0.5)
                 )
                 .focused($isFocused)
                 .lineLimit(1...6)
@@ -82,11 +82,17 @@ struct ChatInput: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(isLoading ? .red : (canSend ? .white : .white.opacity(0.4)))
                     .frame(width: 36, height: 36)
-                    .background(canSend && !isLoading ? Color.margotGreen : Color(white: 0.12))
+                    .background {
+                        if canSend && !isLoading {
+                            Color.margotGreen
+                        } else {
+                            Rectangle().fill(.ultraThinMaterial)
+                        }
+                    }
                     .clipShape(Circle())
                     .overlay(
                         Circle()
-                            .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
+                            .stroke(Color.white.opacity(0.2), lineWidth: 0.5)
                     )
             }
             .disabled(!canSend && !isLoading)

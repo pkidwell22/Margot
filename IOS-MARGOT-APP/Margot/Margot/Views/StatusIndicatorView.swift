@@ -17,11 +17,11 @@ struct StatusIndicatorView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(Color(white: 0.12))
+            .background(.ultraThinMaterial)
             .clipShape(Capsule())
             .overlay(
                 Capsule()
-                    .stroke(Color.white.opacity(0.1), lineWidth: 0.5)
+                    .stroke(Color.white.opacity(0.2), lineWidth: 0.5)
             )
             .transition(.opacity.combined(with: .move(edge: .bottom)))
         }
