@@ -4988,3 +4988,91 @@ const CopyButton = ({ code }: { code: string }) => {
 - `margot-ui/src/index.css` - Added `.is-fullscreen .titlebar-controls` rule
 
 ---
+
+## Recent Updates (2025-12-07)
+
+### iOS App
+
+**Status**: ✅ **IMPLEMENTED**
+
+**Location**: `IOS-MARGOT-APP/Margot/`
+
+**Overview**: Native iOS client for Margot built with SwiftUI for iOS 17+.
+
+#### Key Features
+
+- ✅ **Glass UI Design**
+  - `.ultraThinMaterial` frosted glass effect on all input elements
+  - Floating circular buttons in header (sidebar, new chat)
+  - Black background with white text
+  - Margot green accent (#00D26A)
+
+- ✅ **Chat Interface**
+  - Real-time SSE streaming via `URLSessionDataDelegate`
+  - User messages right-aligned, assistant left-aligned
+  - Markdown rendering with MarkdownUI
+  - Code syntax highlighting
+  - Image and video attachment support
+
+- ✅ **Conversation Management**
+  - Sliding sidebar overlay with search
+  - Pinned conversations section
+  - Grouped by date (Today, Yesterday, This Week, etc.)
+  - Highlighted search results
+
+- ✅ **Input Components**
+  - Glass-effect text field (24pt rounded corners)
+  - Attachment menu (Photo Library, Camera, Files)
+  - Send/Stop button with conditional styling
+  - Multi-line input (1-6 lines)
+
+- ✅ **Status Indicator**
+  - Fixed 24pt height container (no layout shift)
+  - Opacity-based fade in/out animation
+  - Shows tool status during processing
+
+#### Architecture
+
+```
+IOS-MARGOT-APP/Margot/
+├── Views/
+│   ├── ChatView.swift           # Main interface with floating buttons
+│   ├── ChatInput.swift          # Glass-effect input bar
+│   ├── MessageBubble.swift      # Message display with markdown
+│   └── SidebarOverlay.swift     # Conversation list sidebar
+├── ViewModels/
+│   ├── ChatViewModel.swift      # @Observable chat state
+│   └── ConversationListViewModel.swift
+├── Services/
+│   ├── APIClient.swift          # SSE streaming client
+│   └── SSEParser.swift          # Event parsing
+└── Models/
+    ├── Message.swift            # Chat message model
+    └── Conversation.swift       # Conversation metadata
+```
+
+#### Swift Patterns
+
+- `@Observable` macro (Swift 6)
+- `@MainActor` for UI-bound classes
+- `nonisolated` for delegate methods
+- `@Bindable` for observable bindings
+
+#### Building
+
+```bash
+# Build and install
+xcodebuild -scheme Margot -sdk iphonesimulator \
+  -destination 'platform=iOS Simulator,name=iPhone 17' clean build
+xcrun simctl install "iPhone 17" \
+  ~/Library/Developer/Xcode/DerivedData/Margot-*/Build/Products/Debug-iphonesimulator/Margot.app
+xcrun simctl launch "iPhone 17" AI.Margot.Margot
+```
+
+#### Files Added
+
+- `IOS-MARGOT-APP/Margot/` - Complete iOS app codebase
+- `IOS-MARGOT-APP/agents.md` - iOS-specific documentation
+- `ios-app-tickets/` - Development tickets and UX specs
+
+---
