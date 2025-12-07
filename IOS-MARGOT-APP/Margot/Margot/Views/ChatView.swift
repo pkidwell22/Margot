@@ -10,9 +10,8 @@ struct ChatView: View {
 
     var body: some View {
         ZStack {
-            // Solid black background
-            Color.black
-                .ignoresSafeArea()
+            // Dynamic glass background
+            GlassBackground()
 
             VStack(spacing: 0) {
                 // Messages or Welcome
@@ -79,14 +78,15 @@ struct ChatView: View {
                     Button(action: { showingConversationList = true }) {
                         Image(systemName: "line.3.horizontal")
                             .font(.system(size: 18, weight: .medium))
-                            .foregroundColor(.white.opacity(0.8))
-                            .frame(width: 40, height: 40)
-                            .background(.ultraThinMaterial)
+                            .foregroundColor(.white.opacity(0.9))
+                            .frame(width: 44, height: 44)
+                            .background(.thinMaterial)
                             .clipShape(Circle())
                             .overlay(
                                 Circle()
-                                    .stroke(Color.white.opacity(0.2), lineWidth: 1)
+                                    .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
                             )
+                            .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
                     }
 
                     Spacer()
@@ -95,14 +95,15 @@ struct ChatView: View {
                     Button(action: { viewModel.startNewConversation() }) {
                         Image(systemName: "square.and.pencil")
                             .font(.system(size: 16, weight: .medium))
-                            .foregroundColor(.white.opacity(0.8))
-                            .frame(width: 40, height: 40)
-                            .background(.ultraThinMaterial)
+                            .foregroundColor(.white.opacity(0.9))
+                            .frame(width: 44, height: 44)
+                            .background(.thinMaterial)
                             .clipShape(Circle())
                             .overlay(
                                 Circle()
-                                    .stroke(Color.white.opacity(0.2), lineWidth: 1)
+                                    .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
                             )
+                            .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
                     }
                 }
                 .padding(.horizontal, 16)

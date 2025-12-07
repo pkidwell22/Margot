@@ -16,9 +16,10 @@ struct SidebarOverlay: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
-                // Dimmed background
+                // Dimmed background with subtle blur
                 Color.black
-                    .opacity(appeared ? 0.4 : 0)
+                    .opacity(appeared ? 0.5 : 0)
+                    .background(.ultraThinMaterial.opacity(appeared ? 0.3 : 0))
                     .ignoresSafeArea()
                     .onTapGesture {
                         closeSidebar()
@@ -28,7 +29,22 @@ struct SidebarOverlay: View {
                 HStack(spacing: 0) {
                     sidebarContent
                         .frame(width: min(sidebarWidth, geometry.size.width * 0.85))
-                        .background(Color.margotBackground)
+                        .background(.ultraThinMaterial)
+                        .background(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(0.08),
+                                    Color.clear
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .overlay(
+                            Rectangle()
+                                .stroke(Color.white.opacity(0.1), lineWidth: 0.5)
+                                .padding(.leading, -0.5)
+                        )
                         .offset(x: appeared ? dragOffset : -sidebarWidth)
 
                     Spacer()

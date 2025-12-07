@@ -37,14 +37,15 @@ struct ChatInput: View {
             } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.8))
+                    .foregroundColor(.white.opacity(0.9))
                     .frame(width: 36, height: 36)
-                    .background(.ultraThinMaterial)
+                    .background(.thinMaterial)
                     .clipShape(Circle())
                     .overlay(
                         Circle()
-                            .stroke(Color.white.opacity(0.2), lineWidth: 1)
+                            .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
                     )
+                    .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
             }
 
             // Text field with glass effect
@@ -59,8 +60,9 @@ struct ChatInput: View {
                 .clipShape(RoundedRectangle(cornerRadius: 24))
                 .overlay(
                     RoundedRectangle(cornerRadius: 24)
-                        .stroke(Color.white.opacity(0.2), lineWidth: 1)
+                        .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
                 )
+                .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
                 .focused($isFocused)
                 .lineLimit(1...6)
                 .submitLabel(.send)
@@ -87,17 +89,18 @@ struct ChatInput: View {
                             if canSend && !isLoading {
                                 Color.margotGreen
                             } else if isLoading {
-                                Color.clear.overlay(.ultraThinMaterial)
+                                Color.clear.overlay(.thinMaterial)
                             } else {
-                                Color.clear.overlay(.ultraThinMaterial)
+                                Color.clear.overlay(.thinMaterial)
                             }
                         }
                     )
                     .clipShape(Circle())
                     .overlay(
                         Circle()
-                            .stroke(Color.white.opacity(0.2), lineWidth: 1)
+                            .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
                     )
+                    .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
             }
             .disabled(!canSend && !isLoading)
         }

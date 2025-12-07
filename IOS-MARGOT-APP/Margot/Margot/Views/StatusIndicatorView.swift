@@ -13,19 +13,15 @@ struct StatusIndicatorView: View {
                 // Status text
                 Text(formatStatus(status))
                     .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(.white.opacity(0.8))
-
-                Spacer()
+                    .foregroundColor(.white.opacity(0.9))
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.white.opacity(0.06))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12)
-                            .stroke(Color.margotGreen.opacity(0.2), lineWidth: 1)
-                    )
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(.ultraThinMaterial)
+            .clipShape(Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(Color.white.opacity(0.1), lineWidth: 0.5)
             )
             .transition(.opacity.combined(with: .move(edge: .bottom)))
         }
