@@ -143,8 +143,9 @@ def load_credentials() -> Credentials:
         return creds
 
     except Exception as e:
-        logger.error(f"Failed to load credentials: {e}")
-        raise RuntimeError(f"Failed to load Google Cloud credentials: {e}")
+        import traceback
+        logger.error(f"Failed to load credentials: {e}\n{traceback.format_exc()}")
+        raise RuntimeError(f"Failed to load Google Cloud credentials: {type(e).__name__}: {e}")
 
 
 async def _async_load_credentials(user_id: Optional[str], connection_id: Optional[str]) -> Dict:
@@ -162,7 +163,17 @@ async def _async_load_credentials(user_id: Optional[str], connection_id: Optiona
             logger.info(f"Loading default connection for user: {user_id}")
             connection = await connection_manager.get_default_connection(db, user_id)
             if not connection:
-                raise RuntimeError(f"No default connection found for user {user_id}")
+                # Check if user has any connections at all
+                all_connections = await connection_manager.list_connections(db, user_id)
+                if all_connections:
+                    conn_names = [c['name'] for c in all_connections]
+                    raise RuntimeError(
+                        f"No default connection found for user {user_id}. "
+                        f"User has {len(all_connections)} connection(s) but none is set as default: {conn_names}. "
+                        f"Set one as default or specify connection_id in the request."
+                    )
+                else:
+                    raise RuntimeError(f"No Google Cloud connections found for user {user_id}. Please connect a Google account first.")
             credentials_data = await connection_manager.get_credentials(
                 db, connection['id'], user_id
             )
@@ -3489,7 +3500,8 @@ def handle_tools_call(request_id: int, params: Dict) -> Dict:
         }
 
     except Exception as e:
-        logger.error(f"Tool execution error: {e}")
+        import traceback
+        logger.error(f"Tool execution error: {type(e).__name__}: {e}\n{traceback.format_exc()}")
         # Clear context on error
         _context.user_id = None
         _context.connection_id = None
@@ -3499,7 +3511,7 @@ def handle_tools_call(request_id: int, params: Dict) -> Dict:
             "id": request_id,
             "error": {
                 "code": -32000,
-                "message": str(e)
+                "message": f"{type(e).__name__}: {e}"
             }
         }
 

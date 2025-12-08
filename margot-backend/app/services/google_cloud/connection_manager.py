@@ -369,7 +369,16 @@ class GoogleCloudConnectionManager:
 
     def _decrypt_token(self, encrypted_token: str) -> str:
         """Decrypt a stored token."""
-        return self._cipher.decrypt(encrypted_token.encode()).decode()
+        try:
+            return self._cipher.decrypt(encrypted_token.encode()).decode()
+        except Exception as e:
+            logger.error(f"Token decryption failed: {type(e).__name__}: {e}")
+            raise ValueError(
+                f"Failed to decrypt OAuth token. This usually means the ENCRYPTION_KEY in .env "
+                f"doesn't match the key used when the connection was created. "
+                f"Either restore the original ENCRYPTION_KEY or re-authenticate the Google account. "
+                f"Original error: {type(e).__name__}: {e}"
+            )
     
     def _get_client_credentials(self, connection_type: str) -> tuple[str, str]:
         """
@@ -384,18 +393,16 @@ class GoogleCloudConnectionManager:
         import json
         from pathlib import Path
 
-        # Get the backend root directory (4 levels up from this file)
-        # Current file: app/services/google_cloud/connection_manager.py
-        backend_root = Path(__file__).parent.parent.parent.parent
-        secrets_dir = backend_root / "secrets"
+        # Secrets are stored in /Users/user/Desktop/Margot/secrets/secrets/productivity/
+        secrets_base = Path("/Users/user/Desktop/Margot/secrets/secrets/productivity")
 
         # Determine which client secret file to use
         if connection_type == "productivity":
             # Mountain Meadow Systems - Gmail/Drive/Sheets
-            client_secret_path = secrets_dir / "mountain-meadow-systems-google-client-secret" / "client_secret_232018553398-5v8ghcp7ugdkr5t0vhbtjf4kitlpl1ib.apps.googleusercontent.com.json"
+            client_secret_path = secrets_base / "productivity.json"
         else:
             # Marketing - GA4/GSC/GMC (Gate Depot/Light Exports)
-            client_secret_path = secrets_dir / "google-client-secret.json"
+            client_secret_path = secrets_base / "marketing" / "marketing.json"
 
         try:
             with open(client_secret_path, 'r') as f:
