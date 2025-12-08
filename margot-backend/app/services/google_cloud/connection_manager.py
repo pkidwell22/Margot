@@ -3,17 +3,56 @@ Google Cloud Connection Manager for managing multiple OAuth connections per user
 """
 
 import logging
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 from datetime import datetime
 import uuid
 
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import select, update, delete, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 
 logger = logging.getLogger(__name__)
+
+
+class GoogleAuthError(Exception):
+    """
+    Exception raised when Google Cloud authentication fails and re-authentication is required.
+
+    This exception contains structured data that the frontend can use to prompt
+    the user to re-authenticate.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        connection_id: Optional[str] = None,
+        connection_name: Optional[str] = None,
+        google_email: Optional[str] = None,
+        connection_type: Optional[str] = None,
+        error_type: str = "auth_expired"
+    ):
+        super().__init__(message)
+        self.connection_id = connection_id
+        self.connection_name = connection_name
+        self.google_email = google_email
+        self.connection_type = connection_type
+        self.error_type = error_type
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to structured response for frontend."""
+        return {
+            "success": False,
+            "error": str(self),
+            "auth_required": True,
+            "error_type": self.error_type,
+            "connection_id": self.connection_id,
+            "connection_name": self.connection_name,
+            "google_email": self.google_email,
+            "connection_type": self.connection_type,
+            "reauth_endpoint": f"/api/google-cloud/connections/{self.connection_id}/oauth/refresh" if self.connection_id else None
+        }
 
 
 class GoogleCloudConnectionManager:
@@ -295,9 +334,12 @@ class GoogleCloudConnectionManager:
 
         Returns:
             Dict with refresh_token, access_token, token_expiry, scopes, client_id, client_secret, google_email or None
+
+        Raises:
+            GoogleAuthError: If token decryption fails (requires re-authentication)
         """
         query = text("""
-            SELECT refresh_token, access_token, token_expiry, scopes, connection_type, google_email
+            SELECT name, refresh_token, access_token, token_expiry, scopes, connection_type, google_email
             FROM google_cloud_connections
             WHERE id = :id AND user_id = :user_id AND is_active = TRUE
         """)
@@ -308,8 +350,19 @@ class GoogleCloudConnectionManager:
         if not row:
             return None
 
-        # Decrypt refresh token
-        refresh_token = self._decrypt_token(row.refresh_token)
+        # Decrypt refresh token with auth error context
+        try:
+            refresh_token = self._decrypt_token(row.refresh_token)
+        except (InvalidToken, ValueError) as e:
+            logger.error(f"Token decryption failed for connection {connection_id}: {e}")
+            raise GoogleAuthError(
+                message="Google Cloud authentication expired. Please re-authenticate.",
+                connection_id=str(connection_id),
+                connection_name=row.name,
+                google_email=row.google_email,
+                connection_type=row.connection_type,
+                error_type="token_decryption_failed"
+            )
 
         # Load client credentials based on connection type
         connection_type = row.connection_type
@@ -331,7 +384,9 @@ class GoogleCloudConnectionManager:
             "scopes": row.scopes,
             "client_id": client_id,
             "client_secret": client_secret,
-            "google_email": row.google_email
+            "google_email": row.google_email,
+            "connection_name": row.name,
+            "connection_id": str(connection_id)
         }
 
     async def update_tokens(
@@ -363,22 +418,73 @@ class GoogleCloudConnectionManager:
         })
         await db.commit()
 
+    async def update_refresh_token(
+        self,
+        db: AsyncSession,
+        connection_id: uuid.UUID,
+        user_id: str,
+        refresh_token: str,
+        google_email: Optional[str] = None,
+        scopes: Optional[List[str]] = None
+    ) -> Optional[dict]:
+        """
+        Update refresh token for an existing connection (re-authentication).
+
+        Args:
+            db: Database session
+            connection_id: Connection UUID
+            user_id: User identifier
+            refresh_token: New OAuth refresh token (will be encrypted)
+            google_email: Optional updated Google email
+            scopes: Optional updated scopes
+
+        Returns:
+            Updated connection record as dict or None if not found
+        """
+        # Encrypt new refresh token
+        encrypted_token = self._encrypt_token(refresh_token)
+
+        # Build update query
+        update_fields = ["refresh_token = :refresh_token", "updated_at = NOW()"]
+        params = {
+            "refresh_token": encrypted_token,
+            "id": connection_id,
+            "user_id": user_id
+        }
+
+        if google_email:
+            update_fields.append("google_email = :google_email")
+            params["google_email"] = google_email
+
+        if scopes:
+            update_fields.append("scopes = :scopes")
+            params["scopes"] = scopes
+
+        query = text(f"""
+            UPDATE google_cloud_connections
+            SET {', '.join(update_fields)}
+            WHERE id = :id AND user_id = :user_id
+            RETURNING id
+        """)
+
+        result = await db.execute(query, params)
+        await db.commit()
+
+        row = result.fetchone()
+        if not row:
+            return None
+
+        logger.info(f"Updated refresh token for connection {connection_id}")
+
+        return await self.get_connection(db, connection_id, user_id)
+
     def _encrypt_token(self, token: str) -> str:
         """Encrypt a token for storage."""
         return self._cipher.encrypt(token.encode()).decode()
 
     def _decrypt_token(self, encrypted_token: str) -> str:
-        """Decrypt a stored token."""
-        try:
-            return self._cipher.decrypt(encrypted_token.encode()).decode()
-        except Exception as e:
-            logger.error(f"Token decryption failed: {type(e).__name__}: {e}")
-            raise ValueError(
-                f"Failed to decrypt OAuth token. This usually means the ENCRYPTION_KEY in .env "
-                f"doesn't match the key used when the connection was created. "
-                f"Either restore the original ENCRYPTION_KEY or re-authenticate the Google account. "
-                f"Original error: {type(e).__name__}: {e}"
-            )
+        """Decrypt a stored token. Raises InvalidToken if decryption fails."""
+        return self._cipher.decrypt(encrypted_token.encode()).decode()
     
     def _get_client_credentials(self, connection_type: str) -> tuple[str, str]:
         """

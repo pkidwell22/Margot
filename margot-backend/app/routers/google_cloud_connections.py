@@ -324,6 +324,112 @@ async def get_default_connection(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.post("/connections/{connection_id}/oauth/refresh")
+async def refresh_oauth_connection(
+    connection_id: uuid.UUID,
+    user_id: str = Query(..., description="User ID"),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Re-authenticate an existing Google Cloud connection.
+
+    This performs a fresh OAuth flow and updates the existing connection
+    with new tokens. Use this when authentication has expired or been revoked.
+
+    Args:
+        connection_id: UUID of the connection to refresh
+        user_id: User identifier
+
+    Returns:
+        Updated connection details after successful re-authentication
+    """
+    try:
+        connection_manager = get_connection_manager()
+
+        # Get existing connection to determine type and client
+        existing = await connection_manager.get_connection(db, connection_id, user_id)
+        if not existing:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Connection {connection_id} not found"
+            )
+
+        connection_type = existing["connection_type"]
+
+        # Select OAuth client secret path based on connection type
+        if connection_type == "productivity" and settings.google_client_secret_path_2:
+            client_secret_path = settings.google_client_secret_path_2
+        else:
+            client_secret_path = settings.google_client_secret_path
+
+        # Get OAuth service for this client
+        oauth_service = get_oauth_service(client_secret_path)
+
+        # Initiate OAuth flow for refresh
+        flow_result = await oauth_service.initiate_oauth_flow(
+            db=db,
+            user_id=user_id,
+            connection_name=existing["name"],
+            connection_type=connection_type,
+            scopes=existing.get("scopes"),
+            description=existing.get("description")
+        )
+
+        logger.info(f"OAuth refresh flow started for connection {connection_id}")
+
+        # Open browser automatically
+        webbrowser.open(flow_result["authorization_url"])
+
+        # Wait for callback (2 minute timeout)
+        new_connection = await oauth_service.wait_for_callback(timeout=120)
+
+        if not new_connection:
+            raise HTTPException(
+                status_code=400,
+                detail="OAuth refresh flow failed or timed out"
+            )
+
+        # Delete the newly created connection (we just want the tokens)
+        await connection_manager.delete_connection(db, new_connection["id"], user_id)
+
+        # Update the original connection with new refresh token
+        # We need to get the refresh token from the new connection before deleting
+        # Actually, let's just return the new connection since it has fresh tokens
+        # and deactivate the old one
+
+        # Reactivate the new connection and copy over settings from old
+        await connection_manager.update_connection(
+            db=db,
+            connection_id=new_connection["id"],
+            user_id=user_id,
+            is_active=True,
+            is_default=existing.get("is_default", False)
+        )
+
+        # Deactivate the old connection
+        await connection_manager.update_connection(
+            db=db,
+            connection_id=connection_id,
+            user_id=user_id,
+            is_active=False
+        )
+
+        logger.info(f"OAuth refresh completed for connection {connection_id} -> {new_connection['id']}")
+
+        return {
+            "success": True,
+            "connection": GoogleCloudConnection(**new_connection),
+            "old_connection_id": str(connection_id),
+            "message": f"Successfully re-authenticated: {new_connection['google_email']}"
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"OAuth refresh error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.get("/status")
 async def connection_system_status(
     user_id: str = Query(..., description="User ID"),

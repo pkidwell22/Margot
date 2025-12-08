@@ -29,15 +29,17 @@ if not hasattr(importlib.metadata, 'packages_distributions'):
     importlib.metadata.packages_distributions = packages_distributions
 
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 from google.oauth2.credentials import Credentials
 from google.auth.transport.requests import Request
+from google.auth.exceptions import RefreshError
 
 # Import connection manager for database-backed credentials
 import os
 import sys as _sys
 # Add parent directory to path for imports
 _sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from app.services.google_cloud.connection_manager import get_connection_manager
+from app.services.google_cloud.connection_manager import get_connection_manager, GoogleAuthError
 from app.database import get_db_session
 
 # Import Gmail tools
@@ -129,8 +131,19 @@ def load_credentials() -> Credentials:
             scopes=credentials_data['scopes']
         )
 
-        # Refresh access token
-        creds.refresh(Request())
+        # Refresh access token - may raise RefreshError if token is revoked/expired
+        try:
+            creds.refresh(Request())
+        except RefreshError as e:
+            logger.error(f"Token refresh failed for {credentials_data.get('google_email')}: {e}")
+            raise GoogleAuthError(
+                message=f"Google OAuth token refresh failed: {e}",
+                connection_id=credentials_data.get('connection_id'),
+                connection_name=credentials_data.get('connection_name'),
+                google_email=credentials_data.get('google_email'),
+                connection_type=credentials_data.get('connection_type'),
+                error_type="refresh_failed"
+            )
 
         # Cache credentials
         _credentials_cache[cache_key] = creds
@@ -142,6 +155,9 @@ def load_credentials() -> Credentials:
 
         return creds
 
+    except GoogleAuthError:
+        # Re-raise GoogleAuthError without wrapping
+        raise
     except Exception as e:
         import traceback
         logger.error(f"Failed to load credentials: {e}\n{traceback.format_exc()}")
@@ -3496,6 +3512,67 @@ def handle_tools_call(request_id: int, params: Dict) -> Dict:
                         "text": json.dumps(result, indent=2)
                     }
                 ]
+            }
+        }
+
+    except GoogleAuthError as auth_error:
+        logger.error(f"Auth error for tool {tool_name}: {auth_error}")
+        # Clear context on error
+        _context.user_id = None
+        _context.connection_id = None
+
+        # Return structured auth error that frontend can handle
+        return {
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "result": {
+                "content": [
+                    {
+                        "type": "text",
+                        "text": json.dumps(auth_error.to_dict(), indent=2)
+                    }
+                ]
+            }
+        }
+
+    except HttpError as http_error:
+        logger.error(f"HTTP error for tool {tool_name}: {http_error}")
+        # Clear context on error
+        _context.user_id = None
+        _context.connection_id = None
+
+        # Check if it's an auth-related HTTP error (401/403)
+        if http_error.resp.status in (401, 403):
+            auth_error_response = {
+                "success": False,
+                "error": f"Google API authentication error: {http_error}",
+                "auth_required": True,
+                "error_type": f"http_{http_error.resp.status}",
+                "connection_id": None,
+                "connection_name": None,
+                "google_email": None,
+                "reauth_endpoint": None
+            }
+            return {
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "result": {
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": json.dumps(auth_error_response, indent=2)
+                        }
+                    ]
+                }
+            }
+
+        # Non-auth HTTP error
+        return {
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "error": {
+                "code": -32000,
+                "message": f"HttpError: {http_error}"
             }
         }
 
