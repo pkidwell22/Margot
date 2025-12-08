@@ -7,7 +7,10 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "copy-icons": "chflags -R nouchg src-tauri/icons 2>/dev/null; rm -rf src-tauri/icons && mkdir -p src-tauri/icons && cp build-assets-icons/* src-tauri/icons/ && xattr -cr src-tauri/icons/ && chflags -R uchg src-tauri/icons",
+    "unlock-icons": "chflags -R nouchg src-tauri/icons/ 2>/dev/null || true",
+    "build:tauri": "npm run copy-icons && npm run build"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
