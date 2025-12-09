@@ -61,7 +61,7 @@ interface MermaidChartProps {
 }
 
 // Global cache for rendered SVGs - persists across component remounts
-const CACHE_VERSION = 5;
+const CACHE_VERSION = 14;
 const svgCache = new Map<string, string>();
 const errorCache = new Map<string, string>();
 
@@ -116,7 +116,85 @@ const MermaidChartComponent: React.FC<MermaidChartProps> = ({ chart }) => {
         }
 
         // Render the chart
-        const { svg: renderedSvg } = await mermaid.render(idRef.current, trimmedChart);
+        let { svg: renderedSvg } = await mermaid.render(idRef.current, trimmedChart);
+
+        // Post-process SVG to enforce Margot theme
+        // Remove inline fill styles that override our CSS (often embedded in chart definitions)
+        const parser = new DOMParser();
+        const svgDoc = parser.parseFromString(renderedSvg, 'image/svg+xml');
+        const svgEl = svgDoc.querySelector('svg');
+
+        if (svgEl) {
+          // Process all elements with inline fill styles in nodes
+          svgEl.querySelectorAll('.node rect, .node polygon, .node circle, .node ellipse').forEach(el => {
+            const style = el.getAttribute('style');
+            if (style && style.includes('fill:')) {
+              // Replace any fill color with our green
+              const newStyle = style.replace(/fill:[^;!]+(!important)?/g, 'fill:#4ade80');
+              el.setAttribute('style', newStyle);
+            }
+            // Also set fill attribute directly
+            el.setAttribute('fill', '#4ade80');
+            el.setAttribute('stroke', '#4ade80');
+          });
+
+          // Process edge paths for white connectors
+          svgEl.querySelectorAll('.edgePath path, .flowchart-link').forEach(el => {
+            el.setAttribute('stroke', '#ffffff');
+            const style = el.getAttribute('style');
+            if (style) {
+              const newStyle = style.replace(/stroke:[^;!]+(!important)?/g, 'stroke:#ffffff');
+              el.setAttribute('style', newStyle);
+            }
+          });
+
+          // Process arrow markers
+          svgEl.querySelectorAll('marker path').forEach(el => {
+            el.setAttribute('fill', '#ffffff');
+            const style = el.getAttribute('style');
+            if (style) {
+              const newStyle = style.replace(/fill:[^;!]+(!important)?/g, 'fill:#ffffff');
+              el.setAttribute('style', newStyle);
+            }
+          });
+
+          // Process node labels for black text
+          // Target: span.nodeLabel > p, and the div/span containers
+          svgEl.querySelectorAll('.nodeLabel, .nodeLabel p, .nodeLabel div, foreignObject div, foreignObject span, foreignObject p').forEach(el => {
+            el.setAttribute('fill', '#000000');
+            const style = el.getAttribute('style') || '';
+            // Add color with !important to override inherited styles
+            const newStyle = style.replace(/color:[^;!]+(!important)?/gi, '').replace(/;;/g, ';');
+            el.setAttribute('style', newStyle + ';color:#000000 !important');
+          });
+
+          // Edge labels - black text on white background for readability
+          svgEl.querySelectorAll('.edgeLabel, .edgeLabel p, .edgeLabel div, .edgeLabel span').forEach(el => {
+            const style = el.getAttribute('style') || '';
+            const newStyle = style.replace(/color:[^;!]+(!important)?/gi, '').replace(/;;/g, ';');
+            el.setAttribute('style', newStyle + ';color:#000000 !important');
+          });
+
+          // Add white background to edge label containers and fix clipping
+          svgEl.querySelectorAll('.labelBkg').forEach(el => {
+            const style = el.getAttribute('style') || '';
+            const newStyle = style
+              .replace(/background[^;]*;?/gi, '')
+              .replace(/max-width[^;]*;?/gi, '')
+              .replace(/;;/g, ';');
+            el.setAttribute('style', newStyle + ';background:#ffffff !important;padding:2px 6px !important;border-radius:4px !important;max-width:none !important;overflow:visible !important');
+          });
+
+          // Also fix foreignObject which may be clipping
+          svgEl.querySelectorAll('.edgeLabel foreignObject, .edgeLabels foreignObject').forEach(el => {
+            el.setAttribute('width', '200');
+            el.setAttribute('style', 'overflow:visible !important');
+          });
+
+          // Serialize back to string
+          const serializer = new XMLSerializer();
+          renderedSvg = serializer.serializeToString(svgEl);
+        }
 
         if (!isCancelled) {
           // Cache the result

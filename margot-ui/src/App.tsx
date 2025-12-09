@@ -400,7 +400,11 @@ function App() {
   return (
     <>
       {/* Window Drag Bar - Fixed at top for moving the window */}
-      <div className="window-drag-bar" data-tauri-drag-region />
+      <div
+        className="window-drag-bar"
+        data-tauri-drag-region
+        onMouseDown={() => getCurrentWindow().startDragging()}
+      />
 
       {/* Sidebar */}
       <Sidebar
