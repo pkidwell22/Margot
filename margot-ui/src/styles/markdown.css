@@ -289,7 +289,7 @@
 .code-block-wrapper {
   position: relative;
   margin: 1em 0;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: none;
   border-radius: 8px;
   overflow: hidden;
   background: rgba(0, 0, 0, 0.4);
@@ -334,6 +334,47 @@
   color: #22c55e;
   border-color: rgba(34, 197, 94, 0.3);
   background: rgba(34, 197, 94, 0.1);
+}
+
+/* Code block actions - underneath code block */
+.code-block-actions {
+  display: flex;
+  justify-content: flex-start;
+  padding: 8px 16px;
+  background: transparent;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.code-block-wrapper:hover .code-block-actions {
+  opacity: 1;
+}
+
+.code-block-copy-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, 0.4);
+  cursor: pointer;
+  transition: color 0.15s ease;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.code-block-copy-button:hover {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.code-block-copy-button.copied {
+  color: rgb(34, 197, 94);
+}
+
+/* Keep visible when copied */
+.code-block-actions:has(.copied) {
+  opacity: 1;
 }
 
 /* Plain code block content */

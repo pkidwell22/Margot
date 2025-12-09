@@ -61,7 +61,6 @@ interface MermaidChartProps {
 }
 
 // Global cache for rendered SVGs - persists across component remounts
-const CACHE_VERSION = 14;
 const svgCache = new Map<string, string>();
 const errorCache = new Map<string, string>();
 
