@@ -175,11 +175,12 @@ export const useChat = (options?: UseChatOptions) => {
   const deepResearchV2StartTimeRef = useRef<number | null>(null);
 
   const messagesRef = useRef<Message[]>([]);
-  const userIdRef = useRef<string>(getUserId());
+  // Use lazy initialization to prevent getUserId() from running on every render
+  const userIdRef = useRef<string | null>(null);
+  if (userIdRef.current === null) {
+    userIdRef.current = getUserId();
+  }
   const { onConversationUpdate } = options || {};
-
-  // DEBUG: Log callback on mount
-  console.log('[CHAT] useChat initialized, callback provided:', !!onConversationUpdate);
 
   // Persist light research progress to localStorage when it changes
   useEffect(() => {

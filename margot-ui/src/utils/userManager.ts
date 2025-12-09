@@ -30,9 +30,8 @@ export function getUserId(): string {
       userId = generateUUID();
       localStorage.setItem(USER_ID_KEY, userId);
       console.log('[UserManager] Created new user ID:', userId);
-    } else {
-      console.log('[UserManager] Using existing user ID:', userId);
     }
+    // Note: Removed the "Using existing user ID" log to prevent log spam on re-renders
 
     return userId;
   } catch (error) {
