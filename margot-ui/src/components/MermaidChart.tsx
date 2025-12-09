@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useId } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import mermaid from 'mermaid';
 
 // Initialize mermaid once with dark theme settings
@@ -35,61 +35,63 @@ interface MermaidChartProps {
   chart: string;
 }
 
+// Generate stable ID outside component to prevent re-renders
+let idCounter = 0;
+
 export const MermaidChart: React.FC<MermaidChartProps> = ({ chart }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [svg, setSvg] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
-  const [isRendering, setIsRendering] = useState(true);
-  const renderAttempted = useRef(false);
-  const stableId = useId().replace(/:/g, '');
+  const [renderState, setRenderState] = useState<'loading' | 'success' | 'error'>('loading');
+
+  // Generate stable ID once per component instance
+  const stableId = useMemo(() => `mermaid-${++idCounter}`, []);
+
+  // Track if we've already attempted to render this exact chart
+  const lastChartRef = useRef<string>('');
 
   useEffect(() => {
-    // Prevent infinite re-render loops
-    if (renderAttempted.current) {
+    const trimmedChart = chart.trim();
+
+    // Skip if we already rendered this exact chart
+    if (lastChartRef.current === trimmedChart) {
+      return;
+    }
+
+    // Mark as attempted immediately to prevent re-runs
+    lastChartRef.current = trimmedChart;
+
+    if (!trimmedChart) {
+      setError('Empty chart definition');
+      setRenderState('error');
       return;
     }
 
     const renderChart = async () => {
-      const trimmedChart = chart.trim();
-
-      if (!trimmedChart) {
-        setError('Empty chart definition');
-        setIsRendering(false);
-        renderAttempted.current = true;
-        return;
-      }
-
       try {
-        setIsRendering(true);
-        setError(null);
-
-        // Use stable ID to prevent DOM conflicts
-        const id = `mermaid-${stableId}`;
-
         // Clean up any existing element with this ID
-        const existingEl = document.getElementById(id);
+        const existingEl = document.getElementById(stableId);
         if (existingEl) {
           existingEl.remove();
         }
 
         // Render the chart
-        const { svg: renderedSvg } = await mermaid.render(id, trimmedChart);
+        const { svg: renderedSvg } = await mermaid.render(stableId, trimmedChart);
         setSvg(renderedSvg);
-        renderAttempted.current = true;
+        setError(null);
+        setRenderState('success');
       } catch (err) {
-        console.error('Mermaid rendering error:', err);
         const errorMessage = err instanceof Error ? err.message : 'Failed to render diagram';
         setError(errorMessage);
-        renderAttempted.current = true;
-      } finally {
-        setIsRendering(false);
+        setSvg('');
+        setRenderState('error');
       }
     };
 
     renderChart();
   }, [chart, stableId]);
 
-  if (isRendering) {
+  if (renderState === 'loading') {
     return (
       <div className="mermaid-container mermaid-loading">
         <div className="mermaid-loading-spinner" />
