@@ -1250,11 +1250,11 @@ When explaining processes, architectures, workflows, data flows, or relationship
 **Example - ReAct Loop:**
 ```mermaid
 flowchart TD
-    A[User Query] --> B{Tool Needed?}
+    A[User Query] --> B{{Tool Needed?}}
     B -->|Yes| C[Select Tool]
     C --> D[Execute Tool]
     D --> E[Observe Result]
-    E --> F{Answer Complete?}
+    E --> F{{Answer Complete?}}
     F -->|No| B
     F -->|Yes| G[Final Response]
     B -->|No| G
