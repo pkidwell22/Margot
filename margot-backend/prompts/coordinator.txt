@@ -1272,6 +1272,19 @@ sequenceDiagram
     M-->>U: Formatted report
 ```
 
+**CRITICAL: Valid Mermaid syntax rules:**
+- ALWAYS start with diagram type: `flowchart TD`, `sequenceDiagram`, `erDiagram`, etc.
+- Use proper node syntax: `A[Text]` for rectangles, `B{{Text}}` for diamonds
+- Use proper arrow syntax: `-->` for arrows, `-->|label|` for labeled arrows
+- Each node needs an ID (A, B, C) before the bracket
+
+**WRONG (will break):**
+```mermaid
+User Query
+Tool Needed?
+Yes -> Call Tool
+```
+
 ### When to Use Code Blocks
 Use code blocks (```) ONLY for:
 - Actual source code (Python, JavaScript, SQL, etc.)

@@ -1,30 +1,35 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useId } from 'react';
 import mermaid from 'mermaid';
 
-// Initialize mermaid with dark theme settings
-mermaid.initialize({
-  startOnLoad: false,
-  theme: 'dark',
-  securityLevel: 'loose',
-  themeVariables: {
-    primaryColor: '#3b82f6',
-    primaryTextColor: '#e5e7eb',
-    primaryBorderColor: '#4b5563',
-    lineColor: '#6b7280',
-    secondaryColor: '#1f2937',
-    tertiaryColor: '#374151',
-    background: '#111827',
-    mainBkg: '#1f2937',
-    nodeBorder: '#4b5563',
-    clusterBkg: '#1f2937',
-    titleColor: '#f3f4f6',
-    edgeLabelBackground: '#1f2937',
-  },
-  flowchart: {
-    htmlLabels: true,
-    curve: 'basis',
-  },
-});
+// Initialize mermaid once with dark theme settings
+let mermaidInitialized = false;
+if (!mermaidInitialized) {
+  mermaid.initialize({
+    startOnLoad: false,
+    theme: 'dark',
+    securityLevel: 'loose',
+    suppressErrorRendering: true,
+    themeVariables: {
+      primaryColor: '#3b82f6',
+      primaryTextColor: '#e5e7eb',
+      primaryBorderColor: '#4b5563',
+      lineColor: '#6b7280',
+      secondaryColor: '#1f2937',
+      tertiaryColor: '#374151',
+      background: '#111827',
+      mainBkg: '#1f2937',
+      nodeBorder: '#4b5563',
+      clusterBkg: '#1f2937',
+      titleColor: '#f3f4f6',
+      edgeLabelBackground: '#1f2937',
+    },
+    flowchart: {
+      htmlLabels: true,
+      curve: 'basis',
+    },
+  });
+  mermaidInitialized = true;
+}
 
 interface MermaidChartProps {
   chart: string;
@@ -35,12 +40,22 @@ export const MermaidChart: React.FC<MermaidChartProps> = ({ chart }) => {
   const [svg, setSvg] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const [isRendering, setIsRendering] = useState(true);
+  const renderAttempted = useRef(false);
+  const stableId = useId().replace(/:/g, '');
 
   useEffect(() => {
+    // Prevent infinite re-render loops
+    if (renderAttempted.current) {
+      return;
+    }
+
     const renderChart = async () => {
-      if (!chart.trim()) {
+      const trimmedChart = chart.trim();
+
+      if (!trimmedChart) {
         setError('Empty chart definition');
         setIsRendering(false);
+        renderAttempted.current = true;
         return;
       }
 
@@ -48,22 +63,31 @@ export const MermaidChart: React.FC<MermaidChartProps> = ({ chart }) => {
         setIsRendering(true);
         setError(null);
 
-        // Generate unique ID for this chart
-        const id = `mermaid-${Math.random().toString(36).substr(2, 9)}`;
+        // Use stable ID to prevent DOM conflicts
+        const id = `mermaid-${stableId}`;
+
+        // Clean up any existing element with this ID
+        const existingEl = document.getElementById(id);
+        if (existingEl) {
+          existingEl.remove();
+        }
 
         // Render the chart
-        const { svg: renderedSvg } = await mermaid.render(id, chart.trim());
+        const { svg: renderedSvg } = await mermaid.render(id, trimmedChart);
         setSvg(renderedSvg);
+        renderAttempted.current = true;
       } catch (err) {
         console.error('Mermaid rendering error:', err);
-        setError(err instanceof Error ? err.message : 'Failed to render diagram');
+        const errorMessage = err instanceof Error ? err.message : 'Failed to render diagram';
+        setError(errorMessage);
+        renderAttempted.current = true;
       } finally {
         setIsRendering(false);
       }
     };
 
     renderChart();
-  }, [chart]);
+  }, [chart, stableId]);
 
   if (isRendering) {
     return (
