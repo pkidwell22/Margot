@@ -3,6 +3,7 @@ import { Message } from '../types';
 import { SearchResults } from './SearchResults';
 import { formatTimestamp } from '../utils/formatTimestamp';
 import { ReasoningBlock } from './ReasoningBlock';
+import { MermaidChart } from './MermaidChart';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
@@ -297,6 +298,11 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
                         {children}
                       </span>
                     );
+                  }
+
+                  // Mermaid diagrams - render as interactive charts
+                  if (language === 'mermaid') {
+                    return <MermaidChart chart={codeString} />;
                   }
 
                   // Check if this is a tree structure (directory listing)
