@@ -671,7 +671,7 @@
 .vega-container {
   margin: 1em 0;
   padding: 16px;
-  background: #171717;
+  background: transparent;
   border-radius: 8px;
   overflow-x: auto;
 }

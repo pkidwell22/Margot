@@ -77,22 +77,45 @@ const VegaChartComponent: React.FC<VegaChartProps> = ({ spec }) => {
             logLevel: 4, // Error only (suppress warnings)
             config: {
               background: 'transparent',
+              view: {
+                stroke: 'transparent',
+                fill: 'transparent',
+              },
               axis: {
-                labelColor: '#ffffff',
+                labelColor: '#e5e5e5',
                 titleColor: '#ffffff',
-                gridColor: 'rgba(255,255,255,0.1)',
-                domainColor: 'rgba(255,255,255,0.3)',
-                tickColor: 'rgba(255,255,255,0.3)',
+                gridColor: 'rgba(255,255,255,0.08)',
+                domainColor: 'rgba(255,255,255,0.2)',
+                tickColor: 'rgba(255,255,255,0.2)',
               },
               legend: {
-                labelColor: '#ffffff',
+                labelColor: '#e5e5e5',
                 titleColor: '#ffffff',
               },
               title: {
                 color: '#ffffff',
               },
-              view: {
-                stroke: 'transparent',
+              mark: {
+                color: '#4ade80',
+              },
+              bar: {
+                color: '#4ade80',
+              },
+              line: {
+                color: '#4ade80',
+                strokeWidth: 2,
+              },
+              point: {
+                color: '#4ade80',
+                fill: '#4ade80',
+              },
+              arc: {
+                stroke: '#0a0a0a',
+                strokeWidth: 1,
+              },
+              area: {
+                color: '#4ade80',
+                fillOpacity: 0.3,
               },
               range: {
                 category: ['#4ade80', '#22c55e', '#16a34a', '#15803d', '#166534', '#14532d'],
