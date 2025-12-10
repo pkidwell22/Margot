@@ -78,6 +78,7 @@ function App() {
   const [reasoningEnabled, setReasoningEnabled] = useState(false);
   const [nanoBananaEnabled, setNanoBananaEnabled] = useState(false);
   const [veoEnabled, setVeoEnabled] = useState(false);
+  const [sora2Enabled, setSora2Enabled] = useState(false);
   const [deepResearchEnabled, setDeepResearchEnabled] = useState(false);  // Light Research (Part 2)
   const [deepResearchV2Enabled, setDeepResearchV2Enabled] = useState(false);  // Deep Research V2 (Part 3)
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -215,7 +216,7 @@ function App() {
       }
 
       const useCodingMode = chatMode === 'coding';
-      sendMessage(messageContent, reasoningEnabled, nanoBananaEnabled, attachedImageData, useCodingMode, deepResearchEnabled, veoEnabled, deepResearchV2Enabled);
+      sendMessage(messageContent, reasoningEnabled, nanoBananaEnabled, attachedImageData, useCodingMode, deepResearchEnabled, veoEnabled, deepResearchV2Enabled, sora2Enabled);
       setInputValue('');
 
       // Clear attachments after sending
@@ -417,7 +418,6 @@ function App() {
             isSearching={isSearchingConversations}
             pinnedOnly={pinnedOnly}
             onPinnedToggle={() => setPinnedOnly(!pinnedOnly)}
-            onNewChat={handleNewChat}
             onScheduledTasks={() => alert('Tasks coming soon!')}
             onContacts={() => setContactsPanelOpen(true)}
           />
@@ -590,6 +590,8 @@ function App() {
           onNanoBananaToggle={() => setNanoBananaEnabled(!nanoBananaEnabled)}
           veoEnabled={veoEnabled}
           onVeoToggle={() => setVeoEnabled(!veoEnabled)}
+          sora2Enabled={sora2Enabled}
+          onSora2Toggle={() => setSora2Enabled(!sora2Enabled)}
           deepResearchEnabled={deepResearchEnabled}
           onDeepResearchToggle={() => setDeepResearchEnabled(!deepResearchEnabled)}
           deepResearchV2Active={deepResearchV2Enabled}

@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FileAttachment } from '../types';
 import { formatFileSize } from '../services/fileUploadApi';
-import { Brain, Play, Plus, Paperclip, Zap, Link, Search, Microscope } from 'lucide-react';
+import { Brain, Play, Plus, Paperclip, Zap, Link, Search, Microscope, Video } from 'lucide-react';
 import { Contact } from '../hooks/useContacts';
 
 export type ChatMode = 'main' | 'coding';
@@ -21,6 +21,8 @@ interface ChatInputProps {
   onNanoBananaToggle?: () => void;
   veoEnabled?: boolean;
   onVeoToggle?: () => void;
+  sora2Enabled?: boolean;
+  onSora2Toggle?: () => void;
   deepResearchEnabled?: boolean;
   onDeepResearchToggle?: () => void;
   deepResearchV2Active?: boolean;
@@ -64,6 +66,8 @@ export const ChatInput = ({
   onNanoBananaToggle,
   veoEnabled = false,
   onVeoToggle,
+  sora2Enabled = false,
+  onSora2Toggle,
   deepResearchEnabled = false,
   onDeepResearchToggle,
   deepResearchV2Active = false,
@@ -223,6 +227,12 @@ export const ChatInput = ({
       label: 'Veo 3.1',
       action: () => { onVeoToggle(); },
       isActive: veoEnabled,
+    }] : []),
+    ...(onSora2Toggle ? [{
+      id: 'sora2',
+      label: 'Sora 2',
+      action: () => { onSora2Toggle(); },
+      isActive: sora2Enabled,
     }] : []),
     {
       id: 'files',
@@ -552,6 +562,37 @@ export const ChatInput = ({
               )}
             </button>
           )}
+          {onSora2Toggle && (
+            <button
+              type="button"
+              onClick={() => {
+                onSora2Toggle();
+                setMenuOpen(false);
+              }}
+              className={`chat-input-menu-item ${sora2Enabled ? 'active' : ''}`}
+            >
+              <Video size={14} />
+              <span>Sora 2</span>
+              {sora2Enabled && (
+                <svg
+                  className="chat-input-menu-check"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    d="M13 4L6 11L3 8"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+            </button>
+          )}
           {onChatModeChange && (
             <button
               type="button"
@@ -795,7 +836,7 @@ export const ChatInput = ({
               ref={buttonRef}
               type="button"
               onClick={() => setMenuOpen(!menuOpen)}
-              className={`chat-input-plus-button ${nanoBananaEnabled || veoEnabled || chatMode === 'coding' || attachments.length > 0 ? 'has-active' : ''}`}
+              className={`chat-input-plus-button ${nanoBananaEnabled || veoEnabled || sora2Enabled || chatMode === 'coding' || attachments.length > 0 ? 'has-active' : ''}`}
               title="Options"
             >
               <Plus size={16} />
@@ -822,6 +863,12 @@ export const ChatInput = ({
               <span className="chat-input-active-indicator chat-input-veo-indicator" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                 <Play size={12} fill="currentColor" />
                 Veo 3.1
+              </span>
+            )}
+            {sora2Enabled && (
+              <span className="chat-input-active-indicator chat-input-sora2-indicator" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <Video size={12} />
+                Sora 2
               </span>
             )}
             {deepResearchEnabled && (

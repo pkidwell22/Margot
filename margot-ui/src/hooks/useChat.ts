@@ -234,7 +234,8 @@ export const useChat = (options?: UseChatOptions) => {
     useCodingMode: boolean = false,  // Route to Freya coding agent
     useDeepResearch: boolean = false,  // Route to Light Research orchestrator (Part 2)
     useVeo: boolean = false,  // Route to Veo 3.1 video generation
-    useDeepResearchV2: boolean = false  // Route to Deep Research V2 orchestrator (Part 3)
+    useDeepResearchV2: boolean = false,  // Route to Deep Research V2 orchestrator (Part 3)
+    useSora2: boolean = false  // Route to Sora 2 video generation
   ) => {
     console.log('[STREAM] ========== sendMessage called ==========');
     console.log('[STREAM] Content:', content);
@@ -244,6 +245,7 @@ export const useChat = (options?: UseChatOptions) => {
     console.log('[STREAM] useDeepResearch (Light):', useDeepResearch);
     console.log('[STREAM] useDeepResearchV2:', useDeepResearchV2);
     console.log('[STREAM] useVeo:', useVeo);
+    console.log('[STREAM] useSora2:', useSora2);
     console.log('[STREAM] attachedImageData:', attachedImageData?.length || 0, 'images');
 
     if (!content.trim() || isStreaming) {
@@ -336,6 +338,8 @@ export const useChat = (options?: UseChatOptions) => {
           use_deep_research_v2: useDeepResearchV2,
           // Veo 3.1 video generation
           use_veo: useVeo,
+          // Sora 2 video generation
+          use_sora2: useSora2,
           ...(useNanoBanana && {
             image_resolution: '4K',  // Highest resolution for best quality
             image_aspect_ratio: '16:9',
