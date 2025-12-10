@@ -29,11 +29,6 @@ export const LoadingIndicator: React.FC<LoadingIndicatorProps> = ({
         <div className="loading-label">{config.label}</div>
         {detail && <div className="loading-detail">{detail}</div>}
       </div>
-      <div className="loading-dots">
-        <span></span>
-        <span></span>
-        <span></span>
-      </div>
     </div>
   );
 };

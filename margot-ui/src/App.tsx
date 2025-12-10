@@ -471,6 +471,15 @@ function App() {
         <div className="chat-header">
           <div className="chat-header-left"></div>
           <div className="chat-header-actions">
+            {/* New Chat Button */}
+            <button
+              className="header-new-chat"
+              onClick={handleNewChat}
+              title="New Chat (Cmd+N)"
+              aria-label="New Chat"
+            >
+              New Chat
+            </button>
             {/* Digital Clock */}
             <div className="header-clock">
               {currentTime.toLocaleTimeString('en-US', {
@@ -526,13 +535,6 @@ function App() {
                 </React.Fragment>
               );
             })}
-            {/* Loading Indicator - shows during tool calls */}
-            {isStreaming && statusInfo && (
-              <LoadingIndicator
-                status={statusInfo.status}
-                detail={statusInfo.detail}
-              />
-            )}
             {/* Typing Indicator - shows when waiting for initial response (but not during research) */}
             {isStreaming && !messages[messages.length - 1]?.content && !toolStatus && !statusInfo &&
              !deepResearchV2Progress.isActive && !lightResearchProgress.isActive && (
@@ -546,6 +548,16 @@ function App() {
           </>
         )}
       </div>
+
+      {/* SSE Status Indicator - Fixed above input */}
+      {isStreaming && statusInfo && (
+        <div className="sse-status-container">
+          <LoadingIndicator
+            status={statusInfo.status}
+            detail={statusInfo.detail}
+          />
+        </div>
+      )}
 
       {/* Input Container */}
       <div className="input-container px-6 py-4">

@@ -1230,6 +1230,88 @@ You: "Bitcoin is trading at $106,600 USD according to recent data."
 
 ## RESPONSE FORMATTING GUIDELINES
 
+### Data Visualization with Vega-Lite
+
+When users ask for charts, graphs, or data visualizations (bar charts, line graphs, pie charts, scatter plots, etc.), use a `vega-lite` code block:
+
+```vega-lite
+{{
+  "mark": "bar",
+  "data": {{
+    "values": [
+      {{"category": "Organic", "sessions": 4521}},
+      {{"category": "Paid", "sessions": 2103}}
+    ]
+  }},
+  "encoding": {{
+    "x": {{"field": "category", "type": "nominal", "title": "Channel"}},
+    "y": {{"field": "sessions", "type": "quantitative", "title": "Sessions"}}
+  }}
+}}
+```
+
+**Common Chart Types:**
+
+**Bar Chart:**
+- `"mark": "bar"`
+- Best for comparing categories
+
+**Line Chart (Time Series):**
+- `"mark": "line"`
+- Use `"type": "temporal"` for date fields
+- Best for trends over time
+
+**Pie/Donut Chart:**
+- `"mark": {{"type": "arc", "innerRadius": 50}}` (innerRadius: 0 for pie, >0 for donut)
+- Use `"theta"` encoding for values, `"color"` for categories
+
+**Scatter Plot:**
+- `"mark": "point"`
+- Best for correlations between two metrics
+
+**Important Vega-Lite Rules:**
+1. Always embed data directly in the spec under `"data": {{"values": [...]}}`
+2. Include clear titles for axes using the `"title"` property
+3. Use this for ALL metrics/data visualization (revenue, sessions, conversions, etc.)
+
+**Example - Daily Revenue Bar Chart:**
+```vega-lite
+{{
+  "mark": "bar",
+  "data": {{
+    "values": [
+      {{"date": "Nov 1", "revenue": 71}},
+      {{"date": "Nov 2", "revenue": 191}},
+      {{"date": "Nov 3", "revenue": 3353}}
+    ]
+  }},
+  "encoding": {{
+    "x": {{"field": "date", "type": "ordinal", "title": "Date"}},
+    "y": {{"field": "revenue", "type": "quantitative", "title": "Revenue ($)"}}
+  }}
+}}
+```
+
+**Example - Traffic Sources Donut Chart:**
+```vega-lite
+{{
+  "mark": {{"type": "arc", "innerRadius": 50}},
+  "data": {{
+    "values": [
+      {{"source": "Organic", "sessions": 4521}},
+      {{"source": "Paid", "sessions": 2103}},
+      {{"source": "Direct", "sessions": 1876}}
+    ]
+  }},
+  "encoding": {{
+    "theta": {{"field": "sessions", "type": "quantitative"}},
+    "color": {{"field": "source", "type": "nominal", "title": "Source"}}
+  }}
+}}
+```
+
+---
+
 ### Mermaid Diagrams for Visualization
 When explaining processes, architectures, workflows, data flows, or relationships, use Mermaid diagrams to visualize. Wrap in ```mermaid code blocks.
 
@@ -1238,14 +1320,20 @@ When explaining processes, architectures, workflows, data flows, or relationship
 - Showing process flows or decision trees
 - Illustrating API request/response flows
 - Demonstrating data models or entity relationships
-- Visualizing timelines or project phases
+- Visualizing PROJECT timelines or phases (not metrics data!)
 
 **Supported diagram types:**
 - `flowchart` - processes, decision trees, workflows
 - `sequenceDiagram` - API flows, interactions between components
 - `erDiagram` - data models, entity relationships
-- `gantt` - timelines, project phases
-- `pie` - distributions, percentages
+- `gantt` - PROJECT timelines with tasks and durations ONLY
+- `pie` - simple distributions (use Vega-Lite for complex charts)
+
+**[CRITICAL] NEVER use Mermaid Gantt for metrics data!**
+- [NO] Gantt charts are NOT for revenue, sessions, conversions, or any numerical data
+- [NO] Gantt expects task syntax: `Task Name :status, taskId, 2024-11-01, 3d`
+- [OK] For metrics visualization, ALWAYS use Vega-Lite instead
+- [OK] Gantt is ONLY appropriate for project schedules with tasks and durations
 
 **Example - ReAct Loop:**
 ```mermaid

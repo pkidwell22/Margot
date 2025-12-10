@@ -6,7 +6,6 @@ export interface ChatLibraryHeaderProps {
   isSearching: boolean;
   pinnedOnly: boolean;
   onPinnedToggle: () => void;
-  onNewChat: () => void;
   onScheduledTasks: () => void;
   onContacts: () => void;
 }
@@ -17,7 +16,6 @@ export function ChatLibraryHeader({
   isSearching,
   pinnedOnly,
   onPinnedToggle,
-  onNewChat,
   onScheduledTasks,
   onContacts
 }: ChatLibraryHeaderProps) {
@@ -105,16 +103,6 @@ export function ChatLibraryHeader({
       <span className="chat-library-title">Chat Library</span>
 
       <div className="chat-library-header-actions">
-        {/* New Chat Button */}
-        <button
-          className="chat-library-new-chat"
-          onClick={onNewChat}
-          title="New Chat (Cmd+N)"
-          aria-label="New Chat"
-        >
-          +
-        </button>
-
       <div className="chat-library-menu-container" ref={menuRef}>
         <button
           className={`chat-library-menu-toggle ${isMenuOpen ? 'active' : ''}`}

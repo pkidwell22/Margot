@@ -292,7 +292,7 @@
   border: none;
   border-radius: 8px;
   overflow: hidden;
-  background: rgba(0, 0, 0, 0.4);
+  background: #171717;
 }
 
 /* Copy button - positioned top right */
@@ -434,7 +434,7 @@
 
 /* User message code blocks */
 .message-user .code-block-wrapper {
-  background: rgba(0, 0, 0, 0.25);
+  background: #171717;
   border-color: rgba(255, 255, 255, 0.1);
 }
 
@@ -662,4 +662,90 @@
 
 .mermaid-container::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.25);
+}
+
+/* ==========================================
+   VEGA-LITE CHARTS
+   ========================================== */
+
+.vega-container {
+  margin: 1em 0;
+  padding: 16px;
+  background: #171717;
+  border-radius: 8px;
+  overflow-x: auto;
+}
+
+.vega-container .vega-embed {
+  width: 100%;
+}
+
+.vega-container svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.vega-loading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: rgba(255, 255, 255, 0.6);
+  padding: 24px;
+}
+
+.vega-loading-spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-top-color: #4ade80;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.vega-error {
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.vega-error-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #ef4444;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.vega-error-message {
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 14px;
+  margin: 0 0 12px 0;
+}
+
+.vega-error-details {
+  margin-top: 12px;
+}
+
+.vega-error-details summary {
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 13px;
+}
+
+.vega-source {
+  margin-top: 8px;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 4px;
+  font-size: 12px;
+  overflow-x: auto;
+  color: rgba(255, 255, 255, 0.8);
 }

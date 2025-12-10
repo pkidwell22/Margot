@@ -56,6 +56,38 @@ const initMermaid = () => {
 };
 
 
+// Sanitize Mermaid chart to fix common LLM generation issues
+const sanitizeMermaidChart = (chart: string): string => {
+  let sanitized = chart;
+
+  // Remove quotes inside node labels [text]
+  // Handles: ["text"], ['text'], [some "quoted" text]
+  sanitized = sanitized.replace(/\[([^\]]*?)\]/g, (_match, content) => {
+    const cleanContent = content.replace(/["']/g, '');
+    return `[${cleanContent}]`;
+  });
+
+  // Same for parentheses node labels (text)
+  sanitized = sanitized.replace(/\(([^)]*?)\)/g, (match, content) => {
+    if (/[a-zA-Z0-9]/.test(content)) {
+      const cleanContent = content.replace(/["']/g, '');
+      return `(${cleanContent})`;
+    }
+    return match;
+  });
+
+  // Same for curly brace labels {text}
+  sanitized = sanitized.replace(/\{([^}]*?)\}/g, (match, content) => {
+    if (/[a-zA-Z0-9]/.test(content)) {
+      const cleanContent = content.replace(/["']/g, '');
+      return `{${cleanContent}}`;
+    }
+    return match;
+  });
+
+  return sanitized;
+};
+
 interface MermaidChartProps {
   chart: string;
 }
@@ -73,7 +105,7 @@ let idCounter = 0;
 
 const MermaidChartComponent: React.FC<MermaidChartProps> = ({ chart }) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const trimmedChart = chart.trim();
+  const trimmedChart = sanitizeMermaidChart(chart.trim());
 
   // Check cache first - if we have a cached result, use it immediately
   const cachedSvg = svgCache.get(trimmedChart);
