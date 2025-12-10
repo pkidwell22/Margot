@@ -32,7 +32,7 @@
   position: fixed;
   top: 0;
   left: 0;
-  right: 0;
+  right: 200px; /* Leave space for header actions (New Chat button, clock) */
   height: 28px;
   z-index: 9999;
   cursor: grab;
@@ -1295,6 +1295,8 @@ body {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
+  position: relative;
+  z-index: 10000;
 }
 
 /* Header New Chat Button */

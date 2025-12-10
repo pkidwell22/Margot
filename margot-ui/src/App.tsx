@@ -565,17 +565,15 @@ function App() {
           value={inputValue}
           onChange={setInputValue}
           onSubmit={handleSubmit}
-          disabled={isStreaming || isSearching || uploading}
+          disabled={isSearching || uploading}
           placeholder={
             chatMode === 'coding'
               ? 'Ask Freya to write code...'
               : isSearching
                 ? 'Searching...'
-                : isStreaming
-                  ? 'Margot is typing...'
-                  : uploading
-                    ? 'Uploading files...'
-                    : 'The work is mysterious and important...'
+                : uploading
+                  ? 'Uploading files...'
+                  : 'The work is mysterious and important...'
           }
           inputRef={inputRef}
           voiceButton={
