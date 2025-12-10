@@ -1,9 +1,10 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { Message } from '../types';
+import { Message, Conversation } from '../types';
 // import { fetch as tauriFetch } from '@tauri-apps/plugin-http';  // Disabled - using browser fetch for better streaming support
 import { getToolMessage } from '../utils/toolMessages';
 import { getUserId } from '../utils/userManager';
 import { fetchConversationMessages } from '../services/conversationsApi';
+import { useConversationStore } from '../store/conversationStore';
 
 const API_BASE = 'http://127.0.0.1:8000';
 const API_URL = `${API_BASE}/api/chat/completions`;
@@ -161,8 +162,12 @@ export const useChat = (options?: UseChatOptions) => {
   const [isStreaming, setIsStreaming] = useState(false);
   const [toolStatus, setToolStatus] = useState<string | null>(null);
   const [statusInfo, setStatusInfo] = useState<StatusInfo | null>(null);
-  const [conversationId, setConversationId] = useState<string | null>(null);  // Start null, backend creates
+  const [conversationId, setConversationId] = useState<string | null>(null);  // Start null, client generates on first message
   const [chatMode, setChatMode] = useState<ChatMode>('main');  // 'main' = Grok coordinator, 'coding' = Freya
+
+  // Access conversation store for instant sidebar updates
+  const addConversation = useConversationStore((state) => state.addConversation);
+  const updateConversationLocal = useConversationStore((state) => state.updateConversationLocal);
 
   // Light Research progress state - tracks 4 specialized agents
   const [lightResearchProgress, setLightResearchProgress] = useState<LightResearchProgress>({
@@ -276,6 +281,28 @@ export const useChat = (options?: UseChatOptions) => {
     let lineCount = 0;
     let activeConversationId = conversationId;  // Track conversation ID for this request
 
+    // Generate client-side UUID for new conversations (instant sidebar appearance)
+    if (!activeConversationId) {
+      activeConversationId = crypto.randomUUID();
+      setConversationId(activeConversationId);
+      console.log('[STREAM] Generated client conversation ID:', activeConversationId);
+
+      // Immediately add to sidebar with temp title (first 40 chars of prompt)
+      const tempTitle = trimmedContent.slice(0, 40) + (trimmedContent.length > 40 ? '...' : '');
+      const now = new Date().toISOString();
+      const tempConversation: Conversation = {
+        id: activeConversationId,
+        title: tempTitle,
+        preview_text: trimmedContent.slice(0, 100),
+        is_pinned: false,
+        last_message_at: now,
+        message_count: 1,
+        created_at: now,
+      };
+      addConversation(tempConversation);
+      console.log('[STREAM] Added temp conversation to sidebar:', tempConversation.id);
+    }
+
     // Initialize light research progress if enabled
     if (useDeepResearch) {
       console.log('[STREAM] Initializing light research progress tracking');
@@ -306,7 +333,7 @@ export const useChat = (options?: UseChatOptions) => {
       console.log('[STREAM] Fetching from:', endpoint);
       console.log('[STREAM] Using fetch function: Browser (native fetch)');
       console.log('[STREAM] User ID:', userIdRef.current);
-      console.log('[STREAM] Conversation ID:', conversationId || '(will be created by backend)');
+      console.log('[STREAM] Conversation ID:', activeConversationId);
 
       // Build request body based on mode
       let requestBody: any;
@@ -316,7 +343,7 @@ export const useChat = (options?: UseChatOptions) => {
         requestBody = {
           message: trimmedContent,
           user_id: userIdRef.current,
-          conversation_id: conversationId || undefined
+          conversation_id: activeConversationId
         };
         console.log('[STREAM] Coding mode request body:', requestBody);
       } else {
@@ -358,12 +385,19 @@ export const useChat = (options?: UseChatOptions) => {
             ...(attachedImageData && attachedImageData.length > 0 && {
               attached_images: attachedImageData
             })
-          })
+          }),
+          ...(useSora2 && {
+            sora_size: '1280x720',  // 720p for faster generation
+            sora_seconds: 8,  // Duration
+            sora_use_pro: false,  // Use standard model for faster iteration
+            // Include attached images for image-to-video generation
+            ...(attachedImageData && attachedImageData.length > 0 && {
+              attached_images: attachedImageData
+            })
+          }),
+          // Always include conversation_id (client generates if new)
+          conversation_id: activeConversationId
         };
-        // Only include conversation_id if we have one (for existing conversations)
-        if (conversationId) {
-          requestBody.conversation_id = conversationId;
-        }
       }
       console.log('[STREAM] Reasoning enabled:', enableReasoning);
       console.log('[STREAM] Nano Banana enabled:', useNanoBanana);
@@ -493,6 +527,15 @@ export const useChat = (options?: UseChatOptions) => {
                     console.log('[STREAM] Got conversation ID from status:', parsed.conversation_id);
                     activeConversationId = parsed.conversation_id;
                     setConversationId(parsed.conversation_id);
+                  }
+                  continue;
+                }
+
+                // Handle title update event (auto-generated title from backend)
+                if (parsed.type === 'title_update') {
+                  console.log('[STREAM] [TITLE_UPDATE] New title:', parsed.title);
+                  if (parsed.conversation_id && parsed.title) {
+                    updateConversationLocal(parsed.conversation_id, { title: parsed.title });
                   }
                   continue;
                 }
@@ -1014,9 +1057,19 @@ export const useChat = (options?: UseChatOptions) => {
                   continue;
                 }
 
-                // Handle video generation response (Veo 3.1)
+                // Handle video generation response (Veo 3.1 and Sora 2)
                 if (parsed.type === 'video') {
-                  console.log(`[STREAM] [VIDEO] Received video: ${parsed.video?.duration}s at ${parsed.video?.resolution}`);
+                  // Sora sends video data directly in parsed, Veo wraps in parsed.video
+                  const videoData = parsed.video || {
+                    video_path: parsed.video_path,
+                    video_filename: parsed.video_filename,
+                    duration: parsed.duration,
+                    resolution: parsed.resolution,
+                    cost_estimate: parsed.cost_estimate,
+                    model: parsed.model,
+                    mode: parsed.mode
+                  };
+                  console.log(`[STREAM] [VIDEO] Received video: ${videoData.duration}s at ${videoData.resolution}`);
                   setToolStatus(null);
                   setStatusInfo(null);
 
@@ -1027,14 +1080,14 @@ export const useChat = (options?: UseChatOptions) => {
                   if (lastMsg?.role === 'assistant') {
                     current[current.length - 1] = {
                       ...lastMsg,
-                      video: parsed.video,
+                      video: videoData,
                       timestamp: lastMsg.timestamp || new Date()
                     };
                   } else {
                     current.push({
                       role: 'assistant',
                       content: '',
-                      video: parsed.video,
+                      video: videoData,
                       timestamp: new Date()
                     });
                   }

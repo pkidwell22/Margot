@@ -60,6 +60,7 @@ export interface ConversationListResponse {
 }
 
 export interface GroupedConversations {
+  pinned: Conversation[];
   today: Conversation[];
   yesterday: Conversation[];
   lastWeek: Conversation[];

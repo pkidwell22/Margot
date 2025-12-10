@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Response, BackgroundTasks
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, AsyncGenerator
 from app.services.llm_service import get_llm_service
 from app.services.firecrawl_service import FirecrawlService
 from app.services.memory import MemoryManager
@@ -12,6 +12,12 @@ from app.database import get_db_session
 from app.mcp.desktop_commander_client import get_desktop_commander_client
 from app.services.image_service import get_image_service, ImageGenerationError
 from app.services.video_service import get_video_service, VideoGenerationError
+from app.services.sora_service import get_sora_service, SoraGenerationError
+from app.services.title_generator import maybe_generate_title
+from app.services.conversation_service import (
+    get_conversation_message_count,
+    get_conversation_messages_for_title,
+)
 import asyncio
 import json
 import logging
@@ -63,6 +69,49 @@ def get_system_prompt_with_date() -> str:
 router = APIRouter(prefix="/chat", tags=["chat"])
 llm_service = get_llm_service()
 search_service = FirecrawlService()
+
+
+async def _background_title_update(conversation_id: str):
+    """
+    Background task to potentially update conversation title.
+
+    Triggers title generation at:
+    - 2 messages: Initial title after first user/assistant exchange
+    - 10 messages: Refined title with fuller context
+    """
+    try:
+        logger.info(f"[TITLE] Starting title check for conversation {conversation_id}")
+        async with get_db_session() as db:
+            # Get message count
+            message_count = await get_conversation_message_count(db, conversation_id)
+            logger.info(f"[TITLE] Conversation {conversation_id} has {message_count} messages")
+
+            # Only trigger at 2 or 10 messages
+            if message_count not in [2, 10]:
+                logger.info(f"[TITLE] Skipping - message count {message_count} not in [2, 10]")
+                return
+
+            # Get recent messages for context
+            messages = await get_conversation_messages_for_title(db, conversation_id, limit=10)
+            logger.info(f"[TITLE] Retrieved {len(messages)} messages for title generation")
+
+            # Generate and update title
+            new_title = await maybe_generate_title(
+                conversation_id=conversation_id,
+                message_count=message_count,
+                messages=messages
+            )
+
+            if new_title:
+                logger.info(f"[TITLE] Updated conversation {conversation_id}: {new_title}")
+            else:
+                logger.warning(f"[TITLE] Title generation returned None for conversation {conversation_id}")
+
+    except Exception as e:
+        logger.error(f"[TITLE] Background title generation failed: {e}")
+        import traceback
+        traceback.print_exc()
+
 
 # Tool display names for user-friendly status messages
 TOOL_DISPLAY_NAMES = {
@@ -514,6 +563,11 @@ class ChatRequest(BaseModel):
     video_duration: int = 8  # 4, 6, or 8 seconds
     video_negative_prompt: Optional[str] = None  # What not to include
     use_fast_video_model: bool = False  # Use Veo 3.1 Fast for quicker generation
+    # Sora 2 video generation
+    use_sora2: bool = False  # Route to Sora 2 video generation
+    sora_size: Optional[str] = "1280x720"  # 1920x1080, 1280x720, etc.
+    sora_seconds: int = 8  # 5-20 seconds
+    sora_use_pro: bool = False  # Use sora-2-pro for higher quality
 
 
 def should_force_search(query: str, context: Optional[dict] = None) -> tuple[bool, str]:
@@ -1459,6 +1513,38 @@ async def stream_with_tool_calling(
                         content=complete_assistant_response
                     )
                     logger.info(f"[MEMORY] Stored assistant response ({len(complete_assistant_response)} chars)")
+
+                    # Generate title synchronously (before [DONE]) so we can send SSE event
+                    # This adds minimal latency (~200ms) using fast Gemini Flash model
+                    try:
+                        message_count = await get_conversation_message_count(db, conv_id)
+                        logger.info(f"[TITLE] Conversation {conv_id} has {message_count} messages")
+
+                        if message_count in [2, 10]:
+                            messages_for_title = await get_conversation_messages_for_title(db, conv_id, limit=10)
+                            logger.info(f"[TITLE] Generating title for {message_count} messages")
+
+                            new_title = await maybe_generate_title(
+                                conversation_id=conv_id,
+                                message_count=message_count,
+                                messages=messages_for_title
+                            )
+
+                            if new_title:
+                                logger.info(f"[TITLE] Generated title: {new_title}")
+                                # Send title update event to client BEFORE [DONE]
+                                title_event = json.dumps({
+                                    "type": "title_update",
+                                    "conversation_id": conv_id,
+                                    "title": new_title
+                                })
+                                yield f"data: {title_event}\n\n"
+                        else:
+                            logger.debug(f"[TITLE] Skipping - message count {message_count} not in [2, 10]")
+                    except Exception as title_error:
+                        logger.error(f"[TITLE] Title generation failed: {title_error}")
+                        # Don't fail the whole response if title generation fails
+
             except Exception as e:
                 logger.error(f"[MEMORY] Failed to store assistant message: {e}")
 
@@ -1844,6 +1930,154 @@ async def generate_video_stream(
         yield f"data: {json.dumps({'type': 'error', 'error': 'Video generation failed. Please try again.'})}\n\n"
 
 
+async def generate_sora_stream(
+    request: 'ChatRequest',
+    conv_id: Optional[str] = None
+) -> AsyncGenerator[str, None]:
+    """
+    Stream handler for Sora 2 video generation.
+
+    This bypasses the coordinator and directly generates video via Sora.
+    """
+    try:
+        sora_service = get_sora_service()
+
+        # Extract user prompt
+        user_prompt = ""
+        for msg in reversed(request.messages):
+            if msg.role == "user":
+                user_prompt = msg.content
+                break
+
+        if not user_prompt:
+            yield f"data: {json.dumps({'type': 'error', 'error': 'No prompt provided'})}\n\n"
+            return
+
+        logger.info(f"[SORA] Starting video generation: {user_prompt[:50]}...")
+
+        # Send initial status
+        yield f"data: {json.dumps({'type': 'status', 'status': 'generating', 'detail': 'Starting Sora 2 video generation...'})}\n\n"
+
+        # Check if we have attached images for image-to-video
+        has_attached_images = request.attached_images and len(request.attached_images) > 0
+
+        if has_attached_images:
+            # Image-to-video mode
+            logger.info(f"[SORA] Image-to-video mode with {len(request.attached_images)} image(s)")
+            yield f"data: {json.dumps({'type': 'status', 'status': 'generating', 'detail': 'Creating video from image...'})}\n\n"
+
+            result = await sora_service.generate_video_from_image(
+                prompt=user_prompt,
+                image_base64=request.attached_images[0],
+                size=request.sora_size or "1280x720",
+                seconds=request.sora_seconds or 8,
+                use_pro_model=request.sora_use_pro
+            )
+        else:
+            # Text-to-video mode
+            logger.info(f"[SORA] Text-to-video mode")
+            yield f"data: {json.dumps({'type': 'status', 'status': 'generating', 'detail': 'Creating video from prompt...'})}\n\n"
+
+            result = await sora_service.generate_video(
+                prompt=user_prompt,
+                size=request.sora_size or "1280x720",
+                seconds=request.sora_seconds or 8,
+                use_pro_model=request.sora_use_pro
+            )
+
+        # Build response message
+        video_path = result["video_path"]
+        video_filename = result["video_filename"]
+        duration = result["duration"]
+        resolution = result["resolution"]
+        cost = result["cost_estimate"]
+        model = result["model"]
+        mode = result["metadata"]["mode"]
+
+        mode_str = "from your image" if mode == "image_to_video" else "from prompt"
+        completion_msg = f"Generated {duration}s video {mode_str} at {resolution} using {model}."
+
+        # Read video file and encode as base64 for frontend display
+        import base64
+        with open(video_path, "rb") as f:
+            video_bytes = f.read()
+        video_base64 = base64.b64encode(video_bytes).decode("utf-8")
+
+        # Parse resolution for aspect ratio
+        width, height = resolution.split("x") if "x" in resolution else ("1280", "720")
+        aspect_ratio = "16:9" if int(width) > int(height) else "9:16"
+
+        # Send video result in same format as Veo (base64 encoded)
+        video_response = {
+            "type": "video",
+            "video": {
+                "video_data": video_base64,
+                "mime_type": "video/mp4",
+                "duration": duration,
+                "resolution": resolution,
+                "aspect_ratio": aspect_ratio,
+                "has_audio": False,  # Sora videos may not have audio
+                "cost_estimate": cost,
+                "metadata": {
+                    "model": model,
+                    "mode": mode,
+                    "video_path": video_path,
+                    "video_filename": video_filename
+                }
+            }
+        }
+        yield f"data: {json.dumps(video_response)}\n\n"
+
+        # Send completion message as text
+        yield f"data: {json.dumps({'type': 'content', 'content': completion_msg})}\n\n"
+
+        # Save to conversation if enabled
+        if request.enable_memory and conv_id:
+            try:
+                async with get_db_session() as db:
+                    # Save video metadata in format frontend expects for restoration
+                    video_metadata = {
+                        "video": {
+                            "video_data": video_base64,
+                            "mime_type": "video/mp4",
+                            "duration": duration,
+                            "resolution": resolution,
+                            "aspect_ratio": aspect_ratio,
+                            "has_audio": False,
+                            "cost_estimate": cost,
+                            "metadata": {
+                                "model": model,
+                                "mode": mode,
+                                "video_path": video_path,
+                                "video_filename": video_filename
+                            }
+                        }
+                    }
+                    memory_manager = MemoryManager(request.user_id)
+                    await memory_manager.add_message(
+                        db,
+                        conv_id,
+                        role="assistant",
+                        content=completion_msg,
+                        metadata=video_metadata
+                    )
+                    logger.info(f"[SORA] Saved video to conversation {conv_id}")
+            except Exception as e:
+                logger.error(f"[SORA] Failed to save to conversation: {e}")
+
+        # Send done signal
+        yield f"data: {json.dumps({'type': 'done'})}\n\n"
+        logger.info(f"[SORA] Video generation complete: {video_filename}")
+
+    except SoraGenerationError as e:
+        logger.error(f"[SORA] Generation error: {e}")
+        yield f"data: {json.dumps({'type': 'error', 'error': str(e)})}\n\n"
+
+    except Exception as e:
+        logger.error(f"[SORA] Unexpected error: {e}")
+        yield f"data: {json.dumps({'type': 'error', 'error': 'Video generation failed. Please try again.'})}\n\n"
+
+
 @router.post("/completions")
 async def create_completion(
     request: ChatRequest,
@@ -1875,8 +2109,19 @@ async def create_completion(
 
                 async with get_db_session() as db:
                     if request.conversation_id:
-                        nb_conv_id = request.conversation_id
-                        logger.info(f"[NANO_BANANA] Using existing conversation {nb_conv_id}")
+                        # Use client-provided conversation ID
+                        try:
+                            title = f"Image: {user_prompt[:40]}..." if len(user_prompt) > 40 else f"Image: {user_prompt}"
+                            nb_conv_id = await nb_memory_manager.create_conversation(
+                                db,
+                                title=title,
+                                conversation_type="image",
+                                conversation_id=request.conversation_id
+                            )
+                            logger.info(f"[NANO_BANANA] Created conversation with client ID {nb_conv_id}")
+                        except Exception:
+                            nb_conv_id = request.conversation_id
+                            logger.info(f"[NANO_BANANA] Using existing conversation {nb_conv_id}")
                     else:
                         # Create new image conversation
                         title = f"Image: {user_prompt[:40]}..." if len(user_prompt) > 40 else f"Image: {user_prompt}"
@@ -1922,6 +2167,70 @@ async def create_completion(
             headers=response_headers
         )
 
+    # ROUTE: Sora 2 Video Generation (bypass coordinator)
+    if request.use_sora2:
+        logger.info("[ROUTE] Sora 2 video generation activated")
+
+        # Get user prompt for conversation title
+        user_prompt = ""
+        for msg in reversed(request.messages):
+            if msg.role == "user":
+                user_prompt = msg.content
+                break
+
+        # Get/create conversation for Sora
+        sora_conv_id = None
+        if request.enable_memory and request.user_id:
+            try:
+                sora_memory_manager = MemoryManager(user_id=request.user_id)
+                async with get_db_session() as db:
+                    if request.conversation_id:
+                        # Use client-provided conversation ID
+                        try:
+                            title = f"Sora: {user_prompt[:40]}..." if len(user_prompt) > 40 else f"Sora: {user_prompt}"
+                            sora_conv_id = await sora_memory_manager.create_conversation(
+                                db,
+                                title=title,
+                                conversation_type="video",
+                                conversation_id=request.conversation_id
+                            )
+                            logger.info(f"[SORA] Created conversation with client ID {sora_conv_id}")
+                        except Exception:
+                            sora_conv_id = request.conversation_id
+                            logger.info(f"[SORA] Using existing conversation {sora_conv_id}")
+                    else:
+                        # Create new conversation
+                        title = f"Sora: {user_prompt[:40]}..." if len(user_prompt) > 40 else f"Sora: {user_prompt}"
+                        sora_conv_id = await sora_memory_manager.create_conversation(
+                            db,
+                            title=title,
+                            conversation_type="video"
+                        )
+                        logger.info(f"[SORA] Created new video conversation {sora_conv_id}")
+
+                    # Save user message
+                    await sora_memory_manager.add_message(
+                        db, sora_conv_id, role="user", content=user_prompt
+                    )
+                    logger.info(f"[SORA] Stored user message")
+            except Exception as e:
+                logger.error(f"[SORA] Failed to setup conversation: {e}")
+
+        # Build response headers for Sora
+        sora_response_headers = {
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        }
+        if sora_conv_id:
+            sora_response_headers["X-Conversation-ID"] = str(sora_conv_id)
+
+        return StreamingResponse(
+            generate_sora_stream(request, sora_conv_id),
+            media_type="text/event-stream",
+            headers=sora_response_headers
+        )
+
     # ROUTE 2: Veo 3.1 Video Generation (bypass Grok entirely)
     if request.use_veo:
         logger.info(f"[VEO] Routing to video generation (resolution: {request.video_resolution}, duration: {request.video_duration}s)")
@@ -1944,8 +2253,19 @@ async def create_completion(
 
                 async with get_db_session() as db:
                     if request.conversation_id:
-                        veo_conv_id = request.conversation_id
-                        logger.info(f"[VEO] Using existing conversation {veo_conv_id}")
+                        # Use client-provided conversation ID
+                        try:
+                            title = f"Video: {user_prompt[:40]}..." if len(user_prompt) > 40 else f"Video: {user_prompt}"
+                            veo_conv_id = await veo_memory_manager.create_conversation(
+                                db,
+                                title=title,
+                                conversation_type="video",
+                                conversation_id=request.conversation_id
+                            )
+                            logger.info(f"[VEO] Created conversation with client ID {veo_conv_id}")
+                        except Exception:
+                            veo_conv_id = request.conversation_id
+                            logger.info(f"[VEO] Using existing conversation {veo_conv_id}")
                     else:
                         # Create new video conversation
                         title = f"Video: {user_prompt[:40]}..." if len(user_prompt) > 40 else f"Video: {user_prompt}"
@@ -2070,8 +2390,19 @@ async def create_completion(
 
                 async with get_db_session() as db:
                     if request.conversation_id:
-                        drv2_conv_id = request.conversation_id
-                        logger.info(f"[DEEP_RESEARCH_V2] Using existing conversation {drv2_conv_id}")
+                        # Use client-provided conversation ID
+                        try:
+                            title = f"Deep Research: {user_query[:35]}..." if len(user_query) > 35 else f"Deep Research: {user_query}"
+                            drv2_conv_id = await drv2_memory_manager.create_conversation(
+                                db,
+                                title=title,
+                                conversation_type="deep_research_v2",
+                                conversation_id=request.conversation_id
+                            )
+                            logger.info(f"[DEEP_RESEARCH_V2] Created conversation with client ID {drv2_conv_id}")
+                        except Exception:
+                            drv2_conv_id = request.conversation_id
+                            logger.info(f"[DEEP_RESEARCH_V2] Using existing conversation {drv2_conv_id}")
                     else:
                         # Create new research conversation
                         title = f"Deep Research: {user_query[:35]}..." if len(user_query) > 35 else f"Deep Research: {user_query}"
@@ -2265,8 +2596,19 @@ async def create_completion(
 
                 async with get_db_session() as db:
                     if request.conversation_id:
-                        lr_conv_id = request.conversation_id
-                        logger.info(f"[LIGHT_RESEARCH] Using existing conversation {lr_conv_id}")
+                        # Use client-provided conversation ID
+                        try:
+                            title = f"Research: {user_query[:40]}..." if len(user_query) > 40 else f"Research: {user_query}"
+                            lr_conv_id = await lr_memory_manager.create_conversation(
+                                db,
+                                title=title,
+                                conversation_type="research",
+                                conversation_id=request.conversation_id
+                            )
+                            logger.info(f"[LIGHT_RESEARCH] Created conversation with client ID {lr_conv_id}")
+                        except Exception:
+                            lr_conv_id = request.conversation_id
+                            logger.info(f"[LIGHT_RESEARCH] Using existing conversation {lr_conv_id}")
                     else:
                         # Create new research conversation
                         title = f"Research: {user_query[:40]}..." if len(user_query) > 40 else f"Research: {user_query}"
@@ -2520,8 +2862,20 @@ async def create_completion(
             # Get or create conversation
             async with get_db_session() as db:
                 if request.conversation_id:
-                    conv_id = request.conversation_id
-                    logger.info(f"[MEMORY] Using existing conversation {conv_id}")
+                    # Use client-provided conversation ID
+                    # Check if it already exists or create with this ID
+                    try:
+                        # Try to create with client-provided ID
+                        conv_id = await memory_manager.create_conversation(
+                            db,
+                            title=user_message_content[:50] + "..." if len(user_message_content) > 50 else user_message_content,
+                            conversation_id=request.conversation_id
+                        )
+                        logger.info(f"[MEMORY] Created conversation with client ID {conv_id}")
+                    except Exception:
+                        # If creation fails (duplicate), use existing
+                        conv_id = request.conversation_id
+                        logger.info(f"[MEMORY] Using existing conversation {conv_id}")
                 else:
                     conv_id = await memory_manager.create_conversation(
                         db,
@@ -2584,6 +2938,9 @@ async def create_completion(
 
             background_tasks.add_task(extract_memories_after_response)
             logger.info(f"[MEMORY] Scheduled background extraction for conversation {conv_id}")
+
+            # Note: Title generation is now triggered inside stream_with_tool_calling
+            # after the assistant message is saved, ensuring accurate message count
 
         # Build response headers
         response_headers = {

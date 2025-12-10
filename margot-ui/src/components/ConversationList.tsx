@@ -72,7 +72,7 @@ export function ConversationList({
     );
   }
 
-  // Group conversations by date
+  // Group conversations by date (with pinned separated)
   const grouped = groupConversationsByDate(conversations);
 
   return (
@@ -80,6 +80,16 @@ export function ConversationList({
       <ConversationGroup
         title="Today"
         conversations={grouped.today}
+        currentId={currentId}
+        onSelect={onSelect}
+        onDelete={onDelete}
+        onPin={onPin}
+        onEdit={onEdit}
+        onExport={onExport}
+      />
+      <ConversationGroup
+        title="Pinned"
+        conversations={grouped.pinned}
         currentId={currentId}
         onSelect={onSelect}
         onDelete={onDelete}

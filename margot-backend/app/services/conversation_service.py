@@ -5,7 +5,7 @@ from datetime import datetime
 import uuid
 import json
 
-from sqlalchemy import select, desc, func, or_, text
+from sqlalchemy import select, desc, func, or_, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.memory import Conversation, Message
@@ -545,3 +545,87 @@ User: {user_msg.content[:200]}"""
             lines.append("")
 
         return "\n".join(lines)
+
+
+# === Standalone utility functions for title generation ===
+
+async def update_conversation_title(
+    db: AsyncSession,
+    conversation_id: str,
+    title: str
+) -> bool:
+    """
+    Update a conversation's title.
+
+    Args:
+        db: Database session
+        conversation_id: Conversation ID
+        title: New title
+
+    Returns:
+        True if successful, False otherwise
+    """
+    try:
+        result = await db.execute(
+            update(Conversation)
+            .where(Conversation.id == uuid.UUID(conversation_id))
+            .values(title=title, updated_at=datetime.utcnow())
+        )
+        await db.commit()
+        return result.rowcount > 0
+    except Exception as e:
+        logger.error(f"Failed to update conversation title: {e}")
+        await db.rollback()
+        return False
+
+
+async def get_conversation_message_count(
+    db: AsyncSession,
+    conversation_id: str
+) -> int:
+    """
+    Get the total message count for a conversation.
+
+    Args:
+        db: Database session
+        conversation_id: Conversation ID
+
+    Returns:
+        Number of messages in the conversation
+    """
+    result = await db.execute(
+        select(func.count(Message.id))
+        .where(Message.conversation_id == uuid.UUID(conversation_id))
+    )
+    return result.scalar() or 0
+
+
+async def get_conversation_messages_for_title(
+    db: AsyncSession,
+    conversation_id: str,
+    limit: int = 10
+) -> List[Dict[str, Any]]:
+    """
+    Get messages from a conversation for title generation.
+
+    Args:
+        db: Database session
+        conversation_id: Conversation ID
+        limit: Maximum number of messages to retrieve
+
+    Returns:
+        List of message dicts with role and content
+    """
+    stmt = (
+        select(Message)
+        .where(Message.conversation_id == uuid.UUID(conversation_id))
+        .order_by(Message.created_at)
+        .limit(limit)
+    )
+    result = await db.execute(stmt)
+    messages = result.scalars().all()
+
+    return [
+        {"role": msg.role, "content": msg.content}
+        for msg in messages
+    ]

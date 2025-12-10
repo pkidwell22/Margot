@@ -67,7 +67,8 @@ class MemoryManager:
         db: AsyncSession,
         title: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
-        conversation_type: str = "main"
+        conversation_type: str = "main",
+        conversation_id: Optional[str] = None
     ) -> str:
         """
         Create a new conversation session.
@@ -77,12 +78,14 @@ class MemoryManager:
             title: Optional conversation title
             metadata: Optional metadata
             conversation_type: Type of conversation ('main', 'coding', 'image')
+            conversation_id: Optional client-generated UUID. If not provided,
+                           backend generates one.
 
         Returns:
             Conversation ID
         """
         return await self.short_term.create_conversation(
-            db, self.user_id, title, metadata, conversation_type
+            db, self.user_id, title, metadata, conversation_type, conversation_id
         )
 
     async def add_message(

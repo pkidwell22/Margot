@@ -1,9 +1,9 @@
 import { Conversation, GroupedConversations } from '../types';
 
 /**
- * Group conversations by date ranges
+ * Group conversations by date ranges, with pinned conversations in their own section
  * @param conversations - Array of conversations to group
- * @returns Grouped conversations by date
+ * @returns Grouped conversations by date, with pinned at the top
  */
 export function groupConversationsByDate(conversations: Conversation[]): GroupedConversations {
   const now = new Date();
@@ -16,6 +16,7 @@ export function groupConversationsByDate(conversations: Conversation[]): Grouped
   lastMonth.setDate(lastMonth.getDate() - 30);
 
   const grouped: GroupedConversations = {
+    pinned: [],
     today: [],
     yesterday: [],
     lastWeek: [],
@@ -24,6 +25,12 @@ export function groupConversationsByDate(conversations: Conversation[]): Grouped
   };
 
   conversations.forEach((conversation) => {
+    // Pinned conversations go to their own section at the top
+    if (conversation.is_pinned) {
+      grouped.pinned.push(conversation);
+      return;
+    }
+
     const messageDate = new Date(conversation.last_message_at);
 
     if (messageDate >= today) {

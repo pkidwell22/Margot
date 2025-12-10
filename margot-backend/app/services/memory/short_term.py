@@ -33,7 +33,8 @@ class ShortTermMemory(BaseMemory):
         user_id: str,
         title: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
-        conversation_type: str = "main"
+        conversation_type: str = "main",
+        conversation_id: Optional[str] = None
     ) -> str:
         """
         Create a new conversation session.
@@ -44,16 +45,28 @@ class ShortTermMemory(BaseMemory):
             title: Optional conversation title
             metadata: Optional metadata
             conversation_type: Type of conversation ('main', 'coding', 'image')
+            conversation_id: Optional client-generated UUID. If not provided,
+                           backend generates one.
 
         Returns:
             Conversation ID
         """
-        conversation = Conversation(
-            user_id=user_id,
-            title=title,
-            meta=metadata or {},
-            conversation_type=conversation_type
-        )
+        conv_kwargs = {
+            "user_id": user_id,
+            "title": title,
+            "meta": metadata or {},
+            "conversation_type": conversation_type
+        }
+
+        # Use client-provided ID if valid UUID
+        if conversation_id:
+            try:
+                uuid_obj = uuid.UUID(conversation_id)
+                conv_kwargs["id"] = uuid_obj
+            except ValueError:
+                logger.warning(f"Invalid UUID provided: {conversation_id}, generating new one")
+
+        conversation = Conversation(**conv_kwargs)
 
         db.add(conversation)
         await db.flush()

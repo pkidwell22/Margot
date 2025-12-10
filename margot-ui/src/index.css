@@ -2518,6 +2518,12 @@ body {
   .app-without-sidebar {
     margin-left: 0;
   }
+
+  /* Balance input container spacing when sidebar is open */
+  /* Add right margin equal to sidebar width for symmetry */
+  .app-with-sidebar .input-container {
+    margin-right: 240px;
+  }
 }
 
 /* Mobile: Drawer overlay */
