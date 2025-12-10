@@ -740,7 +740,7 @@ body {
   flex-direction: column;
   border: none;
   border-radius: 0;
-  padding: var(--space-sm) var(--space-sm) 0;
+  padding: var(--space-xs) var(--space-sm) 0;
   background: transparent;
 }
 
@@ -807,7 +807,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-sm) var(--space-sm) var(--space-xs);
+  padding: var(--space-xs) var(--space-sm) var(--space-xs);
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   margin-top: var(--space-xs);
 }
@@ -2519,11 +2519,6 @@ body {
     margin-left: 0;
   }
 
-  /* Balance input container spacing when sidebar is open */
-  /* Add right margin equal to sidebar width for symmetry */
-  .app-with-sidebar .input-container {
-    margin-right: 240px;
-  }
 }
 
 /* Mobile: Drawer overlay */
