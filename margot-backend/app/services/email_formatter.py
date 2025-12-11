@@ -5,8 +5,10 @@ Converts markdown content to professional HTML emails with proper styling.
 """
 
 import re
-from typing import Optional
+from typing import Optional, Tuple, List
 import markdown
+
+from app.services.chart_service import ChartRenderingService
 
 
 class EmailFormatter:
@@ -136,6 +138,7 @@ class EmailFormatter:
                 'sane_lists',
             ]
         )
+        self.chart_service = ChartRenderingService()
 
     def markdown_to_html(self, content: str) -> str:
         """
@@ -246,6 +249,50 @@ class EmailFormatter:
         text = re.sub(r'\n{3,}', '\n\n', text)
 
         return text.strip()
+
+
+    def markdown_to_html_with_charts(self, content: str) -> Tuple[str, List[dict]]:
+        """Convert markdown to HTML, rendering any embedded Vega-Lite charts.
+
+        Args:
+            content: Markdown content potentially containing Vega-Lite specs
+
+        Returns:
+            Tuple of (html_content, list of chart attachments for email)
+            Each chart dict contains: {
+                'png_base64': str,
+                'title': str,
+                'cid': str,  # Content-ID for inline embedding
+            }
+        """
+        # First, extract and render charts
+        processed_content, charts = self.chart_service.extract_and_render_charts(content)
+
+        # Replace chart placeholders with inline image references
+        for i, chart in enumerate(charts):
+            cid = f"chart_{i}"
+            chart['cid'] = cid
+            img_tag = f'<img src="cid:{cid}" alt="{chart["title"]}" style="max-width: 100%; height: auto; margin: 16px 0; display: block;">'
+            processed_content = processed_content.replace(
+                f"[CHART: {chart['title']}]",
+                img_tag
+            )
+
+        # Reset the markdown instance
+        self.md.reset()
+
+        # Pre-process and convert
+        processed_content = self._preprocess_markdown(processed_content)
+        html_content = self.md.convert(processed_content)
+        html_content = self._postprocess_html(html_content)
+
+        # Wrap in template
+        full_html = self.HTML_TEMPLATE.format(
+            css=self.EMAIL_CSS,
+            content=html_content
+        )
+
+        return full_html, charts
 
 
 def format_email_html(markdown_content: str) -> str:

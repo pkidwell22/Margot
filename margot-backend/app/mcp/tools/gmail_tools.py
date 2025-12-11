@@ -6,6 +6,7 @@ import re
 from typing import List, Optional, Dict, Any
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
+from email.mime.image import MIMEImage
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
@@ -385,18 +386,33 @@ class GmailTools:
             # Auto-format markdown to HTML if detected
             if auto_format and not is_html and self._looks_like_markdown(body):
                 logger.info("[GMAIL] Detected markdown content, converting to HTML")
-                html_body = self.formatter.markdown_to_html(body)
+
+                # Check for Vega-Lite charts and render them
+                html_body, charts = self.formatter.markdown_to_html_with_charts(body)
                 plain_body = self.formatter.to_plain_text(body)
 
-                message = self._create_multipart_message(
-                    to=to,
-                    subject=subject,
-                    plain_body=plain_body,
-                    html_body=html_body,
-                    cc=cc,
-                    bcc=bcc,
-                    reply_to=reply_to
-                )
+                if charts:
+                    logger.info(f"[GMAIL] Found {len(charts)} chart(s) to embed")
+                    message = self._create_message_with_charts(
+                        to=to,
+                        subject=subject,
+                        plain_body=plain_body,
+                        html_body=html_body,
+                        charts=charts,
+                        cc=cc,
+                        bcc=bcc,
+                        reply_to=reply_to
+                    )
+                else:
+                    message = self._create_multipart_message(
+                        to=to,
+                        subject=subject,
+                        plain_body=plain_body,
+                        html_body=html_body,
+                        cc=cc,
+                        bcc=bcc,
+                        reply_to=reply_to
+                    )
             else:
                 # Original behavior for plain text or pre-formatted HTML
                 message = self._create_message(
@@ -884,6 +900,77 @@ class GmailTools:
             if re.search(pattern, text, re.MULTILINE):
                 return True
         return False
+
+    def _create_message_with_charts(
+        self,
+        to: List[str],
+        subject: str,
+        plain_body: str,
+        html_body: str,
+        charts: List[Dict[str, Any]],
+        cc: Optional[List[str]] = None,
+        bcc: Optional[List[str]] = None,
+        reply_to: Optional[str] = None
+    ) -> Dict[str, str]:
+        """Create email with inline chart images.
+
+        Uses multipart/related structure:
+        - multipart/related
+          - multipart/alternative
+            - text/plain
+            - text/html
+          - image/png (chart 1)
+          - image/png (chart 2)
+          - ...
+
+        Args:
+            to: Recipient addresses
+            subject: Email subject
+            plain_body: Plain text version
+            html_body: HTML version with cid: references
+            charts: List of chart dicts with png_base64, title, cid
+            cc: CC recipients
+            bcc: BCC recipients
+            reply_to: Reply-to address
+
+        Returns:
+            Gmail message body with raw content
+        """
+        # Create the root multipart/related container
+        msg_related = MIMEMultipart('related')
+        msg_related['to'] = ', '.join(to)
+        msg_related['subject'] = subject
+
+        if cc:
+            msg_related['cc'] = ', '.join(cc)
+        if bcc:
+            msg_related['bcc'] = ', '.join(bcc)
+        if reply_to:
+            msg_related['reply-to'] = reply_to
+
+        # Create the multipart/alternative for text and HTML
+        msg_alternative = MIMEMultipart('alternative')
+
+        # Attach plain text
+        msg_alternative.attach(MIMEText(plain_body, 'plain', 'utf-8'))
+
+        # Attach HTML
+        msg_alternative.attach(MIMEText(html_body, 'html', 'utf-8'))
+
+        # Add alternative part to related
+        msg_related.attach(msg_alternative)
+
+        # Attach each chart image
+        for chart in charts:
+            img_data = base64.b64decode(chart['png_base64'])
+            img = MIMEImage(img_data, _subtype='png')
+            img.add_header('Content-ID', f"<{chart['cid']}>")
+            img.add_header('Content-Disposition', 'inline', filename=f"{chart['title']}.png")
+            msg_related.attach(img)
+
+        # Encode
+        raw = base64.urlsafe_b64encode(msg_related.as_bytes()).decode('utf-8')
+        return {'raw': raw}
 
     def _create_multipart_message(
         self,
