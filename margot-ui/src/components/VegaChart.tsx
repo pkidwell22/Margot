@@ -1,4 +1,4 @@
-import React, { useEffect, useState, memo } from 'react';
+import React, { useEffect, useState, memo, useRef } from 'react';
 import embed, { VisualizationSpec } from 'vega-embed';
 import * as vega from 'vega';
 
@@ -13,47 +13,136 @@ interface VegaChartProps {
 const svgCache = new Map<string, string>();
 const errorCache = new Map<string, string>();
 
+/**
+ * Check if a string is valid, complete JSON.
+ * Returns true only if the JSON parses successfully.
+ */
+function isValidJson(str: string): boolean {
+  if (!str || str.trim().length === 0) return false;
+  try {
+    JSON.parse(str);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Sanitize a Vega-Lite spec to remove color overrides and ensure our theme applies.
+ * This removes any inline color definitions that would override our green theme.
+ */
+function sanitizeSpec(spec: VisualizationSpec): VisualizationSpec {
+  const sanitized = JSON.parse(JSON.stringify(spec)); // Deep clone
+
+  // Remove color from mark if it's an object with color
+  if (sanitized.mark && typeof sanitized.mark === 'object') {
+    delete sanitized.mark.color;
+    delete sanitized.mark.fill;
+    delete sanitized.mark.stroke;
+  }
+
+  // Remove color encoding if present
+  if (sanitized.encoding) {
+    delete sanitized.encoding.color;
+    delete sanitized.encoding.fill;
+    delete sanitized.encoding.stroke;
+  }
+
+  // Remove config colors that might override our theme
+  if (sanitized.config) {
+    delete sanitized.config.mark;
+    delete sanitized.config.bar;
+    delete sanitized.config.line;
+    delete sanitized.config.point;
+    delete sanitized.config.area;
+    delete sanitized.config.arc;
+    delete sanitized.config.range;
+    delete sanitized.config.scale;
+  }
+
+  // Handle layer specs (array of marks)
+  if (sanitized.layer && Array.isArray(sanitized.layer)) {
+    sanitized.layer = sanitized.layer.map((layer: Record<string, unknown>) => {
+      if (layer.mark && typeof layer.mark === 'object') {
+        const mark = layer.mark as Record<string, unknown>;
+        delete mark.color;
+        delete mark.fill;
+        delete mark.stroke;
+      }
+      if (layer.encoding) {
+        const encoding = layer.encoding as Record<string, unknown>;
+        delete encoding.color;
+        delete encoding.fill;
+        delete encoding.stroke;
+      }
+      return layer;
+    });
+  }
+
+  return sanitized;
+}
+
 const VegaChartComponent: React.FC<VegaChartProps> = ({ spec }) => {
   const [svgContent, setSvgContent] = useState<string | null>(svgCache.get(spec) || null);
-  const [error, setError] = useState<string | null>(errorCache.get(spec) || null);
-  const [isLoading, setIsLoading] = useState(!svgCache.has(spec) && !errorCache.has(spec));
+  const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(!svgCache.has(spec));
+  const isMountedRef = useRef(true);
+  const currentSpecRef = useRef(spec);
 
   useEffect(() => {
-    // Already have cached result
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    currentSpecRef.current = spec;
+
+    // Already have cached SVG for this exact spec
     if (svgCache.has(spec)) {
       setSvgContent(svgCache.get(spec)!);
       setIsLoading(false);
+      setError(null);
       return;
     }
 
+    // Check for cached error (only for specs that genuinely failed rendering)
     if (errorCache.has(spec)) {
       setError(errorCache.get(spec)!);
       setIsLoading(false);
       return;
     }
 
-    if (!spec) {
-      setError('Empty chart specification');
-      setIsLoading(false);
+    // If JSON isn't valid yet, just show loading and wait
+    // This is the key insight: don't try to render incomplete JSON
+    if (!isValidJson(spec)) {
+      setIsLoading(true);
+      setError(null);
       return;
     }
 
-    let isCancelled = false;
+    // JSON is valid - now we can attempt to render
+    setIsLoading(true);
+    setError(null);
 
     const renderChart = async () => {
-      // Parse the JSON spec
       let parsedSpec: VisualizationSpec;
       try {
         parsedSpec = JSON.parse(spec);
       } catch (parseErr) {
+        // This shouldn't happen since we validated above, but handle it
         const errorMessage = `Invalid JSON: ${parseErr instanceof Error ? parseErr.message : 'Parse error'}`;
         errorCache.set(spec, errorMessage);
-        if (!isCancelled) {
+        if (isMountedRef.current && spec === currentSpecRef.current) {
           setError(errorMessage);
           setIsLoading(false);
         }
         return;
       }
+
+      // Sanitize the spec to remove any color overrides from the LLM
+      parsedSpec = sanitizeSpec(parsedSpec);
 
       // Add $schema if not present
       if (!parsedSpec.$schema) {
@@ -129,7 +218,7 @@ const VegaChartComponent: React.FC<VegaChartProps> = ({ spec }) => {
             const svgString = svgElement.outerHTML;
             svgCache.set(spec, svgString);
 
-            if (!isCancelled) {
+            if (isMountedRef.current && spec === currentSpecRef.current) {
               setSvgContent(svgString);
               setIsLoading(false);
               setError(null);
@@ -145,7 +234,7 @@ const VegaChartComponent: React.FC<VegaChartProps> = ({ spec }) => {
           document.body.removeChild(tempContainer);
         }
       } catch (err) {
-        if (!isCancelled) {
+        if (isMountedRef.current && spec === currentSpecRef.current) {
           const errorMessage = err instanceof Error ? err.message : 'Failed to render chart';
           console.error('VegaChart render error:', err);
           errorCache.set(spec, errorMessage);
@@ -156,10 +245,6 @@ const VegaChartComponent: React.FC<VegaChartProps> = ({ spec }) => {
     };
 
     renderChart();
-
-    return () => {
-      isCancelled = true;
-    };
   }, [spec]);
 
   if (error) {
@@ -183,12 +268,7 @@ const VegaChartComponent: React.FC<VegaChartProps> = ({ spec }) => {
   }
 
   if (isLoading) {
-    return (
-      <div className="vega-container vega-loading">
-        <div className="vega-loading-spinner" />
-        <span>Rendering chart...</span>
-      </div>
-    );
+    return null;
   }
 
   if (svgContent) {

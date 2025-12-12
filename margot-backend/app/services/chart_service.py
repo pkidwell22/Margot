@@ -29,6 +29,33 @@ class ChartRenderingService:
         re.MULTILINE
     )
 
+    # Margot green theme config for charts
+    THEME_CONFIG = {
+        "background": "#0a0a0a",
+        "view": {"stroke": "transparent", "fill": "transparent"},
+        "axis": {
+            "labelColor": "#e5e5e5",
+            "titleColor": "#ffffff",
+            "gridColor": "rgba(255,255,255,0.08)",
+            "domainColor": "rgba(255,255,255,0.2)",
+            "tickColor": "rgba(255,255,255,0.2)",
+        },
+        "legend": {
+            "labelColor": "#e5e5e5",
+            "titleColor": "#ffffff",
+        },
+        "title": {"color": "#ffffff"},
+        "mark": {"color": "#4ade80"},
+        "bar": {"color": "#4ade80"},
+        "line": {"color": "#4ade80", "strokeWidth": 2},
+        "point": {"color": "#4ade80", "fill": "#4ade80"},
+        "arc": {"stroke": "#0a0a0a", "strokeWidth": 1},
+        "area": {"color": "#4ade80", "fillOpacity": 0.3},
+        "range": {
+            "category": ["#4ade80", "#22c55e", "#16a34a", "#15803d", "#166534", "#14532d"]
+        },
+    }
+
     def __init__(self, default_scale: float = 2.0):
         """Initialize chart rendering service.
 
@@ -36,6 +63,58 @@ class ChartRenderingService:
             default_scale: Default scale factor for PNG output (2.0 = 2x resolution)
         """
         self.default_scale = default_scale
+
+    def _sanitize_spec(self, spec: dict) -> dict:
+        """Sanitize a Vega-Lite spec to remove color overrides and apply our theme.
+
+        Args:
+            spec: Vega-Lite specification dict
+
+        Returns:
+            Sanitized spec with our theme applied
+        """
+        import copy
+        sanitized = copy.deepcopy(spec)
+
+        # Remove color from mark if it's an object with color
+        if isinstance(sanitized.get("mark"), dict):
+            sanitized["mark"].pop("color", None)
+            sanitized["mark"].pop("fill", None)
+            sanitized["mark"].pop("stroke", None)
+
+        # Remove color encoding if present
+        if "encoding" in sanitized:
+            sanitized["encoding"].pop("color", None)
+            sanitized["encoding"].pop("fill", None)
+            sanitized["encoding"].pop("stroke", None)
+
+        # Remove config colors that might override our theme
+        if "config" in sanitized:
+            for key in ["mark", "bar", "line", "point", "area", "arc", "range", "scale"]:
+                sanitized["config"].pop(key, None)
+
+        # Handle layer specs (array of marks)
+        if "layer" in sanitized and isinstance(sanitized["layer"], list):
+            for layer in sanitized["layer"]:
+                if isinstance(layer.get("mark"), dict):
+                    layer["mark"].pop("color", None)
+                    layer["mark"].pop("fill", None)
+                    layer["mark"].pop("stroke", None)
+                if "encoding" in layer:
+                    layer["encoding"].pop("color", None)
+                    layer["encoding"].pop("fill", None)
+                    layer["encoding"].pop("stroke", None)
+
+        # Apply our theme config
+        if "config" not in sanitized:
+            sanitized["config"] = {}
+        sanitized["config"].update(self.THEME_CONFIG)
+
+        # Ensure schema is present
+        if "$schema" not in sanitized:
+            sanitized["$schema"] = "https://vega.github.io/schema/vega-lite/v5.json"
+
+        return sanitized
 
     def is_vegalite_spec(self, json_str: str) -> bool:
         """Check if a JSON string is a valid Vega-Lite specification.
@@ -74,9 +153,12 @@ class ChartRenderingService:
         """
         scale = scale or self.default_scale
 
+        # Sanitize spec to apply our green theme
+        sanitized_spec = self._sanitize_spec(spec)
+
         try:
             png_bytes = vlc.vegalite_to_png(
-                spec,
+                sanitized_spec,
                 scale=scale
             )
             logger.info(f"[CHART] Rendered chart: {len(png_bytes)} bytes")
