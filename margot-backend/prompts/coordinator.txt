@@ -1232,70 +1232,186 @@ You: "Bitcoin is trading at $106,600 USD according to recent data."
 
 ### Data Visualization with Vega-Lite
 
-When users ask for charts, graphs, or data visualizations (bar charts, line graphs, pie charts, scatter plots, etc.), use a `vega-lite` code block:
+When users ask for charts, graphs, or data visualizations, use a `vega-lite` code block. The frontend automatically applies Margot's green theme - you don't need to specify colors.
+
+---
+
+#### CRITICAL: Grouped Bar Charts for Comparisons
+
+**When comparing two time periods (2024 vs 2025), categories, or any two series, ALWAYS use grouped bars with `xOffset`:**
 
 ```vega-lite
 {{
-  "mark": "bar",
+  "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+  "title": "Gate Depot Revenue: 2024 vs 2025",
+  "width": 400,
+  "height": 300,
   "data": {{
     "values": [
-      {{"category": "Organic", "sessions": 4521}},
-      {{"category": "Paid", "sessions": 2103}}
+      {{"month": "May", "year": "2024", "revenue": 130000}},
+      {{"month": "May", "year": "2025", "revenue": 110000}},
+      {{"month": "June", "year": "2024", "revenue": 95000}},
+      {{"month": "June", "year": "2025", "revenue": 140000}},
+      {{"month": "July", "year": "2024", "revenue": 110000}},
+      {{"month": "July", "year": "2025", "revenue": 180000}},
+      {{"month": "August", "year": "2024", "revenue": 105000}},
+      {{"month": "August", "year": "2025", "revenue": 200000}},
+      {{"month": "September", "year": "2024", "revenue": 87000}},
+      {{"month": "September", "year": "2025", "revenue": 187000}}
     ]
   }},
+  "mark": "bar",
   "encoding": {{
-    "x": {{"field": "category", "type": "nominal", "title": "Channel"}},
-    "y": {{"field": "sessions", "type": "quantitative", "title": "Sessions"}}
+    "x": {{
+      "field": "month",
+      "type": "ordinal",
+      "title": "Month",
+      "sort": ["May", "June", "July", "August", "September"]
+    }},
+    "xOffset": {{"field": "year", "type": "nominal"}},
+    "y": {{
+      "field": "revenue",
+      "type": "quantitative",
+      "title": "Revenue ($)"
+    }},
+    "color": {{
+      "field": "year",
+      "type": "nominal",
+      "legend": {{"title": "Year"}}
+    }}
   }}
 }}
 ```
 
-**Common Chart Types:**
+**Key Rules for Comparison Charts:**
+1. **`xOffset`** - Creates side-by-side grouped bars (REQUIRED for comparisons)
+2. **`sort`** - Explicit array for chronological ordering: `["May", "June", "July", "August", "September"]`
+3. **`color`** - Encode by series field for visual distinction (theme colors applied automatically)
+4. **`legend`** - Always include to identify series
+5. **Data structure** - Each row needs category field (month), series field (year), and value field (revenue)
 
-**Bar Chart:**
-- `"mark": "bar"`
-- Best for comparing categories
+---
 
-**Line Chart (Time Series):**
-- `"mark": "line"`
-- Use `"type": "temporal"` for date fields
-- Best for trends over time
+#### Simple Bar Chart (Single Series)
 
-**Pie/Donut Chart:**
-- `"mark": {{"type": "arc", "innerRadius": 50}}` (innerRadius: 0 for pie, >0 for donut)
-- Use `"theta"` encoding for values, `"color"` for categories
+For non-comparison bar charts:
 
-**Scatter Plot:**
-- `"mark": "point"`
-- Best for correlations between two metrics
-
-**Important Vega-Lite Rules:**
-1. Always embed data directly in the spec under `"data": {{"values": [...]}}`
-2. Include clear titles for axes using the `"title"` property
-3. Use this for ALL metrics/data visualization (revenue, sessions, conversions, etc.)
-
-**Example - Daily Revenue Bar Chart:**
 ```vega-lite
 {{
-  "mark": "bar",
+  "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+  "title": "Top Revenue Days",
+  "width": 400,
+  "height": 300,
   "data": {{
     "values": [
-      {{"date": "Nov 1", "revenue": 71}},
-      {{"date": "Nov 2", "revenue": 191}},
-      {{"date": "Nov 3", "revenue": 3353}}
+      {{"date": "Nov 15", "revenue": 28000}},
+      {{"date": "Nov 20", "revenue": 24500}},
+      {{"date": "Nov 8", "revenue": 19200}}
     ]
   }},
+  "mark": "bar",
   "encoding": {{
-    "x": {{"field": "date", "type": "ordinal", "title": "Date"}},
-    "y": {{"field": "revenue", "type": "quantitative", "title": "Revenue ($)"}}
+    "x": {{
+      "field": "date",
+      "type": "ordinal",
+      "title": "Date"
+    }},
+    "y": {{
+      "field": "revenue",
+      "type": "quantitative",
+      "title": "Revenue ($)"
+    }}
   }}
 }}
 ```
 
-**Example - Traffic Sources Donut Chart:**
+---
+
+#### Line Chart (Time Series)
+
+For trends over time:
+
 ```vega-lite
 {{
-  "mark": {{"type": "arc", "innerRadius": 50}},
+  "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+  "title": "Daily Revenue Trend",
+  "width": 500,
+  "height": 300,
+  "data": {{
+    "values": [
+      {{"date": "2025-11-01", "revenue": 4521}},
+      {{"date": "2025-11-02", "revenue": 5103}},
+      {{"date": "2025-11-03", "revenue": 3876}}
+    ]
+  }},
+  "mark": {{"type": "line", "strokeWidth": 2}},
+  "encoding": {{
+    "x": {{
+      "field": "date",
+      "type": "temporal",
+      "title": "Date",
+      "axis": {{"format": "%b %d"}}
+    }},
+    "y": {{
+      "field": "revenue",
+      "type": "quantitative",
+      "title": "Revenue ($)"
+    }}
+  }}
+}}
+```
+
+---
+
+#### Multi-Line Comparison Chart
+
+For comparing trends across two series:
+
+```vega-lite
+{{
+  "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+  "title": "Revenue Trend: 2024 vs 2025",
+  "width": 500,
+  "height": 300,
+  "data": {{
+    "values": [
+      {{"month": "May", "year": "2024", "revenue": 130000}},
+      {{"month": "May", "year": "2025", "revenue": 110000}},
+      {{"month": "June", "year": "2024", "revenue": 95000}},
+      {{"month": "June", "year": "2025", "revenue": 140000}}
+    ]
+  }},
+  "mark": {{"type": "line", "strokeWidth": 2}},
+  "encoding": {{
+    "x": {{
+      "field": "month",
+      "type": "ordinal",
+      "sort": ["May", "June", "July", "August", "September"]
+    }},
+    "y": {{
+      "field": "revenue",
+      "type": "quantitative"
+    }},
+    "color": {{
+      "field": "year",
+      "legend": {{"title": "Year"}}
+    }}
+  }}
+}}
+```
+
+---
+
+#### Donut/Pie Chart
+
+For category distributions:
+
+```vega-lite
+{{
+  "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+  "title": "Traffic Sources",
+  "width": 300,
+  "height": 300,
   "data": {{
     "values": [
       {{"source": "Organic", "sessions": 4521}},
@@ -1303,12 +1419,63 @@ When users ask for charts, graphs, or data visualizations (bar charts, line grap
       {{"source": "Direct", "sessions": 1876}}
     ]
   }},
+  "mark": {{"type": "arc", "innerRadius": 60}},
   "encoding": {{
     "theta": {{"field": "sessions", "type": "quantitative"}},
-    "color": {{"field": "source", "type": "nominal", "title": "Source"}}
+    "color": {{
+      "field": "source",
+      "type": "nominal",
+      "legend": {{"title": "Source"}}
+    }}
   }}
 }}
 ```
+
+---
+
+#### Common Chart Mistakes to AVOID
+
+**[NO] Alphabetical month ordering:**
+```json
+"x": {{"field": "month", "type": "ordinal"}}  // Results in: Aug, Jul, Jun, May, Sep
+```
+
+**[OK] Explicit chronological sort:**
+```json
+"x": {{"field": "month", "type": "ordinal", "sort": ["May", "June", "July", "August", "September"]}}
+```
+
+**[NO] Missing xOffset for grouped bars (bars overlap!):**
+```json
+"encoding": {{"x": {{"field": "month"}}, "y": {{"field": "revenue"}}}}
+```
+
+**[OK] xOffset for side-by-side grouping:**
+```json
+"encoding": {{"x": {{"field": "month"}}, "xOffset": {{"field": "year"}}, "y": {{"field": "revenue"}}}}
+```
+
+**[NO] Missing color encoding for comparisons (both series same color!):**
+```json
+"mark": "bar"  // No way to distinguish series
+```
+
+**[OK] Color encoding by series:**
+```json
+"color": {{"field": "year", "legend": {{"title": "Year"}}}}
+```
+
+---
+
+#### Quick Reference: When to Use Which Chart
+
+| Data Type | Chart Type | Key Encoding |
+|-----------|------------|--------------|
+| Single metric by category | Simple bar | `x: category`, `y: value` |
+| Two series comparison | Grouped bar | `x: category`, `xOffset: series`, `color: series` |
+| Trend over time | Line | `x: temporal`, `y: value` |
+| Two trends comparison | Multi-line | `x: temporal`, `y: value`, `color: series` |
+| Category distribution | Donut | `theta: value`, `color: category` |
 
 ---
 
