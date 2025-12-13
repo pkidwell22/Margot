@@ -27,7 +27,7 @@ class ShortTermMemory(BaseMemory):
     Retention: Until conversation ends
     """
 
-    async def create_conversation(
+    async def get_or_create_conversation(
         self,
         db: AsyncSession,
         user_id: str,
@@ -37,7 +37,7 @@ class ShortTermMemory(BaseMemory):
         conversation_id: Optional[str] = None
     ) -> str:
         """
-        Create a new conversation session.
+        Get existing conversation or create a new one.
 
         Args:
             db: Database session
@@ -51,6 +51,23 @@ class ShortTermMemory(BaseMemory):
         Returns:
             Conversation ID
         """
+        # If conversation_id provided, check if it already exists
+        if conversation_id:
+            try:
+                uuid_obj = uuid.UUID(conversation_id)
+                # Check if conversation exists
+                stmt = select(Conversation).where(Conversation.id == uuid_obj)
+                result = await db.execute(stmt)
+                existing = result.scalar_one_or_none()
+
+                if existing:
+                    logger.debug(f"Found existing conversation {conversation_id}")
+                    return str(existing.id)
+            except ValueError:
+                logger.warning(f"Invalid UUID provided: {conversation_id}, generating new one")
+                conversation_id = None
+
+        # Create new conversation
         conv_kwargs = {
             "user_id": user_id,
             "title": title,
@@ -58,13 +75,8 @@ class ShortTermMemory(BaseMemory):
             "conversation_type": conversation_type
         }
 
-        # Use client-provided ID if valid UUID
         if conversation_id:
-            try:
-                uuid_obj = uuid.UUID(conversation_id)
-                conv_kwargs["id"] = uuid_obj
-            except ValueError:
-                logger.warning(f"Invalid UUID provided: {conversation_id}, generating new one")
+            conv_kwargs["id"] = uuid.UUID(conversation_id)
 
         conversation = Conversation(**conv_kwargs)
 
@@ -73,6 +85,34 @@ class ShortTermMemory(BaseMemory):
 
         logger.info(f"Created {conversation_type} conversation {conversation.id} for user {user_id}")
         return str(conversation.id)
+
+    async def create_conversation(
+        self,
+        db: AsyncSession,
+        user_id: str,
+        title: Optional[str] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+        conversation_type: str = "main",
+        conversation_id: Optional[str] = None
+    ) -> str:
+        """
+        Create a new conversation session (alias for get_or_create_conversation).
+
+        Args:
+            db: Database session
+            user_id: User identifier
+            title: Optional conversation title
+            metadata: Optional metadata
+            conversation_type: Type of conversation ('main', 'coding', 'image')
+            conversation_id: Optional client-generated UUID. If not provided,
+                           backend generates one.
+
+        Returns:
+            Conversation ID
+        """
+        return await self.get_or_create_conversation(
+            db, user_id, title, metadata, conversation_type, conversation_id
+        )
 
     async def add_message(
         self,

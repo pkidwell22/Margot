@@ -16,6 +16,9 @@ function generateUUID(): string {
   });
 }
 
+// Primary user ID - matches existing memories in database
+const PRIMARY_USER_ID = 'c1d707fd-3cee-4ad4-a20d-3ba4eda2258e';
+
 /**
  * Get or create a persistent user ID
  * Stored in localStorage for persistence across sessions
@@ -25,19 +28,18 @@ export function getUserId(): string {
     // Check if user ID exists in localStorage
     let userId = localStorage.getItem(USER_ID_KEY);
 
-    if (!userId) {
-      // Generate new user ID
-      userId = generateUUID();
+    if (!userId || userId !== PRIMARY_USER_ID) {
+      // Use the primary user ID to access existing memories
+      userId = PRIMARY_USER_ID;
       localStorage.setItem(USER_ID_KEY, userId);
-      console.log('[UserManager] Created new user ID:', userId);
+      console.log('[UserManager] Set primary user ID:', userId);
     }
-    // Note: Removed the "Using existing user ID" log to prevent log spam on re-renders
 
     return userId;
   } catch (error) {
     // Fallback if localStorage is not available
     console.error('[UserManager] localStorage not available:', error);
-    return 'anonymous-' + generateUUID();
+    return PRIMARY_USER_ID;
   }
 }
 

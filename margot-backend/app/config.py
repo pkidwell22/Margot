@@ -25,8 +25,8 @@ class Settings(BaseSettings):
     # GitHub Configuration
     github_token: str = ""
 
-    # Google Cloud Configuration
-    google_client_secret_path: str = "/Users/user/Desktop/Margot/margot-backend/secrets/google-client-secret.json"
+    # Google Cloud Configuration - Marketing (GA4, GSC, GMC) - default path
+    google_client_secret_path: str = "/Users/user/Desktop/Margot/margot/secrets/marketing/marketing.json"
 
     # Google Programmable Search Engine (for Deep Research)
     programmable_search_engine: str = ""  # Google Custom Search Engine ID
@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     # Google Cloud Multi-Connection Configuration
     encryption_key: str = ""  # 32-byte Fernet encryption key for storing OAuth tokens
     default_user_id: str = "default-user"  # Default user ID for migration
-    google_client_secret_path_2: str = "/Users/user/Desktop/Margot/margot-backend/secrets/mountain-meadow-systems-google-client-secret/client_secret_232018553398-5v8ghcp7ugdkr5t0vhbtjf4kitlpl1ib.apps.googleusercontent.com.json"  # Mountain Meadow Systems - Productivity
+    google_client_secret_path_2: str = "/Users/user/Desktop/Margot/margot/secrets/productivity.json"  # Productivity (Gmail, Drive, Sheets)
 
     # ElevenLabs TTS Configuration
     elevenlabs_api_key: str = ""
@@ -61,9 +61,13 @@ class Settings(BaseSettings):
     
     # Google AI Studio Configuration (for image generation)
     google_ai_studio_api_key: str = ""
+    google_api_key: str = ""  # General Google API key
     image_model: str = "gemini-3-pro-image-preview"
     image_default_resolution: str = "2K"
     image_enable_search_grounding: bool = True
+
+    # Cohere Configuration
+    cohere_api_key: str = ""
 
     # Generation Defaults
     default_temperature: float = 0.3  # Lower = more deterministic tool calling

@@ -499,8 +499,8 @@ class GoogleCloudConnectionManager:
         import json
         from pathlib import Path
 
-        # Secrets are stored in /Users/user/Desktop/Margot/secrets/secrets/productivity/
-        secrets_base = Path("/Users/user/Desktop/Margot/secrets/secrets/productivity")
+        # Secrets are stored in /Users/user/Desktop/Margot/margot/secrets/
+        secrets_base = Path("/Users/user/Desktop/Margot/margot/secrets")
 
         # Determine which client secret file to use
         if connection_type == "productivity":
