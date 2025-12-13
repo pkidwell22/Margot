@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Message } from '../types';
 import { SearchResults } from './SearchResults';
+import { SearchImageGallery } from './SearchImageGallery';
 import { formatTimestamp } from '../utils/formatTimestamp';
 import { ReasoningBlock } from './ReasoningBlock';
 import { MermaidChart } from './MermaidChart';
@@ -262,6 +263,11 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
               </button>
             </div>
           </div>
+        )}
+
+        {/* Search images gallery (from web search) */}
+        {message.searchImages && message.searchImages.length >= 2 && (
+          <SearchImageGallery images={message.searchImages} />
         )}
 
         {/* Regular message content */}

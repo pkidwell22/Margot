@@ -623,6 +623,53 @@ body {
   opacity: 1;
 }
 
+/* Search Image Gallery (Firecrawl web search) */
+.search-image-gallery {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.search-image-item {
+  flex-shrink: 0;
+}
+
+.search-image-item img {
+  width: 200px;
+  height: 120px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid #333;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+  cursor: zoom-in;
+}
+
+.search-image-item img:hover {
+  transform: scale(1.03);
+  border-color: #555;
+}
+
+/* Image Lightbox Modal */
+.image-lightbox-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.85);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  cursor: zoom-out;
+}
+
+.image-lightbox-content {
+  max-width: 90vw;
+  max-height: 90vh;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
 .video-download-button:hover {
   background: rgba(59, 130, 246, 0.9);
 }

@@ -26,6 +26,15 @@ export interface GeneratedVideo {
   metadata: Record<string, unknown>;
 }
 
+// Search image from Firecrawl web search (URL-based, not base64)
+export interface SearchImage {
+  title: string;
+  imageUrl: string;
+  imageWidth?: number;
+  imageHeight?: number;
+  sourceUrl: string;
+}
+
 export interface Message {
   role: 'user' | 'assistant';
   content: string;
@@ -34,9 +43,10 @@ export interface Message {
   isSearching?: boolean;
   searchError?: string;
   timestamp?: Date;
-  images?: GeneratedImage[];  // Nano Banana generated images
-  video?: GeneratedVideo;     // Veo 3.1 generated video
-  reasoningBlocks?: string[];  // Freya coding mode reasoning steps
+  images?: GeneratedImage[];      // Nano Banana generated images (base64)
+  searchImages?: SearchImage[];   // Web search images (URLs)
+  video?: GeneratedVideo;         // Veo 3.1 generated video
+  reasoningBlocks?: string[];     // Freya coding mode reasoning steps
   toolCalls?: { id: string; name: string; result?: Record<string, unknown> }[];  // Tool calls from coding mode
 }
 

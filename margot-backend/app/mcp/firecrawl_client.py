@@ -25,7 +25,7 @@ class FirecrawlClient:
             raise ValueError("Invalid Firecrawl API key")
 
         self.api_key = api_key
-        self.base_url = "https://api.firecrawl.dev/v1"
+        self.base_url = "https://api.firecrawl.dev/v2"  # v2 API for image support
         self.headers = {
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json"
@@ -40,16 +40,20 @@ class FirecrawlClient:
         self,
         query: str,
         num_results: int = 10,
+        include_images: bool = True,
+        max_images: int = 3,
     ) -> Dict[str, Any]:
         """
-        Search the web using Firecrawl
+        Search the web using Firecrawl v2
 
         Args:
             query: Search query
-            num_results: Number of results (1-20)
+            num_results: Number of web results (1-20)
+            include_images: Whether to include images in response
+            max_images: Maximum number of images to return (default: 3)
 
         Returns:
-            {"success": bool, "data": list, "error": str}
+            {"success": bool, "data": list, "images": list, "query": str, "error": str}
         """
         # Use semaphore to limit concurrent requests
         async with _search_semaphore:
@@ -60,6 +64,10 @@ class FirecrawlClient:
                         "limit": min(num_results, 20),
                     }
 
+                    # Request images alongside web results if enabled
+                    if include_images:
+                        search_params["sources"] = ["web", "images"]
+
                     response = await client.post(
                         f"{self.base_url}/search",
                         headers=self.headers,
@@ -68,11 +76,30 @@ class FirecrawlClient:
 
                     if response.status_code == 200:
                         data = response.json()
-                        return {
+                        response_data = data.get("data", {})
+
+                        # v2 returns data as dict with "web", "images", "news" keys
+                        # Handle both list (v1 style) and dict (v2 style) responses
+                        if isinstance(response_data, list):
+                            # Backward compatibility for v1-style responses
+                            web_results = response_data
+                            image_results = []
+                        else:
+                            web_results = response_data.get("web", [])
+                            image_results = response_data.get("images", [])
+
+                        result = {
                             "success": True,
-                            "data": data.get("data", []),
+                            "data": web_results,  # Keep backward compatible
                             "query": query,
                         }
+
+                        # Add images if requested and available
+                        if include_images and image_results:
+                            result["images"] = image_results[:max_images]
+
+                        return result
+
                     elif response.status_code == 429:
                         # Raise exception to trigger retry with backoff
                         logger.warning(f"Rate limited on search: {query[:50]}... Retrying...")

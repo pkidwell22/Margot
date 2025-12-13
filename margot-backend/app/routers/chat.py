@@ -501,7 +501,7 @@ async def get_tools_for_query(
         'revenue', 'transactions', 'purchases', 'sales', 'orders',
         'conversions', 'sessions', 'users', 'pageviews', 'analytics',
         'gate depot', 'light exports',  # Our property names
-        # GSC queries  
+        # GSC queries
         'search console', 'search queries', 'impressions', 'clicks',
         'search performance', 'top queries',
         # GMC queries
@@ -565,9 +565,9 @@ class ChatRequest(BaseModel):
     use_fast_video_model: bool = False  # Use Veo 3.1 Fast for quicker generation
     # Sora 2 video generation
     use_sora2: bool = False  # Route to Sora 2 video generation
-    sora_size: Optional[str] = "1280x720"  # 1920x1080, 1280x720, etc.
-    sora_seconds: int = 8  # 5-20 seconds
-    sora_use_pro: bool = False  # Use sora-2-pro for higher quality
+    sora_size: Optional[str] = "1920x1080"  # Best quality: 1920x1080 (1080p)
+    sora_seconds: int = 10  # Video length in seconds
+    sora_use_pro: bool = False  # Use sora-2 (faster, ~$3/video vs $5 for pro)
 
 
 def should_force_search(query: str, context: Optional[dict] = None) -> tuple[bool, str]:
@@ -899,8 +899,8 @@ async def execute_tool_call(
 
         logger.info(f"[WEB] Firecrawl tool call: search_web(query='{query}', num_results={num_results})")
 
-        # Execute search with metadata
-        result = await search_service.search_web(query, num_results, include_metadata=True)
+        # Execute search with metadata and images
+        result = await search_service.search_web(query, num_results, include_metadata=True, include_images=True, max_images=3)
 
         if result["success"]:
             # Use all results directly - Firecrawl returns good results by default
@@ -948,10 +948,17 @@ RESULTS:
 
 """ + "\n\n".join(formatted_results)
 
-            return {
+            tool_result = {
                 "success": True,
                 "content": content
             }
+
+            # Include images for frontend display (if 2+ returned)
+            if result.get("images") and len(result["images"]) >= 2:
+                tool_result["searchImages"] = result["images"]
+                logger.info(f"[WEB] Including {len(result['images'])} search images for frontend")
+
+            return tool_result
         else:
             return {
                 "success": False,
@@ -1421,6 +1428,11 @@ async def stream_with_tool_calling(
                         print(f"\n[RESULT] Tool #{index + 1}: {result_preview}")
                         if len(result["content"]) > 200:
                             print(f"      ... (truncated, total length: {len(result['content'])} chars)")
+
+                        # Emit search images via SSE if available (for frontend display)
+                        if result.get("searchImages") and len(result["searchImages"]) >= 2:
+                            yield f"data: {json.dumps({'type': 'searchImages', 'searchImages': result['searchImages']})}\n\n"
+                            logger.info(f"[SSE] Emitted {len(result['searchImages'])} search images")
 
                         # Add assistant message with tool call
                         messages.append({
@@ -1970,7 +1982,7 @@ async def generate_sora_stream(
                 prompt=user_prompt,
                 image_base64=request.attached_images[0],
                 size=request.sora_size or "1280x720",
-                seconds=request.sora_seconds or 8,
+                duration_seconds=request.sora_seconds or 8,
                 use_pro_model=request.sora_use_pro
             )
         else:
@@ -1981,27 +1993,21 @@ async def generate_sora_stream(
             result = await sora_service.generate_video(
                 prompt=user_prompt,
                 size=request.sora_size or "1280x720",
-                seconds=request.sora_seconds or 8,
+                duration_seconds=request.sora_seconds or 8,
                 use_pro_model=request.sora_use_pro
             )
 
-        # Build response message
-        video_path = result["video_path"]
-        video_filename = result["video_filename"]
+        # Extract response data (service returns base64 directly)
+        video_base64 = result["video_data"]
         duration = result["duration"]
-        resolution = result["resolution"]
+        resolution = result["size"]
         cost = result["cost_estimate"]
-        model = result["model"]
-        mode = result["metadata"]["mode"]
+        video_id = result.get("video_id", "")
+        model = result["metadata"]["model"]
+        mode = result["metadata"].get("mode", "text_to_video")
 
         mode_str = "from your image" if mode == "image_to_video" else "from prompt"
         completion_msg = f"Generated {duration}s video {mode_str} at {resolution} using {model}."
-
-        # Read video file and encode as base64 for frontend display
-        import base64
-        with open(video_path, "rb") as f:
-            video_bytes = f.read()
-        video_base64 = base64.b64encode(video_bytes).decode("utf-8")
 
         # Parse resolution for aspect ratio
         width, height = resolution.split("x") if "x" in resolution else ("1280", "720")
@@ -2016,13 +2022,12 @@ async def generate_sora_stream(
                 "duration": duration,
                 "resolution": resolution,
                 "aspect_ratio": aspect_ratio,
-                "has_audio": False,  # Sora videos may not have audio
+                "has_audio": False,  # Sora videos don't have audio
                 "cost_estimate": cost,
                 "metadata": {
                     "model": model,
                     "mode": mode,
-                    "video_path": video_path,
-                    "video_filename": video_filename
+                    "video_id": video_id
                 }
             }
         }
@@ -2048,8 +2053,7 @@ async def generate_sora_stream(
                             "metadata": {
                                 "model": model,
                                 "mode": mode,
-                                "video_path": video_path,
-                                "video_filename": video_filename
+                                "video_id": video_id
                             }
                         }
                     }
@@ -2067,7 +2071,7 @@ async def generate_sora_stream(
 
         # Send done signal
         yield f"data: {json.dumps({'type': 'done'})}\n\n"
-        logger.info(f"[SORA] Video generation complete: {video_filename}")
+        logger.info(f"[SORA] Video generation complete: {video_id}")
 
     except SoraGenerationError as e:
         logger.error(f"[SORA] Generation error: {e}")

@@ -122,6 +122,8 @@ class FirecrawlService:
         query: str,
         num_results: int = 10,
         include_metadata: bool = True,
+        include_images: bool = True,
+        max_images: int = 3,
     ) -> Dict[str, Any]:
         """
         Search the web and return formatted results with enhanced metadata
@@ -130,6 +132,8 @@ class FirecrawlService:
             query: Search query
             num_results: Number of results (1-20)
             include_metadata: Include publish dates and confidence scores
+            include_images: Include relevant images from search (default: True)
+            max_images: Maximum number of images to include (default: 3)
 
         Returns:
             {
@@ -146,11 +150,18 @@ class FirecrawlService:
                         "confidence_score": float  # 0-1
                     }
                 }],
+                "images": [{  # Optional - from Firecrawl v2
+                    "title": str,
+                    "imageUrl": str,
+                    "imageWidth": int,
+                    "imageHeight": int,
+                    "sourceUrl": str
+                }],
                 "query": str,
                 "error": str
             }
         """
-        logger.info(f"Web search: {query} (limit: {num_results})")
+        logger.info(f"Web search: {query} (limit: {num_results}, images: {include_images})")
 
         # Classify query to determine best parameters (for analytics)
         query_type = classify_search_query(query)
@@ -161,11 +172,16 @@ class FirecrawlService:
                 f"[WEB] Query classification: "
                 f"use_news={query_type['use_news']}, "
                 f"time_filter={query_type['time_filter']} "
-                f"(not sent to Firecrawl - analytics only)"
+                f"(analytics only)"
             )
 
-        # Firecrawl only accepts query and limit (no tbs/sources support)
-        result = await self.client.search(query, num_results)
+        # Search with image support
+        result = await self.client.search(
+            query,
+            num_results,
+            include_images=include_images,
+            max_images=max_images
+        )
 
         if result["success"]:
             # Format results for LLM consumption with metadata
@@ -203,7 +219,7 @@ class FirecrawlService:
 
             logger.info(f"Search successful: {len(formatted_results)} results (avg confidence: {avg_confidence:.2f})")
 
-            return {
+            response = {
                 "success": True,
                 "results": formatted_results,
                 "query": query,
@@ -211,6 +227,22 @@ class FirecrawlService:
                 "avg_confidence": avg_confidence,
                 "query_type": query_type,
             }
+
+            # Add formatted images if present
+            if "images" in result and result["images"]:
+                formatted_images = []
+                for img in result["images"]:
+                    formatted_images.append({
+                        "title": img.get("title", ""),
+                        "imageUrl": img.get("imageUrl", ""),
+                        "imageWidth": img.get("imageWidth"),
+                        "imageHeight": img.get("imageHeight"),
+                        "sourceUrl": img.get("url", ""),
+                    })
+                response["images"] = formatted_images
+                logger.info(f"Including {len(formatted_images)} images with search results")
+
+            return response
         else:
             logger.error(f"Search failed: {result.get('error')}")
             return {

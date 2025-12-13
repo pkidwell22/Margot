@@ -1095,6 +1095,32 @@ export const useChat = (options?: UseChatOptions) => {
                   continue;
                 }
 
+                // Handle search images from Firecrawl web search
+                if (parsed.type === 'searchImages') {
+                  console.log(`[STREAM] [SEARCH_IMAGES] Received ${parsed.searchImages?.length || 0} image(s)`);
+
+                  // Update assistant message with search images
+                  const current = [...messagesRef.current];
+                  const lastMsg = current[current.length - 1];
+
+                  if (lastMsg?.role === 'assistant') {
+                    current[current.length - 1] = {
+                      ...lastMsg,
+                      searchImages: parsed.searchImages,
+                      timestamp: lastMsg.timestamp || new Date()
+                    };
+                  } else {
+                    current.push({
+                      role: 'assistant',
+                      content: '',
+                      searchImages: parsed.searchImages,
+                      timestamp: new Date()
+                    });
+                  }
+                  updateMessages(current);
+                  continue;
+                }
+
                 // Handle content event (including from image generation completion message)
                 if (parsed.type === 'content') {
                   console.log(`[STREAM] [CONTENT] Received content:`, parsed.content?.substring(0, 100));
@@ -1262,7 +1288,7 @@ export const useChat = (options?: UseChatOptions) => {
 
                   if (lastMsg?.role === 'assistant') {
                     current[current.length - 1] = {
-                      role: 'assistant',
+                      ...lastMsg,  // Preserve searchImages, images, video, etc.
                       content: assistantMessage,
                       isSearching: false,
                       timestamp: lastMsg.timestamp || new Date()
