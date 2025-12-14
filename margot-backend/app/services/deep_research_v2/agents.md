@@ -133,16 +133,51 @@ Events streamed to frontend during research:
 
 | Event | Description |
 |-------|-------------|
-| `deep_v2_started` | Research session started |
-| `deep_v2_qualifying_questions` | Questions for user |
+| `deep_v2_qualifying` | Qualifying phase started |
+| `deep_v2_angles_generated` | Research angles created |
+| `deep_v2_round1_started` | Round 1 research beginning |
 | `deep_v2_agent_started` | Agent began researching |
-| `deep_v2_search` | Search completed |
-| `deep_v2_source` | Source found |
-| `deep_v2_fact` | Fact extracted |
-| `deep_v2_agent_complete` | Agent finished |
-| `deep_v2_synthesis_started` | Synthesis began |
+| `deep_v2_agent_search` | Agent performed a search |
+| `deep_v2_agent_source` | Agent found a source |
+| `deep_v2_agent_fact` | Agent extracted a finding |
+| `deep_v2_agent_complete` | Agent finished Round 1 |
+| `deep_v2_round1_complete` | All agents finished Round 1 |
+| `deep_v2_summaries_extracted` | Summaries ready for cross-pollination |
+| `deep_v2_round2_started` | Cross-pollination starting |
+| `deep_v2_round2_agent_started` | Agent started Round 2 |
+| `deep_v2_round2_agent_complete` | Agent finished Round 2 |
+| `deep_v2_round2_complete` | Cross-pollination complete |
+| `deep_v2_synthesizing` | Final synthesis in progress |
 | `deep_v2_complete` | Research complete |
 | `deep_v2_error` | Error occurred |
+
+### `deep_v2_complete` Payload
+
+```json
+{
+  "type": "deep_v2_complete",
+  "research_id": "uuid",
+  "total_time_seconds": 180.5,
+  "total_sources": 35,
+  "total_findings": 12,
+  "synthesis": "Final synthesis text...",
+  "consensus_points": ["..."],
+  "disagreements": ["..."],
+  "key_insights": ["..."],
+  "agent_reports": {
+    "agent_1": {
+      "agent_id": "agent_1",
+      "model": "x-ai/grok-4.1-fast",
+      "angle_title": "Research Angle",
+      "status": "complete",
+      "report": "Full markdown report...",
+      "word_count": 1024,
+      "searches_completed": 8,
+      "sources_found": 12
+    }
+  }
+}
+```
 
 ## Estimated Performance
 

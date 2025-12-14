@@ -533,6 +533,8 @@ class MainOrchestrator:
                     "status": progress.status.value,
                     "report": progress.report or "",  # Include the full report
                     "word_count": progress.report_word_count,
+                    "searches_completed": progress.searches_completed,
+                    "sources_found": progress.sources_found,
                 }
 
             # Get worker metrics for the complete event

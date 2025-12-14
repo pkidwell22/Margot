@@ -41,7 +41,7 @@ class FirecrawlClient:
         query: str,
         num_results: int = 10,
         include_images: bool = True,
-        max_images: int = 3,
+        max_images: int = 5,
     ) -> Dict[str, Any]:
         """
         Search the web using Firecrawl v2

@@ -929,8 +929,8 @@ export const useChat = (options?: UseChatOptions) => {
                         model: agentData.model || '',
                         angleTitle: agentData.angle_title || '',
                         status: agentData.status === 'complete' ? 'complete' : (agentData.status === 'error' ? 'error' : 'pending'),
-                        searchesCompleted: 0,
-                        sourcesFound: 0,
+                        searchesCompleted: agentData.searches_completed || 0,
+                        sourcesFound: agentData.sources_found || 0,
                         factsExtracted: 0,
                         reportWordCount: agentData.word_count || 0,
                         reportContent: agentData.report || '',  // This is the key - populate reportContent from the final report
@@ -1420,9 +1420,15 @@ export const useChat = (options?: UseChatOptions) => {
       const data = await fetchConversationMessages(convId);
 
       // Convert backend messages to frontend Message type
-      // Filter out system messages and restore images from metadata
+      // Filter out system messages and synthesis messages (shown in dashboard instead)
       const loadedMessages: Message[] = data.messages
-        .filter(msg => msg.role === 'user' || msg.role === 'assistant')
+        .filter(msg => {
+          // Filter out system messages
+          if (msg.role !== 'user' && msg.role !== 'assistant') return false;
+          // Filter out synthesis messages (shown in Deep Research dashboard)
+          if (msg.metadata?.type === 'synthesis') return false;
+          return true;
+        })
         .map(msg => {
         const message: Message = {
           role: msg.role as 'user' | 'assistant',
@@ -1440,6 +1446,12 @@ export const useChat = (options?: UseChatOptions) => {
         if (msg.metadata?.video) {
           console.log('[MEMORY] Restoring video from metadata:', msg.metadata.video.duration + 's');
           message.video = msg.metadata.video;
+        }
+
+        // Restore search images from metadata (Firecrawl web searches)
+        if (msg.metadata?.searchImages) {
+          console.log('[MEMORY] Restoring', msg.metadata.searchImages.length, 'search images from metadata');
+          message.searchImages = msg.metadata.searchImages;
         }
 
         return message;
@@ -1467,10 +1479,33 @@ export const useChat = (options?: UseChatOptions) => {
       const savedDeepV2Progress = loadDeepResearchV2Progress(convId);
       if (savedDeepV2Progress) {
         console.log('[MEMORY] Restoring Deep Research V2 progress for conversation:', convId);
-        setDeepResearchV2Progress(savedDeepV2Progress);
+        // Also check if we have a synthesis message in DB that's not in localStorage
+        const synthesisMsg = data.messages.find(msg => msg.metadata?.type === 'synthesis');
+        if (synthesisMsg && !savedDeepV2Progress.synthesisText) {
+          console.log('[MEMORY] Restoring synthesis from DB message');
+          setDeepResearchV2Progress({
+            ...savedDeepV2Progress,
+            synthesisText: synthesisMsg.content,
+          });
+        } else {
+          setDeepResearchV2Progress(savedDeepV2Progress);
+        }
       } else {
-        // Reset to initial state if no saved progress
-        setDeepResearchV2Progress(initialDeepResearchV2Progress);
+        // Check if this is a deep research conversation without localStorage progress
+        const synthesisMsg = data.messages.find(msg => msg.metadata?.type === 'synthesis');
+        if (synthesisMsg) {
+          console.log('[MEMORY] Found synthesis message, creating minimal deep research state');
+          setDeepResearchV2Progress({
+            ...initialDeepResearchV2Progress,
+            isActive: true,
+            phase: 'complete',
+            progress: 100,
+            synthesisText: synthesisMsg.content,
+          });
+        } else {
+          // Reset to initial state if no saved progress
+          setDeepResearchV2Progress(initialDeepResearchV2Progress);
+        }
       }
     } catch (error) {
       console.error('[MEMORY] Failed to load conversation:', error);
@@ -1681,8 +1716,8 @@ export const useChat = (options?: UseChatOptions) => {
                     model: report.model || '',
                     angleTitle: report.angle_title || '',
                     status: 'complete',
-                    searchesCompleted: prev.agents[key]?.searchesCompleted || 0,
-                    sourcesFound: prev.agents[key]?.sourcesFound || 0,
+                    searchesCompleted: report.searches_completed || prev.agents[key]?.searchesCompleted || 0,
+                    sourcesFound: report.sources_found || prev.agents[key]?.sourcesFound || 0,
                     factsExtracted: prev.agents[key]?.factsExtracted || 0,
                     reportWordCount: report.word_count || 0,
                     reportContent: report.report || prev.agents[key]?.reportContent || '',

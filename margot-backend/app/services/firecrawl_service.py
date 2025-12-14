@@ -228,10 +228,10 @@ class FirecrawlService:
                 "query_type": query_type,
             }
 
-            # Add formatted images if present
+            # Add formatted images if present (cap at 3 for display)
             if "images" in result and result["images"]:
                 formatted_images = []
-                for img in result["images"]:
+                for img in result["images"][:3]:  # Display first 3
                     formatted_images.append({
                         "title": img.get("title", ""),
                         "imageUrl": img.get("imageUrl", ""),

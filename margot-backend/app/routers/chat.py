@@ -1125,6 +1125,8 @@ async def stream_with_tool_calling(
     """Stream response with intelligent tool routing via meta-router and ReAct loop."""
     # Track complete assistant response for saving to database
     complete_assistant_response = ""
+    # Track search images for saving to database
+    collected_search_images = []
 
     try:
         # PERFORMANCE: Start timing
@@ -1433,6 +1435,8 @@ async def stream_with_tool_calling(
                         if result.get("searchImages") and len(result["searchImages"]) >= 2:
                             yield f"data: {json.dumps({'type': 'searchImages', 'searchImages': result['searchImages']})}\n\n"
                             logger.info(f"[SSE] Emitted {len(result['searchImages'])} search images")
+                            # Collect for saving to database
+                            collected_search_images.extend(result["searchImages"])
 
                         # Add assistant message with tool call
                         messages.append({
@@ -1518,11 +1522,18 @@ async def stream_with_tool_calling(
         if memory_manager and conv_id and complete_assistant_response:
             try:
                 async with get_db_session() as db:
+                    # Build metadata with search images if collected
+                    message_metadata = None
+                    if collected_search_images:
+                        message_metadata = {"searchImages": collected_search_images}
+                        logger.info(f"[MEMORY] Saving {len(collected_search_images)} search images with response")
+
                     await memory_manager.add_message(
                         db,
                         conv_id,
                         role="assistant",
-                        content=complete_assistant_response
+                        content=complete_assistant_response,
+                        metadata=message_metadata
                     )
                     logger.info(f"[MEMORY] Stored assistant response ({len(complete_assistant_response)} chars)")
 
