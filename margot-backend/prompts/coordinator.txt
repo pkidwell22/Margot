@@ -255,6 +255,42 @@ When calling GA4 tools, use these EXACT metric names:
 - API returns: YYYYMMDD format (e.g., "20251025")
 - Valid inputs: "2025-10-25", "yesterday", "today", "7daysAgo"
 
+**CRITICAL: LARGE DATE RANGES - CHUNKING STRATEGY**
+
+The GA4 Data API can truncate results when querying large date ranges with daily
+granularity (the `date` dimension). To ensure complete data:
+
+**For queries spanning 3+ months with daily data:**
+- Break the query into monthly chunks
+- Run separate `gcloud_run_ga4_report` calls for each month
+- Combine and present the results together
+
+**Example:**
+User asks: "Show me daily revenue from January to December 2024"
+
+Approach:
+1. Call `gcloud_run_ga4_report` for Jan 1-31, 2024
+2. Call `gcloud_run_ga4_report` for Feb 1-29, 2024
+3. Call `gcloud_run_ga4_report` for Mar 1-31, 2024
+... and so on for each month
+4. Combine all results chronologically in your response
+
+**For queries WITHOUT the `date` dimension:**
+- Large date ranges are fine in a single query
+- Monthly/weekly aggregations don't hit truncation limits
+- Use `yearMonth` dimension for monthly breakdown over long periods
+
+**Signs of truncation (if you see these, re-query in smaller chunks):**
+- Exactly 100 rows returned
+- Data starts mid-range (e.g., Jan 6 instead of Jan 1)
+- Missing recent dates
+
+**Quick Reference:**
+- Single month or less → Single query OK
+- Multi-month with `date` dimension → Chunk into monthly queries
+- Multi-month with `yearMonth` dimension → Single query OK
+- Multi-month with no date dimension → Single query OK
+
 **CRITICAL NOTE ON PURCHASE COUNTS:**
 - GA4 UI may show "Purchases: 227" but there is NO "purchases" API metric!
 - For purchase count queries, use `transactions` (most reliable API metric)

@@ -2446,6 +2446,8 @@ async def create_completion(
             """Stream Deep Research V2 with real-time updates"""
             nonlocal drv2_memory_manager, drv2_conv_id
             synthesis_content = ""  # Track synthesis for saving
+            agent_reports = {}  # Track agent reports for essay generation
+            complete_event_data = None  # Store the complete event for essay context
 
             try:
                 # CRITICAL: Set up emit_event BEFORE calling start_deep_research()
@@ -2528,9 +2530,11 @@ async def create_completion(
                             event = await asyncio.wait_for(event_queue.get(), timeout=120.0)
                             yield f"data: {json.dumps(event)}\n\n"
 
-                            # Capture synthesis from complete event
+                            # Capture synthesis and agent reports from complete event
                             if event.get("type") == "deep_v2_complete":
                                 synthesis_content = event.get("synthesis", "")
+                                agent_reports = event.get("agent_reports", {})
+                                complete_event_data = event
                                 break
                             elif event.get("type") == "deep_v2_error":
                                 break
@@ -2555,6 +2559,134 @@ async def create_completion(
                                 logger.info(f"[DEEP_RESEARCH_V2] Saved synthesis to conversation {drv2_conv_id}")
                         except Exception as save_err:
                             logger.error(f"[DEEP_RESEARCH_V2] Failed to save synthesis: {save_err}")
+
+                # =========================================================
+                # GENERATE STRUCTURED ESSAY WITH IMAGES
+                # =========================================================
+                # After dashboard is complete, stream a comprehensive essay
+                # with headers, structure, and embedded images
+                if complete_event_data and agent_reports:
+                    logger.info(f"[DEEP_RESEARCH_V2] Generating structured essay response")
+
+                    # Signal that essay is starting
+                    yield f"data: {json.dumps({'type': 'deep_v2_essay_start'})}\n\n"
+
+                    # Format agent reports for the essay prompt
+                    formatted_reports = []
+                    for agent_key, report_data in agent_reports.items():
+                        angle_title = report_data.get("angle_title", "Unknown Angle")
+                        model = report_data.get("model", "Unknown")
+                        report_content = report_data.get("report", "")
+                        word_count = report_data.get("word_count", 0)
+                        searches = report_data.get("searches_completed", 0)
+                        sources = report_data.get("sources_found", 0)
+
+                        formatted_reports.append(
+                            f"**{angle_title}** (Model: {model})\n"
+                            f"Searches: {searches}, Sources: {sources}, Words: {word_count}\n\n"
+                            f"{report_content}"
+                        )
+
+                    compiled_reports = "\n\n---\n\n".join(formatted_reports)
+
+                    # Get collected images from complete event
+                    collected_images = complete_event_data.get("collected_images", [])
+                    image_list = ""
+                    if collected_images:
+                        image_list = "\n".join([
+                            f"- {img.get('url')} (alt: {img.get('alt', 'No description')[:50]})"
+                            for img in collected_images[:8]
+                        ])
+                        logger.info(f"[DEEP_RESEARCH_V2] Including {len(collected_images[:8])} images in essay prompt")
+
+                    # Build the structured essay prompt
+                    essay_prompt = f"""You completed deep research on this query. Write a comprehensive, visually-structured essay as your response.
+
+## Original Query
+{user_query}
+
+## Agent Research Reports
+{compiled_reports}
+
+## Your Synthesis Dashboard
+{synthesis_content}
+
+## Available Images
+{"These images were collected during research. Embed 3-5 of them at natural break points between sections:" if image_list else "No images available for this research."}
+{image_list}
+
+## Essay Structure Requirements
+
+**Title**: Start with a compelling # H1 title (not just restating the query)
+
+**Length**: 1200-1800 words total
+
+**Sections**: Use 3-5 ## H2 headers to organize major themes. Headers should be descriptive, not generic like "Introduction" or "Conclusion"
+
+**Images**: {"Embed 3-5 images using markdown format: ![Brief descriptive alt text](url). Place images between sections as visual breaks, not mid-paragraph." if image_list else "Skip images since none are available."}
+
+**Lists**: Use bullet points sparingly (1-2 lists max) for:
+- Comparing multiple options/approaches
+- Key factors or considerations
+- Specific data points that benefit from scanning
+
+**Paragraphs**: Most content should be flowing prose paragraphs, not lists.
+
+**Content Requirements**:
+- Weave together findings from all research angles
+- Address key tensions and disagreements
+- Include specific evidence and data
+- Acknowledge uncertainty where appropriate
+- End with implications and forward-looking insights
+
+**Do NOT**:
+- Use ### H3 headers (only H1 title and H2 sections)
+- Create more than 2 bullet lists
+- Put images inside paragraphs
+- Use generic headers like "Introduction", "Body", "Conclusion"
+- Reference agents by name ("Agent Alpha found...")
+- Use "In conclusion" or "To summarize" phrases
+
+Write the essay:"""
+
+                    try:
+                        # Get LLM service and stream the essay
+                        llm = get_llm_service()
+                        essay_content = ""
+
+                        async for chunk in llm.stream_completion(
+                            messages=[{"role": "user", "content": essay_prompt}],
+                            model="x-ai/grok-4.1-fast",
+                            temperature=0.7,
+                            max_tokens=4000,  # Increased for structured essay with images
+                        ):
+                            essay_content += chunk
+                            # Stream as normal content chunks (matches existing frontend handler)
+                            yield f"data: {json.dumps({'type': 'content', 'content': chunk})}\n\n"
+
+                        # Signal essay complete
+                        yield f"data: {json.dumps({'type': 'deep_v2_essay_complete', 'word_count': len(essay_content.split())})}\n\n"
+
+                        logger.info(f"[DEEP_RESEARCH_V2] Essay complete: {len(essay_content.split())} words")
+
+                        # Save essay to conversation if memory enabled
+                        if drv2_memory_manager and drv2_conv_id and essay_content:
+                            try:
+                                async with get_db_session() as db:
+                                    await drv2_memory_manager.add_message(
+                                        db,
+                                        drv2_conv_id,
+                                        role="assistant",
+                                        content=essay_content,
+                                        metadata={"research_mode": "deep_research_v2", "type": "essay"}
+                                    )
+                                    logger.info(f"[DEEP_RESEARCH_V2] Saved essay to conversation {drv2_conv_id}")
+                            except Exception as save_err:
+                                logger.error(f"[DEEP_RESEARCH_V2] Failed to save essay: {save_err}")
+
+                    except Exception as essay_err:
+                        logger.error(f"[DEEP_RESEARCH_V2] Essay generation error: {essay_err}", exc_info=True)
+                        yield f"data: {json.dumps({'type': 'deep_v2_essay_error', 'error': str(essay_err)})}\n\n"
 
             except Exception as e:
                 logger.error(f"[DEEP_RESEARCH_V2] Stream error: {e}", exc_info=True)
