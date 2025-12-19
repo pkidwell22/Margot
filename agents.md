@@ -25,7 +25,7 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 │ • Semantic │ │ • GitHub       │ │  • Freya (Coding)        │
 │ • Episodic │ │ • Google Cloud │ │  • Light Research (4 LLMs)│
 │ • Procedur │ │ • Voice TTS    │ │  • Deep Research V2      │
-│            │ │                │ │                          │
+│            │ │                │ │  • Scout (PSI Audits)    │
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
 
@@ -4295,6 +4295,108 @@ html_email = format_email_html(markdown_content)
 
 **Files**:
 - `margot-backend/app/services/email_formatter.py` - Email formatter service
+
+---
+
+### 17. Scout PSI Audit Agent
+
+**Status**: ✅ **IMPLEMENTED** (2025-12-19)
+
+**Overview**: Automated PageSpeed Insights audit agent that discovers top pages from GA4, runs PSI analysis, generates prioritized task lists, creates formatted reports, and emails stakeholders.
+
+**Purpose**: Monthly automated performance audits for client websites. Discovers high-traffic pages, analyzes Core Web Vitals and Lighthouse scores, tracks recurring issues, and delivers actionable tasks with historical trend analysis.
+
+**Architecture**: 6-stage workflow with checkpoint-based state management for resume capability:
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│                        Scout PSI Orchestrator                            │
+│                                                                          │
+│  Stage 1: Validation     → Pre-flight API access checks                  │
+│  Stage 2: Discovery      → GA4 top pages (by sessions/conversions)       │
+│  Stage 3: PSI Analysis   → PageSpeed Insights API (mobile + desktop)     │
+│  Stage 4: Task Gen       → Prioritized task extraction with details      │
+│  Stage 5: Report Gen     → Google Sheets + Docs formatting               │
+│  Stage 6: Delivery       → Email notification with report links          │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+**Key Features**:
+- **Dry-Run Mode**: Skip all write operations (Sheets/Docs/Gmail) for testing
+- **Checkpoint Resume**: Resume interrupted workflows from last successful stage
+- **Historical Comparison**: Trend arrows (↑↓→) comparing to previous month
+- **Recurring Issue Detection**: Flag tasks that persist across audits with duration
+- **Rich Task Details**: Implementation hints, PSI links, affected files, savings estimates
+- **Exponential Backoff**: Retry handler for transient API failures
+
+**Core Services**:
+
+| Service | Purpose |
+|---------|---------|
+| `scout_service.py` | Main orchestrator with 6-stage workflow |
+| `scout_state.py` | Checkpoint-based state management for resume |
+| `scout_validator.py` | Pre-flight validation for GA4, Sheets, Drive, Gmail access |
+| `scout_retry.py` | Exponential backoff retry handler (max 3 attempts) |
+| `scout_history.py` | Historical tracking and trend detection |
+| `scout_logging.py` | Structured logging with run metrics |
+| `scout_report_builder.py` | Google Doc report generation |
+| `sheets_formatter.py` | Sheets formatting with rich task details |
+
+**API Endpoints**:
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/scout/run-audit` | POST | Start audit (async/sync, dry-run mode) |
+| `/api/scout/status/{job_id}` | GET | Check job progress and results |
+| `/api/scout/validate` | POST | Pre-flight config validation |
+| `/api/scout/history/{client_id}` | GET | Run history and statistics |
+| `/api/scout/clients` | GET | List available client configurations |
+
+**Request Parameters** (run-audit):
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `client_id` | string | required | Client config ID (e.g., "gate_depot") |
+| `async_mode` | bool | true | Run in background (recommended) |
+| `dry_run` | bool | false | Skip write operations |
+| `resume` | bool | true | Resume from checkpoint if available |
+
+**TaskDetail Schema**:
+- `task_name`: Issue title with recurring indicator
+- `priority`: HIGH / MEDIUM / LOW (based on score impact)
+- `category`: PERFORMANCE, ACCESSIBILITY, BEST_PRACTICES, SEO
+- `affected_files`: List of resources with wasted bytes/ms
+- `affected_pages`: Pages where issue was found
+- `total_savings_bytes`: Potential byte savings
+- `total_savings_ms`: Potential time savings
+- `implementation_hint`: How to fix the issue
+- `psi_link`: Direct link to PSI audit section
+- `is_recurring`: Whether issue persisted from previous month
+- `months_open`: How many months the issue has been open
+
+**Workflow Stages**:
+
+| Stage | Name | Description | Checkpoint |
+|-------|------|-------------|------------|
+| 1 | Validation | Check GA4, Sheets, Drive, Gmail access | ✓ |
+| 2 | Discovery | Fetch top N pages from GA4 by sessions | ✓ |
+| 3 | PSI Analysis | Run PageSpeed on each page (mobile + desktop) | ✓ |
+| 4 | Task Generation | Extract prioritized tasks from audits | ✓ |
+| 5 | Report Generation | Create Sheets worksheet + Google Doc | ✓ |
+| 6 | Delivery | Send email with report links | ✓ |
+
+**Tests**: 317 passing (31 dry-run specific tests)
+
+**Files**:
+- `margot-backend/app/services/scout_service.py` - Main orchestrator
+- `margot-backend/app/services/scout_state.py` - State management
+- `margot-backend/app/services/scout_validator.py` - Validation
+- `margot-backend/app/services/scout_retry.py` - Retry handler
+- `margot-backend/app/services/scout_history.py` - Historical tracking
+- `margot-backend/app/services/scout_logging.py` - Logging
+- `margot-backend/app/services/scout_report_builder.py` - Doc generation
+- `margot-backend/app/services/sheets_formatter.py` - Sheets formatting
+- `margot-backend/app/routers/scout.py` - API router
 
 ---
 
