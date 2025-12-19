@@ -1,4 +1,13 @@
 """Main FastAPI application entry point."""
+# CRITICAL: Fix Python 3.9 compatibility issue BEFORE importing Google libraries
+# The importlib.metadata.packages_distributions attribute was added in Python 3.10
+# Google API libraries try to use it and print errors to stdout when it's missing
+import importlib.metadata
+if not hasattr(importlib.metadata, 'packages_distributions'):
+    def packages_distributions():
+        return {}
+    importlib.metadata.packages_distributions = packages_distributions
+
 import logging
 from contextlib import asynccontextmanager
 
@@ -6,7 +15,7 @@ from fastapi import FastAPI, Response, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routers import health, chat, search, auth, tts, conversations, admin, google_cloud_connections, uploads, images, coding_practices, coding_agent, specialized_research, light_research, deep_research_v2, devices
+from app.routers import health, chat, search, auth, tts, conversations, admin, google_cloud_connections, uploads, images, coding_practices, coding_agent, specialized_research, light_research, deep_research_v2, devices, scout
 
 # Configure logging
 logging.basicConfig(
@@ -219,6 +228,7 @@ app.include_router(specialized_research.router, tags=["specialized-research"])  
 app.include_router(light_research.router, tags=["light-research"])  # Light Research (4-agent, fast, cheap)
 app.include_router(deep_research_v2.router, tags=["deep-research-v2"])  # Deep Research V2 (coming soon)
 app.include_router(devices.router, prefix="/api", tags=["devices"])  # iOS device registration
+app.include_router(scout.router, tags=["scout"])  # Scout PSI audit agent
 
 
 # Log all registered routes for debugging
