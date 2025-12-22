@@ -18,6 +18,7 @@ def get_all_tool_definitions(
     include_desktop_commander: bool = True,
     include_memory: bool = True,
     include_knowledge: bool = True,
+    include_skills: bool = True,
 ) -> List[Dict[str, Any]]:
     """
     Get all tool definitions for research subagents.
@@ -29,6 +30,7 @@ def get_all_tool_definitions(
         include_desktop_commander: Include file operation tools
         include_memory: Include memory system tools
         include_knowledge: Include knowledge source tools (Wikipedia, arXiv, PubMed, etc.)
+        include_skills: Include skill loading tools
 
     Returns:
         List of OpenAI-compatible tool definitions
@@ -61,6 +63,9 @@ def get_all_tool_definitions(
 
     if include_knowledge:
         tools.extend(get_knowledge_tools())
+
+    if include_skills:
+        tools.extend(get_skill_tools())
 
     logger.debug(f"Loaded {len(tools)} tool definitions")
     return tools
@@ -646,6 +651,47 @@ def get_knowledge_tools() -> List[Dict[str, Any]]:
     ]
 
 
+def get_skill_tools() -> List[Dict[str, Any]]:
+    """Skill loading tools for runtime behavior configuration."""
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": "load_skill",
+                "description": (
+                    "Load a skill's full instructions. Skills provide workflows, "
+                    "mappings, and configurations. Check <available_skills> in system "
+                    "prompt for options. Load when: starting audit workflow, needing "
+                    "client config, or requiring task-specific instructions."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "description": "Skill name (e.g., 'scout-audit', 'gate-depot-config')"
+                        },
+                        "include_resources": {
+                            "type": "boolean",
+                            "description": "Include scripts and reference files",
+                            "default": False
+                        }
+                    },
+                    "required": ["name"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "list_skills",
+                "description": "List all available skills with descriptions.",
+                "parameters": {"type": "object", "properties": {}, "required": []}
+            }
+        }
+    ]
+
+
 def get_tool_count() -> Dict[str, int]:
     """Get count of tools by category"""
     return {
@@ -655,5 +701,6 @@ def get_tool_count() -> Dict[str, int]:
         "desktop_commander": len(get_desktop_commander_tools()),
         "memory": len(get_memory_tools()),
         "knowledge": len(get_knowledge_tools()),
+        "skills": len(get_skill_tools()),
         "total": len(get_all_tool_definitions()),
     }

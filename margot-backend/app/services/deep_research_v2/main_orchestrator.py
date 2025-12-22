@@ -549,6 +549,16 @@ class MainOrchestrator:
                     f"{worker_metrics['compression_ratio']:.1%} ratio"
                 )
 
+            # Deduplicate and rank collected images
+            deduped_images = self._dedupe_and_rank_images(
+                state.collected_images,
+                state.original_query
+            )
+            logger.info(
+                f"[MAIN_ORCH] {state.research_id}: {len(state.collected_images)} images "
+                f"-> {len(deduped_images)} after deduplication"
+            )
+
             await self._emit_event({
                 "type": EventTypes.COMPLETE,
                 "research_id": state.research_id,
@@ -561,6 +571,7 @@ class MainOrchestrator:
                 "key_insights": state.key_insights,
                 "agent_reports": agent_reports,  # Include all agent reports
                 "worker_metrics": worker_metrics,  # Worker compression stats
+                "collected_images": deduped_images[:8],  # Top 8 images for essay
             })
 
             logger.info(
@@ -632,28 +643,40 @@ class MainOrchestrator:
                     state.agents[agent_key].facts_extracted = len(report.findings)
                     state.agents[agent_key].report_word_count = report.word_count
                     state.agents[agent_key].report = report.raw_report  # Store the full report
-                return report
+                # Return report and collected images
+                return report, agent.collected_images
             except asyncio.TimeoutError:
                 logger.warning(f"[MAIN_ORCH] Agent {agent_key} timed out")
                 if agent_key in state.agents:
                     state.agents[agent_key].status = AgentStatus.ERROR
                     state.agents[agent_key].error = "Timeout"
-                return self._create_failed_report(agent, "Timeout")
+                return self._create_failed_report(agent, "Timeout"), agent.collected_images
             except Exception as e:
                 logger.error(f"[MAIN_ORCH] Agent {agent_key} error: {e}")
                 if agent_key in state.agents:
                     state.agents[agent_key].status = AgentStatus.ERROR
                     state.agents[agent_key].error = str(e)
-                return self._create_failed_report(agent, str(e))
+                return self._create_failed_report(agent, str(e)), agent.collected_images
 
         # Run all agents in parallel
         tasks = [
             research_with_timeout(agent, f"agent_{i + 1}")
             for i, agent in enumerate(agents)
         ]
-        reports = await asyncio.gather(*tasks)
+        results = await asyncio.gather(*tasks)
 
-        return list(reports)
+        # Separate reports and images
+        reports = [r[0] for r in results]
+        all_images = []
+        for r in results:
+            all_images.extend(r[1] if len(r) > 1 else [])
+
+        # Store collected images in state for later use
+        state.collected_images = all_images
+
+        logger.info(f"[MAIN_ORCH] Collected {len(all_images)} images from all agents")
+
+        return reports
 
     def _create_failed_report(self, agent, error: str) -> ResearchReport:
         """Create a placeholder report for a failed agent."""
@@ -676,6 +699,84 @@ class MainOrchestrator:
             execution_time_seconds=0.0,
             raw_report=f"# Research Error\n\n{error}",
         )
+
+    def _dedupe_and_rank_images(
+        self,
+        images: List[Dict[str, Any]],
+        query: str
+    ) -> List[Dict[str, Any]]:
+        """
+        Remove duplicate images and rank by relevance.
+
+        Args:
+            images: List of image dicts from all agents
+            query: Original research query for relevance scoring
+
+        Returns:
+            Deduplicated and ranked list of images
+        """
+        if not images:
+            return []
+
+        seen_urls = set()
+        unique = []
+
+        # Keywords to filter out (icons, logos, tracking pixels, etc.)
+        SKIP_PATTERNS = [
+            "icon", "logo", "avatar", "pixel", "tracking", "1x1",
+            "spinner", "loading", "button", "arrow", "badge",
+            "favicon", "emoji", "placeholder"
+        ]
+
+        for img in images:
+            url = img.get("url", "")
+
+            # Skip empty or invalid URLs
+            if not url or not url.startswith("http"):
+                continue
+
+            # Skip duplicates
+            if url in seen_urls:
+                continue
+
+            # Skip small images, icons, tracking pixels
+            url_lower = url.lower()
+            if any(pattern in url_lower for pattern in SKIP_PATTERNS):
+                continue
+
+            # Skip very small images (likely icons)
+            width = img.get("width")
+            height = img.get("height")
+            if width and height:
+                if width < 100 or height < 100:
+                    continue
+
+            seen_urls.add(url)
+
+            # Calculate relevance score
+            score = 0
+            alt = (img.get("alt") or "").lower()
+            source_title = (img.get("source_title") or "").lower()
+            query_terms = query.lower().split()
+
+            for term in query_terms:
+                if len(term) > 2:  # Skip short words
+                    if term in alt:
+                        score += 2
+                    if term in source_title:
+                        score += 1
+
+            # Bonus for having descriptive alt text
+            if len(alt) > 10:
+                score += 1
+
+            img["relevance_score"] = score
+            unique.append(img)
+
+        # Sort by relevance score (highest first)
+        unique.sort(key=lambda x: x.get("relevance_score", 0), reverse=True)
+
+        return unique
 
     async def _generate_synthesis(
         self,

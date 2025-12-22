@@ -4,6 +4,7 @@ import { FileAttachment } from '../types';
 import { formatFileSize } from '../services/fileUploadApi';
 import { Brain, Play, Plus, Paperclip, Zap, Link, Search, Microscope, Video } from 'lucide-react';
 import { Contact } from '../hooks/useContacts';
+import { CorporateAdBanner } from './CorporateAdBanner';
 
 export type ChatMode = 'main' | 'coding';
 
@@ -33,6 +34,7 @@ interface ChatInputProps {
   chatMode?: ChatMode;
   onChatModeChange?: (mode: ChatMode) => void;
   contacts?: Contact[];
+  adsEnabled?: boolean;
 }
 
 // Truncate filename to max length
@@ -77,7 +79,8 @@ export const ChatInput = ({
   onRemoveAttachment,
   chatMode = 'main',
   onChatModeChange,
-  contacts = []
+  contacts = [],
+  adsEnabled = true
 }: ChatInputProps) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const actualRef = inputRef || textareaRef;
@@ -100,6 +103,7 @@ export const ChatInput = ({
   const [slashMenuOpen, setSlashMenuOpen] = useState(false);
   const [slashMenuIndex, setSlashMenuIndex] = useState(0);
   const [slashFilter, setSlashFilter] = useState('');
+  const [slashStartIndex, setSlashStartIndex] = useState(-1);
   const slashMenuRef = useRef<HTMLDivElement>(null);
 
   // @ Mention menu state
@@ -291,18 +295,49 @@ export const ChatInput = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [mentionMenuOpen, actualRef]);
 
-  // Detect slash command input
+  // Detect slash command input at word boundaries
   useEffect(() => {
-    if (value.startsWith('/')) {
-      const filter = value.slice(1); // Everything after "/"
-      setSlashFilter(filter);
-      setSlashMenuOpen(true);
-      setSlashMenuIndex(0);
-    } else {
-      setSlashMenuOpen(false);
-      setSlashFilter('');
+    const textarea = actualRef.current;
+    if (!textarea) return;
+
+    const cursorPos = textarea.selectionStart;
+
+    // Find the last "/" before or at cursor that's at a word boundary
+    // (preceded by space or at start of input)
+    let slashPos = -1;
+    for (let i = cursorPos - 1; i >= 0; i--) {
+      const char = value[i];
+      if (char === '/') {
+        // Check if this "/" is at a word boundary
+        const prevChar = i > 0 ? value[i - 1] : ' ';
+        if (prevChar === ' ' || prevChar === '\n' || i === 0) {
+          slashPos = i;
+          break;
+        }
+      }
+      // Stop searching if we hit a space (no slash command in progress)
+      if (char === ' ' || char === '\n') {
+        break;
+      }
     }
-  }, [value]);
+
+    if (slashPos !== -1) {
+      // Extract filter text from after "/" to cursor position
+      const filter = value.slice(slashPos + 1, cursorPos);
+      // Only show menu if filter doesn't contain spaces (still typing the command)
+      if (!filter.includes(' ')) {
+        setSlashFilter(filter);
+        setSlashStartIndex(slashPos);
+        setSlashMenuOpen(true);
+        setSlashMenuIndex(0);
+        return;
+      }
+    }
+
+    setSlashMenuOpen(false);
+    setSlashFilter('');
+    setSlashStartIndex(-1);
+  }, [value, actualRef]);
 
   // Close slash menu when clicking outside
   useEffect(() => {
@@ -337,9 +372,19 @@ export const ChatInput = ({
   // Select a slash command
   const selectSlashCommand = (command: SlashCommand) => {
     command.action();
-    onChange(''); // Clear the input
+    // Remove the /command from the input, keeping surrounding text
+    if (slashStartIndex !== -1) {
+      const beforeSlash = value.slice(0, slashStartIndex);
+      const afterCommand = value.slice(slashStartIndex + 1 + slashFilter.length);
+      // Trim leading space if the slash was at position 0 and there's trailing content
+      const newValue = (beforeSlash + afterCommand).trim();
+      onChange(newValue);
+    } else {
+      onChange(''); // Fallback: clear the input
+    }
     setSlashMenuOpen(false);
     setSlashFilter('');
+    setSlashStartIndex(-1);
   };
 
   // Select a contact mention
@@ -398,8 +443,15 @@ export const ChatInput = ({
       }
       if (e.key === 'Escape') {
         e.preventDefault();
-        onChange(''); // Clear slash
+        // Remove just the /command portion, keep surrounding text
+        if (slashStartIndex !== -1) {
+          const beforeSlash = value.slice(0, slashStartIndex);
+          const afterCommand = value.slice(slashStartIndex + 1 + slashFilter.length);
+          onChange((beforeSlash + afterCommand).trim());
+        }
         setSlashMenuOpen(false);
+        setSlashFilter('');
+        setSlashStartIndex(-1);
         return;
       }
     }
@@ -850,6 +902,7 @@ export const ChatInput = ({
             >
               <Brain size={16} />
             </button>
+            {adsEnabled && <CorporateAdBanner />}
             {chatMode === 'coding' && (
               <span className="chat-input-active-indicator chat-input-coding-indicator" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                 <Zap size={12} fill="currentColor" />

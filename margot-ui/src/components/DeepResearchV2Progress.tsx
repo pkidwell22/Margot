@@ -177,7 +177,6 @@ export const DeepResearchV2Progress: React.FC<DeepResearchV2ProgressProps> = ({ 
               return (
                 <div key={angle.angleId} className="drv2-angle-overview-item">
                   <div className="drv2-angle-overview-header">
-                    <StatusIndicator status={agent?.status || 'pending'} />
                     <span className="drv2-angle-title">{angle.title}</span>
                   </div>
                   <span className="drv2-angle-desc">{angle.description}</span>
@@ -203,7 +202,6 @@ export const DeepResearchV2Progress: React.FC<DeepResearchV2ProgressProps> = ({ 
                 <div key={angle.angleId} className={`drv2-agent-report-column ${agent?.status || 'pending'}`}>
                   {/* Column Header */}
                   <div className="drv2-report-column-header">
-                    <StatusIndicator status={agent?.status || 'pending'} />
                     <div className="drv2-report-column-info">
                       <span className="drv2-report-column-title">{angle.title}</span>
                       <span className="drv2-report-column-model">{agent?.model || 'Pending...'}</span>
@@ -265,7 +263,6 @@ export const DeepResearchV2Progress: React.FC<DeepResearchV2ProgressProps> = ({ 
       {/* Synthesis Section */}
       {(progress.phase === 'synthesis' || progress.phase === 'complete') && progress.synthesisText && (
         <div className="drv2-synthesis-section">
-          <h4>Synthesis</h4>
           <div className="drv2-synthesis-content">
             <ReactMarkdown>{progress.synthesisText}</ReactMarkdown>
           </div>

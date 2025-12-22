@@ -15,15 +15,22 @@ TOOL_PREFIXES = {
     # Web tools
     "web_search": "firecrawl",
     "web_fetch": "firecrawl",
-    # Google Cloud tools
+    # Google Cloud tools - prefixes
     "gcloud_": "google_cloud",
     "gmail_": "google_cloud",
     "drive_": "google_cloud",
     "sheets_": "google_cloud",
     "gcal_": "google_cloud",
-    "ga4_": "google_cloud",
     "gsc_": "google_cloud",
+    "gmc_": "google_cloud",
     "pagespeed_": "google_cloud",
+    # GA4 tools - exact names (MCP server uses these names)
+    "run_report": "google_cloud",
+    "run_ga4_report": "google_cloud",
+    "run_realtime_report": "google_cloud",
+    "find_ga4_property": "google_cloud",
+    "list_ga4_properties": "google_cloud",
+    "get_ga4_top_pages": "google_cloud",
     # GitHub tools
     "github_": "github",
     # Desktop Commander tools
@@ -36,6 +43,10 @@ TOOL_PREFIXES = {
     "search_pubmed": "knowledge",
     "search_stackexchange": "knowledge",
     "search_news": "knowledge",
+    # Skill tools
+    "load_skill": "skills",
+    "list_skills": "skills",
+    "refresh_skills": "skills",
 }
 
 
@@ -99,6 +110,9 @@ async def execute_tool(
     elif client_type == "knowledge":
         return await _execute_knowledge_tool(tool_name, arguments)
 
+    elif client_type == "skills":
+        return await _execute_skill_tool(tool_name, arguments)
+
     raise ValueError(f"Unhandled client type for tool: {tool_name}")
 
 
@@ -129,15 +143,21 @@ async def _execute_google_cloud_tool(
     connection_id: Optional[str]
 ) -> Any:
     """Execute Google Cloud tools via MCP client"""
-    from app.mcp.google_cloud_client import GoogleCloudMCPClient
+    from app.mcp.google_cloud_client import get_google_cloud_client
 
-    client = GoogleCloudMCPClient()
+    # Get initialized client singleton
+    client = await get_google_cloud_client()
+
+    # Add user_id and connection_id to arguments for auto-connection selection
+    tool_args = {**arguments}
+    if user_id:
+        tool_args["user_id"] = user_id
+    if connection_id:
+        tool_args["connection_id"] = connection_id
 
     return await client.call_tool(
         tool_name=tool_name,
-        arguments=arguments,
-        user_id=user_id,
-        connection_id=connection_id,
+        arguments=tool_args,
     )
 
 
@@ -280,6 +300,40 @@ def _format_knowledge_results(results: list) -> list[dict]:
             "authors": r.authors,
         })
     return formatted
+
+
+async def _execute_skill_tool(tool_name: str, arguments: dict) -> Any:
+    """Execute skill management tools."""
+    from app.services.skills_manager import get_skills_manager
+
+    skills_manager = get_skills_manager()
+
+    if tool_name == "load_skill":
+        name = arguments.get("name", "")
+        include_resources = arguments.get("include_resources", False)
+
+        if name not in skills_manager.skills:
+            return {"error": f"Skill '{name}' not found. Use list_skills to see available."}
+
+        loaded = skills_manager.load_skill(name, include_resources=include_resources)
+        return {
+            "skill_name": name,
+            "content": loaded.content,
+            "scripts": loaded.scripts if include_resources else {},
+            "references": loaded.references if include_resources else {},
+        }
+
+    elif tool_name == "list_skills":
+        return {"skills": [
+            {"name": s["name"], "description": s["description"]}
+            for s in skills_manager.list_skills()
+        ]}
+
+    elif tool_name == "refresh_skills":
+        skills_manager.discover_skills()
+        return {"success": True, "skills_count": len(skills_manager.skills)}
+
+    raise ValueError(f"Unknown skill tool: {tool_name}")
 
 
 def get_supported_tools() -> list[str]:

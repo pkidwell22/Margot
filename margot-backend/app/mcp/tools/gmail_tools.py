@@ -2,11 +2,16 @@
 
 import base64
 import logging
+import mimetypes
+import os
 import re
 from typing import List, Optional, Dict, Any
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from email.mime.image import MIMEImage
+from email.mime.base import MIMEBase
+from email.mime.application import MIMEApplication
+from email import encoders
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
@@ -365,9 +370,10 @@ class GmailTools:
         bcc: Optional[List[str]] = None,
         reply_to: Optional[str] = None,
         is_html: bool = False,
-        auto_format: bool = True
+        auto_format: bool = True,
+        attachments: Optional[List[Dict[str, str]]] = None
     ) -> Dict[str, Any]:
-        """Send a new email.
+        """Send a new email with optional attachments.
 
         Args:
             to: Recipient addresses
@@ -378,9 +384,39 @@ class GmailTools:
             reply_to: Reply-to address
             is_html: Whether body is already HTML (skip formatting)
             auto_format: If True, auto-detect and convert markdown to HTML
+            attachments: List of attachment dicts with keys:
+                - path: Local file path to attach
+                - OR content: Base64-encoded file content
+                - filename: Override filename (required if using content)
+                - content_type: MIME type override (optional)
 
         Returns:
             Sent message details
+
+        Example with file attachment:
+            gmail_tools.send_message(
+                to=['client@example.com'],
+                subject='Monthly PSI Report',
+                body='<h1>Report attached</h1>',
+                is_html=True,
+                attachments=[
+                    {'path': '/tmp/report.pdf', 'filename': 'PSI Report - Dec 2025.pdf'}
+                ]
+            )
+
+        Example with base64 content:
+            gmail_tools.send_message(
+                to=['client@example.com'],
+                subject='Report',
+                body='See attached',
+                attachments=[
+                    {
+                        'content': base64_encoded_string,
+                        'filename': 'Report.pdf',
+                        'content_type': 'application/pdf'
+                    }
+                ]
+            )
         """
         try:
             # Auto-format markdown to HTML if detected
@@ -424,6 +460,11 @@ class GmailTools:
                     reply_to=reply_to,
                     is_html=is_html
                 )
+
+            # Add attachments if provided
+            if attachments:
+                message = self._add_attachments(message, attachments)
+                logger.info(f"[GMAIL] Added {len(attachments)} attachment(s)")
 
             # Send message
             sent = self.service.users().messages().send(
@@ -1017,5 +1058,108 @@ class GmailTools:
 
         # Encode the message
         raw = base64.urlsafe_b64encode(message.as_bytes()).decode('utf-8')
+
+        return {'raw': raw}
+
+    def _add_attachments(
+        self,
+        message: Dict[str, str],
+        attachments: List[Dict[str, str]]
+    ) -> Dict[str, str]:
+        """Add file attachments to an existing message.
+
+        Takes a Gmail message dict (with 'raw' key) and wraps it in a
+        multipart/mixed container with attachments.
+
+        Args:
+            message: Gmail message dict with 'raw' encoded content
+            attachments: List of attachment dicts with keys:
+                - path: Local file path (reads from disk)
+                - OR content: Base64-encoded file content
+                - filename: Override filename (required if using content)
+                - content_type: MIME type override (optional)
+
+        Returns:
+            New Gmail message dict with attachments included
+        """
+        # Decode the existing message
+        original_raw = message['raw']
+        original_bytes = base64.urlsafe_b64decode(original_raw)
+
+        # Parse the original message
+        import email
+        original_msg = email.message_from_bytes(original_bytes)
+
+        # Create new multipart/mixed container
+        mixed_msg = MIMEMultipart('mixed')
+
+        # Copy headers from original
+        for header in ['to', 'cc', 'bcc', 'subject', 'reply-to', 'In-Reply-To', 'References']:
+            if original_msg[header]:
+                mixed_msg[header] = original_msg[header]
+
+        # Attach the original message body as the first part
+        # If it's already multipart, attach it directly
+        # If it's simple, wrap it
+        if original_msg.is_multipart():
+            # For multipart messages, we need to create a new container
+            # that preserves the structure
+            for part in original_msg.walk():
+                if part.get_content_maintype() == 'multipart':
+                    continue  # Skip multipart containers themselves
+                mixed_msg.attach(part)
+        else:
+            # Simple message - just attach the body
+            content_type = original_msg.get_content_type()
+            charset = original_msg.get_content_charset() or 'utf-8'
+            payload = original_msg.get_payload(decode=True)
+            if payload:
+                if content_type == 'text/html':
+                    body_part = MIMEText(payload.decode(charset, errors='ignore'), 'html', charset)
+                else:
+                    body_part = MIMEText(payload.decode(charset, errors='ignore'), 'plain', charset)
+                mixed_msg.attach(body_part)
+
+        # Add each attachment
+        for attachment in attachments:
+            # Get file data - either from path or from base64 content
+            if 'content' in attachment:
+                # Base64 content provided directly
+                file_data = base64.b64decode(attachment['content'])
+                filename = attachment['filename']  # Required for content
+            else:
+                # Read from file path
+                file_path = attachment['path']
+                with open(file_path, 'rb') as f:
+                    file_data = f.read()
+                filename = attachment.get('filename', os.path.basename(file_path))
+
+            # Determine content type
+            content_type = attachment.get('content_type')
+            if not content_type:
+                content_type, _ = mimetypes.guess_type(filename)
+                if content_type is None:
+                    content_type = 'application/octet-stream'
+
+            main_type, sub_type = content_type.split('/', 1)
+
+            # Create attachment MIME part
+            if main_type == 'application':
+                attachment_part = MIMEApplication(file_data, _subtype=sub_type)
+            else:
+                attachment_part = MIMEBase(main_type, sub_type)
+                attachment_part.set_payload(file_data)
+                encoders.encode_base64(attachment_part)
+
+            # Add Content-Disposition header
+            attachment_part.add_header(
+                'Content-Disposition',
+                'attachment',
+                filename=filename
+            )
+            mixed_msg.attach(attachment_part)
+
+        # Encode the new message
+        raw = base64.urlsafe_b64encode(mixed_msg.as_bytes()).decode('utf-8')
 
         return {'raw': raw}

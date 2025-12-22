@@ -184,7 +184,7 @@ class ScoutValidator:
         try:
             # Try to get spreadsheet metadata
             result = await self.mcp_client.call_tool(
-                "sheets_get_spreadsheet",
+                "sheets_get_metadata",
                 spreadsheet_id=self.config.spreadsheet_id
             )
 
@@ -235,7 +235,7 @@ class ScoutValidator:
         try:
             # Try to get folder metadata
             result = await self.mcp_client.call_tool(
-                "google_drive_get_file",
+                "drive_get_file_metadata",
                 file_id=self.config.report_folder_id
             )
 
@@ -302,18 +302,17 @@ class ScoutValidator:
         check_name = "Gmail Access"
 
         try:
-            # Try to get user profile (minimal API call)
+            # Try to list labels (minimal API call to verify access)
             result = await self.mcp_client.call_tool(
-                "gmail_get_profile"
+                "gmail_list_labels"
             )
 
-            if result and ("emailAddress" in str(result) or "@" in str(result)):
-                email = result.get("emailAddress", "") if isinstance(result, dict) else ""
+            if result and ("labels" in str(result).lower() or "inbox" in str(result).lower()):
                 return ValidationResult(
                     check=check_name,
                     status=ValidationStatus.PASS,
                     message="Gmail accessible",
-                    details={"email": email}
+                    details={"labels_found": True}
                 )
             else:
                 return ValidationResult(

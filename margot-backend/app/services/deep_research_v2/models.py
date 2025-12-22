@@ -280,6 +280,7 @@ class DeepResearchState(BaseModel):
     # Collected Results
     all_sources: List[ResearchSource] = Field(default_factory=list)
     all_facts: List[ResearchFact] = Field(default_factory=list)
+    collected_images: List[Dict[str, Any]] = Field(default_factory=list)
 
     # Cross-References (Round 2)
     cross_references: List[Dict[str, Any]] = Field(default_factory=list)

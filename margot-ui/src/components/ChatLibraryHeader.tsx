@@ -8,6 +8,9 @@ export interface ChatLibraryHeaderProps {
   onPinnedToggle: () => void;
   onScheduledTasks: () => void;
   onContacts: () => void;
+  onSkills: () => void;
+  adsEnabled: boolean;
+  onAdsToggle: () => void;
 }
 
 export function ChatLibraryHeader({
@@ -17,7 +20,10 @@ export function ChatLibraryHeader({
   pinnedOnly,
   onPinnedToggle,
   onScheduledTasks,
-  onContacts
+  onContacts,
+  onSkills,
+  adsEnabled,
+  onAdsToggle
 }: ChatLibraryHeaderProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -257,6 +263,28 @@ export function ChatLibraryHeader({
               <span>Contacts</span>
             </button>
 
+            <button
+              className="chat-library-menu-item"
+              onClick={() => {
+                setIsMenuOpen(false);
+                onSkills();
+              }}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" strokeWidth="1.5" />
+                <rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" strokeWidth="1.5" />
+                <rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" strokeWidth="1.5" />
+                <rect x="9" y="9" width="5" height="5" rx="1" stroke="currentColor" strokeWidth="1.5" />
+              </svg>
+              <span>Skills</span>
+            </button>
+
             <div className="chat-library-menu-divider" />
 
             <button
@@ -294,6 +322,57 @@ export function ChatLibraryHeader({
                 />
               </svg>
               <span>Canvas Mode</span>
+            </button>
+
+            <button
+              className={`chat-library-menu-item ${adsEnabled ? 'active' : ''}`}
+              onClick={() => {
+                onAdsToggle();
+                setIsMenuOpen(false);
+              }}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <rect
+                  x="1"
+                  y="4"
+                  width="14"
+                  height="8"
+                  rx="1"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                />
+                <path
+                  d="M4 7v2M6 6v4M8 7v2"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+              </svg>
+              <span>Ads</span>
+              {adsEnabled && (
+                <svg
+                  className="chat-library-menu-check"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    d="M13 4L6 11L3 8"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
             </button>
           </div>
         )}

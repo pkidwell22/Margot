@@ -774,8 +774,8 @@ class ScoutService:
             dimensions=["pagePath"],
             metrics=["sessions", "screenPageViews", "engagementRate"],
             date_ranges=[{
-                "start_date": "30daysAgo",
-                "end_date": "yesterday"
+                "startDate": "30daysAgo",
+                "endDate": "yesterday"
             }],
             limit=50,  # Get extra to account for exclusions
             order_bys=[{

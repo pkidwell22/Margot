@@ -1,0 +1,746 @@
+[
+  {
+    "run_id": "397c8321",
+    "client_name": "Gate Depot",
+    "started_at": "2025-12-18T20:48:22.676286",
+    "completed_at": "2025-12-18T21:00:21.117104",
+    "total_duration_seconds": 718.440818,
+    "success": false,
+    "error": "Tool sheets_spreadsheet_batch_update failed: <HttpError 400 when requesting https://sheets.googleapis.com/v4/spreadsheets/1QY1jpRyD0UypdjgHLM4ubwVVIk7s8OD0tmC9p89hrXk:batchUpdate?alt=json returned \"Invalid requests[8].updateDimensionProperties: Cannot update a column that doesn't exist. Tried to update column index 8 but there are only 8 columns.\". Details: \"Invalid requests[8].updateDimensionProperties: Cannot update a column that doesn't exist. Tried to update column index 8 but there are only 8 columns.\">",
+    "stages": [
+      {
+        "stage": "GA4 Discovery",
+        "started_at": "2025-12-18T20:48:22.677012",
+        "completed_at": "2025-12-18T20:48:23.497601",
+        "duration_seconds": 0.8205807209014893,
+        "success": true,
+        "error": null,
+        "items_processed": 10,
+        "details": {}
+      },
+      {
+        "stage": "PSI Analysis",
+        "started_at": "2025-12-18T20:48:23.497641",
+        "completed_at": "2025-12-18T21:00:19.389192",
+        "duration_seconds": 715.8915500640869,
+        "success": true,
+        "error": null,
+        "items_processed": 20,
+        "details": {
+          "failed_pages": 0
+        }
+      },
+      {
+        "stage": "Task Generation",
+        "started_at": "2025-12-18T21:00:19.389238",
+        "completed_at": "2025-12-18T21:00:19.396609",
+        "duration_seconds": 0.0073587894439697266,
+        "success": true,
+        "error": null,
+        "items_processed": 9,
+        "details": {
+          "recurring": 0
+        }
+      },
+      {
+        "stage": "Sheets Update",
+        "started_at": "2025-12-18T21:00:19.396622",
+        "completed_at": "2025-12-18T21:00:21.104990",
+        "duration_seconds": 1.708376169204712,
+        "success": false,
+        "error": "Tool sheets_spreadsheet_batch_update failed: <HttpError 400 when requesting https://sheets.googleapis.com/v4/spreadsheets/1QY1jpRyD0UypdjgHLM4ubwVVIk7s8OD0tmC9p89hrXk:batchUpdate?alt=json returned \"Invalid requests[8].updateDimensionProperties: Cannot update a column that doesn't exist. Tried to update column index 8 but there are only 8 columns.\". Details: \"Invalid requests[8].updateDimensionProperties: Cannot update a column that doesn't exist. Tried to update column index 8 but there are only 8 columns.\">",
+        "items_processed": 0,
+        "details": {}
+      }
+    ],
+    "summary": {}
+  },
+  {
+    "run_id": "1e1fffbc",
+    "client_name": "Gate Depot",
+    "started_at": "2025-12-18T21:02:13.496815",
+    "completed_at": "2025-12-18T21:02:21.677194",
+    "total_duration_seconds": 8.180379,
+    "success": true,
+    "error": null,
+    "stages": [
+      {
+        "stage": "Sheets Update",
+        "started_at": "2025-12-18T21:02:13.499085",
+        "completed_at": "2025-12-18T21:02:16.527334",
+        "duration_seconds": 3.0282490253448486,
+        "success": true,
+        "error": null,
+        "items_processed": 0,
+        "details": {}
+      },
+      {
+        "stage": "Doc Creation",
+        "started_at": "2025-12-18T21:02:16.527358",
+        "completed_at": "2025-12-18T21:02:19.494701",
+        "duration_seconds": 2.9673478603363037,
+        "success": true,
+        "error": null,
+        "items_processed": 0,
+        "details": {}
+      },
+      {
+        "stage": "Email Send",
+        "started_at": "2025-12-18T21:02:19.494733",
+        "completed_at": "2025-12-18T21:02:21.667804",
+        "duration_seconds": 2.173074245452881,
+        "success": true,
+        "error": null,
+        "items_processed": 0,
+        "details": {}
+      }
+    ],
+    "summary": {
+      "client_name": "Gate Depot",
+      "pages_analyzed": 10,
+      "total_tasks": 9,
+      "high_priority": 9,
+      "medium_priority": 0,
+      "low_priority": 0,
+      "recurring_tasks": 0,
+      "avg_performance": 66,
+      "avg_seo": 94,
+      "avg_accessibility": 90,
+      "avg_best_practices": 96,
+      "failed_pages": 0,
+      "failed_page_list": []
+    }
+  },
+  {
+    "run_id": "fde43041",
+    "client_name": "Gate Depot",
+    "started_at": "2025-12-19T02:25:16.743516",
+    "completed_at": "2025-12-19T02:40:15.743456",
+    "total_duration_seconds": 898.99994,
+    "success": true,
+    "error": null,
+    "stages": [
+      {
+        "stage": "GA4 Discovery",
+        "started_at": "2025-12-19T02:25:16.744148",
+        "completed_at": "2025-12-19T02:25:17.422029",
+        "duration_seconds": 0.6778678894042969,
+        "success": true,
+        "error": null,
+        "items_processed": 10,
+        "details": {}
+      },
+      {
+        "stage": "PSI Analysis",
+        "started_at": "2025-12-19T02:25:17.422046",
+        "completed_at": "2025-12-19T02:40:15.692482",
+        "duration_seconds": 898.2704541683197,
+        "success": true,
+        "error": null,
+        "items_processed": 20,
+        "details": {
+          "failed_pages": 0
+        }
+      },
+      {
+        "stage": "Task Generation",
+        "started_at": "2025-12-19T02:40:15.692672",
+        "completed_at": "2025-12-19T02:40:15.705679",
+        "duration_seconds": 0.012996196746826172,
+        "success": true,
+        "error": null,
+        "items_processed": 10,
+        "details": {
+          "recurring": 0
+        }
+      }
+    ],
+    "summary": {
+      "client_name": "Gate Depot",
+      "pages_analyzed": 10,
+      "total_tasks": 10,
+      "high_priority": 10,
+      "medium_priority": 0,
+      "low_priority": 0,
+      "recurring_tasks": 0,
+      "avg_performance": 67,
+      "avg_seo": 94,
+      "avg_accessibility": 89,
+      "avg_best_practices": 96,
+      "failed_pages": 0,
+      "failed_page_list": [],
+      "comparison": {
+        "previous_date": "2025-12",
+        "score_trends": [
+          {
+            "category": "Performance",
+            "current": 67,
+            "previous": 66,
+            "delta": 1,
+            "direction": "stable",
+            "display": "66 \u2192 67 (\u21921)"
+          },
+          {
+            "category": "SEO",
+            "current": 94,
+            "previous": 94,
+            "delta": 0,
+            "direction": "stable",
+            "display": "94 \u2192 94 (\u21920)"
+          },
+          {
+            "category": "Accessibility",
+            "current": 89,
+            "previous": 90,
+            "delta": -1,
+            "direction": "stable",
+            "display": "90 \u2192 89 (\u21921)"
+          },
+          {
+            "category": "Best Practices",
+            "current": 96,
+            "previous": 96,
+            "delta": 0,
+            "direction": "stable",
+            "display": "96 \u2192 96 (\u21920)"
+          }
+        ],
+        "new_issues": 3,
+        "resolved_issues": 1,
+        "recurring_issues": 0
+      }
+    }
+  },
+  {
+    "run_id": "b5b41e27",
+    "client_name": "Gate Depot",
+    "started_at": "2025-12-19T02:35:36.540238",
+    "completed_at": "2025-12-19T02:51:09.372313",
+    "total_duration_seconds": 932.832075,
+    "success": true,
+    "error": null,
+    "stages": [
+      {
+        "stage": "GA4 Discovery",
+        "started_at": "2025-12-19T02:35:36.541409",
+        "completed_at": "2025-12-19T02:36:06.807776",
+        "duration_seconds": 30.266354084014893,
+        "success": true,
+        "error": null,
+        "items_processed": 10,
+        "details": {}
+      },
+      {
+        "stage": "PSI Analysis",
+        "started_at": "2025-12-19T02:36:06.807809",
+        "completed_at": "2025-12-19T02:51:09.317201",
+        "duration_seconds": 902.5094032287598,
+        "success": true,
+        "error": null,
+        "items_processed": 20,
+        "details": {
+          "failed_pages": 0
+        }
+      },
+      {
+        "stage": "Task Generation",
+        "started_at": "2025-12-19T02:51:09.317330",
+        "completed_at": "2025-12-19T02:51:09.333316",
+        "duration_seconds": 0.01598072052001953,
+        "success": true,
+        "error": null,
+        "items_processed": 9,
+        "details": {
+          "recurring": 8
+        }
+      }
+    ],
+    "summary": {
+      "client_name": "Gate Depot",
+      "pages_analyzed": 10,
+      "total_tasks": 9,
+      "high_priority": 9,
+      "medium_priority": 0,
+      "low_priority": 0,
+      "recurring_tasks": 8,
+      "avg_performance": 64,
+      "avg_seo": 94,
+      "avg_accessibility": 90,
+      "avg_best_practices": 96,
+      "failed_pages": 0,
+      "failed_page_list": [],
+      "comparison": {
+        "previous_date": "2025-12",
+        "score_trends": [
+          {
+            "category": "Performance",
+            "current": 64,
+            "previous": 67,
+            "delta": -3,
+            "direction": "down",
+            "display": "67 \u2192 64 (\u21933)"
+          },
+          {
+            "category": "SEO",
+            "current": 94,
+            "previous": 94,
+            "delta": 0,
+            "direction": "stable",
+            "display": "94 \u2192 94 (\u21920)"
+          },
+          {
+            "category": "Accessibility",
+            "current": 90,
+            "previous": 89,
+            "delta": 1,
+            "direction": "stable",
+            "display": "89 \u2192 90 (\u21921)"
+          },
+          {
+            "category": "Best Practices",
+            "current": 96,
+            "previous": 96,
+            "delta": 0,
+            "direction": "stable",
+            "display": "96 \u2192 96 (\u21920)"
+          }
+        ],
+        "new_issues": 2,
+        "resolved_issues": 3,
+        "recurring_issues": 20
+      }
+    }
+  },
+  {
+    "run_id": "03dff5cb",
+    "client_name": "Gate Depot",
+    "started_at": "2025-12-20T03:32:40.425726",
+    "completed_at": "2025-12-20T03:32:40.727069",
+    "total_duration_seconds": 0.301343,
+    "success": false,
+    "error": "Tool run_report failed: Google OAuth token refresh failed: ('invalid_grant: Token has been expired or revoked.', {'error': 'invalid_grant', 'error_description': 'Token has been expired or revoked.'})",
+    "stages": [
+      {
+        "stage": "GA4 Discovery",
+        "started_at": "2025-12-20T03:32:40.426366",
+        "completed_at": "2025-12-20T03:32:40.706633",
+        "duration_seconds": 0.280271053314209,
+        "success": false,
+        "error": "Tool run_report failed: Google OAuth token refresh failed: ('invalid_grant: Token has been expired or revoked.', {'error': 'invalid_grant', 'error_description': 'Token has been expired or revoked.'})",
+        "items_processed": 0,
+        "details": {}
+      }
+    ],
+    "summary": {}
+  },
+  {
+    "run_id": "b3621baa",
+    "client_name": "Gate Depot",
+    "started_at": "2025-12-20T04:11:34.115571",
+    "completed_at": "2025-12-20T04:23:16.751672",
+    "total_duration_seconds": 702.636101,
+    "success": true,
+    "error": null,
+    "stages": [
+      {
+        "stage": "GA4 Discovery",
+        "started_at": "2025-12-20T04:11:34.116419",
+        "completed_at": "2025-12-20T04:11:35.695080",
+        "duration_seconds": 1.5786538124084473,
+        "success": true,
+        "error": null,
+        "items_processed": 10,
+        "details": {}
+      },
+      {
+        "stage": "PSI Analysis",
+        "started_at": "2025-12-20T04:11:35.695124",
+        "completed_at": "2025-12-20T04:23:16.691211",
+        "duration_seconds": 700.9960923194885,
+        "success": true,
+        "error": null,
+        "items_processed": 20,
+        "details": {
+          "failed_pages": 0
+        }
+      },
+      {
+        "stage": "Task Generation",
+        "started_at": "2025-12-20T04:23:16.691247",
+        "completed_at": "2025-12-20T04:23:16.705377",
+        "duration_seconds": 0.014129877090454102,
+        "success": true,
+        "error": null,
+        "items_processed": 11,
+        "details": {
+          "recurring": 9
+        }
+      }
+    ],
+    "summary": {
+      "client_name": "Gate Depot",
+      "pages_analyzed": 10,
+      "total_tasks": 11,
+      "high_priority": 11,
+      "medium_priority": 0,
+      "low_priority": 0,
+      "recurring_tasks": 9,
+      "avg_performance": 68,
+      "avg_seo": 94,
+      "avg_accessibility": 89,
+      "avg_best_practices": 96,
+      "failed_pages": 0,
+      "failed_page_list": [],
+      "comparison": {
+        "previous_date": "2025-12",
+        "score_trends": [
+          {
+            "category": "Performance",
+            "current": 68,
+            "previous": 64,
+            "delta": 4,
+            "direction": "up",
+            "display": "64 \u2192 68 (\u21914)"
+          },
+          {
+            "category": "SEO",
+            "current": 94,
+            "previous": 94,
+            "delta": 0,
+            "direction": "stable",
+            "display": "94 \u2192 94 (\u21920)"
+          },
+          {
+            "category": "Accessibility",
+            "current": 89,
+            "previous": 90,
+            "delta": -1,
+            "direction": "stable",
+            "display": "90 \u2192 89 (\u21921)"
+          },
+          {
+            "category": "Best Practices",
+            "current": 96,
+            "previous": 96,
+            "delta": 0,
+            "direction": "stable",
+            "display": "96 \u2192 96 (\u21920)"
+          }
+        ],
+        "new_issues": 3,
+        "resolved_issues": 3,
+        "recurring_issues": 21
+      }
+    }
+  },
+  {
+    "run_id": "6e653fb0",
+    "client_name": "Gate Depot",
+    "started_at": "2025-12-20T04:22:53.190731",
+    "completed_at": "2025-12-20T04:34:54.194204",
+    "total_duration_seconds": 721.003473,
+    "success": true,
+    "error": null,
+    "stages": [
+      {
+        "stage": "PSI Analysis",
+        "started_at": "2025-12-20T04:22:53.192392",
+        "completed_at": "2025-12-20T04:34:54.148079",
+        "duration_seconds": 720.9556770324707,
+        "success": true,
+        "error": null,
+        "items_processed": 20,
+        "details": {
+          "failed_pages": 0
+        }
+      },
+      {
+        "stage": "Task Generation",
+        "started_at": "2025-12-20T04:34:54.148194",
+        "completed_at": "2025-12-20T04:34:54.155794",
+        "duration_seconds": 0.007595062255859375,
+        "success": true,
+        "error": null,
+        "items_processed": 10,
+        "details": {
+          "recurring": 8
+        }
+      }
+    ],
+    "summary": {
+      "client_name": "Gate Depot",
+      "pages_analyzed": 10,
+      "total_tasks": 10,
+      "high_priority": 10,
+      "medium_priority": 0,
+      "low_priority": 0,
+      "recurring_tasks": 8,
+      "avg_performance": 66,
+      "avg_seo": 94,
+      "avg_accessibility": 89,
+      "avg_best_practices": 96,
+      "failed_pages": 0,
+      "failed_page_list": [],
+      "comparison": {
+        "previous_date": "2025-12",
+        "score_trends": [
+          {
+            "category": "Performance",
+            "current": 66,
+            "previous": 68,
+            "delta": -2,
+            "direction": "stable",
+            "display": "68 \u2192 66 (\u21922)"
+          },
+          {
+            "category": "SEO",
+            "current": 94,
+            "previous": 94,
+            "delta": 0,
+            "direction": "stable",
+            "display": "94 \u2192 94 (\u21920)"
+          },
+          {
+            "category": "Accessibility",
+            "current": 89,
+            "previous": 89,
+            "delta": 0,
+            "direction": "stable",
+            "display": "89 \u2192 89 (\u21920)"
+          },
+          {
+            "category": "Best Practices",
+            "current": 96,
+            "previous": 96,
+            "delta": 0,
+            "direction": "stable",
+            "display": "96 \u2192 96 (\u21920)"
+          }
+        ],
+        "new_issues": 3,
+        "resolved_issues": 3,
+        "recurring_issues": 21
+      }
+    }
+  },
+  {
+    "run_id": "8470f635",
+    "client_name": "Gate Depot",
+    "started_at": "2025-12-20T04:37:54.411604",
+    "completed_at": "2025-12-20T04:48:42.438198",
+    "total_duration_seconds": 648.026594,
+    "success": true,
+    "error": null,
+    "stages": [
+      {
+        "stage": "PSI Analysis",
+        "started_at": "2025-12-20T04:37:54.411939",
+        "completed_at": "2025-12-20T04:48:42.372240",
+        "duration_seconds": 647.9603090286255,
+        "success": true,
+        "error": null,
+        "items_processed": 20,
+        "details": {
+          "failed_pages": 0
+        }
+      },
+      {
+        "stage": "Task Generation",
+        "started_at": "2025-12-20T04:48:42.372389",
+        "completed_at": "2025-12-20T04:48:42.387586",
+        "duration_seconds": 0.015185117721557617,
+        "success": true,
+        "error": null,
+        "items_processed": 8,
+        "details": {
+          "recurring": 8
+        }
+      }
+    ],
+    "summary": {
+      "client_name": "Gate Depot",
+      "pages_analyzed": 10,
+      "total_tasks": 8,
+      "high_priority": 8,
+      "medium_priority": 0,
+      "low_priority": 0,
+      "recurring_tasks": 8,
+      "avg_performance": 58,
+      "avg_seo": 94,
+      "avg_accessibility": 89,
+      "avg_best_practices": 96,
+      "failed_pages": 0,
+      "failed_page_list": [],
+      "comparison": {
+        "previous_date": "2025-12",
+        "score_trends": [
+          {
+            "category": "Performance",
+            "current": 58,
+            "previous": 66,
+            "delta": -8,
+            "direction": "down",
+            "display": "66 \u2192 58 (\u21938)"
+          },
+          {
+            "category": "SEO",
+            "current": 94,
+            "previous": 94,
+            "delta": 0,
+            "direction": "stable",
+            "display": "94 \u2192 94 (\u21920)"
+          },
+          {
+            "category": "Accessibility",
+            "current": 89,
+            "previous": 89,
+            "delta": 0,
+            "direction": "stable",
+            "display": "89 \u2192 89 (\u21920)"
+          },
+          {
+            "category": "Best Practices",
+            "current": 96,
+            "previous": 96,
+            "delta": 0,
+            "direction": "stable",
+            "display": "96 \u2192 96 (\u21920)"
+          }
+        ],
+        "new_issues": 2,
+        "resolved_issues": 2,
+        "recurring_issues": 22
+      }
+    }
+  },
+  {
+    "run_id": "61734ce8",
+    "client_name": "Gate Depot",
+    "started_at": "2025-12-22T02:10:25.395084",
+    "completed_at": "2025-12-22T02:20:56.860189",
+    "total_duration_seconds": 631.465105,
+    "success": true,
+    "error": null,
+    "stages": [
+      {
+        "stage": "GA4 Discovery",
+        "started_at": "2025-12-22T02:10:25.396068",
+        "completed_at": "2025-12-22T02:10:28.053942",
+        "duration_seconds": 2.657870054244995,
+        "success": true,
+        "error": null,
+        "items_processed": 10,
+        "details": {}
+      },
+      {
+        "stage": "PSI Analysis",
+        "started_at": "2025-12-22T02:10:28.053968",
+        "completed_at": "2025-12-22T02:20:47.709836",
+        "duration_seconds": 619.6558709144592,
+        "success": true,
+        "error": null,
+        "items_processed": 20,
+        "details": {
+          "failed_pages": 0
+        }
+      },
+      {
+        "stage": "Task Generation",
+        "started_at": "2025-12-22T02:20:47.709862",
+        "completed_at": "2025-12-22T02:20:47.720240",
+        "duration_seconds": 0.010377883911132812,
+        "success": true,
+        "error": null,
+        "items_processed": 10,
+        "details": {
+          "recurring": 9
+        }
+      },
+      {
+        "stage": "Sheets Update",
+        "started_at": "2025-12-22T02:20:47.720264",
+        "completed_at": "2025-12-22T02:20:51.271894",
+        "duration_seconds": 3.5516319274902344,
+        "success": true,
+        "error": null,
+        "items_processed": 0,
+        "details": {}
+      },
+      {
+        "stage": "Doc Creation",
+        "started_at": "2025-12-22T02:20:51.271917",
+        "completed_at": "2025-12-22T02:20:54.208582",
+        "duration_seconds": 2.93666410446167,
+        "success": true,
+        "error": null,
+        "items_processed": 0,
+        "details": {}
+      },
+      {
+        "stage": "Email Send",
+        "started_at": "2025-12-22T02:20:54.208597",
+        "completed_at": "2025-12-22T02:20:56.828463",
+        "duration_seconds": 2.6198689937591553,
+        "success": true,
+        "error": null,
+        "items_processed": 0,
+        "details": {}
+      }
+    ],
+    "summary": {
+      "client_name": "Gate Depot",
+      "pages_analyzed": 10,
+      "total_tasks": 10,
+      "high_priority": 10,
+      "medium_priority": 0,
+      "low_priority": 0,
+      "recurring_tasks": 9,
+      "avg_performance": 60,
+      "avg_seo": 85,
+      "avg_accessibility": 81,
+      "avg_best_practices": 87,
+      "failed_pages": 0,
+      "failed_page_list": [],
+      "comparison": {
+        "previous_date": "2025-12",
+        "score_trends": [
+          {
+            "category": "Performance",
+            "current": 60,
+            "previous": 58,
+            "delta": 2,
+            "direction": "stable",
+            "display": "58 \u2192 60 (\u21922)"
+          },
+          {
+            "category": "SEO",
+            "current": 85,
+            "previous": 94,
+            "delta": -9,
+            "direction": "down",
+            "display": "94 \u2192 85 (\u21939)"
+          },
+          {
+            "category": "Accessibility",
+            "current": 81,
+            "previous": 89,
+            "delta": -8,
+            "direction": "down",
+            "display": "89 \u2192 81 (\u21938)"
+          },
+          {
+            "category": "Best Practices",
+            "current": 87,
+            "previous": 96,
+            "delta": -9,
+            "direction": "down",
+            "display": "96 \u2192 87 (\u21939)"
+          }
+        ],
+        "new_issues": 2,
+        "resolved_issues": 3,
+        "recurring_issues": 21
+      }
+    }
+  }
+]

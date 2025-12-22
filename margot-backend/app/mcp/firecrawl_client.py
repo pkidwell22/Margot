@@ -57,6 +57,7 @@ class FirecrawlClient:
         """
         # Use semaphore to limit concurrent requests
         async with _search_semaphore:
+            logger.info(f"[FIRECRAWL] Searching: {query[:60]}...")
             async with httpx.AsyncClient(timeout=30.0) as client:
                 try:
                     search_params = {
@@ -98,6 +99,10 @@ class FirecrawlClient:
                         if include_images and image_results:
                             result["images"] = image_results[:max_images]
 
+                        logger.info(
+                            f"[FIRECRAWL] Success: {len(web_results)} results, "
+                            f"{len(image_results)} images for: {query[:40]}..."
+                        )
                         return result
 
                     elif response.status_code == 429:

@@ -983,6 +983,39 @@ export const useChat = (options?: UseChatOptions) => {
                   continue;
                 }
 
+                // Handle Deep Research V2 essay start (1500-word essay after dashboard)
+                if (parsed.type === 'deep_v2_essay_start') {
+                  console.log(`[STREAM] [DEEP_V2] Essay generation starting`);
+                  setDeepResearchV2Progress(prev => ({
+                    ...prev,
+                    message: 'Generating comprehensive essay...',
+                  }));
+                  // Clear the assistant message content for fresh essay streaming
+                  assistantMessage = '';
+                  continue;
+                }
+
+                // Handle Deep Research V2 essay complete
+                if (parsed.type === 'deep_v2_essay_complete') {
+                  console.log(`[STREAM] [DEEP_V2] Essay complete: ${parsed.word_count} words`);
+                  setDeepResearchV2Progress(prev => ({
+                    ...prev,
+                    message: `Essay complete (${parsed.word_count} words)`,
+                  }));
+                  continue;
+                }
+
+                // Handle Deep Research V2 essay error
+                if (parsed.type === 'deep_v2_essay_error') {
+                  console.error(`[STREAM] [DEEP_V2] Essay error:`, parsed.error);
+                  // Don't set phase to error - the research itself completed successfully
+                  setDeepResearchV2Progress(prev => ({
+                    ...prev,
+                    message: `Essay generation failed: ${parsed.error}`,
+                  }));
+                  continue;
+                }
+
                 // Handle reasoning blocks (Freya coding mode)
                 if (parsed.type === 'reasoning') {
                   console.log(`[STREAM] [REASONING] Received reasoning block:`, parsed.text?.substring(0, 100));

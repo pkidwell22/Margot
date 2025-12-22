@@ -421,3 +421,94 @@ class SheetsTools:
         except HttpError as e:
             logger.error(f"Sheets API error in copy_paste_range: {e}")
             raise
+
+    # ========================================
+    # Spreadsheet Structure & Formatting
+    # ========================================
+
+    def spreadsheet_batch_update(
+        self,
+        spreadsheet_id: str,
+        requests: List[Dict[str, Any]]
+    ) -> Dict[str, Any]:
+        """
+        Execute batch update requests for spreadsheet formatting and structure.
+
+        This method handles operations that modify spreadsheet structure and formatting,
+        NOT cell values. Use update_values/append_values/batch_update_values for data.
+
+        Args:
+            spreadsheet_id: The spreadsheet ID
+            requests: List of request objects per Sheets API spec
+                     https://developers.google.com/sheets/api/reference/rest/v4/spreadsheets/request
+
+        Returns:
+            Dict with spreadsheet_id and replies from each request
+
+        Common Request Types:
+            - addSheet: Create new sheet tab
+            - deleteSheet: Delete sheet tab
+            - updateSheetProperties: Rename, freeze rows/cols, hide
+            - setDataValidation: Add dropdowns, validation rules
+            - updateDimensionProperties: Column widths, row heights
+            - repeatCell: Apply formatting to cell ranges
+            - mergeCells: Merge cell ranges
+            - updateBorders: Add cell borders
+            - autoResizeDimensions: Auto-fit column widths
+
+        Example - Create sheet with dropdown:
+            requests = [
+                {
+                    "addSheet": {
+                        "properties": {
+                            "title": "12-2025 PSI Audit",
+                            "gridProperties": {"frozenRowCount": 1}
+                        }
+                    }
+                },
+                {
+                    "setDataValidation": {
+                        "range": {
+                            "sheetId": 0,
+                            "startRowIndex": 1,
+                            "startColumnIndex": 0,
+                            "endColumnIndex": 1
+                        },
+                        "rule": {
+                            "condition": {
+                                "type": "ONE_OF_LIST",
+                                "values": [
+                                    {"userEnteredValue": "Approved"},
+                                    {"userEnteredValue": "Not Approved"}
+                                ]
+                            },
+                            "showCustomUi": True,
+                            "strict": True
+                        }
+                    }
+                }
+            ]
+            result = sheets_tools.spreadsheet_batch_update(spreadsheet_id, requests)
+        """
+        try:
+            body = {'requests': requests}
+
+            response = self.service.spreadsheets().batchUpdate(
+                spreadsheetId=spreadsheet_id,
+                body=body
+            ).execute()
+
+            replies = response.get('replies', [])
+            logger.info(
+                f"Spreadsheet batch update: {len(replies)} requests executed on {spreadsheet_id}"
+            )
+
+            return {
+                "spreadsheet_id": response.get('spreadsheetId'),
+                "replies": replies,
+                "updated_spreadsheet": response.get('updatedSpreadsheet')
+            }
+
+        except HttpError as e:
+            logger.error(f"Sheets API error in spreadsheet_batch_update: {e}")
+            raise

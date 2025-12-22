@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, memo } from 'react';
 import { Message } from '../types';
 import { SearchResults } from './SearchResults';
 import { SearchImageGallery } from './SearchImageGallery';
@@ -18,6 +18,56 @@ interface ChatMessageProps {
   message: Message;
   index: number;
 }
+
+// Global cache for loaded/failed images to persist across React re-renders
+const imageLoadCache = new Map<string, 'loaded' | 'error'>();
+
+// Memoized image component with global cache to prevent flickering
+// Uses <span> instead of <div> because images may be inside <p> tags
+const ResearchImage = memo(({ src, alt, onDoubleClick }: { src?: string; alt?: string; onDoubleClick?: (src: string) => void }) => {
+  // Check global cache first - if already loaded, start in loaded state
+  const cachedStatus = src ? imageLoadCache.get(src) : null;
+  const [loaded, setLoaded] = useState(cachedStatus === 'loaded');
+  const [error, setError] = useState(cachedStatus === 'error');
+
+  const handleLoad = React.useCallback(() => {
+    setLoaded(true);
+    if (src) imageLoadCache.set(src, 'loaded');
+  }, [src]);
+
+  const handleError = React.useCallback(() => {
+    setError(true);
+    if (src) imageLoadCache.set(src, 'error');
+  }, [src]);
+
+  const handleDoubleClick = React.useCallback(() => {
+    if (src && onDoubleClick) onDoubleClick(src);
+  }, [src, onDoubleClick]);
+
+  if (error || !src) return null;
+
+  return (
+    <span className={`research-essay-image-container ${loaded ? 'loaded' : ''}`}>
+      {/* Always render placeholder, hide with CSS to avoid DOM changes */}
+      <span
+        className="research-essay-image-placeholder"
+        style={{ opacity: loaded ? 0 : 1, pointerEvents: 'none' }}
+      >
+        Loading image...
+      </span>
+      <img
+        src={src}
+        alt={alt || 'Research image'}
+        className={`research-essay-image ${loaded ? 'loaded' : 'loading'}`}
+        loading="eager"
+        onLoad={handleLoad}
+        onError={handleError}
+        onDoubleClick={handleDoubleClick}
+        style={{ cursor: loaded ? 'zoom-in' : 'default' }}
+      />
+    </span>
+  );
+}, (prevProps, nextProps) => prevProps.src === nextProps.src && prevProps.onDoubleClick === nextProps.onDoubleClick);
 
 // Highlight file names and commands in plain code blocks
 const highlightCodeElements = (text: string): (string | React.ReactElement)[] => {
@@ -181,8 +231,22 @@ const CodeBlockCopyButton = ({ code }: { code: string }) => {
 
 export const ChatMessage = ({ message, index }: ChatMessageProps) => {
   const isUser = message.role === 'user';
-  const isSearchResult = message.content?.includes('Search results for') || 
+  const isSearchResult = message.content?.includes('Search results for') ||
                          (message.content?.includes('Title:') && message.content?.includes('URL:'));
+
+  // Lightbox state for enlarged images
+  const [enlargedImage, setEnlargedImage] = useState<string | null>(null);
+
+  // Escape key handler for lightbox
+  useEffect(() => {
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setEnlargedImage(null);
+    };
+    if (enlargedImage) {
+      document.addEventListener('keydown', handleEsc);
+      return () => document.removeEventListener('keydown', handleEsc);
+    }
+  }, [enlargedImage]);
 
   return (
     <div
@@ -295,6 +359,9 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
                 tr: ({node, ...props}) => <tr className="markdown-tr" {...props} />,
                 th: ({node, ...props}) => <th className="markdown-th" {...props} />,
                 td: ({node, ...props}) => <td className="markdown-td" {...props} />,
+                img: ({node, src, alt, ...props}) => (
+                  <ResearchImage key={src} src={src} alt={alt} onDoubleClick={setEnlargedImage} />
+                ),
                 a: ({node, ...props}) => {
                   const handleLinkClick = async (e: React.MouseEvent<HTMLAnchorElement>) => {
                     e.preventDefault();
@@ -345,7 +412,11 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
                   }
 
                   // Mermaid diagrams - render as interactive charts
-                  if (language === 'mermaid') {
+                  // Check explicit language OR detect mermaid syntax patterns
+                  const isMermaid = language === 'mermaid' || (
+                    !language && /^(graph\s+(TD|LR|TB|BT|RL)|flowchart\s+(TD|LR|TB|BT|RL)|sequenceDiagram|classDiagram|stateDiagram|erDiagram|journey|gantt|pie|gitgraph|mindmap|timeline)/m.test(codeString.trim())
+                  );
+                  if (isMermaid) {
                     return <MermaidChart chart={codeString} />;
                   }
 
@@ -452,6 +523,21 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
           )}
         </div>
       </div>
+
+      {/* Image Lightbox Modal */}
+      {enlargedImage && (
+        <div
+          className="image-lightbox-overlay"
+          onClick={() => setEnlargedImage(null)}
+        >
+          <img
+            src={enlargedImage}
+            alt="Enlarged view"
+            className="image-lightbox-content"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </div>
   );
 };

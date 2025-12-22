@@ -1,0 +1,62 @@
+{
+  "meta-description": {
+    "task": "Add/improve meta descriptions",
+    "category": "SEO",
+    "include_savings": false
+  },
+  "crawlable-anchors": {
+    "task": "Fix non-crawlable links",
+    "category": "SEO",
+    "include_savings": false
+  },
+  "hreflang": {
+    "task": "Implement hreflang for international pages",
+    "category": "SEO",
+    "include_savings": false
+  },
+  "canonical": {
+    "task": "Add canonical URLs",
+    "category": "SEO",
+    "include_savings": false
+  },
+  "robots-txt": {
+    "task": "Fix robots.txt issues",
+    "category": "SEO",
+    "include_savings": false
+  },
+  "structured-data": {
+    "task": "Add/fix structured data markup",
+    "category": "SEO",
+    "include_savings": false
+  },
+  "http-status-code": {
+    "task": "Fix HTTP status code issues",
+    "category": "SEO",
+    "include_savings": false
+  },
+  "is-crawlable": {
+    "task": "Fix page crawlability issues",
+    "category": "SEO",
+    "include_savings": false
+  },
+  "link-text": {
+    "task": "Use descriptive link text",
+    "category": "SEO",
+    "include_savings": false
+  },
+  "plugins": {
+    "task": "Avoid browser plugins (Flash, etc.)",
+    "category": "SEO",
+    "include_savings": false
+  },
+  "tap-targets": {
+    "task": "Fix tap target sizing for mobile",
+    "category": "SEO",
+    "include_savings": false
+  },
+  "viewport": {
+    "task": "Configure viewport for mobile",
+    "category": "SEO",
+    "include_savings": false
+  }
+}

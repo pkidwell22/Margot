@@ -280,6 +280,196 @@ class TestMessageSending:
         assert result['thread_id'] == 'thread-1'
 
 
+class TestSendMessageWithAttachments:
+    """Tests for sending messages with file attachments."""
+
+    def test_send_with_file_attachment(self, gmail_tools):
+        """Test sending email with a file attachment from path."""
+        import base64
+        from unittest.mock import mock_open
+
+        gmail_tools.service.users().messages().send().execute.return_value = {
+            'id': 'sent-msg-1',
+            'threadId': 'thread-1',
+            'labelIds': ['SENT']
+        }
+
+        # Mock file reading and mimetypes
+        pdf_content = b'%PDF-1.4 fake pdf content'
+        with patch('app.mcp.tools.gmail_tools.open', mock_open(read_data=pdf_content)):
+            with patch('app.mcp.tools.gmail_tools.mimetypes.guess_type', return_value=('application/pdf', None)):
+                result = gmail_tools.send_message(
+                    to=['recipient@example.com'],
+                    subject='Test Report',
+                    body='<h1>Report attached</h1>',
+                    is_html=True,
+                    attachments=[{
+                        'path': '/tmp/report.pdf',
+                        'filename': 'Monthly Report.pdf'
+                    }]
+                )
+
+        assert result['id'] == 'sent-msg-1'
+        assert result['thread_id'] == 'thread-1'
+
+        # Verify the message was sent with attachment
+        call_args = gmail_tools.service.users().messages().send.call_args
+        raw_message = call_args[1]['body']['raw']
+        decoded = base64.urlsafe_b64decode(raw_message).decode('utf-8', errors='ignore')
+
+        assert 'Content-Type: multipart/mixed' in decoded
+        assert 'Monthly Report.pdf' in decoded
+
+    def test_send_with_base64_content(self, gmail_tools):
+        """Test sending email with base64-encoded attachment content."""
+        import base64
+
+        gmail_tools.service.users().messages().send().execute.return_value = {
+            'id': 'sent-msg-1',
+            'threadId': 'thread-1',
+            'labelIds': ['SENT']
+        }
+
+        pdf_content = b'%PDF-1.4 fake pdf content'
+        b64_content = base64.b64encode(pdf_content).decode('utf-8')
+
+        result = gmail_tools.send_message(
+            to=['recipient@example.com'],
+            subject='Test Report',
+            body='Report attached',
+            attachments=[{
+                'content': b64_content,
+                'filename': 'Report.pdf',
+                'content_type': 'application/pdf'
+            }]
+        )
+
+        assert result['id'] == 'sent-msg-1'
+
+    def test_send_with_multiple_attachments(self, gmail_tools):
+        """Test sending email with multiple attachments."""
+        import base64
+        from unittest.mock import mock_open
+
+        gmail_tools.service.users().messages().send().execute.return_value = {
+            'id': 'sent-msg-1',
+            'threadId': 'thread-1',
+            'labelIds': ['SENT']
+        }
+
+        with patch('app.mcp.tools.gmail_tools.open', mock_open(read_data=b'file content')):
+            with patch('app.mcp.tools.gmail_tools.mimetypes.guess_type', return_value=('application/octet-stream', None)):
+                result = gmail_tools.send_message(
+                    to=['recipient@example.com'],
+                    subject='Multiple Files',
+                    body='See attached files',
+                    attachments=[
+                        {'path': '/tmp/file1.pdf'},
+                        {'path': '/tmp/file2.xlsx'},
+                        {'path': '/tmp/file3.png'}
+                    ]
+                )
+
+        assert result['id'] == 'sent-msg-1'
+
+        # Verify the message was sent
+        call_args = gmail_tools.service.users().messages().send.call_args
+        raw_message = call_args[1]['body']['raw']
+        decoded = base64.urlsafe_b64decode(raw_message).decode('utf-8', errors='ignore')
+
+        assert 'Content-Type: multipart/mixed' in decoded
+
+    def test_send_without_attachments_unchanged(self, gmail_tools):
+        """Test that sending without attachments works as before."""
+        import base64
+
+        gmail_tools.service.users().messages().send().execute.return_value = {
+            'id': 'sent-msg-1',
+            'threadId': 'thread-1',
+            'labelIds': ['SENT']
+        }
+
+        result = gmail_tools.send_message(
+            to=['recipient@example.com'],
+            subject='Simple Email',
+            body='Hello world'
+        )
+
+        assert result['id'] == 'sent-msg-1'
+
+        # Verify it's a simple message without multipart/mixed
+        call_args = gmail_tools.service.users().messages().send.call_args
+        raw_message = call_args[1]['body']['raw']
+        decoded = base64.urlsafe_b64decode(raw_message).decode('utf-8')
+
+        assert 'multipart/mixed' not in decoded
+
+    def test_send_html_with_attachment(self, gmail_tools):
+        """Test sending HTML email with attachment."""
+        import base64
+        from unittest.mock import mock_open
+
+        gmail_tools.service.users().messages().send().execute.return_value = {
+            'id': 'sent-msg-1',
+            'threadId': 'thread-1',
+            'labelIds': ['SENT']
+        }
+
+        with patch('app.mcp.tools.gmail_tools.open', mock_open(read_data=b'attachment data')):
+            with patch('app.mcp.tools.gmail_tools.mimetypes.guess_type', return_value=('text/csv', None)):
+                result = gmail_tools.send_message(
+                    to=['recipient@example.com'],
+                    subject='HTML with Attachment',
+                    body='<html><body><h1>Report</h1></body></html>',
+                    is_html=True,
+                    attachments=[{
+                        'path': '/tmp/data.csv',
+                        'filename': 'Data Export.csv'
+                    }]
+                )
+
+        assert result['id'] == 'sent-msg-1'
+
+        call_args = gmail_tools.service.users().messages().send.call_args
+        raw_message = call_args[1]['body']['raw']
+        decoded = base64.urlsafe_b64decode(raw_message).decode('utf-8', errors='ignore')
+
+        assert 'multipart/mixed' in decoded
+        assert 'Data Export.csv' in decoded
+
+    def test_attachment_filename_override(self, gmail_tools):
+        """Test that custom filename overrides original path filename."""
+        import base64
+        from unittest.mock import mock_open
+
+        gmail_tools.service.users().messages().send().execute.return_value = {
+            'id': 'sent-msg-1',
+            'threadId': 'thread-1',
+            'labelIds': ['SENT']
+        }
+
+        with patch('app.mcp.tools.gmail_tools.open', mock_open(read_data=b'doc content')):
+            with patch('app.mcp.tools.gmail_tools.mimetypes.guess_type', return_value=('application/pdf', None)):
+                result = gmail_tools.send_message(
+                    to=['recipient@example.com'],
+                    subject='Custom Filename Test',
+                    body='See attached',
+                    attachments=[{
+                        'path': '/tmp/ugly_filename_123.pdf',
+                        'filename': 'Professional Report.pdf'
+                    }]
+                )
+
+        assert result['id'] == 'sent-msg-1'
+
+        call_args = gmail_tools.service.users().messages().send.call_args
+        raw_message = call_args[1]['body']['raw']
+        decoded = base64.urlsafe_b64decode(raw_message).decode('utf-8', errors='ignore')
+
+        assert 'Professional Report.pdf' in decoded
+        assert 'ugly_filename_123' not in decoded
+
+
 class TestLabelsAndOrganization:
     """Tests for label and organization operations."""
 

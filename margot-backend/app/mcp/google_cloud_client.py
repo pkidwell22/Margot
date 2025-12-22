@@ -50,6 +50,7 @@ TOOL_CONNECTION_MAPPING = {
     "sheets_update_values": "productivity",
     "sheets_append_values": "productivity",
     "sheets_batch_update": "productivity",
+    "sheets_spreadsheet_batch_update": "productivity",
     "sheets_clear_range": "productivity",
     "sheets_copy_paste": "productivity",
 
@@ -73,13 +74,18 @@ TOOL_CONNECTION_MAPPING = {
     "pagespeed_compare_mobile_desktop": "productivity",
 
     # GA4 tools → marketing connection
+    "run_report": "marketing",
     "run_ga4_report": "marketing",
+    "run_realtime_report": "marketing",
+    "find_ga4_property": "marketing",
+    "list_ga4_properties": "marketing",
     "get_ga4_top_pages": "marketing",
 
     # GSC tools → marketing connection
     "query_gsc_analytics": "marketing",
     "gsc_search_analytics_query": "marketing",
     "gsc_sitemaps_list": "marketing",
+    "gsc_sites_list": "marketing",
     "get_gsc_top_queries": "marketing",
 
     # GMC tools → marketing connection

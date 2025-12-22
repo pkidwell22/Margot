@@ -409,3 +409,242 @@ class TestA1Notation:
 
         assert result['row_count'] == 100
         assert result['column_count'] == 26
+
+
+class TestSpreadsheetBatchUpdate:
+    """Tests for spreadsheet structure and formatting operations."""
+
+    def test_create_new_sheet(self, sheets_tools):
+        """Test creating a new sheet tab."""
+        sheets_tools.service.spreadsheets().batchUpdate().execute.return_value = {
+            'spreadsheetId': 'test_id',
+            'replies': [
+                {
+                    'addSheet': {
+                        'properties': {
+                            'sheetId': 123456,
+                            'title': '12-2025 PSI Audit',
+                            'index': 1
+                        }
+                    }
+                }
+            ]
+        }
+
+        result = sheets_tools.spreadsheet_batch_update(
+            spreadsheet_id='test_id',
+            requests=[{
+                'addSheet': {
+                    'properties': {
+                        'title': '12-2025 PSI Audit',
+                        'gridProperties': {'frozenRowCount': 1}
+                    }
+                }
+            }]
+        )
+
+        assert result['spreadsheet_id'] == 'test_id'
+        assert len(result['replies']) == 1
+        assert result['replies'][0]['addSheet']['properties']['title'] == '12-2025 PSI Audit'
+
+    def test_add_dropdown_validation(self, sheets_tools):
+        """Test adding dropdown data validation."""
+        sheets_tools.service.spreadsheets().batchUpdate().execute.return_value = {
+            'spreadsheetId': 'test_id',
+            'replies': [{}]
+        }
+
+        result = sheets_tools.spreadsheet_batch_update(
+            spreadsheet_id='test_id',
+            requests=[{
+                'setDataValidation': {
+                    'range': {
+                        'sheetId': 0,
+                        'startRowIndex': 1,
+                        'startColumnIndex': 0,
+                        'endColumnIndex': 1
+                    },
+                    'rule': {
+                        'condition': {
+                            'type': 'ONE_OF_LIST',
+                            'values': [
+                                {'userEnteredValue': 'Approved'},
+                                {'userEnteredValue': 'Not Approved'}
+                            ]
+                        },
+                        'showCustomUi': True,
+                        'strict': True
+                    }
+                }
+            }]
+        )
+
+        assert result['spreadsheet_id'] == 'test_id'
+        assert len(result['replies']) == 1
+
+    def test_set_column_width(self, sheets_tools):
+        """Test setting column width."""
+        sheets_tools.service.spreadsheets().batchUpdate().execute.return_value = {
+            'spreadsheetId': 'test_id',
+            'replies': [{}]
+        }
+
+        result = sheets_tools.spreadsheet_batch_update(
+            spreadsheet_id='test_id',
+            requests=[{
+                'updateDimensionProperties': {
+                    'range': {
+                        'sheetId': 0,
+                        'dimension': 'COLUMNS',
+                        'startIndex': 0,
+                        'endIndex': 1
+                    },
+                    'properties': {
+                        'pixelSize': 150
+                    },
+                    'fields': 'pixelSize'
+                }
+            }]
+        )
+
+        assert result['spreadsheet_id'] == 'test_id'
+
+    def test_format_header_row(self, sheets_tools):
+        """Test applying header formatting (bold, background color)."""
+        sheets_tools.service.spreadsheets().batchUpdate().execute.return_value = {
+            'spreadsheetId': 'test_id',
+            'replies': [{}]
+        }
+
+        result = sheets_tools.spreadsheet_batch_update(
+            spreadsheet_id='test_id',
+            requests=[{
+                'repeatCell': {
+                    'range': {
+                        'sheetId': 0,
+                        'startRowIndex': 0,
+                        'endRowIndex': 1
+                    },
+                    'cell': {
+                        'userEnteredFormat': {
+                            'textFormat': {'bold': True},
+                            'backgroundColor': {
+                                'red': 0.9,
+                                'green': 0.9,
+                                'blue': 0.9
+                            }
+                        }
+                    },
+                    'fields': 'userEnteredFormat(textFormat,backgroundColor)'
+                }
+            }]
+        )
+
+        assert result['spreadsheet_id'] == 'test_id'
+
+    def test_multiple_requests_in_batch(self, sheets_tools):
+        """Test executing multiple requests in one batch call."""
+        sheets_tools.service.spreadsheets().batchUpdate().execute.return_value = {
+            'spreadsheetId': 'test_id',
+            'replies': [
+                {'addSheet': {'properties': {'sheetId': 123, 'title': 'New Tab'}}},
+                {},  # updateDimensionProperties reply
+                {},  # setDataValidation reply
+                {}   # repeatCell reply
+            ]
+        }
+
+        requests = [
+            {
+                'addSheet': {
+                    'properties': {'title': 'New Tab', 'gridProperties': {'frozenRowCount': 1}}
+                }
+            },
+            {
+                'updateDimensionProperties': {
+                    'range': {'sheetId': 123, 'dimension': 'COLUMNS', 'startIndex': 0, 'endIndex': 1},
+                    'properties': {'pixelSize': 100},
+                    'fields': 'pixelSize'
+                }
+            },
+            {
+                'setDataValidation': {
+                    'range': {'sheetId': 123, 'startRowIndex': 1, 'startColumnIndex': 0, 'endColumnIndex': 1},
+                    'rule': {
+                        'condition': {'type': 'ONE_OF_LIST', 'values': [{'userEnteredValue': 'Yes'}]},
+                        'showCustomUi': True
+                    }
+                }
+            },
+            {
+                'repeatCell': {
+                    'range': {'sheetId': 123, 'startRowIndex': 0, 'endRowIndex': 1},
+                    'cell': {'userEnteredFormat': {'textFormat': {'bold': True}}},
+                    'fields': 'userEnteredFormat.textFormat.bold'
+                }
+            }
+        ]
+
+        result = sheets_tools.spreadsheet_batch_update('test_id', requests)
+
+        assert result['spreadsheet_id'] == 'test_id'
+        assert len(result['replies']) == 4
+        assert result['replies'][0]['addSheet']['properties']['title'] == 'New Tab'
+
+    def test_freeze_rows_and_columns(self, sheets_tools):
+        """Test freezing rows and columns."""
+        sheets_tools.service.spreadsheets().batchUpdate().execute.return_value = {
+            'spreadsheetId': 'test_id',
+            'replies': [{}]
+        }
+
+        result = sheets_tools.spreadsheet_batch_update(
+            spreadsheet_id='test_id',
+            requests=[{
+                'updateSheetProperties': {
+                    'properties': {
+                        'sheetId': 0,
+                        'gridProperties': {
+                            'frozenRowCount': 1,
+                            'frozenColumnCount': 2
+                        }
+                    },
+                    'fields': 'gridProperties.frozenRowCount,gridProperties.frozenColumnCount'
+                }
+            }]
+        )
+
+        assert result['spreadsheet_id'] == 'test_id'
+
+    def test_delete_sheet(self, sheets_tools):
+        """Test deleting a sheet tab."""
+        sheets_tools.service.spreadsheets().batchUpdate().execute.return_value = {
+            'spreadsheetId': 'test_id',
+            'replies': [{}]
+        }
+
+        result = sheets_tools.spreadsheet_batch_update(
+            spreadsheet_id='test_id',
+            requests=[{
+                'deleteSheet': {
+                    'sheetId': 123456
+                }
+            }]
+        )
+
+        assert result['spreadsheet_id'] == 'test_id'
+
+    def test_batch_update_api_error(self, sheets_tools):
+        """Test handling batch update API errors."""
+        from googleapiclient.errors import HttpError
+
+        mock_resp = Mock()
+        mock_resp.status = 400
+        mock_resp.reason = 'Bad Request'
+
+        sheets_tools.service.spreadsheets().batchUpdate().execute.side_effect = HttpError(
+            mock_resp, b'Invalid request'
+        )
+
+        with pytest.raises(HttpError):
+            sheets_tools.spreadsheet_batch_update('test_id', [{'invalidRequest': {}}])

@@ -1375,12 +1375,22 @@ def gmail_send_message(
     cc: Optional[List[str]] = None,
     bcc: Optional[List[str]] = None,
     reply_to: Optional[str] = None,
-    is_html: bool = False
+    is_html: bool = False,
+    attachments: Optional[List[Dict]] = None
 ) -> Dict:
-    """Send a new Gmail message"""
+    """Send a new Gmail message with optional attachments"""
     try:
         gmail = get_gmail_tools()
-        result = gmail.send_message(to, subject, body, cc, bcc, reply_to, is_html)
+        result = gmail.send_message(
+            to=to,
+            subject=subject,
+            body=body,
+            cc=cc,
+            bcc=bcc,
+            reply_to=reply_to,
+            is_html=is_html,
+            attachments=attachments
+        )
         return {"success": True, **result}
     except Exception as e:
         logger.error(f"gmail_send_message failed: {e}")
@@ -1778,6 +1788,20 @@ def sheets_copy_paste(
         return {"success": True, **result}
     except Exception as e:
         logger.error(f"sheets_copy_paste failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def sheets_spreadsheet_batch_update(
+    spreadsheet_id: str,
+    requests: List[Dict]
+) -> Dict:
+    """Execute batch update for spreadsheet formatting, structure, and validation"""
+    try:
+        sheets = get_sheets_tools()
+        result = sheets.spreadsheet_batch_update(spreadsheet_id, requests)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"sheets_spreadsheet_batch_update failed: {e}")
         return {"success": False, "error": str(e)}
 
 
@@ -2679,7 +2703,7 @@ See run_ga4_report for full metric list.""",
     # Gmail Tools - Message Sending
     {
         "name": "gmail_send_message",
-        "description": "Send a new Gmail message.",
+        "description": "Send a new Gmail message with optional file attachments. Supports HTML body and multiple attachments.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -2689,7 +2713,20 @@ See run_ga4_report for full metric list.""",
                 "cc": {"type": "array", "items": {"type": "string"}},
                 "bcc": {"type": "array", "items": {"type": "string"}},
                 "reply_to": {"type": "string"},
-                "is_html": {"type": "boolean", "default": False}
+                "is_html": {"type": "boolean", "default": False},
+                "attachments": {
+                    "type": "array",
+                    "description": "List of file attachments",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "path": {"type": "string", "description": "Local file path to attach"},
+                            "content": {"type": "string", "description": "Base64-encoded file content (alternative to path)"},
+                            "filename": {"type": "string", "description": "Override filename (required if using content)"},
+                            "content_type": {"type": "string", "description": "MIME type override (optional)"}
+                        }
+                    }
+                }
             },
             "required": ["to", "subject", "body"]
         }
@@ -3021,6 +3058,25 @@ See run_ga4_report for full metric list.""",
                 "paste_type": {"type": "string", "description": "NORMAL, VALUES, or FORMAT"}
             },
             "required": ["spreadsheet_id", "source_range", "destination_range"]
+        }
+    },
+    {
+        "name": "sheets_spreadsheet_batch_update",
+        "description": "Execute batch update requests for spreadsheet formatting, structure, and validation. Use for creating sheets, adding dropdowns, setting column widths, formatting cells, freezing rows. NOT for writing values - use sheets_update_values or sheets_batch_update instead.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spreadsheet_id": {
+                    "type": "string",
+                    "description": "The spreadsheet ID"
+                },
+                "requests": {
+                    "type": "array",
+                    "description": "List of request objects per Sheets API batchUpdate spec. Common types: addSheet, deleteSheet, updateSheetProperties, setDataValidation, updateDimensionProperties, repeatCell, mergeCells, updateBorders, autoResizeDimensions",
+                    "items": {"type": "object"}
+                }
+            },
+            "required": ["spreadsheet_id", "requests"]
         }
     },
 
@@ -3405,6 +3461,7 @@ TOOL_FUNCTIONS = {
     "sheets_batch_update": sheets_batch_update,
     "sheets_clear_range": sheets_clear_range,
     "sheets_copy_paste": sheets_copy_paste,
+    "sheets_spreadsheet_batch_update": sheets_spreadsheet_batch_update,
 
     # Google Calendar Tools
     "gcal_list_calendars": gcal_list_calendars,

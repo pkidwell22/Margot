@@ -117,6 +117,9 @@ class ResearcherAgent:
         self.tool_calls_made = 0
         self.criticism_search_completed = False
 
+        # Collected images from search results (for essay generation)
+        self.collected_images: List[Dict[str, Any]] = []
+
         # Round 2 tracking
         self._round1_search_count = 0  # Set after Round 1 completes
 
@@ -310,6 +313,25 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
                         "search_count": len(self.searches_performed),
                         "source_count": total_sources,
                     })
+
+                # Collect images from search results (for essay generation)
+                if isinstance(result, dict) and result.get("images"):
+                    for img in result["images"][:3]:  # Max 3 per search
+                        img_url = img.get("imageUrl") or img.get("url") or img.get("src")
+                        if img_url and img_url.startswith("http"):
+                            self.collected_images.append({
+                                "url": img_url,
+                                "alt": img.get("title") or img.get("alt", ""),
+                                "source_url": img.get("sourceUrl") or img.get("url", ""),
+                                "source_title": img.get("title", ""),
+                                "width": img.get("imageWidth"),
+                                "height": img.get("imageHeight"),
+                            })
+                    if self.collected_images:
+                        logger.debug(
+                            f"[AGENT-{self.agent_id}] Collected {len(result['images'][:3])} images "
+                            f"(total: {len(self.collected_images)})"
+                        )
 
                 # Compress ALL search tool results using worker (70-85% token savings)
                 # This includes: web_search, lookup_wikipedia, search_arxiv,

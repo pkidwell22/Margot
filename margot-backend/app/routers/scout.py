@@ -82,7 +82,7 @@ CLIENT_CONFIGS = {
 
 
 # Default user ID with Google Cloud connections
-DEFAULT_USER_ID = "c1d707fd-3cee-4ad4-a20d-3ba4eda2258e"
+DEFAULT_USER_ID = "desktop-user"
 
 
 class MCPClientWrapper:
@@ -115,7 +115,9 @@ class MCPClientWrapper:
         # Add user_id for connection routing
         kwargs["user_id"] = self._user_id
 
+        logger.info(f"[MCPClientWrapper] Calling tool: {tool_name}")
         result = await self._client.call_tool(tool_name, kwargs)
+        logger.info(f"[MCPClientWrapper] Tool {tool_name} returned: success={result.get('success')}")
 
         # Extract content from MCP response format
         if isinstance(result, dict):

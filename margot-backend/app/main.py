@@ -15,7 +15,7 @@ from fastapi import FastAPI, Response, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routers import health, chat, search, auth, tts, conversations, admin, google_cloud_connections, uploads, images, coding_practices, coding_agent, specialized_research, light_research, deep_research_v2, devices, scout
+from app.routers import health, chat, search, auth, tts, conversations, admin, google_cloud_connections, uploads, images, coding_practices, coding_agent, specialized_research, light_research, deep_research_v2, devices, scout, skills
 
 # Configure logging
 logging.basicConfig(
@@ -125,6 +125,16 @@ async def lifespan(app: FastAPI):
         print(f"[CACHE] Failed to initialize tool cache: {e}")
         logger.error(f"[CACHE] Failed to initialize tool cache: {e}")
 
+    # Initialize Skills Manager
+    try:
+        from app.services.skills_manager import get_skills_manager
+        skills_manager = get_skills_manager()
+        skill_names = list(skills_manager.skills.keys())
+        logger.info(f"[SKILLS] Loaded {len(skill_names)} skills: {skill_names}")
+        print(f"[SKILLS] Loaded {len(skill_names)} skills: {skill_names}")
+    except Exception as e:
+        logger.warning(f"[SKILLS] Failed to initialize: {e}")
+
     yield
 
     # Cleanup on shutdown
@@ -229,6 +239,7 @@ app.include_router(light_research.router, tags=["light-research"])  # Light Rese
 app.include_router(deep_research_v2.router, tags=["deep-research-v2"])  # Deep Research V2 (coming soon)
 app.include_router(devices.router, prefix="/api", tags=["devices"])  # iOS device registration
 app.include_router(scout.router, tags=["scout"])  # Scout PSI audit agent
+app.include_router(skills.router, prefix="/api", tags=["skills"])  # Agent Skills management
 
 
 # Log all registered routes for debugging

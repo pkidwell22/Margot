@@ -26,6 +26,7 @@ import { VoiceInputButton } from './components/VoiceInputButton';
 import { exportConversation as apiExportConversation } from './services/conversationsApi';
 import { useContacts } from './hooks/useContacts';
 import { ContactsPanel } from './components/ContactsPanel';
+import { SkillsPanel } from './components/skills/SkillsPanel';
 
 function App() {
   // Conversations management with Zustand store
@@ -109,9 +110,26 @@ function App() {
   // Filters state
   const [pinnedOnly, setPinnedOnly] = useState(false);
 
+  // Ads toggle (persisted in localStorage)
+  const [adsEnabled, setAdsEnabled] = useState(() => {
+    const saved = localStorage.getItem('margot-ads-enabled');
+    return saved !== null ? saved === 'true' : true; // Default to enabled
+  });
+
+  const handleAdsToggle = () => {
+    setAdsEnabled(prev => {
+      const newValue = !prev;
+      localStorage.setItem('margot-ads-enabled', String(newValue));
+      return newValue;
+    });
+  };
+
   // Contacts
   const { contacts, addContact, removeContact, updateContact } = useContacts();
   const [contactsPanelOpen, setContactsPanelOpen] = useState(false);
+
+  // Skills panel
+  const [skillsPanelOpen, setSkillsPanelOpen] = useState(false);
 
   // Digital clock state
   const [currentTime, setCurrentTime] = useState(new Date());
@@ -420,6 +438,9 @@ function App() {
             onPinnedToggle={() => setPinnedOnly(!pinnedOnly)}
             onScheduledTasks={() => alert('Tasks coming soon!')}
             onContacts={() => setContactsPanelOpen(true)}
+            onSkills={() => setSkillsPanelOpen(true)}
+            adsEnabled={adsEnabled}
+            onAdsToggle={handleAdsToggle}
           />
         }
       >
@@ -440,7 +461,7 @@ function App() {
       </Sidebar>
 
       {/* Fixed Title Bar Controls - next to traffic lights */}
-      <div className="titlebar-controls">
+      <div className={`titlebar-controls ${sidebarOpen ? 'sidebar-open' : ''}`}>
         <button
           className="sidebar-toggle-button-header"
           onClick={handleSidebarToggle}
@@ -600,6 +621,7 @@ function App() {
           attachments={attachments}
           onRemoveAttachment={removeAttachment}
           contacts={contacts}
+          adsEnabled={adsEnabled}
         />
       </div>
       </div>
@@ -631,6 +653,29 @@ function App() {
         onRemoveContact={removeContact}
         onUpdateContact={updateContact}
       />
+
+      {/* Skills Panel */}
+      {skillsPanelOpen && (
+        <div className="contacts-panel-overlay" onClick={() => setSkillsPanelOpen(false)}>
+          <div
+            className="contacts-panel"
+            style={{ width: '600px', maxHeight: '85vh' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="contacts-panel-header">
+              <h3>Agent Skills</h3>
+              <button className="contacts-panel-close" onClick={() => setSkillsPanelOpen(false)}>
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                  <path d="M12 4L4 12M4 4L12 12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                </svg>
+              </button>
+            </div>
+            <div style={{ flex: 1, overflow: 'auto' }}>
+              <SkillsPanel onSkillsChange={() => {}} />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Toast Notifications */}
       <ToastContainer />
