@@ -15,7 +15,7 @@ from fastapi import FastAPI, Response, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routers import health, chat, search, auth, tts, conversations, admin, google_cloud_connections, uploads, images, coding_practices, coding_agent, specialized_research, light_research, deep_research_v2, devices, scout, skills
+from app.routers import health, chat, search, auth, tts, conversations, admin, google_cloud_connections, uploads, images, coding_practices, coding_agent, specialized_research, light_research, deep_research_v2, devices, skills
 
 # Configure logging
 logging.basicConfig(
@@ -238,7 +238,6 @@ app.include_router(specialized_research.router, tags=["specialized-research"])  
 app.include_router(light_research.router, tags=["light-research"])  # Light Research (4-agent, fast, cheap)
 app.include_router(deep_research_v2.router, tags=["deep-research-v2"])  # Deep Research V2 (coming soon)
 app.include_router(devices.router, prefix="/api", tags=["devices"])  # iOS device registration
-app.include_router(scout.router, tags=["scout"])  # Scout PSI audit agent
 app.include_router(skills.router, prefix="/api", tags=["skills"])  # Agent Skills management
 
 

@@ -669,7 +669,7 @@ def get_skill_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "name": {
                             "type": "string",
-                            "description": "Skill name (e.g., 'scout-audit', 'gate-depot-config')"
+                            "description": "Skill name (e.g., 'my-skill', 'workflow-config')"
                         },
                         "include_resources": {
                             "type": "boolean",

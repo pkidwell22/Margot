@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 class LoadSkillInput(BaseModel):
     """Input schema for load_skill tool."""
     name: str = Field(
-        description="Name of the skill to load (e.g., 'scout-audit', 'gate-depot-config')"
+        description="Name of the skill to load (e.g., 'my-skill', 'workflow-config')"
     )
     include_scripts: bool = Field(
         default=False,
@@ -66,9 +66,9 @@ async def load_skill(
         Dict with skill content and optional resources
 
     Example:
-        >>> result = await load_skill("scout-audit")
+        >>> result = await load_skill("my-skill")
         >>> print(result["content"])
-        # Scout Audit Skill
+        # My Skill
         ...
     """
     logger.info(f"[SKILL_TOOL] Loading skill: {name}")
