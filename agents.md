@@ -23,8 +23,8 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 │            │ │ • Web Search   │ │  • Nano Banana (Images)  │
 │ • Short    │ │ • File Ops     │ │  • Veo 3.1 (Video)       │
 │ • Semantic │ │ • GitHub       │ │  • Freya (Coding)        │
-│ • Episodic │ │ • Google Cloud │ │  • Light Research (4 LLMs)│
-│ • Procedur │ │ • Voice TTS    │ │  • Deep Research V2      │
+│ • Episodic │ │ • Google Cloud │ │  • Browser Agent (Web)   │
+│ • Procedur │ │ • Voice TTS    │ │  • Light Research (4 LLMs)│
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
 
@@ -2387,6 +2387,149 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 - Video player with native controls
 - Download button (top-right, appears on hover)
 - Clean UI without metadata overlays
+
+---
+
+### 14. Browser Agent - Agentic Browser Control
+
+**Purpose**: Intelligent browser automation with task decomposition and step-by-step execution. Controls the user's Chrome browser via Playwright MCP to complete multi-step web tasks.
+
+**Status**: ✅ **IMPLEMENTED** (2025-01-06)
+
+**Model**: `x-ai/grok-4.1-fast` (via OpenRouter) - Same as Coordinator
+
+**When to Use**:
+- User toggles "Browser Control" mode in chat input (globe icon)
+- User's message starts with `[BROWSER CONTROL MODE]`
+- User asks to do something on a website (navigate, click, fill forms, search)
+- Multi-step web workflows that need observation between steps
+
+**When NOT to Use**:
+- Task requires native Mac apps (use `mac_control` instead)
+- An API tool exists for the task (use `gmail_send` instead of opening Gmail)
+- Simple information lookup (use `web_search`)
+
+**Architecture**:
+```
+┌─────────────────────────────────────────────────────────────┐
+│                      Browser Agent                           │
+│                   (Grok 4.1 Fast)                            │
+│                                                              │
+│  ┌──────────────────────────────────────────────────────┐   │
+│  │  PHASE 1: DECOMPOSE                                  │   │
+│  │                                                      │   │
+│  │  Task: "Go to linkedin, click jobs, search 'AI'"     │   │
+│  │                                                      │   │
+│  │  Steps:                                              │   │
+│  │  □ 1. Navigate to linkedin.com                       │   │
+│  │  □ 2. Find and click "Jobs" link/button             │   │
+│  │  □ 3. Locate the job search input field             │   │
+│  │  □ 4. Type "junior ai developer"                    │   │
+│  │  □ 5. Submit search (Enter or click button)         │   │
+│  │  □ 6. Verify job results are displayed              │   │
+│  └──────────────────────────────────────────────────────┘   │
+│                           │                                  │
+│                           ▼                                  │
+│  ┌──────────────────────────────────────────────────────┐   │
+│  │  PHASE 2: EXECUTE WITH TRACKING                      │   │
+│  │                                                      │   │
+│  │  For each step:                                      │   │
+│  │  1. Get page snapshot (accessibility tree)           │   │
+│  │  2. Decide action based on current state             │   │
+│  │  3. Execute action via Playwright MCP               │   │
+│  │  4. Verify step completion                           │   │
+│  │  5. Move to next step or retry                       │   │
+│  └──────────────────────────────────────────────────────┘   │
+│                           │                                  │
+│                           ▼                                  │
+│               Playwright MCP Server                          │
+│          (Chrome DevTools Protocol)                          │
+└─────────────────────────────────────────────────────────────┘
+```
+
+**Key Components**:
+- **Backend Service**: `app/services/browser_control/agent.py` - `BrowserAgent` class
+- **Tool Definition**: `app/mcp/tools/browser_control.py` - Coordinator tool interface
+- **Prompts**: `app/services/browser_control/prompts.py` - Task decomposition & step execution
+- **Connection**: `app/services/browser_control/connection.py` - Chrome CDP connection check
+- **Playwright Client**: `app/mcp/playwright_client.py` - MCP server communication
+- **Frontend Toggle**: `ChatInput.tsx` - Browser control mode toggle
+
+**Core Methods**:
+
+**Task Decomposition** (`_decompose_task`):
+- Breaks complex tasks into 3-10 discrete steps
+- Each step is ONE action (navigate, click, type, etc.)
+- Includes verification steps where needed
+- Returns structured JSON with step descriptions and types
+
+**Step Execution** (`_get_action_for_step`):
+- Analyzes current page state via accessibility tree snapshot
+- Decides action to accomplish current step
+- Uses element refs from snapshot for precise targeting
+- Returns: action to take, step complete, or step failed
+
+**Available Browser Tools** (via Playwright MCP):
+- `browser_navigate`: Go to a URL
+- `browser_click`: Click element (requires `ref` and `element` params)
+- `browser_type`: Type into field (requires `ref`, `element`, `text` params)
+- `browser_press_key`: Press keyboard key (Enter, Tab, Escape, etc.)
+- `browser_select_option`: Select from dropdown
+- `browser_snapshot`: Get page accessibility tree
+- `browser_screenshot`: Take visual screenshot
+- `browser_wait_for`: Wait for text/element to appear
+- `browser_tab_*`: Tab management (new, close, list, select)
+
+**Configuration**:
+- Max steps: 30 (prevents infinite loops)
+- Max retries per step: 3 (retry failed steps)
+- Wait after click/navigate: 1.5s (page load time)
+- Wait after other actions: 0.5s
+
+**Chrome Connection**:
+- Requires Chrome with CDP enabled on port 9222
+- Launch command: `margot-chrome` (alias)
+- Or: `/Applications/Google\ Chrome.app/Contents/MacOS/Google\ Chrome --remote-debugging-port=9222 --user-data-dir="$HOME/.margot-chrome"`
+- Separate profile preserves user's main Chrome session
+
+**Example Flow**:
+```
+User enables Browser Control toggle
+  ↓
+Types: "Navigate to linkedin and search for 'junior ai developer'"
+  ↓
+Backend routes to BrowserAgent (bypasses direct Coordinator)
+  ↓
+PHASE 1: Decompose into 6 steps
+  ↓
+PHASE 2: Execute each step with observe-act loop
+  Step 1: browser_navigate → linkedin.com ✓
+  Step 2: browser_click → Jobs link ✓
+  Step 3: Verify search field visible ✓
+  Step 4: browser_type → "junior ai developer" ✓
+  Step 5: browser_press_key → Enter ✓
+  Step 6: Verify results displayed ✓
+  ↓
+Return: "Completed all 6 steps"
+```
+
+**Error Handling**:
+- Chrome not connected: Returns instructions to launch Chrome
+- Step failed: Retries up to 3 times before failing
+- Max iterations: Returns partial completion status
+- Validation errors: Detected in Playwright responses
+
+**Frontend Features**:
+- Globe icon toggle for browser control mode
+- `[BROWSER CONTROL MODE]` prefix auto-added to messages
+- Real-time step progress (when streaming enabled)
+- Chrome connection status indicator
+
+**Safety Rules**:
+- Only controls user's own Chrome browser
+- User sees all actions happening in real-time
+- No hidden automation - full transparency
+- Respects site login states (uses user's sessions)
 
 ---
 
