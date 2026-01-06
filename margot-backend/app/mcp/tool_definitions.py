@@ -19,6 +19,8 @@ def get_all_tool_definitions(
     include_memory: bool = True,
     include_knowledge: bool = True,
     include_skills: bool = True,
+    include_mac_control: bool = True,
+    include_browser: bool = True,
 ) -> List[Dict[str, Any]]:
     """
     Get all tool definitions for research subagents.
@@ -31,6 +33,8 @@ def get_all_tool_definitions(
         include_memory: Include memory system tools
         include_knowledge: Include knowledge source tools (Wikipedia, arXiv, PubMed, etc.)
         include_skills: Include skill loading tools
+        include_mac_control: Include Mac control tools (screen capture, mouse/keyboard)
+        include_browser: Include browser automation tools (Playwright)
 
     Returns:
         List of OpenAI-compatible tool definitions
@@ -66,6 +70,12 @@ def get_all_tool_definitions(
 
     if include_skills:
         tools.extend(get_skill_tools())
+
+    if include_mac_control:
+        tools.extend(get_mac_control_tools())
+
+    if include_browser:
+        tools.extend(get_browser_tools())
 
     logger.debug(f"Loaded {len(tools)} tool definitions")
     return tools
@@ -692,6 +702,31 @@ def get_skill_tools() -> List[Dict[str, Any]]:
     ]
 
 
+def get_mac_control_tools() -> List[Dict[str, Any]]:
+    """
+    Get Mac control tool definitions.
+
+    Enables controlling the user's Mac through screen capture and mouse/keyboard.
+    Uses Claude Computer Use for vision understanding.
+    """
+    from app.mcp.tools.mac_control import get_mac_control_tool_definition
+
+    return [get_mac_control_tool_definition()]
+
+
+def get_browser_tools() -> List[Dict[str, Any]]:
+    """
+    Get browser automation tool definitions (Playwright MCP).
+
+    Enables browser automation for web tasks - navigation, clicking, typing,
+    and page observation. Much faster and more reliable than vision-based
+    approaches for web content.
+    """
+    from app.mcp.playwright_client import get_tool_definitions
+
+    return get_tool_definitions()
+
+
 def get_tool_count() -> Dict[str, int]:
     """Get count of tools by category"""
     return {
@@ -702,5 +737,7 @@ def get_tool_count() -> Dict[str, int]:
         "memory": len(get_memory_tools()),
         "knowledge": len(get_knowledge_tools()),
         "skills": len(get_skill_tools()),
+        "mac_control": len(get_mac_control_tools()),
+        "browser": len(get_browser_tools()),
         "total": len(get_all_tool_definitions()),
     }

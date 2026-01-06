@@ -47,6 +47,10 @@ TOOL_PREFIXES = {
     "load_skill": "skills",
     "list_skills": "skills",
     "refresh_skills": "skills",
+    # Mac control tools
+    "mac_control": "mac_control",
+    # Browser tools (Playwright)
+    "browser_": "playwright",
 }
 
 
@@ -112,6 +116,12 @@ async def execute_tool(
 
     elif client_type == "skills":
         return await _execute_skill_tool(tool_name, arguments)
+
+    elif client_type == "mac_control":
+        return await _execute_mac_control_tool(tool_name, arguments)
+
+    elif client_type == "playwright":
+        return await _execute_playwright_tool(tool_name, arguments)
 
     raise ValueError(f"Unhandled client type for tool: {tool_name}")
 
@@ -334,6 +344,27 @@ async def _execute_skill_tool(tool_name: str, arguments: dict) -> Any:
         return {"success": True, "skills_count": len(skills_manager.skills)}
 
     raise ValueError(f"Unknown skill tool: {tool_name}")
+
+
+async def _execute_mac_control_tool(tool_name: str, arguments: dict) -> Any:
+    """Execute mac control tools (screen capture, mouse/keyboard)."""
+    from app.mcp.tools.mac_control import handle_mac_control
+
+    if tool_name == "mac_control":
+        return await handle_mac_control(
+            task=arguments.get("task", ""),
+            max_steps=arguments.get("max_steps", 30),
+        )
+
+    raise ValueError(f"Unknown mac control tool: {tool_name}")
+
+
+async def _execute_playwright_tool(tool_name: str, arguments: dict) -> Any:
+    """Execute Playwright browser automation tools."""
+    from app.mcp.playwright_client import get_playwright_client
+
+    client = await get_playwright_client()
+    return await client.call_tool(tool_name, arguments)
 
 
 def get_supported_tools() -> list[str]:
