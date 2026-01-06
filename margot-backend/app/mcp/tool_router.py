@@ -49,7 +49,9 @@ TOOL_PREFIXES = {
     "refresh_skills": "skills",
     # Mac control tools
     "mac_control": "mac_control",
-    # Browser tools (Playwright)
+    # Browser control (agentic - observe-act loop)
+    "browser_control": "browser_control",
+    # Browser tools (Playwright direct)
     "browser_": "playwright",
 }
 
@@ -119,6 +121,9 @@ async def execute_tool(
 
     elif client_type == "mac_control":
         return await _execute_mac_control_tool(tool_name, arguments)
+
+    elif client_type == "browser_control":
+        return await _execute_browser_control_tool(tool_name, arguments)
 
     elif client_type == "playwright":
         return await _execute_playwright_tool(tool_name, arguments)
@@ -359,11 +364,53 @@ async def _execute_mac_control_tool(tool_name: str, arguments: dict) -> Any:
     raise ValueError(f"Unknown mac control tool: {tool_name}")
 
 
-async def _execute_playwright_tool(tool_name: str, arguments: dict) -> Any:
-    """Execute Playwright browser automation tools."""
+async def _execute_browser_control_tool(tool_name: str, arguments: dict) -> Any:
+    """Execute browser control tools (agentic observe-act loop)."""
+    from app.mcp.tools.browser_control import handle_browser_control
+
+    if tool_name == "browser_control":
+        return await handle_browser_control(
+            task=arguments.get("task", ""),
+            max_steps=arguments.get("max_steps", 30),
+        )
+
+    raise ValueError(f"Unknown browser control tool: {tool_name}")
+
+
+async def _execute_playwright_tool(
+    tool_name: str,
+    arguments: dict,
+    use_cdp: bool = True,
+) -> Any:
+    """
+    Execute Playwright browser automation tools.
+
+    Args:
+        tool_name: Name of the browser tool
+        arguments: Tool arguments
+        use_cdp: If True (default), connect to user's Chrome via CDP.
+                 If False, launch standalone Chromium.
+    """
     from app.mcp.playwright_client import get_playwright_client
 
-    client = await get_playwright_client()
+    # If using CDP mode, check if Chrome is connected first
+    if use_cdp:
+        from app.services.browser_control.connection import check_chrome_connection
+
+        connection = await check_chrome_connection()
+        if not connection:
+            return {
+                "success": False,
+                "error": "Chrome not connected",
+                "message": "Launch Chrome with CDP enabled to use browser tools.",
+                "instructions": [
+                    "Run: margot-chrome (if you set up the alias)",
+                    "Or: /Applications/Google\\ Chrome.app/Contents/MacOS/Google\\ Chrome --remote-debugging-port=9222",
+                ],
+                "tip": "Add alias to ~/.zshrc for convenience: alias margot-chrome='/Applications/Google\\ Chrome.app/Contents/MacOS/Google\\ Chrome --remote-debugging-port=9222'"
+            }
+
+    client = await get_playwright_client(use_cdp=use_cdp)
     return await client.call_tool(tool_name, arguments)
 
 

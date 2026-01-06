@@ -716,15 +716,26 @@ def get_mac_control_tools() -> List[Dict[str, Any]]:
 
 def get_browser_tools() -> List[Dict[str, Any]]:
     """
-    Get browser automation tool definitions (Playwright MCP).
+    Get browser automation tool definitions for the coordinator.
 
-    Enables browser automation for web tasks - navigation, clicking, typing,
-    and page observation. Much faster and more reliable than vision-based
-    approaches for web content.
+    Only exposes the high-level browser_control agentic tool.
+    Direct browser_* tools (navigate, click, type, etc.) are hidden from
+    the coordinator and used internally by BrowserAgent.
+
+    This prevents the coordinator from using low-level tools directly
+    and quitting after a single action instead of completing multi-step tasks.
     """
-    from app.mcp.playwright_client import get_tool_definitions
+    tools = []
 
-    return get_tool_definitions()
+    # Only expose the agentic browser_control tool to coordinator
+    # Direct Playwright tools are used internally by BrowserAgent
+    try:
+        from app.mcp.tools.browser_control import get_browser_control_tool_definition
+        tools.append(get_browser_control_tool_definition())
+    except ImportError as e:
+        logger.warning(f"Failed to load browser_control tool: {e}")
+
+    return tools
 
 
 def get_tool_count() -> Dict[str, int]:

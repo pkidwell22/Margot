@@ -69,6 +69,9 @@ class Settings(BaseSettings):
     # Cohere Configuration
     cohere_api_key: str = ""
 
+    # Anthropic Configuration (Computer Use)
+    anthropic_api_key: str = ""
+
     # Generation Defaults
     default_temperature: float = 0.3  # Lower = more deterministic tool calling
     default_max_tokens: int = 4096

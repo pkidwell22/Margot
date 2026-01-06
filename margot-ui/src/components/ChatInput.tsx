@@ -2,11 +2,14 @@ import { useState, useRef, useEffect, KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FileAttachment } from '../types';
 import { formatFileSize } from '../services/fileUploadApi';
-import { Brain, Play, Plus, Paperclip, Zap, Link, Search, Microscope, Video } from 'lucide-react';
+import { Brain, Play, Plus, Paperclip, Zap, Link, Search, Microscope, Video, Monitor, Globe } from 'lucide-react';
 import { Contact } from '../hooks/useContacts';
 import { CorporateAdBanner } from './CorporateAdBanner';
 
 export type ChatMode = 'main' | 'coding';
+
+// Control mode type for computer/browser control
+export type ControlMode = 'none' | 'mac' | 'browser';
 
 interface ChatInputProps {
   value: string;
@@ -35,6 +38,10 @@ interface ChatInputProps {
   onChatModeChange?: (mode: ChatMode) => void;
   contacts?: Contact[];
   adsEnabled?: boolean;
+  // Control modes for computer/browser automation
+  controlMode?: ControlMode;
+  onControlModeChange?: (mode: ControlMode) => void;
+  browserConnected?: boolean;
 }
 
 // Truncate filename to max length
@@ -80,7 +87,10 @@ export const ChatInput = ({
   chatMode = 'main',
   onChatModeChange,
   contacts = [],
-  adsEnabled = true
+  adsEnabled = true,
+  controlMode = 'none',
+  onControlModeChange,
+  browserConnected = false,
 }: ChatInputProps) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const actualRef = inputRef || textareaRef;
@@ -237,6 +247,19 @@ export const ChatInput = ({
       label: 'Sora 2',
       action: () => { onSora2Toggle(); },
       isActive: sora2Enabled,
+    }] : []),
+    // Control mode commands
+    ...(onControlModeChange ? [{
+      id: 'computer',
+      label: 'Computer Control',
+      action: () => { onControlModeChange(controlMode === 'mac' ? 'none' : 'mac'); },
+      isActive: controlMode === 'mac',
+    }] : []),
+    ...(onControlModeChange ? [{
+      id: 'browser',
+      label: 'Browser Control',
+      action: () => { onControlModeChange(controlMode === 'browser' ? 'none' : 'browser'); },
+      isActive: controlMode === 'browser',
     }] : []),
     {
       id: 'files',
@@ -676,6 +699,73 @@ export const ChatInput = ({
               )}
             </button>
           )}
+          {/* Control Mode Buttons */}
+          {onControlModeChange && (
+            <button
+              type="button"
+              onClick={() => {
+                onControlModeChange(controlMode === 'mac' ? 'none' : 'mac');
+                setMenuOpen(false);
+              }}
+              className={`chat-input-menu-item ${controlMode === 'mac' ? 'active' : ''}`}
+            >
+              <Monitor size={14} />
+              <span>Computer</span>
+              {controlMode === 'mac' && (
+                <svg
+                  className="chat-input-menu-check"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    d="M13 4L6 11L3 8"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+            </button>
+          )}
+          {onControlModeChange && (
+            <button
+              type="button"
+              onClick={() => {
+                onControlModeChange(controlMode === 'browser' ? 'none' : 'browser');
+                setMenuOpen(false);
+              }}
+              className={`chat-input-menu-item ${controlMode === 'browser' ? 'active' : ''}`}
+              title={browserConnected ? 'Chrome connected' : 'Chrome not connected - Launch with CDP'}
+            >
+              <Globe size={14} />
+              <span>Browser</span>
+              {!browserConnected && controlMode !== 'browser' && (
+                <span style={{ fontSize: '10px', opacity: 0.6, marginLeft: '4px' }}>(offline)</span>
+              )}
+              {controlMode === 'browser' && (
+                <svg
+                  className="chat-input-menu-check"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    d="M13 4L6 11L3 8"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+            </button>
+          )}
         </div>,
         document.body
       )}
@@ -888,7 +978,7 @@ export const ChatInput = ({
               ref={buttonRef}
               type="button"
               onClick={() => setMenuOpen(!menuOpen)}
-              className={`chat-input-plus-button ${nanoBananaEnabled || veoEnabled || sora2Enabled || chatMode === 'coding' || attachments.length > 0 ? 'has-active' : ''}`}
+              className={`chat-input-plus-button ${nanoBananaEnabled || veoEnabled || sora2Enabled || chatMode === 'coding' || attachments.length > 0 || controlMode !== 'none' ? 'has-active' : ''}`}
               title="Options"
             >
               <Plus size={16} />
@@ -940,6 +1030,25 @@ export const ChatInput = ({
               <span className="chat-input-active-indicator chat-input-reasoning-indicator" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                 <Link size={12} />
                 Reasoning
+              </span>
+            )}
+            {controlMode === 'mac' && (
+              <span className="chat-input-active-indicator chat-input-control-indicator" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <Monitor size={12} />
+                Computer
+              </span>
+            )}
+            {controlMode === 'browser' && (
+              <span
+                className="chat-input-active-indicator chat-input-control-indicator"
+                style={{ display: 'flex', alignItems: 'center', gap: '4px' }}
+                title={browserConnected ? 'Chrome connected' : 'Chrome not connected'}
+              >
+                <Globe size={12} />
+                Browser
+                {!browserConnected && (
+                  <span style={{ fontSize: '10px', opacity: 0.7, color: '#ff9500' }}>(offline)</span>
+                )}
               </span>
             )}
             {attachments.length === 1 && (

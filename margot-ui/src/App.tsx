@@ -5,7 +5,8 @@ import { useConversationSearch } from './hooks/useConversationSearch';
 import { useFileUpload } from './hooks/useFileUpload';
 import { Message } from './types';
 import { ChatMessage } from './components/ChatMessage';
-import { ChatInput } from './components/ChatInput';
+import { ChatInput, ControlMode } from './components/ChatInput';
+import { useBrowserConnection } from './hooks/useBrowserConnection';
 import { EmptyState } from './components/EmptyState';
 import { TypingIndicator } from './components/TypingIndicator';
 import { Sidebar } from './components/Sidebar';
@@ -82,6 +83,10 @@ function App() {
   const [sora2Enabled, setSora2Enabled] = useState(false);
   const [deepResearchEnabled, setDeepResearchEnabled] = useState(false);  // Light Research (Part 2)
   const [deepResearchV2Enabled, setDeepResearchV2Enabled] = useState(false);  // Deep Research V2 (Part 3)
+  const [controlMode, setControlMode] = useState<ControlMode>('none');  // Computer/Browser control mode
+
+  // Browser connection status (for Browser control mode)
+  const { status: browserStatus } = useBrowserConnection(controlMode === 'browser');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -233,6 +238,15 @@ function App() {
         messageContent = inputValue + fileContext;
       }
 
+      // Inject control mode prefix if active (one-shot mode)
+      if (controlMode === 'mac') {
+        messageContent = `[MAC CONTROL MODE]\n${messageContent}`;
+        console.log('[APP] Injecting MAC CONTROL MODE prefix');
+      } else if (controlMode === 'browser') {
+        messageContent = `[BROWSER CONTROL MODE]\n${messageContent}`;
+        console.log('[APP] Injecting BROWSER CONTROL MODE prefix');
+      }
+
       const useCodingMode = chatMode === 'coding';
       sendMessage(messageContent, reasoningEnabled, nanoBananaEnabled, attachedImageData, useCodingMode, deepResearchEnabled, veoEnabled, deepResearchV2Enabled, sora2Enabled);
       setInputValue('');
@@ -255,8 +269,13 @@ function App() {
       if (deepResearchV2Enabled) {
         setDeepResearchV2Enabled(false);
       }
+
+      // Reset control mode after sending (one-shot mode)
+      if (controlMode !== 'none') {
+        setControlMode('none');
+      }
     }
-  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, nanoBananaEnabled, deepResearchEnabled, deepResearchV2Enabled, chatMode, getAttachmentsForMessage, clearAttachments]);
+  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, nanoBananaEnabled, deepResearchEnabled, deepResearchV2Enabled, controlMode, chatMode, getAttachmentsForMessage, clearAttachments]);
 
   const handleVoiceTranscript = useCallback((text: string) => {
     setInputValue((prev) => prev + (prev ? ' ' : '') + text);
@@ -590,11 +609,15 @@ function App() {
           placeholder={
             chatMode === 'coding'
               ? 'Ask Freya to write code...'
-              : isSearching
-                ? 'Searching...'
-                : uploading
-                  ? 'Uploading files...'
-                  : 'The work is mysterious and important...'
+              : controlMode === 'mac'
+                ? 'Tell me what to do on your Mac...'
+                : controlMode === 'browser'
+                  ? 'Tell me what to do in Chrome...'
+                  : isSearching
+                    ? 'Searching...'
+                    : uploading
+                      ? 'Uploading files...'
+                      : 'The work is mysterious and important...'
           }
           inputRef={inputRef}
           voiceButton={
@@ -622,6 +645,9 @@ function App() {
           onRemoveAttachment={removeAttachment}
           contacts={contacts}
           adsEnabled={adsEnabled}
+          controlMode={controlMode}
+          onControlModeChange={setControlMode}
+          browserConnected={browserStatus.connected}
         />
       </div>
       </div>

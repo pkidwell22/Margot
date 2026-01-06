@@ -460,6 +460,15 @@ async def initialize_tools_cache():
     except Exception as e:
         logger.warning(f"Could not load Knowledge Source tools: {e}")
 
+    # Load Browser tools (only browser_control, not direct Playwright tools)
+    try:
+        from app.mcp.tool_definitions import get_browser_tools
+        browser_tools = get_browser_tools()
+        tools.extend(browser_tools)
+        logger.info(f"   - Loaded: {len(browser_tools)} Browser tools (agentic only)")
+    except Exception as e:
+        logger.warning(f"Could not load Browser tools: {e}")
+
     _TOOLS_CACHE = tools
     _TOOLS_CACHE_LOADED = True
 
@@ -1082,6 +1091,80 @@ Found {len(results)} results from {function_name.replace('_', ' ').replace('look
             return {
                 "success": False,
                 "content": f"Knowledge source error: {str(e)}"
+            }
+
+    # Route to Browser Agent (agentic observe-act loop)
+    elif function_name == "browser_control":
+        logger.info(f"Browser Agent task: {arguments}")
+
+        try:
+            from app.mcp.tools.browser_control import handle_browser_control
+
+            result = await handle_browser_control(
+                task=arguments.get("task", ""),
+                max_steps=arguments.get("max_steps", 30),
+            )
+
+            if result.get("success"):
+                return {
+                    "success": True,
+                    "content": f"Task completed in {result.get('steps', '?')} steps: {result.get('result', '')}"
+                }
+            else:
+                return {
+                    "success": False,
+                    "content": f"Browser task failed: {result.get('error', 'Unknown error')}"
+                }
+
+        except Exception as e:
+            logger.error(f"Browser Agent error: {e}")
+            return {
+                "success": False,
+                "content": f"Browser Agent error: {str(e)}"
+            }
+
+    # Route to direct Browser tools (Playwright)
+    elif function_name.startswith("browser_"):
+        logger.info(f"Browser tool call: {function_name}({arguments})")
+
+        try:
+            from app.mcp.playwright_client import get_playwright_client
+            from app.services.browser_control.connection import check_chrome_connection
+
+            # Check if Chrome is connected via CDP
+            connection = await check_chrome_connection()
+            if not connection:
+                return {
+                    "success": False,
+                    "content": "Chrome not connected. Launch Chrome with CDP enabled:\n\n"
+                              "Run: margot-chrome\n\n"
+                              "Or: /Applications/Google\\ Chrome.app/Contents/MacOS/Google\\ Chrome "
+                              "--remote-debugging-port=9222 --user-data-dir=\"$HOME/.margot-chrome\""
+                }
+
+            # Get Playwright client in CDP mode
+            client = await get_playwright_client(use_cdp=True)
+
+            # Strip 'browser_' prefix for the actual Playwright tool name
+            playwright_tool_name = function_name  # Keep as-is, Playwright expects browser_ prefix
+            result = await client.call_tool(playwright_tool_name, arguments)
+
+            if result.get("success"):
+                return {
+                    "success": True,
+                    "content": result.get("content", "")
+                }
+            else:
+                return {
+                    "success": False,
+                    "content": f"Browser error: {result.get('error', 'Unknown error')}"
+                }
+
+        except Exception as e:
+            logger.error(f"Browser execution error: {e}")
+            return {
+                "success": False,
+                "content": f"Browser error: {str(e)}"
             }
 
     # Route all other tools to Desktop Commander

@@ -3,27 +3,42 @@ Playwright MCP Client
 
 Manages connection to Playwright MCP server for browser automation.
 Provides tools for web navigation, clicking, typing, and page observation.
+
+Supports two modes:
+1. Standalone Chromium (default) - launches new browser instance
+2. CDP Connection - connects to user's Chrome via DevTools Protocol
 """
 
 import asyncio
 import json
 import logging
 import os
-from typing import Dict, List, Any
+from typing import Dict, List, Any, Optional
 
 logger = logging.getLogger(__name__)
+
+# CDP configuration
+CDP_PORT = 9222
+CDP_ENDPOINT = f"http://localhost:{CDP_PORT}"
 
 
 class PlaywrightMCPClient:
     """Client for Playwright MCP server using stdio transport"""
 
-    def __init__(self, headed: bool = True, user_data_dir: str = None):
+    def __init__(
+        self,
+        headed: bool = True,
+        user_data_dir: str = None,
+        cdp_endpoint: str = None,
+    ):
         """
         Initialize Playwright MCP client.
 
         Args:
             headed: Show browser window (default True for user visibility)
             user_data_dir: Path to Chrome profile for persistent logins
+            cdp_endpoint: Chrome DevTools Protocol endpoint (e.g., http://localhost:9222)
+                         If provided, connects to existing Chrome instead of launching new browser
         """
         self.process = None
         self.stdin = None
@@ -32,6 +47,7 @@ class PlaywrightMCPClient:
         self.initialized = False
         self.headed = headed
         self.user_data_dir = user_data_dir
+        self.cdp_endpoint = cdp_endpoint
         # Lock to serialize MCP requests (stdio can't handle concurrent access)
         self._request_lock = asyncio.Lock()
         self._request_id = 0
@@ -58,12 +74,19 @@ class PlaywrightMCPClient:
             logger.info(f"Using npx at: {npx_path}")
 
             # Build command args
-            # Default is headed mode, use --headless for headless
             args = ['-y', '@playwright/mcp@latest']
-            if not self.headed:
-                args.append('--headless')
-            if self.user_data_dir:
-                args.extend(['--user-data-dir', self.user_data_dir])
+
+            # CDP mode: connect to user's Chrome
+            if self.cdp_endpoint:
+                args.extend(['--cdp-endpoint', self.cdp_endpoint])
+                logger.info(f"Connecting to Chrome via CDP: {self.cdp_endpoint}")
+            else:
+                # Standalone mode: launch new browser
+                # Default is headed mode, use --headless for headless
+                if not self.headed:
+                    args.append('--headless')
+                if self.user_data_dir:
+                    args.extend(['--user-data-dir', self.user_data_dir])
 
             logger.info(f"Starting Playwright MCP with args: {args}")
 
@@ -237,9 +260,25 @@ class PlaywrightMCPClient:
                     item.get("text", "") for item in content
                     if item.get("type") == "text"
                 )
+                result_content = text_content or json.dumps(content, indent=2)
+
+                # Check if the result contains an error message
+                # Playwright MCP returns validation errors in the result content
+                if '"code":' in result_content and (
+                    '"invalid_type"' in result_content or
+                    '"message": "Required"' in result_content or
+                    'error' in result_content.lower()
+                ):
+                    logger.warning(f"Playwright tool returned error in result: {result_content[:200]}")
+                    return {
+                        "success": False,
+                        "error": f"Validation error: {result_content}",
+                        "content": result_content
+                    }
+
                 return {
                     "success": True,
-                    "content": text_content or json.dumps(content, indent=2)
+                    "content": result_content
                 }
             return {
                 "success": True,
@@ -267,26 +306,50 @@ class PlaywrightMCPClient:
 
 # Singleton pattern for Playwright MCP client
 _playwright_client = None
+_playwright_cdp_client = None  # Separate client for CDP mode
 
 
-async def get_playwright_client(headed: bool = True) -> PlaywrightMCPClient:
-    """Get or create Playwright MCP client singleton"""
-    global _playwright_client
+async def get_playwright_client(
+    headed: bool = True,
+    use_cdp: bool = False,
+) -> PlaywrightMCPClient:
+    """
+    Get or create Playwright MCP client singleton.
 
-    if _playwright_client is None:
-        _playwright_client = PlaywrightMCPClient(headed=headed)
-        await _playwright_client.connect()
+    Args:
+        headed: Show browser window (only for standalone mode)
+        use_cdp: If True, connect to user's Chrome via CDP instead of launching new browser
 
-    return _playwright_client
+    Returns:
+        PlaywrightMCPClient instance
+    """
+    global _playwright_client, _playwright_cdp_client
+
+    if use_cdp:
+        # CDP mode - connect to user's Chrome
+        if _playwright_cdp_client is None:
+            _playwright_cdp_client = PlaywrightMCPClient(cdp_endpoint=CDP_ENDPOINT)
+            await _playwright_cdp_client.connect()
+        return _playwright_cdp_client
+    else:
+        # Standalone mode - launch new Chromium
+        if _playwright_client is None:
+            _playwright_client = PlaywrightMCPClient(headed=headed)
+            await _playwright_client.connect()
+        return _playwright_client
 
 
 async def close_playwright_client():
-    """Close Playwright MCP client singleton"""
-    global _playwright_client
+    """Close all Playwright MCP client singletons"""
+    global _playwright_client, _playwright_cdp_client
 
     if _playwright_client:
         await _playwright_client.disconnect()
         _playwright_client = None
+
+    if _playwright_cdp_client:
+        await _playwright_cdp_client.disconnect()
+        _playwright_cdp_client = None
 
 
 def get_tool_definitions() -> List[Dict]:
