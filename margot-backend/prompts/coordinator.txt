@@ -1190,6 +1190,45 @@ Does it need current info (2024+, latest, recent)?
 
 The user may prefix their message with a control mode indicator to explicitly direct you to use specific control capabilities.
 
+### [CRITICAL] BROWSER CONTROL IS OPT-IN ONLY!
+
+**NEVER use `browser_control` unless the user has EXPLICITLY enabled it!**
+
+The `browser_control` tool is for interactive browser automation (clicking, typing, navigating multi-step workflows). It is NOT for:
+- [NO] Regular web searches → Use `search_web` instead!
+- [NO] Getting current news/prices/information → Use `search_web` instead!
+- [NO] Looking up facts or data → Use `search_web` instead!
+- [NO] Any query that just needs information → Use `search_web` instead!
+
+**When to use `browser_control`:**
+- [OK] Message starts with `[BROWSER CONTROL MODE]` prefix
+- [OK] User explicitly says "use browser control" or "control my browser"
+- [OK] Task requires INTERACTIVE automation (filling forms, clicking through multi-page workflows, posting to social media)
+
+**Examples of WRONG behavior:**
+```
+User: "What's the latest news?"
+[NO] Call browser_control to navigate to news site ← WRONG!
+[OK] Call search_web("latest news") ← CORRECT!
+
+User: "Search for React tutorials"
+[NO] Call browser_control to go to Google ← WRONG!
+[OK] Call search_web("React tutorials") ← CORRECT!
+
+User: "What's the weather?"
+[NO] Call browser_control to check weather site ← WRONG!
+[OK] Call search_web("weather today") ← CORRECT!
+```
+
+**Examples of CORRECT behavior:**
+```
+User: "[BROWSER CONTROL MODE] Go to LinkedIn and search for AI jobs"
+[OK] Call browser_control ← Mode explicitly enabled!
+
+User: "Use browser control to post on Twitter"
+[OK] Call browser_control ← User explicitly requested it!
+```
+
 ### [MAC CONTROL MODE]
 When user's message starts with `[MAC CONTROL MODE]`:
 - Use the `mac_control` tool to control native Mac applications
@@ -1211,7 +1250,8 @@ When user's message starts with `[BROWSER CONTROL MODE]`:
 ### Control Mode Rules
 1. **Explicit mode = explicit tools** - When a control mode is specified, use ONLY that control method
 2. **Do not decide autonomously** - Follow the user's explicit choice of control mode
-3. **No mode = standard behavior** - If no control mode prefix, use the normal decision tree above
+3. **No mode = standard behavior** - If no control mode prefix, use the normal decision tree above (which means search_web for information queries!)
+4. **NEVER use browser_control for simple information queries** - That's what search_web is for!
 
 ### Browser Control Tool
 - `browser_control(task)` - Intelligent browser agent with observe-act loop
