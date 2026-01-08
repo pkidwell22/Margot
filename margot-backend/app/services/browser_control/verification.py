@@ -1,0 +1,430 @@
+"""
+Action Verification Layer
+
+BROWSER-007: Verifies that browser actions had their expected effect.
+BROWSER-008: Fixes for input element detection and tab awareness.
+BROWSER-009: Latency optimization (parallel capture, reduced waits).
+"""
+
+import asyncio
+import logging
+import re
+from typing import Optional
+from difflib import SequenceMatcher
+from urllib.parse import urlparse
+
+logger = logging.getLogger(__name__)
+
+
+class ActionVerifier:
+    """
+    Verifies browser actions actually worked.
+
+    After each action, checks that the expected change occurred.
+    Returns verified success/failure, not just "tool completed".
+
+    BROWSER-008 additions:
+    - Tab count tracking (detects new tabs opening)
+    - Input element detection (assumes success for focus actions)
+    """
+
+    def __init__(self, playwright_client):
+        self.playwright = playwright_client
+        self._last_snapshot: Optional[str] = None
+        self._last_url: Optional[str] = None
+        self._last_tab_count: int = 1
+
+    async def capture_state(self) -> dict:
+        """Capture current page state for comparison.
+
+        BROWSER-009: Parallel fetch for all three operations.
+        """
+        # Parallel fetch - all three are independent operations
+        snapshot, url, tab_count = await asyncio.gather(
+            self._get_snapshot(),
+            self._get_current_url(),
+            self._get_tab_count()
+        )
+
+        state = {
+            "url": url,
+            "snapshot": snapshot,
+            "snapshot_hash": hash(snapshot[:5000]) if snapshot else None,
+            "tab_count": tab_count
+        }
+
+        self._last_snapshot = snapshot
+        self._last_url = url
+        self._last_tab_count = tab_count
+
+        return state
+
+    async def verify_action(
+        self,
+        action_type: str,
+        params: dict,
+        state_before: dict,
+        expected_outcome: dict = None
+    ) -> dict:
+        """
+        Verify an action had its expected effect.
+
+        Args:
+            action_type: Type of action (navigate, click, type, etc.)
+            params: Action parameters
+            state_before: Page state before action
+            expected_outcome: Optional expected changes
+
+        Returns:
+            {
+                "verified": bool,
+                "changed": bool,
+                "details": str,
+                "new_url": str,
+                "recommendation": str  # What to do if verification failed
+            }
+        """
+        # BROWSER-009: Brief wait for page to settle
+        # Playwright already waits for action completion internally
+        await asyncio.sleep(0.2)
+
+        state_after = await self.capture_state()
+
+        # BROWSER-008: Check if a new tab was opened
+        tab_before = state_before.get("tab_count", 1)
+        tab_after = state_after.get("tab_count", 1)
+        tab_opened = tab_after > tab_before
+
+        if tab_opened:
+            logger.info(f"[BROWSER] New tab detected ({tab_before} -> {tab_after}), switching to it")
+            print(f"[BROWSER] New tab detected, switching...")
+            switched = await self._switch_to_newest_tab()
+            if switched:
+                await asyncio.sleep(0.3)  # BROWSER-009: Reduced from 0.5s
+                # Re-capture state from new tab
+                state_after = await self.capture_state()
+
+        url_changed = state_before["url"] != state_after["url"]
+        content_changed = state_before["snapshot_hash"] != state_after["snapshot_hash"]
+
+        # Verification logic based on action type
+        if action_type == "browser_navigate":
+            return await self._verify_navigation(
+                params, state_before, state_after, url_changed
+            )
+
+        elif action_type == "browser_click":
+            return await self._verify_click(
+                params, state_before, state_after, url_changed, content_changed, tab_opened
+            )
+
+        elif action_type == "browser_type":
+            return await self._verify_type(
+                params, state_before, state_after, content_changed
+            )
+
+        elif action_type == "browser_press_key":
+            return await self._verify_key_press(
+                params, state_before, state_after, url_changed, content_changed
+            )
+
+        # Default: assume success if tool didn't error
+        return {
+            "verified": True,
+            "changed": content_changed or url_changed,
+            "details": "Action completed (no specific verification)",
+            "new_url": state_after["url"]
+        }
+
+    async def _verify_navigation(
+        self,
+        params: dict,
+        state_before: dict,
+        state_after: dict,
+        url_changed: bool
+    ) -> dict:
+        """Verify navigation actually changed the URL."""
+        target_url = params.get("url", "")
+        current_url = state_after["url"]
+
+        # Check if we're at the target URL (or close to it)
+        target_domain = self._extract_domain(target_url)
+        target_path = self._extract_path(target_url)
+        current_domain = self._extract_domain(current_url)
+        current_path = self._extract_path(current_url)
+
+        domain_matches = target_domain in current_domain or current_domain in target_domain
+        path_matches = target_path in current_path or current_path.startswith(target_path.rstrip('/'))
+
+        if domain_matches and path_matches:
+            return {
+                "verified": True,
+                "changed": True,
+                "details": f"Navigation successful: {current_url}",
+                "new_url": current_url
+            }
+
+        if url_changed:
+            return {
+                "verified": True,
+                "changed": True,
+                "details": f"URL changed to {current_url} (expected {target_url})",
+                "new_url": current_url,
+                "recommendation": "URL changed but not to exact target - may be redirect, proceed"
+            }
+
+        return {
+            "verified": False,
+            "changed": False,
+            "details": f"Navigation failed: still at {current_url}, expected {target_url}",
+            "new_url": current_url,
+            "recommendation": "Try navigation again or check if already at destination"
+        }
+
+    async def _verify_click(
+        self,
+        params: dict,
+        state_before: dict,
+        state_after: dict,
+        url_changed: bool,
+        content_changed: bool,
+        tab_opened: bool = False
+    ) -> dict:
+        """Verify click had an effect."""
+        element_desc = params.get("element", params.get("ref", "unknown"))
+
+        # BROWSER-008: Check if click opened a new tab
+        if tab_opened:
+            return {
+                "verified": True,
+                "changed": True,
+                "details": f"Click on '{element_desc}' opened new tab: {state_after['url']}",
+                "new_url": state_after["url"],
+                "new_tab": True
+            }
+
+        if url_changed:
+            return {
+                "verified": True,
+                "changed": True,
+                "details": f"Click on '{element_desc}' triggered navigation to {state_after['url']}",
+                "new_url": state_after["url"]
+            }
+
+        if content_changed:
+            # Check how much content changed
+            similarity = self._content_similarity(
+                state_before["snapshot"][:5000] if state_before["snapshot"] else "",
+                state_after["snapshot"][:5000] if state_after["snapshot"] else ""
+            )
+
+            if similarity < 0.95:  # Significant change
+                return {
+                    "verified": True,
+                    "changed": True,
+                    "details": f"Click on '{element_desc}' changed page content ({int((1-similarity)*100)}% different)",
+                    "new_url": state_after["url"]
+                }
+
+        # BROWSER-008: For input/focus elements, assume success if no error
+        # Clicking a text field doesn't change the DOM, it just places cursor
+        if self._is_input_element(element_desc):
+            return {
+                "verified": True,
+                "changed": False,  # Acknowledge no visible change
+                "details": f"Click on input element '{element_desc}' assumed successful (focus action)",
+                "new_url": state_after["url"],
+                "assumed": True  # Flag that this was assumed, not proven
+            }
+
+        # Only mark as failed for non-input elements with no change
+        if not content_changed:
+            return {
+                "verified": False,
+                "changed": False,
+                "details": f"Click on '{element_desc}' had no visible effect",
+                "new_url": state_after["url"],
+                "recommendation": "Click had no effect. Try pressing Enter key or finding alternative element"
+            }
+
+        # Minimal change on non-input element
+        similarity = self._content_similarity(
+            state_before["snapshot"][:5000] if state_before["snapshot"] else "",
+            state_after["snapshot"][:5000] if state_after["snapshot"] else ""
+        )
+        return {
+            "verified": False,
+            "changed": False,
+            "details": f"Click on '{element_desc}' had minimal effect (page {int(similarity*100)}% similar)",
+            "new_url": state_after["url"],
+            "recommendation": "Click may not have worked. Try: 1) Press Enter instead, 2) Click different element, 3) Scroll to make element visible"
+        }
+
+    async def _verify_type(
+        self,
+        params: dict,
+        state_before: dict,
+        state_after: dict,
+        content_changed: bool
+    ) -> dict:
+        """Verify text was typed into field."""
+        text = params.get("text", "")
+        element_desc = params.get("element", params.get("ref", "unknown"))
+        snapshot = state_after["snapshot"] or ""
+
+        # Check if typed text appears in new snapshot
+        if text.lower() in snapshot.lower():
+            return {
+                "verified": True,
+                "changed": True,
+                "details": f"Text '{text[:30]}...' typed into '{element_desc}'",
+                "new_url": state_after["url"]
+            }
+
+        if content_changed:
+            return {
+                "verified": True,
+                "changed": True,
+                "details": f"Content changed after typing (text may be in field)",
+                "new_url": state_after["url"]
+            }
+
+        return {
+            "verified": False,
+            "changed": False,
+            "details": f"Typed text not visible in page content",
+            "new_url": state_after["url"],
+            "recommendation": "Text may not have been typed. Try clicking the field first, then typing"
+        }
+
+    async def _verify_key_press(
+        self,
+        params: dict,
+        state_before: dict,
+        state_after: dict,
+        url_changed: bool,
+        content_changed: bool
+    ) -> dict:
+        """Verify key press had an effect."""
+        key = params.get("key", "unknown")
+
+        if url_changed:
+            return {
+                "verified": True,
+                "changed": True,
+                "details": f"'{key}' key triggered navigation to {state_after['url']}",
+                "new_url": state_after["url"]
+            }
+
+        if content_changed:
+            return {
+                "verified": True,
+                "changed": True,
+                "details": f"'{key}' key changed page content",
+                "new_url": state_after["url"]
+            }
+
+        # Enter key with no change is suspicious
+        if key.lower() == "enter":
+            return {
+                "verified": False,
+                "changed": False,
+                "details": f"Enter key had no effect",
+                "new_url": state_after["url"],
+                "recommendation": "Enter didn't submit. Try clicking the submit button directly"
+            }
+
+        return {
+            "verified": True,
+            "changed": False,
+            "details": f"'{key}' key pressed (no visible change expected)",
+            "new_url": state_after["url"]
+        }
+
+    def _extract_domain(self, url: str) -> str:
+        """Extract domain from URL."""
+        try:
+            return urlparse(url).netloc
+        except Exception:
+            return url
+
+    def _extract_path(self, url: str) -> str:
+        """Extract path from URL."""
+        try:
+            return urlparse(url).path
+        except Exception:
+            return "/"
+
+    def _content_similarity(self, text1: str, text2: str) -> float:
+        """Calculate similarity ratio between two texts."""
+        if not text1 or not text2:
+            return 0.0
+        return SequenceMatcher(None, text1, text2).ratio()
+
+    async def _get_snapshot(self) -> str:
+        """Get page snapshot."""
+        try:
+            result = await self.playwright.call_tool("browser_snapshot", {})
+            return result.get("content", "") if result.get("success") else ""
+        except Exception:
+            return ""
+
+    async def _get_current_url(self) -> str:
+        """Get current URL."""
+        try:
+            result = await self.playwright.call_tool("browser_tab_list", {})
+            if result.get("success"):
+                urls = re.findall(r'https?://[^\s\'">\]]+', result.get("content", ""))
+                if urls:
+                    return urls[0]
+        except Exception:
+            pass
+        return "unknown"
+
+    # BROWSER-008: New helper methods
+
+    def _is_input_element(self, element_desc: str) -> bool:
+        """Check if element description suggests an input/focus target."""
+        input_indicators = [
+            'input', 'field', 'textarea', 'textbox', 'text box',
+            'search', 'edit', 'content', 'body', 'document',
+            'contenteditable', 'editor', 'compose', 'write',
+            'title', 'name', 'email', 'password', 'username',
+            'form', 'entry', 'area', 'box'
+        ]
+        element_lower = element_desc.lower()
+        return any(indicator in element_lower for indicator in input_indicators)
+
+    async def _get_tab_count(self) -> int:
+        """Get number of open tabs."""
+        try:
+            result = await self.playwright.call_tool("browser_tab_list", {})
+            if result.get("success"):
+                content = result.get("content", "")
+                # Count lines that look like tab entries
+                # Format varies but usually one tab per significant line
+                lines = [l for l in content.split('\n') if l.strip() and ('http' in l or 'tab' in l.lower())]
+                return max(1, len(lines))
+        except Exception:
+            pass
+        return 1
+
+    async def _switch_to_newest_tab(self) -> bool:
+        """Switch to the most recently opened tab."""
+        try:
+            result = await self.playwright.call_tool("browser_tab_list", {})
+            if result.get("success"):
+                content = result.get("content", "")
+                # Extract tab IDs - format: "• [tab_id] url" or similar
+                tab_ids = re.findall(r'\[([^\]]+)\]', content)
+                if tab_ids:
+                    newest = tab_ids[-1]  # Last one is newest
+                    logger.info(f"[BROWSER] Switching to tab: {newest}")
+                    switch_result = await self.playwright.call_tool(
+                        "browser_tab_select",
+                        {"ref": newest}
+                    )
+                    return switch_result.get("success", False)
+        except Exception as e:
+            logger.warning(f"[BROWSER] Failed to switch tabs: {e}")
+        return False
