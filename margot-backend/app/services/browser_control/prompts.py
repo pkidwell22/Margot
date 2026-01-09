@@ -3,25 +3,33 @@ System prompts for Browser Agent.
 
 BROWSER-006: Agent-Driven Skill Discovery
 Prompts include skill directory so agent can decide when to load skills.
+
+BROWSER-010: Memory Architecture Integration
+Prompts now include memory context from past workflows and site knowledge.
 """
 
 from typing import Optional
 
 
 def get_task_decomposition_prompt(
-    skill_directory: str, 
+    skill_directory: str,
     current_url: str = "",
-    current_page_summary: str = ""
+    current_page_summary: str = "",
+    memory_context: str = ""
 ) -> str:
     """
     Get task decomposition prompt with available skills and current state.
-    
+
     BROWSER-008: Context-aware task decomposition
     - Includes current URL and page state
     - Prevents planning redundant steps (login when logged in, navigate when on page)
     - Focuses on core task, not optional enhancements
+
+    BROWSER-010: Memory-informed task decomposition
+    - Includes relevant past workflows from memory
+    - Agent can learn from successful patterns
     """
-    
+
     # Build context section
     context_section = ""
     if current_url:
@@ -37,14 +45,28 @@ def get_task_decomposition_prompt(
         context_section += """
 **IMPORTANT:** Review the current state BEFORE planning steps:
 - If already on the target site, don't add navigation steps
-- If already logged in, don't add login steps  
+- If already logged in, don't add login steps
 - If on the target page, start from the actual task
+"""
+
+    # BROWSER-010: Build memory section
+    memory_section = ""
+    if memory_context:
+        memory_section = f"""
+## Learned Workflows (from memory)
+
+The following workflows have been successful for similar tasks in the past.
+Consider using these patterns, but adapt as needed for the current task.
+
+{memory_context}
+
+**Note:** These are reference patterns. Adapt the steps based on the current task requirements.
 """
 
     return f"""You are a task planner for browser automation.
 
 Break the task into discrete, sequential steps.
-{context_section}
+{context_section}{memory_section}
 ## Available Skills
 
 You have access to skill files with detailed site-specific knowledge:
@@ -61,6 +83,7 @@ You have access to skill files with detailed site-specific knowledge:
 4. **MINIMAL STEPS**: Only include steps REQUIRED to complete the task
 5. **NO ASSUMPTIONS**: Don't add filtering, refinement, or extra steps unless explicitly requested
 6. **CHECK STATE**: Skip steps for things already done (logged in, on correct page, etc.)
+7. **LEARN FROM MEMORY**: If similar workflows are shown above, use them as reference patterns
 
 ## Task Scope
 
@@ -92,10 +115,13 @@ Step types: skill, navigate, click, type, submit, verify, scroll, wait, select, 
 
 def get_step_execution_prompt(
     skill_directory: str,
-    loaded_skill_content: Optional[str] = None
+    loaded_skill_content: Optional[str] = None,
+    site_knowledge: Optional[str] = None
 ) -> str:
     """
     Get step execution prompt, optionally with loaded skill content.
+
+    BROWSER-010: Now includes site-specific knowledge from memory.
     """
 
     base_prompt = """You are executing ONE step of a browser automation task.
@@ -210,6 +236,21 @@ Load a skill when you need site-specific guidance.
 A skill is already loaded. Use this knowledge for site-specific guidance:
 
 {loaded_skill_content}
+"""
+
+    # BROWSER-010: Add site-specific knowledge from memory
+    if site_knowledge:
+        base_prompt += f"""
+
+---
+
+## Site Knowledge (from memory)
+
+The following patterns have been learned from past interactions with this site:
+
+{site_knowledge}
+
+**Use these patterns to improve reliability. Avoid known failure modes.**
 """
 
     return base_prompt

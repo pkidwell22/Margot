@@ -96,6 +96,50 @@ class MemoryExtractor:
             for msg in messages
         )
 
+    def _has_browser_tools(self, messages: List[Dict[str, Any]]) -> bool:
+        """
+        Check if conversation contains browser automation tool usage.
+        
+        Used to detect workflows that should get the 'browser_workflow' tag,
+        enabling bidirectional memory sharing between Margot and browser agent.
+
+        Args:
+            messages: List of message dicts
+
+        Returns:
+            True if any message contains browser-related tool calls
+        """
+        browser_tool_patterns = [
+            # Playwright/browser tools
+            "browser_", "playwright_",
+            # Browser agent tools
+            "browser_control", "browser_navigate", "browser_click",
+            "browser_type", "browser_snapshot", "browser_scroll",
+            "browser_press_key", "browser_tab", "browser_wait",
+            # Generic browser patterns
+            "navigate", "click", "screenshot", "scrape",
+            # Skill loading
+            "load_browser_skill",
+        ]
+        
+        for msg in messages:
+            tool_calls = msg.get("tool_calls", [])
+            if isinstance(tool_calls, str):
+                tool_calls = [tool_calls]
+            
+            for tool_call in tool_calls:
+                tool_str = str(tool_call).lower()
+                if any(pattern in tool_str for pattern in browser_tool_patterns):
+                    return True
+            
+            # Also check tool results
+            tool_results = msg.get("tool_results", "")
+            tool_results_str = str(tool_results).lower()
+            if any(pattern in tool_results_str for pattern in browser_tool_patterns):
+                return True
+        
+        return False
+
     async def extract_semantic_memories(
         self,
         messages: List[Dict[str, Any]],
@@ -464,6 +508,16 @@ Only extract workflows that are:
                 if "name" not in parsed:
                     logger.debug("No workflow pattern detected (missing name)")
                     return None
+
+                # Add browser_workflow tag if browser tools were used
+                # This enables bidirectional memory sharing with browser agent
+                if self._has_browser_tools(messages):
+                    existing_tags = parsed.get("tags", [])
+                    if "browser_workflow" not in existing_tags:
+                        parsed["tags"] = existing_tags + ["browser_workflow"]
+                        logger.info(
+                            f"Added 'browser_workflow' tag for browser automation pattern"
+                        )
 
                 logger.info(f"Detected workflow pattern: {parsed.get('name')}")
                 return parsed

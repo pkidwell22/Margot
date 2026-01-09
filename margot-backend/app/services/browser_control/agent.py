@@ -6,10 +6,12 @@ BROWSER-006: Agent-Driven Skill Discovery
 BROWSER-007: Reliability & State Verification
 BROWSER-008: Reliability Layer Fixes (loop detection, input element handling, tabs)
 BROWSER-009: Latency Optimization (removed fixed sleeps, parallel state capture)
+BROWSER-010: Memory Architecture - Learn from successful/failed workflows
 
 The agent decides when to load skills based on the task.
 Skills provide site-specific knowledge for better automation.
 Reliability layers verify actions and handle failures automatically.
+Memory system enables learning from past executions.
 """
 
 import asyncio
@@ -17,7 +19,8 @@ import json
 import logging
 import os
 import re
-from typing import Callable, Optional
+from typing import Callable, Optional, List, Dict, Any
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
@@ -33,6 +36,10 @@ from .file_handler import get_file_handler, BrowserFileHandler
 from .verification import ActionVerifier
 from .loop_detector import LoopDetector, StepCompletionTracker
 from .fallbacks import FallbackStrategy, get_fallback_for_verification_failure
+
+# BROWSER-010: Memory system integration
+from app.services.memory.procedural import ProceduralMemory
+from app.database import get_db_session
 
 load_dotenv()
 
@@ -58,17 +65,24 @@ class BrowserAgent:
     4. Execute steps with skill knowledge
     5. Verify actions worked (BROWSER-007)
     6. Handle failures with fallback strategies
+    
+    Memory Architecture (Bidirectional):
+    - WRITES: Global (user_id=None) - universal browser learnings benefit all users
+    - READS: Both global AND user-specific - leverages Margot's user knowledge
     """
 
     def __init__(
         self,
         max_steps: int = 75,
         max_retries_per_step: int = 3,
-        model: str = "x-ai/grok-4.1-fast"
+        model: str = "x-ai/grok-4.1-fast",
+        enable_memory: bool = True,
+        user_id: Optional[str] = None
     ):
         self.max_steps = max_steps
         self.max_retries_per_step = max_retries_per_step
         self.model = model
+        self.user_id = user_id
         self.playwright: Optional[PlaywrightMCPClient] = None
 
         # Skill system (BROWSER-006)
@@ -86,6 +100,14 @@ class BrowserAgent:
         self.loop_detector = LoopDetector(max_same_action=3, max_same_url=5)
         self.step_tracker = StepCompletionTracker()
         self.fallback_strategy = FallbackStrategy()
+
+        # BROWSER-010: Memory system for learning from past workflows
+        # Bidirectional memory architecture:
+        # - Write global (user_id=None): Universal learnings like "Enter key more reliable than click"
+        # - Read both global + user-specific: Leverage Margot's user knowledge + global patterns
+        self.enable_memory = enable_memory
+        self.procedural_memory_write = ProceduralMemory(user_id=None)  # Global for writes
+        self.procedural_memory_read = ProceduralMemory(user_id=user_id)  # User+global for reads
 
         api_key = os.getenv("OPENROUTER_API_KEY")
         if not api_key:
@@ -111,6 +133,389 @@ class BrowserAgent:
     def _get_skill_directory(self) -> str:
         """Get formatted skill directory for prompts."""
         return self.skill_registry.get_skill_directory()
+
+    # =========================================================================
+    # BROWSER-010: Memory System Methods
+    # =========================================================================
+
+    def _extract_task_tags(self, task: str) -> List[str]:
+        """
+        Extract relevant tags from task description for memory retrieval/storage.
+
+        Args:
+            task: Task description
+
+        Returns:
+            List of relevant tags
+        """
+        task_lower = task.lower()
+        tags = []
+
+        # Domain detection
+        domain_keywords = {
+            "linkedin": ["linkedin", "li.com"],
+            "google": ["google", "gmail", "gdrive", "google drive", "google docs"],
+            "twitter": ["twitter", "x.com", "tweet"],
+            "facebook": ["facebook", "fb.com", "meta"],
+            "github": ["github", "gh.com"],
+            "youtube": ["youtube", "yt.com"],
+            "amazon": ["amazon", "aws"],
+        }
+
+        for domain, keywords in domain_keywords.items():
+            if any(kw in task_lower for kw in keywords):
+                tags.append(domain)
+
+        # Action detection
+        action_keywords = {
+            "search": ["search", "find", "look for", "lookup"],
+            "job_application": ["apply", "application", "job apply"],
+            "job_search": ["job", "jobs", "career", "position"],
+            "posting": ["post", "tweet", "publish", "share"],
+            "navigation": ["go to", "navigate", "open", "visit"],
+            "login": ["login", "log in", "sign in", "authenticate"],
+            "form_fill": ["fill", "enter", "type", "submit form"],
+            "download": ["download", "save", "export"],
+            "upload": ["upload", "attach", "send file"],
+        }
+
+        for action, keywords in action_keywords.items():
+            if any(kw in task_lower for kw in keywords):
+                tags.append(action)
+
+        return tags
+
+    def _extract_domain(self, url: str) -> Optional[str]:
+        """
+        Extract domain from URL for site-specific knowledge lookup.
+
+        Args:
+            url: URL string
+
+        Returns:
+            Domain string (e.g., 'linkedin.com') or None
+        """
+        if not url or url == "unknown":
+            return None
+
+        try:
+            parsed = urlparse(url)
+            domain = parsed.netloc
+            # Remove www. prefix
+            if domain.startswith("www."):
+                domain = domain[4:]
+            return domain
+        except Exception:
+            return None
+
+    async def _retrieve_relevant_memories(
+        self,
+        task: str
+    ) -> List[Dict[str, Any]]:
+        """
+        Retrieve relevant workflows from procedural memory.
+        
+        Uses procedural_memory_read which queries both:
+        - Global workflows (user_id=None) - universal browser learnings
+        - User-specific workflows (user_id=X) - Margot's user knowledge
+
+        Args:
+            task: Task description
+
+        Returns:
+            List of relevant workflow memories
+        """
+        if not self.enable_memory:
+            return []
+
+        try:
+            async with get_db_session() as db:
+                # Query procedural memory for relevant workflows (global + user-specific)
+                workflows = await self.procedural_memory_read.retrieve(
+                    query=task,
+                    db=db,
+                    top_k=5,  # Increased to get both global and user workflows
+                    filters={"min_success_rate": 0.7}
+                )
+
+                # Filter out failure patterns for task decomposition
+                success_workflows = [
+                    w for w in workflows
+                    if not w.get("metadata", {}).get("is_failure", False)
+                ]
+
+                if success_workflows:
+                    logger.info(
+                        f"[BROWSER-010] Retrieved {len(success_workflows)} relevant workflows "
+                        f"for task decomposition"
+                    )
+
+                return success_workflows
+
+        except Exception as e:
+            logger.warning(f"[BROWSER-010] Failed to retrieve memories: {e}")
+            return []
+
+    async def _get_site_knowledge(
+        self,
+        domain: str
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Get site-specific knowledge from memory.
+
+        Args:
+            domain: Website domain (e.g., 'linkedin.com')
+
+        Returns:
+            Site knowledge dict or None
+        """
+        if not self.enable_memory or not domain:
+            return None
+
+        try:
+            # Extract base domain for matching (e.g., 'linkedin' from 'linkedin.com')
+            base_domain = domain.split('.')[0] if '.' in domain else domain
+
+            async with get_db_session() as db:
+                results = await self.procedural_memory_read.get_by_tags(
+                    db=db,
+                    tags=[base_domain, "site_knowledge"],
+                    limit=1
+                )
+
+                if results:
+                    logger.info(f"[BROWSER-010] Found site knowledge for {domain}")
+                    return results[0]
+
+                # Also check for failure patterns to avoid
+                failures = await self.procedural_memory_read.retrieve_by_tags(
+                    db=db,
+                    tags=[base_domain, "failure"],
+                    match_all=True,
+                    limit=3
+                )
+
+                if failures:
+                    logger.info(f"[BROWSER-010] Found {len(failures)} failure patterns for {domain}")
+                    return {
+                        "type": "failure_patterns",
+                        "failures": [f.get("workflow_template", {}).get("failure", {}) for f in failures]
+                    }
+
+                return None
+
+        except Exception as e:
+            logger.warning(f"[BROWSER-010] Failed to get site knowledge: {e}")
+            return None
+
+    async def _store_successful_workflow(
+        self,
+        task: str,
+        steps: List[Dict[str, Any]],
+        total_iterations: int
+    ) -> Optional[str]:
+        """
+        Store a successful workflow for future reference.
+
+        Args:
+            task: Original task description
+            steps: List of completed steps
+            total_iterations: Total iterations taken
+
+        Returns:
+            Workflow memory ID or None
+        """
+        if not self.enable_memory:
+            return None
+
+        try:
+            tags = self._extract_task_tags(task) + ["browser_workflow"]
+
+            workflow_template = {
+                "original_task": task,
+                "steps": [
+                    {
+                        "index": s.get("index", i),
+                        "description": s.get("description", ""),
+                        "iterations": s.get("iterations", 1),
+                        "forced": s.get("forced", False)
+                    }
+                    for i, s in enumerate(steps)
+                ],
+                "total_iterations": total_iterations,
+                "forced_steps": sum(1 for s in steps if s.get("forced", False)),
+                "skill_used": self.loaded_skill_content is not None
+            }
+
+            # Generate a name based on tags
+            name_parts = [t for t in tags if t not in ["browser_workflow"]]
+            workflow_name = f"browser_workflow_{'_'.join(name_parts[:2]) if name_parts else 'general'}"
+
+            async with get_db_session() as db:
+                # Write to global memory (user_id=None) so universal browser learnings
+                # benefit all users - e.g., "Enter key more reliable than clicking search"
+                memory_id = await self.procedural_memory_write.create_workflow(
+                    db=db,
+                    name=workflow_name,
+                    workflow_template=workflow_template,
+                    description=task,
+                    tags=tags,
+                    metadata={"is_failure": False, "step_count": len(steps)}
+                )
+
+                logger.info(
+                    f"[BROWSER-010] Stored successful workflow: {workflow_name} "
+                    f"({len(steps)} steps, tags={tags})"
+                )
+                return memory_id
+
+        except Exception as e:
+            logger.warning(f"[BROWSER-010] Failed to store successful workflow: {e}")
+            return None
+
+    async def _store_failure_pattern(
+        self,
+        task: str,
+        failed_step_index: int,
+        error: str,
+        steps_before_failure: List[Dict[str, Any]]
+    ) -> Optional[str]:
+        """
+        Store a failure pattern to avoid in future.
+
+        Args:
+            task: Original task description
+            failed_step_index: Index of the step that failed
+            error: Error message
+            steps_before_failure: Steps completed before failure
+
+        Returns:
+            Failure memory ID or None
+        """
+        if not self.enable_memory:
+            return None
+
+        try:
+            tags = self._extract_task_tags(task) + ["failure", "anti_pattern"]
+
+            workflow_template = {
+                "original_task": task,
+                "failure": {
+                    "step_index": failed_step_index,
+                    "error": error,
+                    "successful_steps": len(steps_before_failure)
+                },
+                "steps_before_failure": [
+                    {
+                        "index": s.get("index", i),
+                        "description": s.get("description", "")
+                    }
+                    for i, s in enumerate(steps_before_failure)
+                ]
+            }
+
+            name_parts = [t for t in tags if t not in ["failure", "anti_pattern"]]
+            failure_name = f"browser_failure_{'_'.join(name_parts[:2]) if name_parts else 'general'}"
+
+            async with get_db_session() as db:
+                # Write to global memory (user_id=None) so failure patterns
+                # are learned across all users
+                memory_id = await self.procedural_memory_write.create_workflow(
+                    db=db,
+                    name=failure_name,
+                    workflow_template=workflow_template,
+                    description=f"FAILURE: {task} - {error}",
+                    tags=tags,
+                    metadata={"is_failure": True}
+                )
+
+                logger.info(
+                    f"[BROWSER-010] Stored failure pattern: {failure_name} "
+                    f"(failed at step {failed_step_index})"
+                )
+                return memory_id
+
+        except Exception as e:
+            logger.warning(f"[BROWSER-010] Failed to store failure pattern: {e}")
+            return None
+
+    def _format_memory_context(self, memories: List[Dict[str, Any]]) -> str:
+        """
+        Format retrieved memories for inclusion in prompts.
+
+        Args:
+            memories: List of workflow memories
+
+        Returns:
+            Formatted string for prompt injection
+        """
+        if not memories:
+            return ""
+
+        lines = []
+        for i, mem in enumerate(memories, 1):
+            template = mem.get("workflow_template", {})
+            steps = template.get("steps", [])
+            success_rate = mem.get("success_rate", 1.0)
+            usage_count = mem.get("usage_count", 0)
+
+            lines.append(f"### Workflow {i}: {mem.get('name', 'Unknown')}")
+            lines.append(f"- **Success Rate:** {success_rate:.0%} ({usage_count} uses)")
+            lines.append(f"- **Original Task:** {template.get('original_task', 'N/A')}")
+            lines.append(f"- **Steps:**")
+
+            for step in steps[:5]:  # Limit to first 5 steps
+                desc = step.get("description", "Unknown step")
+                lines.append(f"  {step.get('index', 0)+1}. {desc}")
+
+            if len(steps) > 5:
+                lines.append(f"  ... and {len(steps) - 5} more steps")
+
+            lines.append("")
+
+        return "\n".join(lines)
+
+    def _format_site_knowledge(self, site_knowledge: Optional[Dict[str, Any]]) -> str:
+        """
+        Format site-specific knowledge for inclusion in prompts.
+
+        Args:
+            site_knowledge: Site knowledge dict
+
+        Returns:
+            Formatted string for prompt injection
+        """
+        if not site_knowledge:
+            return ""
+
+        lines = []
+
+        # Handle failure patterns
+        if site_knowledge.get("type") == "failure_patterns":
+            lines.append("### Known Failure Patterns (AVOID these approaches)")
+            for failure in site_knowledge.get("failures", [])[:3]:
+                error = failure.get("error", "Unknown error")
+                step_idx = failure.get("step_index", "?")
+                lines.append(f"- Failed at step {step_idx}: {error}")
+            return "\n".join(lines)
+
+        # Handle site knowledge
+        template = site_knowledge.get("workflow_template", {})
+
+        if "quirks" in template:
+            lines.append("### Site-Specific Quirks")
+            for quirk in template["quirks"][:5]:
+                issue = quirk.get("issue", "Unknown")
+                solution = quirk.get("solution", "No solution")
+                lines.append(f"- **{issue}**: {solution}")
+
+        if "common_selectors" in template:
+            lines.append("\n### Reliable Selectors")
+            for element, selectors in list(template["common_selectors"].items())[:5]:
+                selector = selectors[0] if isinstance(selectors, list) else selectors
+                lines.append(f"- **{element}**: `{selector}`")
+
+        return "\n".join(lines)
 
     async def run(
         self,
@@ -194,6 +599,14 @@ class BrowserAgent:
             if current_step_index >= len(steps):
                 result_msg = f"Completed all {len(steps)} steps"
                 print(f"[BROWSER] SUCCESS: {result_msg}")
+
+                # BROWSER-010: Store successful workflow for future learning
+                await self._store_successful_workflow(
+                    task=task,
+                    steps=completed_steps,
+                    total_iterations=iteration
+                )
+
                 return {
                     "success": True,
                     "result": result_msg,
@@ -311,9 +724,19 @@ class BrowserAgent:
                 print(f"[BROWSER] Step failed (attempt {retry_count}): {action.get('reason', 'Unknown')}")
 
                 if retry_count >= self.max_retries_per_step:
+                    error_msg = f"Failed step {current_step_index + 1}: {step_desc}"
+
+                    # BROWSER-010: Store failure pattern for future avoidance
+                    await self._store_failure_pattern(
+                        task=task,
+                        failed_step_index=current_step_index,
+                        error=action.get("reason", "Max retries exceeded"),
+                        steps_before_failure=completed_steps
+                    )
+
                     return {
                         "success": False,
-                        "error": f"Failed step {current_step_index + 1}: {step_desc}",
+                        "error": error_msg,
                         "reason": action.get("reason", "Max retries exceeded"),
                         "steps_completed": [s["description"] for s in completed_steps],
                         "steps_remaining": len(steps) - current_step_index
@@ -411,6 +834,15 @@ class BrowserAgent:
 
         # Max iterations reached
         print(f"[BROWSER] FAILED: Max iterations ({self.max_steps}) reached")
+
+        # BROWSER-010: Store failure pattern for future avoidance
+        await self._store_failure_pattern(
+            task=task,
+            failed_step_index=current_step_index,
+            error=f"Max iterations ({self.max_steps}) reached",
+            steps_before_failure=completed_steps
+        )
+
         return {
             "success": False,
             "error": "Max iterations reached",
@@ -450,8 +882,20 @@ class BrowserAgent:
         """
         Break task into discrete, sequential steps.
         Agent sees skill directory and may include skill loading as first step.
+
+        BROWSER-010: Now includes memory context from past successful workflows.
         """
-        prompt = get_task_decomposition_prompt(skill_directory)
+        # BROWSER-010: Retrieve relevant memories for task decomposition
+        relevant_memories = await self._retrieve_relevant_memories(task)
+        memory_context = self._format_memory_context(relevant_memories)
+
+        if memory_context:
+            print(f"[BROWSER-010] Including {len(relevant_memories)} relevant workflow(s) in decomposition")
+
+        prompt = get_task_decomposition_prompt(
+            skill_directory=skill_directory,
+            memory_context=memory_context
+        )
 
         messages = [
             {"role": "system", "content": prompt},
@@ -492,6 +936,8 @@ class BrowserAgent:
         """
         Decide what action to take for the current step.
         Includes skill content if loaded.
+
+        BROWSER-010: Now includes site-specific knowledge from memory.
         """
         # Build completed steps text
         if completed_steps:
@@ -508,10 +954,16 @@ class BrowserAgent:
 
         step_desc = current_step.get("description", f"Step {step_index + 1}")
 
-        # Get prompt with skill content if loaded
+        # BROWSER-010: Get site-specific knowledge from memory
+        current_domain = self._extract_domain(current_url)
+        site_knowledge = await self._get_site_knowledge(current_domain) if current_domain else None
+        site_knowledge_text = self._format_site_knowledge(site_knowledge)
+
+        # Get prompt with skill content and site knowledge if available
         system_prompt = get_step_execution_prompt(
             skill_directory=skill_directory,
-            loaded_skill_content=self.loaded_skill_content
+            loaded_skill_content=self.loaded_skill_content,
+            site_knowledge=site_knowledge_text
         )
 
         messages = [
@@ -585,7 +1037,9 @@ async def browser_control(
     task: str,
     on_step: Optional[Callable] = None,
     max_steps: int = 75,
-    context: Optional[dict] = None
+    context: Optional[dict] = None,
+    enable_memory: bool = True,
+    user_id: Optional[str] = None
 ) -> dict:
     """
     Control the browser to complete a task.
@@ -595,9 +1049,19 @@ async def browser_control(
         on_step: Optional callback for progress updates
         max_steps: Maximum number of actions to take (default 75 for long tasks)
         context: Optional context with resume_path, target_count, user_name, etc.
+        enable_memory: Whether to use memory system for learning (default True)
+        user_id: Optional user ID for bidirectional memory (reads user + global workflows)
 
     Returns:
         {success: bool, result: str, steps_completed: list, error: str}
+
+    BROWSER-010: Memory integration enables learning from past workflows.
+    - Writes to global memory (user_id=None) - universal learnings
+    - Reads from both global AND user-specific memory (if user_id provided)
     """
-    agent = BrowserAgent(max_steps=max_steps)
+    agent = BrowserAgent(
+        max_steps=max_steps,
+        enable_memory=enable_memory,
+        user_id=user_id
+    )
     return await agent.run(task, on_step=on_step, context=context)

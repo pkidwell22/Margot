@@ -2392,9 +2392,9 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 
 ### 14. Browser Agent - Agentic Browser Control
 
-**Purpose**: Intelligent browser automation with task decomposition and step-by-step execution. Controls the user's Chrome browser via Playwright MCP to complete multi-step web tasks.
+**Purpose**: Intelligent browser automation with task decomposition, agent-driven skill discovery, and multi-layer reliability. Controls the user's Chrome browser via Playwright MCP to complete multi-step web tasks.
 
-**Status**: ✅ **IMPLEMENTED** (2025-01-06)
+**Status**: ✅ **IMPLEMENTED** (2025-01-08) - Skills + Reliability + Latency Optimizations
 
 **Model**: `x-ai/grok-4.1-fast` (via OpenRouter) - Same as Coordinator
 
@@ -2448,11 +2448,16 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 ```
 
 **Key Components**:
-- **Backend Service**: `app/services/browser_control/agent.py` - `BrowserAgent` class
+- **Backend Service**: `app/services/browser_control/agent.py` - `BrowserAgent` class with reliability layers
 - **Tool Definition**: `app/mcp/tools/browser_control.py` - Coordinator tool interface
-- **Prompts**: `app/services/browser_control/prompts.py` - Task decomposition & step execution
+- **Prompts**: `app/services/browser_control/prompts.py` - Dynamic skill-aware prompts
 - **Connection**: `app/services/browser_control/connection.py` - Chrome CDP connection check
 - **Playwright Client**: `app/mcp/playwright_client.py` - MCP server communication
+- **Skills Registry**: `app/services/browser_control/skills/registry.py` - Skill discovery & directory
+- **Internal Tools**: `app/services/browser_control/tools.py` - load_browser_skill, read_local_file
+- **Verification**: `app/services/browser_control/verification.py` - Action verification layer
+- **Loop Detector**: `app/services/browser_control/loop_detector.py` - Detects repetitive patterns
+- **Fallbacks**: `app/services/browser_control/fallbacks.py` - Alternative action strategies
 - **Frontend Toggle**: `ChatInput.tsx` - Browser control mode toggle
 
 **Core Methods**:
@@ -2481,10 +2486,24 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 - `browser_tab_*`: Tab management (new, close, list, select)
 
 **Configuration**:
-- Max steps: 30 (prevents infinite loops)
+- Max steps: 75 (increased for skill-based workflows)
 - Max retries per step: 3 (retry failed steps)
-- Wait after click/navigate: 1.5s (page load time)
-- Wait after other actions: 0.5s
+- Verification wait: 0.2s (reduced from 0.5s - BROWSER-009)
+- Low-risk actions (type, scroll): Skip verification for speed
+
+**Skills Framework** (BROWSER-006):
+- Agent sees skill directory in system prompt
+- Decides when to call `load_browser_skill` tool
+- Skills provide site-specific knowledge (selectors, workflows, gotchas)
+- Available skills: `linkedin_jobs.md` (more to come)
+
+**Reliability Layers** (BROWSER-007/008):
+- **ActionVerifier**: Checks if actions actually worked (URL change, content change)
+- **LoopDetector**: Detects `same_action` (3x), `same_url` (10x), `same_step` patterns
+- **FallbackStrategy**: Tries alternatives when actions fail (Enter key, different selector)
+- **StepTracker**: Prevents re-doing completed steps
+- **Tab Awareness**: Detects and switches to new tabs automatically
+- **Input Detection**: Assumes success for focus actions on text fields
 
 **Chrome Connection**:
 - Requires Chrome with CDP enabled on port 9222
