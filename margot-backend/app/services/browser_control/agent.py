@@ -914,6 +914,8 @@ Extract only what's explicitly stated. Return valid JSON only."""
                         print(f"[BROWSER] ⚠ Not verified: {verification['details']}")
 
                         fallback_type = get_fallback_for_verification_failure(verification)
+                        fallback_succeeded = False
+
                         if fallback_type:
                             fallback = self.fallback_strategy.get_fallback(
                                 fallback_type,
@@ -933,6 +935,22 @@ Extract only what's explicitly stated. Return valid JSON only."""
                                         fb_action["params"]
                                     )
                                     await asyncio.sleep(0.5)
+                            else:
+                                # BROWSER-014: All standard fallbacks exhausted - try visual_click
+                                if fallback_type == "click_failed" and tool_name == "browser_click":
+                                    element_desc = tool_params.get("element", "")
+                                    if element_desc:
+                                        print(f"[BROWSER] Standard fallbacks exhausted, trying visual_click for: {element_desc}")
+                                        visual_result = await self._execute_tool(
+                                            "visual_click",
+                                            {"target": element_desc, "context": f"current URL: {current_url}"},
+                                            page_snapshot=snapshot
+                                        )
+                                        if visual_result.get("success"):
+                                            print(f"[BROWSER] ✓ Visual click succeeded: {visual_result.get('result', '')}")
+                                            fallback_succeeded = True
+                                        else:
+                                            print(f"[BROWSER] ⚠ Visual click also failed: {visual_result.get('error', '')}")
 
                         # Record even failed action for loop detection
                         self.loop_detector.record_action(action, current_url, current_step_index)
@@ -984,7 +1002,8 @@ Extract only what's explicitly stated. Return valid JSON only."""
                 skill_registry=self.skill_registry,
                 file_handler=file_handler,
                 browser_agent=self,
-                page_snapshot=page_snapshot
+                page_snapshot=page_snapshot,
+                playwright=self.playwright  # BROWSER-014: For visual_click
             )
 
             # If skill was loaded, store the content

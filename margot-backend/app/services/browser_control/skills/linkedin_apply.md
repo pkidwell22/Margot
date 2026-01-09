@@ -223,9 +223,43 @@ LinkedIn pages are large and may be truncated. If you can't see job cards:
    - Press Tab multiple times to cycle through interactive elements
    - Look for button getting focused
    - Press Enter when Easy Apply button is focused
+
+6. FINAL OPTION - Use visual_click (BROWSER-014):
+   - If all above methods fail, use the visual_click tool
+   - Takes a screenshot and uses Claude Vision to identify the button
+   - Call: visual_click target="Easy Apply button" context="LinkedIn job details panel"
+   - This handles cases where accessibility tree doesn't capture the element
 ```
 
 **KEY INSIGHT:** The accessibility tree shows element TYPES. Only `button` elements are clickable buttons. `StaticText` or other types are just text labels. Always verify element type before clicking.
+
+### Using visual_click for Apply Buttons (BROWSER-014)
+
+The `visual_click` tool uses Claude's vision capabilities when standard clicking fails.
+
+```
+When to use visual_click:
+- browser_click keeps failing to find the element
+- The button isn't in the accessibility snapshot
+- Multiple similar elements exist (Apply vs Easy Apply)
+
+How to use:
+visual_click target="Easy Apply button" context="LinkedIn job listing"
+
+What it does:
+1. Takes a screenshot of the current page
+2. Sends to Claude Vision with target description
+3. Claude identifies the exact element or coordinates
+4. Clicks using identified element text or coordinates
+5. Returns success/failure with details
+```
+
+| Scenario | Standard Click | visual_click |
+|----------|---------------|--------------|
+| Button in accessibility tree | ✅ Use this | Fallback |
+| Button not in snapshot | ❌ Fails | ✅ Use this |
+| Multiple similar buttons | May click wrong | ✅ Distinguishes visually |
+| Dynamic button IDs | May fail | ✅ Uses visual identification |
 
 ---
 
