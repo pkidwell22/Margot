@@ -949,8 +949,9 @@ class BrowserAgent:
             completed_text = "  (none yet)"
 
         # Truncate page content if too long
-        if len(page_content) > 12000:
-            page_content = page_content[:6000] + "\n\n[...truncated...]\n\n" + page_content[-6000:]
+        # Increased from 12K to 24K for large pages like LinkedIn job search
+        if len(page_content) > 24000:
+            page_content = page_content[:12000] + "\n\n[...truncated...]\n\n" + page_content[-12000:]
 
         step_desc = current_step.get("description", f"Step {step_index + 1}")
 

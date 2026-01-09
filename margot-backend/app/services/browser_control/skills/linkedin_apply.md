@@ -67,9 +67,21 @@ user_context = {
    - OR job cards visible in results list
 ```
 
-### Applying Filters (Optional)
+### Applying Filters (SKIP BY DEFAULT)
 
-After search results load:
+**IMPORTANT**: Filters are OPTIONAL and often cause issues. SKIP filter steps unless explicitly requested.
+
+```
+DO NOT plan filter steps unless user specifically asks for:
+- "only remote jobs"
+- "filter by Easy Apply"
+- "jobs posted this week"
+
+If search returns results, proceed directly to job selection.
+Filtering can be done manually by user if needed.
+```
+
+If filters ARE explicitly requested:
 
 | Filter | How to Apply |
 |--------|--------------|
@@ -79,36 +91,80 @@ After search results load:
 | Experience Level | Click "Experience level", check appropriate boxes |
 | Remote | Click "Remote" filter toggle if available |
 
+**If filter step fails**: Skip it and continue to job selection. Filters are not required.
+
 ---
 
 ## Phase 2: Job Selection
 
-### Identifying Easy Apply Jobs
+### CRITICAL: Easy Apply Button Location
 
-For each job card in results:
+**The "Easy Apply" button is NOT visible in the job list/cards.**
 
 ```
-1. Click job card to view details (right panel on desktop)
+LinkedIn Layout:
+┌─────────────────────────────────────────────────────────────┐
+│  LEFT SIDE: Job List          │  RIGHT SIDE: Details Panel  │
+│  ┌─────────────────────────┐  │  ┌───────────────────────┐  │
+│  │ Job Card 1              │  │  │ Job Title             │  │
+│  │ (NO Easy Apply here)    │  │  │ Company Name          │  │
+│  ├─────────────────────────┤  │  │                       │  │
+│  │ Job Card 2              │  │  │ [Easy Apply Button]   │  │
+│  │ (NO Easy Apply here)    │  │  │ ← BUTTON IS HERE!     │  │
+│  ├─────────────────────────┤  │  │                       │  │
+│  │ Job Card 3              │  │  │ Job Description...    │  │
+│  └─────────────────────────┘  │  └───────────────────────┘  │
+└─────────────────────────────────────────────────────────────┘
 
-2. Look for "Easy Apply" button:
+YOU MUST:
+1. FIRST click on a job card in the LEFT list
+2. THEN look for "Easy Apply" button in the RIGHT details panel
+3. The button appears AFTER clicking the job card
+```
+
+### Step-by-Step Job Selection
+
+```
+1. After search results load, look for job cards/listings in the LEFT panel
+   - Job cards are usually listitem or article elements
+   - They show job title, company, location
+
+2. CLICK on a job card (any matching job title)
+   - This loads the job details in the RIGHT panel
+   - Wait for details panel to load
+
+3. NOW look for "Easy Apply" button in the details panel:
    - Blue/highlighted button
    - Text contains "Easy Apply" (not just "Apply")
+   - Usually near the top of the details panel
 
-3. If button says only "Apply":
+4. If button says only "Apply" (not "Easy Apply"):
    - This redirects externally
-   - Log: "Skipped - External application required"
-   - Move to next job
+   - Go back to step 2, click NEXT job card
+   - Log: "Skipped - External application"
 ```
 
 ### Pre-Application Checks
 
-Before clicking Easy Apply, verify:
+Before clicking Easy Apply, verify in the details panel:
 
 | Check | What to Look For | Action if Found |
 |-------|------------------|-----------------|
-| Already Applied | "Applied" badge on card, "You applied on [date]" | Skip, log "Already applied" |
-| Job Closed | "No longer accepting applications" | Skip, log "Position closed" |
-| Posted Long Ago | "Posted 30+ days ago" with high applicants | Consider skipping |
+| Already Applied | "Applied" badge, "You applied on [date]" | Click next job card |
+| Job Closed | "No longer accepting applications" | Click next job card |
+| External Only | "Apply" button (not "Easy Apply") | Click next job card |
+
+### If Job Cards Not Visible in Accessibility Tree
+
+LinkedIn pages are large and may be truncated. If you can't see job cards:
+
+```
+1. Try scrolling DOWN once to load more content
+2. Look for ANY clickable link with job-related text
+3. The URL may contain "currentJobId=" - this means a job is selected
+4. If currentJobId is in URL, the details panel should have Easy Apply
+5. If still can't find jobs after 2 scroll attempts, report the issue
+```
 
 ---
 
