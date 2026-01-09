@@ -67,6 +67,26 @@ Use this to access documents like resumes, cover letters, or reference materials
                 "required": []
             }
         }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "generate_cover_letter",
+            "description": """Generate a tailored cover letter for the current job posting.
+
+Use this when a LinkedIn Easy Apply form requires a cover letter.
+The cover letter will be generated based on:
+- Job details extracted from the current page
+- User's resume and achievements
+- Example cover letters for voice/style matching
+
+Returns the cover letter text to be typed into the form.""",
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": []
+            }
+        }
     }
 ]
 
@@ -80,7 +100,9 @@ async def execute_internal_tool(
     tool_name: str,
     params: dict,
     skill_registry: Any,
-    file_handler: Any = None
+    file_handler: Any = None,
+    browser_agent: Any = None,
+    page_snapshot: str = ""
 ) -> dict:
     """
     Execute an internal browser agent tool.
@@ -90,12 +112,31 @@ async def execute_internal_tool(
         params: Tool parameters
         skill_registry: SkillRegistry instance
         file_handler: BrowserFileHandler instance for file operations
+        browser_agent: BrowserAgent instance for cover letter generation
+        page_snapshot: Current page snapshot for context
 
     Returns:
         {success: bool, result: Any, error: str}
     """
 
-    if tool_name == "load_browser_skill":
+    if tool_name == "generate_cover_letter":
+        if not browser_agent:
+            return {"success": False, "error": "Browser agent not available"}
+
+        try:
+            cover_letter = await browser_agent.generate_cover_letter(
+                snapshot=page_snapshot
+            )
+            return {
+                "success": True,
+                "result": cover_letter,
+                "message": f"Generated cover letter ({len(cover_letter.split())} words)"
+            }
+        except Exception as e:
+            logger.error(f"Cover letter generation failed: {e}")
+            return {"success": False, "error": f"Cover letter generation failed: {e}"}
+
+    elif tool_name == "load_browser_skill":
         skill_name = params.get("skill_name")
         if not skill_name:
             return {"success": False, "error": "skill_name is required"}

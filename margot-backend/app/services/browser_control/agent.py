@@ -517,6 +517,117 @@ class BrowserAgent:
 
         return "\n".join(lines)
 
+    # =========================================================================
+    # BROWSER-011a: Cover Letter Generation
+    # =========================================================================
+
+    async def _extract_job_context(self, snapshot: str) -> Dict[str, Any]:
+        """
+        Extract job context from current page snapshot for cover letter generation.
+
+        Uses LLM to parse job details from LinkedIn job posting.
+
+        Args:
+            snapshot: Current page accessibility snapshot
+
+        Returns:
+            Dict with job_title, company_name, requirements, responsibilities, etc.
+        """
+        extraction_prompt = f"""Extract job information from this LinkedIn job posting:
+
+{snapshot[:8000]}
+
+Return JSON with:
+{{
+    "job_title": "exact job title",
+    "company_name": "company name",
+    "company_description": "1-2 sentence about the company if available",
+    "job_type": "remote/hybrid/on-site if mentioned",
+    "requirements": ["requirement 1", "requirement 2", ...],
+    "responsibilities": ["responsibility 1", "responsibility 2", ...],
+    "nice_to_have": ["optional qualification 1", ...]
+}}
+
+Extract only what's explicitly stated. Return valid JSON only."""
+
+        try:
+            response = await self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": "Extract structured job data. Return valid JSON only."},
+                    {"role": "user", "content": extraction_prompt}
+                ],
+                temperature=0.1,
+                max_tokens=1500
+            )
+
+            content = response.choices[0].message.content
+            # Clean up potential markdown code blocks
+            content = content.strip()
+            if content.startswith("```"):
+                content = content.split("```")[1]
+                if content.startswith("json"):
+                    content = content[4:]
+            content = content.strip()
+
+            job_context = json.loads(content)
+            logger.info(
+                f"[COVER-LETTER] Extracted job context: {job_context.get('job_title')} "
+                f"at {job_context.get('company_name')}"
+            )
+            return job_context
+
+        except Exception as e:
+            logger.warning(f"[COVER-LETTER] Job context extraction failed: {e}")
+            return {
+                "job_title": "Unknown Position",
+                "company_name": "Unknown Company",
+                "requirements": [],
+                "responsibilities": []
+            }
+
+    async def generate_cover_letter(
+        self,
+        snapshot: str,
+        job_context: Optional[Dict[str, Any]] = None
+    ) -> str:
+        """
+        Generate a tailored cover letter for the current job posting.
+
+        Args:
+            snapshot: Current page accessibility snapshot
+            job_context: Pre-extracted job context (optional, will extract if not provided)
+
+        Returns:
+            Generated cover letter text
+        """
+        from .cover_letter import get_cover_letter_generator
+        from .user_config import get_user_context, get_example_cover_letters
+
+        # Extract job context if not provided
+        if job_context is None:
+            job_context = await self._extract_job_context(snapshot)
+
+        # Get user context and examples
+        user_context = get_user_context()
+        example_letters = get_example_cover_letters()
+
+        # Generate cover letter
+        generator = get_cover_letter_generator()
+        cover_letter = await generator.generate(
+            job_context=job_context,
+            user_context=user_context,
+            example_letters=example_letters,
+            max_words=250
+        )
+
+        logger.info(
+            f"[COVER-LETTER] Generated {len(cover_letter.split())} word letter "
+            f"for {job_context.get('job_title')} at {job_context.get('company_name')}"
+        )
+
+        return cover_letter
+
     async def run(
         self,
         task: str,
@@ -751,7 +862,7 @@ class BrowserAgent:
                 # BROWSER-007: Capture state BEFORE action for verification
                 state_before = await self.verifier.capture_state()
 
-                result = await self._execute_tool(tool_name, tool_params)
+                result = await self._execute_tool(tool_name, tool_params, page_snapshot=snapshot)
                 print(f"[BROWSER] Tool result: success={result.get('success', False)}")
 
                 if not result.get("success"):
@@ -850,9 +961,19 @@ class BrowserAgent:
             "steps_remaining": len(steps) - current_step_index
         }
 
-    async def _execute_tool(self, tool_name: str, params: dict) -> dict:
+    async def _execute_tool(
+        self,
+        tool_name: str,
+        params: dict,
+        page_snapshot: str = ""
+    ) -> dict:
         """
         Execute a tool - routes to internal tools or Playwright.
+
+        Args:
+            tool_name: Name of the tool to execute
+            params: Tool parameters
+            page_snapshot: Current page snapshot (for cover letter generation)
         """
         # Check if internal tool
         if tool_name in self.internal_tool_names:
@@ -861,7 +982,9 @@ class BrowserAgent:
                 tool_name=tool_name,
                 params=params,
                 skill_registry=self.skill_registry,
-                file_handler=file_handler
+                file_handler=file_handler,
+                browser_agent=self,
+                page_snapshot=page_snapshot
             )
 
             # If skill was loaded, store the content

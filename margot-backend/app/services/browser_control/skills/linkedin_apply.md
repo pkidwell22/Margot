@@ -305,7 +305,30 @@ Detection: Look for "Cover letter" heading + large text area
 
 ## Cover Letter Generation
 
-### Template
+### AI-Powered Generation (BROWSER-011a)
+
+Use the internal tool `generate_cover_letter` to create tailored cover letters:
+
+```
+1. When you detect a cover letter field in the Easy Apply modal
+2. Call: generate_cover_letter (no parameters needed)
+3. The tool automatically:
+   - Extracts job details from current page
+   - Loads user context (resume, achievements)
+   - Uses Claude API with example letters for voice matching
+   - Returns cover letter text (250 words max)
+4. Type the returned text into the cover letter field
+```
+
+The generated cover letter will:
+- Match the user's established writing voice
+- Reference specific job requirements
+- Include quantified achievements
+- Be tailored to the company and role
+
+### Fallback Template
+
+If AI generation fails, use this template:
 
 ```
 Dear Hiring Manager,
@@ -323,8 +346,6 @@ Key qualifications I bring:
 
 Best regards,
 {user_name}
-{user_phone}
-{user_email}
 ```
 
 ### Generation Rules
