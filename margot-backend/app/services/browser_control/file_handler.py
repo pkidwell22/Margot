@@ -17,6 +17,9 @@ logger = logging.getLogger(__name__)
 # Common resume file extensions
 RESUME_EXTENSIONS = (".pdf", ".docx", ".doc")
 
+# Default resume path (user configured)
+DEFAULT_RESUME_PATH = "/Users/user/Desktop/Margot/margot/Final 2026 Resume copy.docx.pdf"
+
 # MIME type mapping
 MIME_TYPES = {
     ".pdf": "application/pdf",
@@ -134,9 +137,23 @@ class BrowserFileHandler:
             logger.error(f"[FILE_HANDLER] Failed to read document {file_path}: {e}")
             return None
 
+    def get_default_resume(self) -> Optional[str]:
+        """
+        Get the default configured resume path.
+
+        Returns:
+            Default resume path if configured and file exists, None otherwise
+        """
+        if DEFAULT_RESUME_PATH and Path(DEFAULT_RESUME_PATH).exists():
+            logger.info(f"[FILE_HANDLER] Using default resume: {DEFAULT_RESUME_PATH}")
+            return DEFAULT_RESUME_PATH
+        return None
+
     async def find_resume(self, search_paths: list[str] = None) -> Optional[str]:
         """
         Find user's resume in common locations.
+
+        Checks default resume first, then searches common locations.
 
         Args:
             search_paths: Paths to search (defaults to common locations)
@@ -144,6 +161,11 @@ class BrowserFileHandler:
         Returns:
             Path to resume file if found, None otherwise
         """
+        # Check default resume first
+        default = self.get_default_resume()
+        if default:
+            return default
+
         if search_paths is None:
             search_paths = [
                 "~/Desktop/AI Docs",
