@@ -2394,7 +2394,7 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 
 **Purpose**: Intelligent browser automation with task decomposition, agent-driven skill discovery, and multi-layer reliability. Controls the user's Chrome browser via Playwright MCP to complete multi-step web tasks.
 
-**Status**: ✅ **IMPLEMENTED** (2025-01-08) - Skills + Reliability + Latency Optimizations
+**Status**: ✅ **IMPLEMENTED** (2025-01-09) - Skills + Reliability + Latency + Memory Architecture
 
 **Model**: `x-ai/grok-4.1-fast` (via OpenRouter) - Same as Coordinator
 
@@ -2416,16 +2416,24 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 │                   (Grok 4.1 Fast)                            │
 │                                                              │
 │  ┌──────────────────────────────────────────────────────┐   │
-│  │  PHASE 1: DECOMPOSE                                  │   │
+│  │  PHASE 0: MEMORY RETRIEVAL                           │   │
+│  │  • Query past workflows for similar tasks            │   │
+│  │  • Get site-specific knowledge and failure patterns  │   │
+│  └──────────────────────────────────────────────────────┘   │
+│                           │                                  │
+│                           ▼                                  │
+│  ┌──────────────────────────────────────────────────────┐   │
+│  │  PHASE 1: DECOMPOSE (with memory context)            │   │
 │  │                                                      │   │
 │  │  Task: "Go to linkedin, click jobs, search 'AI'"     │   │
+│  │  Memory: Similar workflow succeeded with 6 steps     │   │
 │  │                                                      │   │
 │  │  Steps:                                              │   │
 │  │  □ 1. Navigate to linkedin.com                       │   │
 │  │  □ 2. Find and click "Jobs" link/button             │   │
 │  │  □ 3. Locate the job search input field             │   │
 │  │  □ 4. Type "junior ai developer"                    │   │
-│  │  □ 5. Submit search (Enter or click button)         │   │
+│  │  □ 5. Submit search (Enter - learned from memory)   │   │
 │  │  □ 6. Verify job results are displayed              │   │
 │  └──────────────────────────────────────────────────────┘   │
 │                           │                                  │
@@ -2435,10 +2443,18 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 │  │                                                      │   │
 │  │  For each step:                                      │   │
 │  │  1. Get page snapshot (accessibility tree)           │   │
-│  │  2. Decide action based on current state             │   │
-│  │  3. Execute action via Playwright MCP               │   │
-│  │  4. Verify step completion                           │   │
-│  │  5. Move to next step or retry                       │   │
+│  │  2. Include site knowledge in decision prompt        │   │
+│  │  3. Decide action based on current state             │   │
+│  │  4. Execute action via Playwright MCP               │   │
+│  │  5. Verify step completion                           │   │
+│  │  6. Move to next step or retry                       │   │
+│  └──────────────────────────────────────────────────────┘   │
+│                           │                                  │
+│                           ▼                                  │
+│  ┌──────────────────────────────────────────────────────┐   │
+│  │  PHASE 3: MEMORY STORAGE                             │   │
+│  │  • Success → Store workflow (global, benefits all)   │   │
+│  │  • Failure → Store anti-pattern (avoid next time)    │   │
 │  └──────────────────────────────────────────────────────┘   │
 │                           │                                  │
 │                           ▼                                  │
@@ -2448,9 +2464,9 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 ```
 
 **Key Components**:
-- **Backend Service**: `app/services/browser_control/agent.py` - `BrowserAgent` class with reliability layers
+- **Backend Service**: `app/services/browser_control/agent.py` - `BrowserAgent` class with reliability layers + memory
 - **Tool Definition**: `app/mcp/tools/browser_control.py` - Coordinator tool interface
-- **Prompts**: `app/services/browser_control/prompts.py` - Dynamic skill-aware prompts
+- **Prompts**: `app/services/browser_control/prompts.py` - Dynamic skill + memory-aware prompts
 - **Connection**: `app/services/browser_control/connection.py` - Chrome CDP connection check
 - **Playwright Client**: `app/mcp/playwright_client.py` - MCP server communication
 - **Skills Registry**: `app/services/browser_control/skills/registry.py` - Skill discovery & directory
@@ -2458,6 +2474,8 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 - **Verification**: `app/services/browser_control/verification.py` - Action verification layer
 - **Loop Detector**: `app/services/browser_control/loop_detector.py` - Detects repetitive patterns
 - **Fallbacks**: `app/services/browser_control/fallbacks.py` - Alternative action strategies
+- **Memory Integration**: `app/services/memory/procedural.py` - Workflow storage/retrieval
+- **Memory Extractor**: `app/services/memory/extractor.py` - Auto-tags browser workflows
 - **Frontend Toggle**: `ChatInput.tsx` - Browser control mode toggle
 
 **Core Methods**:
@@ -2504,6 +2522,48 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 - **StepTracker**: Prevents re-doing completed steps
 - **Tab Awareness**: Detects and switches to new tabs automatically
 - **Input Detection**: Assumes success for focus actions on text fields
+
+**Memory Architecture** (BROWSER-010):
+
+Bidirectional memory integration with Margot's procedural memory system:
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    Margot Coordinator                            │
+│  Stores: user_id + auto-tags "browser_workflow"                 │
+│  when browser tools detected                                     │
+└──────────────────────────┬──────────────────────────────────────┘
+                           │
+                           ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                  procedural_memories table                       │
+│  ┌─────────────────────┐    ┌─────────────────────────────────┐│
+│  │ user_id = NULL      │    │ user_id = "user123"             ││
+│  │ (global learnings)  │    │ (user's Margot workflows)       ││
+│  └─────────────────────┘    └─────────────────────────────────┘│
+└──────────────────────────┬──────────────────────────────────────┘
+                           │
+                           ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                      Browser Agent                               │
+│  WRITES → user_id=NULL (global - benefits all users)            │
+│  READS  → user_id=NULL OR user_id=X (both)                      │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+- **Writes**: Global (`user_id=None`) - universal learnings like "Enter key more reliable than click on LinkedIn"
+- **Reads**: Both global AND user-specific - leverages Margot's knowledge about the user
+- **Auto-tagging**: `MemoryExtractor` detects browser tool usage → adds `browser_workflow` tag
+- **Task decomposition**: Queries memory for similar past workflows before planning
+- **Step execution**: Includes site-specific knowledge (quirks, reliable selectors)
+- **Learning**: Stores successful workflows and failure patterns after each task
+
+**Memory Methods**:
+- `_retrieve_relevant_memories(task)`: Query past workflows for decomposition
+- `_get_site_knowledge(domain)`: Get site-specific patterns and failure modes
+- `_store_successful_workflow(task, steps)`: Save successful patterns
+- `_store_failure_pattern(task, step_index, error)`: Save what NOT to do
+- `_extract_task_tags(task)`: Extract domain/action tags (linkedin, job_search, etc.)
 
 **Chrome Connection**:
 - Requires Chrome with CDP enabled on port 9222
