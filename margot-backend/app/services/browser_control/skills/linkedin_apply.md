@@ -107,20 +107,49 @@ LinkedIn Layout:
 │  LEFT SIDE: Job List          │  RIGHT SIDE: Details Panel  │
 │  ┌─────────────────────────┐  │  ┌───────────────────────┐  │
 │  │ Job Card 1              │  │  │ Job Title             │  │
-│  │ (NO Easy Apply here)    │  │  │ Company Name          │  │
-│  ├─────────────────────────┤  │  │                       │  │
-│  │ Job Card 2              │  │  │ [Easy Apply Button]   │  │
-│  │ (NO Easy Apply here)    │  │  │ ← BUTTON IS HERE!     │  │
-│  ├─────────────────────────┤  │  │                       │  │
-│  │ Job Card 3              │  │  │ Job Description...    │  │
+│  │ (shows "Easy Apply"     │  │  │ Company Name          │  │
+│  │  BADGE - NOT clickable) │  │  │                       │  │
+│  ├─────────────────────────┤  │  │ [Easy Apply Button]   │  │
+│  │ Job Card 2              │  │  │ ← CLICK THIS BUTTON!  │  │
+│  │ (BADGE - NOT clickable) │  │  │                       │  │
+│  ├─────────────────────────┤  │  │ Job Description...    │  │
+│  │ Job Card 3              │  │  │                       │  │
 │  └─────────────────────────┘  │  └───────────────────────┘  │
 └─────────────────────────────────────────────────────────────┘
+```
+
+### CRITICAL: Badge vs Button in Accessibility Tree
+
+**THERE ARE TWO DIFFERENT "Easy Apply" ELEMENTS - ONLY ONE IS CLICKABLE:**
+
+| Location | Element Type | Clickable? | Example in Accessibility Tree |
+|----------|--------------|------------|-------------------------------|
+| Job Card (LEFT) | Badge/Label | **NO** | `StaticText "Easy Apply"` or `listitem "...Easy Apply..."` |
+| Details Panel (RIGHT) | **Button** | **YES** | `button "Easy Apply"` |
+
+**HOW TO IDENTIFY THE CORRECT ELEMENT:**
+
+```
+✗ WRONG (badge on job card - do NOT click):
+  - StaticText "Easy Apply" [ref=xyz]
+  - listitem "... Easy Apply ..." [ref=abc]
+  - Any element in a job card/listitem containing "Easy Apply"
+
+✓ CORRECT (button in details panel - click THIS):
+  - button "Easy Apply" [ref=def]
+  - button "Easy Apply to AI Engineer at Company" [ref=ghi]
+```
+
+**BEFORE CLICKING ANY "Easy Apply" ELEMENT:**
+1. Check if it's a `button` element type (not StaticText, not listitem)
+2. Verify it's in the details panel area (not the job list)
+3. If you can't find a `button` type element, scroll down to load more of the details panel
 
 YOU MUST:
 1. FIRST click on a job card in the LEFT list
-2. THEN look for "Easy Apply" button in the RIGHT details panel
+2. THEN look for `button "Easy Apply"` in the RIGHT details panel
 3. The button appears AFTER clicking the job card
-```
+4. IGNORE any "Easy Apply" text on job cards - those are badges, not buttons
 
 ### Step-by-Step Job Selection
 
@@ -165,6 +194,38 @@ LinkedIn pages are large and may be truncated. If you can't see job cards:
 4. If currentJobId is in URL, the details panel should have Easy Apply
 5. If still can't find jobs after 2 scroll attempts, report the issue
 ```
+
+### If Easy Apply Button Not Found in Accessibility Tree
+
+**IMPORTANT:** The Easy Apply button may not appear in truncated page content. Follow these steps:
+
+```
+1. FIRST verify a job is selected:
+   - URL should contain "currentJobId=XXXXX"
+   - If no job selected, click a job card first
+
+2. SCROLL to ensure details panel is visible:
+   - Use browser_scroll direction="down" to load more content
+   - The button is usually near the TOP of the details panel
+
+3. LOOK FOR THE CORRECT ELEMENT TYPE:
+   - Search for: button "Easy Apply" [ref=...]
+   - NOT: StaticText "Easy Apply" (this is just a badge)
+   - NOT: listitem containing "Easy Apply" (this is a job card)
+
+4. IF NO button ELEMENT FOUND after scrolling:
+   - The details panel may need to be scrolled separately
+   - Try clicking inside the details panel area first
+   - Then scroll down within that panel
+   - Some jobs have the button further down past the job title
+
+5. LAST RESORT - Use keyboard navigation:
+   - Press Tab multiple times to cycle through interactive elements
+   - Look for button getting focused
+   - Press Enter when Easy Apply button is focused
+```
+
+**KEY INSIGHT:** The accessibility tree shows element TYPES. Only `button` elements are clickable buttons. `StaticText` or other types are just text labels. Always verify element type before clicking.
 
 ---
 

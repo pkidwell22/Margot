@@ -140,6 +140,17 @@ PAGE CONTENT shows accessibility tree with refs:
 
 You MUST use the `ref` value for click/type actions.
 
+## CRITICAL: Element Types Matter
+
+**The word BEFORE the text is the element TYPE:**
+- `button "Easy Apply"` = clickable button
+- `StaticText "Easy Apply"` = just text (NOT clickable)
+- `listitem "...Easy Apply..."` = list item with text (clicking may not work)
+- `link "Apply"` = clickable link
+
+**When clicking buttons, ALWAYS verify the element is type `button`, not `StaticText` or other types.**
+The same text can appear multiple places as different element types. Only `button` and `link` types are reliably clickable.
+
 ## Response Format (JSON)
 
 ### Click:
