@@ -1,0 +1,132 @@
+{
+  "$schema": "https://veo3-1.ai/schemas/video-script/3.1.0.json",
+  "title": "Wall Street Titan Roars on Bitcoin: Buy the Bloodbath?!",
+  "duration": 90,
+  "style": "wall_street_trader",
+  "resolution": "4K",
+  "fps": 24,
+  "voice_model": "charismatic_trader_v3.1",
+  "energy_level": "MAXIMUM",
+  "scenes": [
+    {
+      "timestamp": "0-15",
+      "visuals": {
+        "camera": "extreme_closeup_desk_slam",
+        "background": "trading_floor_night",
+        "overlays": [
+          "bitcoin_price_chart_126k_to_80k_red",
+          "crash_text_33_percent",
+          "market_blood_drip_effects"
+        ],
+        "props": ["trading_desk_phone", "sweaty_brow", "intense_stare"]
+      },
+      "audio": {
+        "voice": "BELLOWING",
+        "text": "BITCOIN! THIRTY-THREE PERCENT COLLAPSE! PERFECT STORM HITTING! FED SLAMMED THE BRAKES! ETFs DUMPED BILLIONS! TRILLION DOLLAR LIQUIDATION CARNAGE! CHECK THIS CHART!",
+        "sfx": ["desk_slam_1", "desk_slam_2", "market_panic_bell"]
+      }
+    },
+    {
+      "timestamp": "15-30",
+      "visuals": {
+        "camera": "rapid_chart_zoom",
+        "background": "multi_monitor_trading_setup",
+        "overlays": [
+          "fed_funds_rate_stall",
+          "etf_outflow_1_3b_red_arrows",
+          "liquidation_waterfall_graph"
+        ],
+        "props": ["multiple_screens", "frantic_pointing"]
+      },
+      "audio": {
+        "voice": "URGENT_COMMAND",
+        "text": "FED SAYS NO CUTS! TRUMP TARIFFS! TECH MELTDOWN! NINETY PERCENT U.S. TRADING HOURS! THIS AIN'T CRYPTO WILD WEST—IT'S INSTITUTIONAL PANIC!",
+        "sfx": ["terminal_beeps", "money_vacuum_suck"]
+      }
+    },
+    {
+      "timestamp": "30-45",
+      "visuals": {
+        "camera": "technical_closeup_focus",
+        "background": "dark_candlestick_wall",
+        "overlays": [
+          "death_cross_x_marks",
+          "support_87k_gold_line",
+          "resistance_95k_steel_line"
+        ],
+        "props": ["laser_pointer", "technical_marker"]
+      },
+      "audio": {
+        "voice": "TENSE_BUILD_TO_ROAR",
+        "text": "DEATH CROSS NOV SIXTEENTH! EIGHTY-SEVEN THOUSAND CRITICAL FLOOR! CRACKS? SEVENTY-FIVE K ABYSS! HOLDS? ONE TWENTY-FIVE K YEAR-END ROCKET!",
+        "sfx": ["danger_alarm", "pulse_ticking"]
+      }
+    },
+    {
+      "timestamp": "45-60",
+      "visuals": {
+        "camera": "dual_screen_split",
+        "background": "green_red_trading_gradient",
+        "overlays": [
+          "bull_case_list_green_glow",
+          "bear_case_list_red_glow",
+          "whale_wallet_flow_green"
+        ]
+      },
+      "audio": {
+        "voice": "MACHINE_GUN_DELIVERY",
+        "text": "WHALES BUYING HAND OVER FIST! LONG-TERM HOLDERS STEADY! HISTORY SAYS RECOVERIES EXPLODE! TWENTY-TWENTY-ONE FIFTY-FOUR PERCENT DROP THEN THREE HUNDRED PERCENT RIP!",
+        "sfx": ["bull_horn", "bear_growl", "whale_echo"]
+      }
+    },
+    {
+      "timestamp": "60-75",
+      "visuals": {
+        "camera": "matrix_emerge_dramatic",
+        "background": "holographic_risk_table",
+        "overlays": [
+          "probability_matrix_3d",
+          "bull_55_green_dominant",
+          "crash_20_red_warning"
+        ],
+        "props": ["holo_projector", "data_pointer"]
+      },
+      "audio": {
+        "voice": "AUTHORITATIVE_DECLARATION",
+        "text": "PROBABILITY MATRIX! FIFTY-FIVE PERCENT BULL RALLY ONE TWENTY-FIVE THOUSAND! TWENTY PERCENT FURTHER BLOODBATH! EIGHTY-SEVEN K MAKES OR BREAKS IT!",
+        "sfx": ["matrix_hum", "probability_clicks"]
+      }
+    },
+    {
+      "timestamp": "75-90",
+      "visuals": {
+        "camera": "hero_trader_shot",
+        "background": "bitcoin_target_125k_surge",
+        "overlays": [
+          "buy_signal_green_arrow",
+          "dca_plan_card_gold",
+          "victory_explosion_text"
+        ],
+        "props": ["champion_fist_pump", "trading_bell"]
+      },
+      "audio": {
+        "voice": "VICTORIOUS_PROCLAMATION",
+        "text": "MODERATE PLAYBOOK! TWENTY-FIVE PERCENT POSITION NOW! DOLLAR COST AVERAGE EVERY DIP! MAX FIVE PERCENT PORTFOLIO! THIS IS YOUR INFLECTION POINT! EXECUTE!",
+        "sfx": ["victory_bell", "market_close_gong", "confetti_burst"]
+      }
+    }
+  ],
+  "global_effects": {
+    "color_grading": "high_contrast_trading_floor",
+    "lighting": "neon_trading_desk_glow",
+    "transitions": "rapid_cut_market_feed",
+    "text_style": "bold_gold_electric_blue"
+  },
+  "metadata": {
+    "analysis_source": "Margot AI Bitcoin Report Nov 28 2025",
+    "crash_magnitude": "33%",
+    "key_levels": "$87K critical floor, $95K resistance ceiling",
+    "recommended_strategy": "Moderate DCA execution",
+    "disclaimer": "NOT FINANCIAL ADVICE - MARKET COMMENTARY ONLY"
+  }
+}

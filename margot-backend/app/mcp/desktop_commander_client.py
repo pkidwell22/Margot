@@ -1,0 +1,258 @@
+"""
+Desktop Commander MCP Client
+Handles local file operations and terminal commands via MCP protocol.
+Python 3.9+ compatible implementation using subprocess stdio communication.
+"""
+
+import asyncio
+import json
+import logging
+from typing import Dict, Any, List, Optional
+import subprocess
+
+logger = logging.getLogger(__name__)
+
+
+class DesktopCommanderClient:
+    """Client for Desktop Commander MCP server using stdio transport"""
+
+    def __init__(self):
+        self.process: Optional[subprocess.Popen] = None
+        self.available_tools: List[Dict[str, Any]] = []
+        self.message_id = 0
+        self._initialized = False
+        # Lock to serialize MCP requests (stdio can't handle concurrent access)
+        self._request_lock = asyncio.Lock()
+
+    async def initialize(self):
+        """Connect to Desktop Commander MCP server via stdio"""
+        if self._initialized:
+            return
+
+        try:
+            logger.info("Initializing Desktop Commander MCP client...")
+
+            # Start Desktop Commander MCP server process
+            self.process = subprocess.Popen(
+                ["npx", "-y", "@wonderwhy-er/desktop-commander"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                bufsize=1
+            )
+
+            # Initialize MCP session
+            init_response = await self._send_request({
+                "jsonrpc": "2.0",
+                "id": self._next_id(),
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {
+                        "roots": {
+                            "listChanged": True
+                        },
+                        "sampling": {}
+                    },
+                    "clientInfo": {
+                        "name": "margot-backend",
+                        "version": "1.0.0"
+                    }
+                }
+            })
+
+            logger.info(f"MCP initialized: {init_response}")
+
+            # Notify initialized
+            await self._send_notification({
+                "jsonrpc": "2.0",
+                "method": "notifications/initialized"
+            })
+
+            # Discover available tools
+            tools_response = await self._send_request({
+                "jsonrpc": "2.0",
+                "id": self._next_id(),
+                "method": "tools/list",
+                "params": {}
+            })
+
+            if "result" in tools_response and "tools" in tools_response["result"]:
+                # Convert MCP tool format to OpenAI function calling format
+                self.available_tools = [
+                    {
+                        "type": "function",
+                        "function": {
+                            "name": tool["name"],
+                            "description": tool.get("description", ""),
+                            "parameters": tool.get("inputSchema", {"type": "object", "properties": {}})
+                        }
+                    }
+                    for tool in tools_response["result"]["tools"]
+                ]
+
+                logger.info(f"Discovered {len(self.available_tools)} Desktop Commander tools")
+                for tool in self.available_tools:
+                    logger.info(f"  - {tool['function']['name']}")
+
+            self._initialized = True
+
+        except FileNotFoundError:
+            logger.error("Desktop Commander not found. Make sure npx is installed and @studioskylab/desktopcommander-mcp-server is available.")
+            raise RuntimeError("Desktop Commander MCP server not available")
+        except Exception as e:
+            logger.error(f"Failed to initialize Desktop Commander: {e}")
+            raise
+
+    def _next_id(self) -> int:
+        """Get next message ID"""
+        self.message_id += 1
+        return self.message_id
+
+    async def _send_request(self, message: Dict[str, Any]) -> Dict[str, Any]:
+        """Send JSON-RPC request and wait for response"""
+        if not self.process:
+            raise RuntimeError("Desktop Commander client not initialized")
+
+        # Send request
+        request_line = json.dumps(message) + "\n"
+        self.process.stdin.write(request_line)
+        self.process.stdin.flush()
+
+        logger.debug(f"Sent request: {message.get('method', 'unknown')}")
+
+        # Read responses until we get a matching response (not a notification)
+        request_id = message.get('id')
+        max_attempts = 50  # Prevent infinite loop
+
+        for _ in range(max_attempts):
+            response_line = self.process.stdout.readline()
+            if not response_line:
+                raise RuntimeError("No response from Desktop Commander")
+
+            response = json.loads(response_line)
+
+            # Check if this is a notification (no id field) or a response
+            if 'method' in response:
+                # This is a notification, log it and continue reading
+                logger.debug(f"Received notification: {response.get('method', 'unknown')}")
+                continue
+
+            # Check if this response matches our request ID
+            if 'id' in response and response['id'] == request_id:
+                logger.debug(f"Received response for request {request_id}")
+                return response
+
+        raise RuntimeError(f"No matching response received for request {request_id}")
+
+    async def _send_notification(self, message: Dict[str, Any]):
+        """Send JSON-RPC notification (no response expected)"""
+        if not self.process:
+            raise RuntimeError("Desktop Commander client not initialized")
+
+        notification_line = json.dumps(message) + "\n"
+        self.process.stdin.write(notification_line)
+        self.process.stdin.flush()
+
+        logger.debug(f"Sent notification: {message.get('method', 'unknown')}")
+
+    async def call_tool(self, tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+        """Execute a Desktop Commander tool"""
+        if not self._initialized:
+            await self.initialize()
+
+        logger.info(f"Calling Desktop Commander tool: {tool_name} with args: {arguments}")
+
+        try:
+            # Use lock to serialize MCP requests (stdio can't handle concurrent access)
+            async with self._request_lock:
+                response = await self._send_request({
+                    "jsonrpc": "2.0",
+                    "id": self._next_id(),
+                    "method": "tools/call",
+                    "params": {
+                        "name": tool_name,
+                        "arguments": arguments
+                    }
+                })
+
+            if "error" in response:
+                logger.error(f"Tool call error: {response['error']}")
+                return {
+                    "success": False,
+                    "error": response["error"].get("message", "Unknown error"),
+                    "tool_name": tool_name
+                }
+
+            if "result" in response:
+                result = response["result"]
+
+                # Extract content from MCP response format
+                content = ""
+                if "content" in result:
+                    for item in result["content"]:
+                        if item.get("type") == "text":
+                            content += item.get("text", "")
+                        elif item.get("type") == "image":
+                            content += f"[Image: {item.get('data', '')[:50]}...]"
+                        elif item.get("type") == "resource":
+                            content += f"[Resource: {item.get('resource', {})}]"
+
+                return {
+                    "success": True,
+                    "content": content,
+                    "tool_name": tool_name,
+                    "is_error": result.get("isError", False)
+                }
+
+            return {
+                "success": False,
+                "error": "No result in response",
+                "tool_name": tool_name
+            }
+
+        except Exception as e:
+            logger.error(f"Tool call exception: {e}")
+            return {
+                "success": False,
+                "error": str(e),
+                "tool_name": tool_name
+            }
+
+    def get_tools_for_llm(self) -> List[Dict[str, Any]]:
+        """Get tool definitions formatted for LLM (OpenAI function calling format)"""
+        return self.available_tools
+
+    async def close(self):
+        """Close the Desktop Commander connection"""
+        if self.process:
+            logger.info("Closing Desktop Commander client...")
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+            self.process = None
+            self._initialized = False
+
+
+# Singleton instance
+_desktop_commander_client: Optional[DesktopCommanderClient] = None
+
+
+async def get_desktop_commander_client() -> DesktopCommanderClient:
+    """Get or create Desktop Commander client singleton"""
+    global _desktop_commander_client
+    if _desktop_commander_client is None:
+        _desktop_commander_client = DesktopCommanderClient()
+        await _desktop_commander_client.initialize()
+    return _desktop_commander_client
+
+
+async def close_desktop_commander_client():
+    """Close Desktop Commander client singleton"""
+    global _desktop_commander_client
+    if _desktop_commander_client is not None:
+        await _desktop_commander_client.close()
+        _desktop_commander_client = None

@@ -1,0 +1,194 @@
+{
+  "$schema": "https://nano-banana-pro/schemas/diagram/1.0.0.json",
+  "title": "Bitcoin Investment Analysis - Nov 2025 Crash & Recovery Outlook",
+  "version": "1.0",
+  "layout": "flowchart",
+  "theme": "dark-financial",
+  "nodes": [
+    {
+      "id": "crash-timeline",
+      "type": "timeline",
+      "title": "November 2025 Crash Timeline",
+      "position": {"x": 0, "y": 0},
+      "data": [
+        {"date": "Oct Early", "price": "$126K", "event": "ATH (Post-election euphoria)", "color": "success"},
+        {"date": "Nov 11", "price": "$107.5K", "event": "Slide begins", "color": "warning"},
+        {"date": "Nov 16", "price": "$95K", "event": "Death Cross confirmed", "color": "danger"},
+        {"date": "Nov 20-21", "price": "$80.5K", "event": "Liquidation cascade", "color": "error"},
+        {"date": "Nov 24-26", "price": "$87K-$90.5K", "event": "Thanksgiving low → rebound", "color": "warning"},
+        {"date": "Current", "price": "$91K+", "event": "Institutional rebound", "color": "success"}
+      ],
+      "height": 200
+    },
+    {
+      "id": "crash-causes",
+      "type": "mindmap",
+      "title": "Perfect Storm Causes (33% Drop)",
+      "position": {"x": 0, "y": 250},
+      "data": {
+        "center": "4 Major Factors",
+        "branches": [
+          {
+            "label": "Macro Headwinds",
+            "color": "orange",
+            "children": ["Fed pause on cuts", "Tariff/inflation fears", "Tech/AI correlation", "Risk-off sentiment"]
+          },
+          {
+            "label": "Leveraged Liquidations",
+            "color": "red",
+            "children": ["$1-2T cascade", "$19B BTC liqs", "Algo stop-losses", "Short-term HODL capitulation"]
+          },
+          {
+            "label": "Institutional Flows",
+            "color": "purple",
+            "children": ["$1.3B ETF outflows", "Options expiry $15B", "Corporate selling", "Whale pressure"]
+          },
+          {
+            "label": "Technical Breakdown",
+            "color": "gray",
+            "children": ["Death Cross Nov 16", "$100K→$90K support fails", "RSI exhaustion", "Bear flag"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "buy-pros",
+      "type": "pros-cons",
+      "title": "Arguments FOR Buying Now",
+      "position": {"x": 600, "y": 0},
+      "data": {
+        "pros": [
+          "Historical recoveries: 2021 (-54% → +300%)",
+          "Bullish forecasts: $92K-$125K Dec (CoinDCX/Changelly)",
+          "Whale accumulation + on-chain HODL strength",
+          "Asymmetric upside: $85K floor → $120K+ potential",
+          "Macro tailwinds: Fed pivot likely Q1 2026"
+        ]
+      },
+      "color": "green"
+    },
+    {
+      "id": "buy-cons",
+      "type": "pros-cons",
+      "title": "Arguments AGAINST Buying Now",
+      "position": {"x": 600, "y": 250},
+      "data": {
+        "cons": [
+          "Fragile $87K support + Death Cross active",
+          "ETF outflows ongoing ($1.3B+)",
+          "Options expiry volatility (Dec 26)",
+          "90% losses in U.S. hours = risk-on proxy",
+          "Speculative purge incomplete"
+        ]
+      },
+      "color": "red"
+    },
+    {
+      "id": "risk-matrix",
+      "type": "matrix",
+      "title": "Risk Scenarios (Dec 2025)",
+      "position": {"x": 0, "y": 550},
+      "data": [
+        ["Scenario", "Probability", "Target", "Action"],
+        ["Bull Rally", "55%", "$110K-$125K", "Buy/DCA"],
+        ["Sideways Grind", "25%", "$88K-$95K", "DCA small"],
+        ["Further Crash", "20%", "$75K-$80K", "Wait $95K"]
+      ],
+      "highlightRow": 0
+    },
+    {
+      "id": "key-levels",
+      "type": "price-levels",
+      "title": "Critical Technical Levels",
+      "position": {"x": 600, "y": 550},
+      "data": [
+        {"level": "$95K", "type": "resistance", "strength": "strong"},
+        {"level": "$91K", "type": "support", "strength": "medium"},
+        {"level": "$87K", "type": "support", "strength": "critical"},
+        {"level": "$85K", "type": "support", "strength": "major"},
+        {"level": "$80K", "type": "support", "strength": "panic"},
+        {"level": "$120K", "type": "target", "strength": "dec-end"}
+      ]
+    },
+    {
+      "id": "strategies",
+      "type": "strategy-cards",
+      "title": "Recommended Strategies",
+      "position": {"x": 300, "y": 750},
+      "data": [
+        {
+          "name": "Conservative",
+          "risk": "Low",
+          "action": "Wait $95K confirmation",
+          "allocation": "10% position",
+          "suitable": "Capital preservation"
+        },
+        {
+          "name": "Moderate (Recommended)",
+          "risk": "Medium",
+          "action": "25% now + DCA on dips",
+          "allocation": "<5% portfolio",
+          "suitable": "Balanced growth"
+        },
+        {
+          "name": "Aggressive",
+          "risk": "High",
+          "action": "Full dip buy $87K-$90K",
+          "allocation": "10-15% portfolio",
+          "suitable": "High conviction"
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": "crash-timeline",
+      "to": "crash-causes",
+      "type": "flows-to",
+      "label": "Caused by"
+    },
+    {
+      "from": "crash-causes",
+      "to": "buy-pros",
+      "type": "influences",
+      "label": "Despite causes →"
+    },
+    {
+      "from": "crash-causes",
+      "to": "buy-cons",
+      "type": "reinforces",
+      "label": "Reinforces risks"
+    },
+    {
+      "from": "buy-pros",
+      "to": "risk-matrix",
+      "type": "feeds-into",
+      "label": "Supports 55% bull case"
+    },
+    {
+      "from": "buy-cons",
+      "to": "risk-matrix",
+      "type": "feeds-into",
+      "label": "20% crash risk"
+    },
+    {
+      "from": "risk-matrix",
+      "to": "key-levels",
+      "type": "defines",
+      "label": "Key levels"
+    },
+    {
+      "from": "risk-matrix",
+      "to": "strategies",
+      "type": "guides",
+      "label": "Action plans"
+    }
+  ],
+  "metadata": {
+    "analysisDate": "2025-11-28",
+    "crashMagnitude": "33%",
+    "marketCapLoss": "$800B-$1T",
+    "sources": ["CoinDesk", "Bloomberg", "Reuters", "CoinMetrics", "Glassnode"],
+    "disclaimer": "Not financial advice. For educational purposes only."
+  }
+}

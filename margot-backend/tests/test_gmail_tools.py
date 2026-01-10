@@ -1,0 +1,629 @@
+"""Unit tests for Gmail MCP tools."""
+
+import pytest
+from unittest.mock import Mock, MagicMock, patch
+from app.mcp.tools.gmail_tools import GmailTools
+
+
+@pytest.fixture
+def mock_credentials():
+    """Create mock OAuth credentials."""
+    creds = Mock()
+    creds.valid = True
+    return creds
+
+
+@pytest.fixture
+def gmail_tools(mock_credentials):
+    """Create GmailTools instance with mocked credentials."""
+    with patch('app.mcp.tools.gmail_tools.build') as mock_build:
+        mock_service = MagicMock()
+        mock_build.return_value = mock_service
+        tools = GmailTools(credentials=mock_credentials)
+        tools.service = mock_service
+        yield tools
+
+
+class TestSearchAndListing:
+    """Tests for search and listing operations."""
+
+    def test_search_messages(self, gmail_tools):
+        """Test message search."""
+        # Setup mock response
+        gmail_tools.service.users().messages().list().execute.return_value = {
+            'messages': [{'id': 'msg-1'}, {'id': 'msg-2'}],
+            'resultSizeEstimate': 2
+        }
+
+        # Mock metadata fetch
+        gmail_tools.service.users().messages().get().execute.return_value = {
+            'id': 'msg-1',
+            'threadId': 'thread-1',
+            'payload': {
+                'headers': [
+                    {'name': 'From', 'value': 'sender@example.com'},
+                    {'name': 'To', 'value': 'recipient@example.com'},
+                    {'name': 'Subject', 'value': 'Test Subject'},
+                    {'name': 'Date', 'value': '2025-11-18'}
+                ]
+            },
+            'snippet': 'Test snippet',
+            'labelIds': ['INBOX', 'UNREAD']
+        }
+
+        # Test search
+        results = gmail_tools.search_messages("from:support@example.com", max_results=10)
+
+        assert 'messages' in results
+        assert 'result_count' in results
+        assert 'estimated_total' in results
+        assert results['result_count'] == 2
+        assert results['estimated_total'] == 2
+
+    def test_list_messages(self, gmail_tools):
+        """Test listing messages."""
+        gmail_tools.service.users().messages().list().execute.return_value = {
+            'messages': [{'id': 'msg-1'}],
+            'nextPageToken': 'next-token'
+        }
+
+        gmail_tools.service.users().messages().get().execute.return_value = {
+            'id': 'msg-1',
+            'threadId': 'thread-1',
+            'payload': {
+                'headers': [
+                    {'name': 'From', 'value': 'sender@example.com'},
+                    {'name': 'Subject', 'value': 'Test'}
+                ]
+            },
+            'snippet': 'Test',
+            'labelIds': ['INBOX']
+        }
+
+        results = gmail_tools.list_messages(label_ids=['INBOX'], max_results=10)
+
+        assert results['result_count'] == 1
+        assert results['next_page_token'] == 'next-token'
+
+    def test_list_threads(self, gmail_tools):
+        """Test listing threads."""
+        gmail_tools.service.users().threads().list().execute.return_value = {
+            'threads': [{'id': 'thread-1'}]
+        }
+
+        gmail_tools.service.users().threads().get().execute.return_value = {
+            'id': 'thread-1',
+            'snippet': 'Thread snippet',
+            'messages': [
+                {
+                    'id': 'msg-1',
+                    'payload': {
+                        'headers': [
+                            {'name': 'From', 'value': 'sender1@example.com'},
+                            {'name': 'Subject', 'value': 'Test Thread'},
+                            {'name': 'Date', 'value': '2025-11-18'}
+                        ]
+                    }
+                },
+                {
+                    'id': 'msg-2',
+                    'payload': {
+                        'headers': [
+                            {'name': 'From', 'value': 'sender2@example.com'},
+                            {'name': 'Date', 'value': '2025-11-19'}
+                        ]
+                    }
+                }
+            ]
+        }
+
+        results = gmail_tools.list_threads(max_results=10)
+
+        assert 'threads' in results
+        assert len(results['threads']) == 1
+        assert results['threads'][0]['message_count'] == 2
+        assert len(results['threads'][0]['participants']) >= 1
+
+
+class TestMessageReading:
+    """Tests for message reading operations."""
+
+    def test_get_message(self, gmail_tools):
+        """Test getting full message details."""
+        gmail_tools.service.users().messages().get().execute.return_value = {
+            'id': 'msg-1',
+            'threadId': 'thread-1',
+            'payload': {
+                'headers': [
+                    {'name': 'From', 'value': 'Sender Name <sender@example.com>'},
+                    {'name': 'To', 'value': 'recipient@example.com'},
+                    {'name': 'Subject', 'value': 'Test Subject'},
+                    {'name': 'Date', 'value': '2025-11-18'}
+                ],
+                'body': {
+                    'data': 'VGVzdCBib2R5'  # Base64 for "Test body"
+                }
+            },
+            'labelIds': ['INBOX']
+        }
+
+        result = gmail_tools.get_message('msg-1', format='full')
+
+        assert result['id'] == 'msg-1'
+        assert result['thread_id'] == 'thread-1'
+        assert result['subject'] == 'Test Subject'
+        assert result['from']['email'] == 'sender@example.com'
+        assert result['from']['name'] == 'Sender Name'
+        assert result['is_read'] == True
+
+    def test_get_thread(self, gmail_tools):
+        """Test getting thread with all messages."""
+        gmail_tools.service.users().threads().get().execute.return_value = {
+            'id': 'thread-1',
+            'messages': [
+                {
+                    'id': 'msg-1',
+                    'payload': {
+                        'headers': [
+                            {'name': 'From', 'value': 'sender@example.com'},
+                            {'name': 'Subject', 'value': 'Test'},
+                            {'name': 'Date', 'value': '2025-11-18'}
+                        ],
+                        'body': {
+                            'data': 'VGVzdA=='  # Base64 for "Test"
+                        }
+                    }
+                }
+            ]
+        }
+
+        result = gmail_tools.get_thread('thread-1')
+
+        assert result['id'] == 'thread-1'
+        assert result['message_count'] == 1
+        assert len(result['messages']) == 1
+
+    def test_get_attachment(self, gmail_tools):
+        """Test downloading attachment."""
+        gmail_tools.service.users().messages().attachments().get().execute.return_value = {
+            'size': 1024,
+            'data': 'YXR0YWNobWVudCBkYXRh'  # Base64 attachment data
+        }
+
+        gmail_tools.service.users().messages().get().execute.return_value = {
+            'payload': {
+                'parts': [
+                    {
+                        'filename': 'document.pdf',
+                        'mimeType': 'application/pdf',
+                        'body': {
+                            'attachmentId': 'attach-1'
+                        }
+                    }
+                ]
+            }
+        }
+
+        result = gmail_tools.get_attachment('msg-1', 'attach-1')
+
+        assert result['filename'] == 'document.pdf'
+        assert result['mime_type'] == 'application/pdf'
+        assert result['size'] == 1024
+
+
+class TestMessageSending:
+    """Tests for message sending operations."""
+
+    def test_send_message(self, gmail_tools):
+        """Test sending new email."""
+        gmail_tools.service.users().messages().send().execute.return_value = {
+            'id': 'sent-msg-1',
+            'threadId': 'thread-1',
+            'labelIds': ['SENT']
+        }
+
+        result = gmail_tools.send_message(
+            to=['recipient@example.com'],
+            subject='Test',
+            body='Test body'
+        )
+
+        assert result['id'] == 'sent-msg-1'
+        assert result['thread_id'] == 'thread-1'
+        assert 'SENT' in result['labels']
+
+    def test_send_html_message(self, gmail_tools):
+        """Test sending HTML email."""
+        gmail_tools.service.users().messages().send().execute.return_value = {
+            'id': 'sent-msg-1',
+            'threadId': 'thread-1',
+            'labelIds': ['SENT']
+        }
+
+        result = gmail_tools.send_message(
+            to=['recipient@example.com'],
+            subject='Test',
+            body='<html><body>Test</body></html>',
+            is_html=True
+        )
+
+        assert result['id'] == 'sent-msg-1'
+
+    def test_reply_to_message(self, gmail_tools):
+        """Test replying to message."""
+        # Mock original message
+        gmail_tools.service.users().messages().get().execute.return_value = {
+            'id': 'original-msg',
+            'threadId': 'thread-1',
+            'payload': {
+                'headers': [
+                    {'name': 'From', 'value': 'sender@example.com'},
+                    {'name': 'Subject', 'value': 'Original Subject'},
+                    {'name': 'Message-ID', 'value': '<msg-id@example.com>'}
+                ]
+            }
+        }
+
+        # Mock send
+        gmail_tools.service.users().messages().send().execute.return_value = {
+            'id': 'reply-msg',
+            'threadId': 'thread-1',
+            'labelIds': ['SENT']
+        }
+
+        result = gmail_tools.reply_to_message(
+            'original-msg',
+            'Reply body'
+        )
+
+        assert result['id'] == 'reply-msg'
+        assert result['thread_id'] == 'thread-1'
+
+
+class TestSendMessageWithAttachments:
+    """Tests for sending messages with file attachments."""
+
+    def test_send_with_file_attachment(self, gmail_tools):
+        """Test sending email with a file attachment from path."""
+        import base64
+        from unittest.mock import mock_open
+
+        gmail_tools.service.users().messages().send().execute.return_value = {
+            'id': 'sent-msg-1',
+            'threadId': 'thread-1',
+            'labelIds': ['SENT']
+        }
+
+        # Mock file reading and mimetypes
+        pdf_content = b'%PDF-1.4 fake pdf content'
+        with patch('app.mcp.tools.gmail_tools.open', mock_open(read_data=pdf_content)):
+            with patch('app.mcp.tools.gmail_tools.mimetypes.guess_type', return_value=('application/pdf', None)):
+                result = gmail_tools.send_message(
+                    to=['recipient@example.com'],
+                    subject='Test Report',
+                    body='<h1>Report attached</h1>',
+                    is_html=True,
+                    attachments=[{
+                        'path': '/tmp/report.pdf',
+                        'filename': 'Monthly Report.pdf'
+                    }]
+                )
+
+        assert result['id'] == 'sent-msg-1'
+        assert result['thread_id'] == 'thread-1'
+
+        # Verify the message was sent with attachment
+        call_args = gmail_tools.service.users().messages().send.call_args
+        raw_message = call_args[1]['body']['raw']
+        decoded = base64.urlsafe_b64decode(raw_message).decode('utf-8', errors='ignore')
+
+        assert 'Content-Type: multipart/mixed' in decoded
+        assert 'Monthly Report.pdf' in decoded
+
+    def test_send_with_base64_content(self, gmail_tools):
+        """Test sending email with base64-encoded attachment content."""
+        import base64
+
+        gmail_tools.service.users().messages().send().execute.return_value = {
+            'id': 'sent-msg-1',
+            'threadId': 'thread-1',
+            'labelIds': ['SENT']
+        }
+
+        pdf_content = b'%PDF-1.4 fake pdf content'
+        b64_content = base64.b64encode(pdf_content).decode('utf-8')
+
+        result = gmail_tools.send_message(
+            to=['recipient@example.com'],
+            subject='Test Report',
+            body='Report attached',
+            attachments=[{
+                'content': b64_content,
+                'filename': 'Report.pdf',
+                'content_type': 'application/pdf'
+            }]
+        )
+
+        assert result['id'] == 'sent-msg-1'
+
+    def test_send_with_multiple_attachments(self, gmail_tools):
+        """Test sending email with multiple attachments."""
+        import base64
+        from unittest.mock import mock_open
+
+        gmail_tools.service.users().messages().send().execute.return_value = {
+            'id': 'sent-msg-1',
+            'threadId': 'thread-1',
+            'labelIds': ['SENT']
+        }
+
+        with patch('app.mcp.tools.gmail_tools.open', mock_open(read_data=b'file content')):
+            with patch('app.mcp.tools.gmail_tools.mimetypes.guess_type', return_value=('application/octet-stream', None)):
+                result = gmail_tools.send_message(
+                    to=['recipient@example.com'],
+                    subject='Multiple Files',
+                    body='See attached files',
+                    attachments=[
+                        {'path': '/tmp/file1.pdf'},
+                        {'path': '/tmp/file2.xlsx'},
+                        {'path': '/tmp/file3.png'}
+                    ]
+                )
+
+        assert result['id'] == 'sent-msg-1'
+
+        # Verify the message was sent
+        call_args = gmail_tools.service.users().messages().send.call_args
+        raw_message = call_args[1]['body']['raw']
+        decoded = base64.urlsafe_b64decode(raw_message).decode('utf-8', errors='ignore')
+
+        assert 'Content-Type: multipart/mixed' in decoded
+
+    def test_send_without_attachments_unchanged(self, gmail_tools):
+        """Test that sending without attachments works as before."""
+        import base64
+
+        gmail_tools.service.users().messages().send().execute.return_value = {
+            'id': 'sent-msg-1',
+            'threadId': 'thread-1',
+            'labelIds': ['SENT']
+        }
+
+        result = gmail_tools.send_message(
+            to=['recipient@example.com'],
+            subject='Simple Email',
+            body='Hello world'
+        )
+
+        assert result['id'] == 'sent-msg-1'
+
+        # Verify it's a simple message without multipart/mixed
+        call_args = gmail_tools.service.users().messages().send.call_args
+        raw_message = call_args[1]['body']['raw']
+        decoded = base64.urlsafe_b64decode(raw_message).decode('utf-8')
+
+        assert 'multipart/mixed' not in decoded
+
+    def test_send_html_with_attachment(self, gmail_tools):
+        """Test sending HTML email with attachment."""
+        import base64
+        from unittest.mock import mock_open
+
+        gmail_tools.service.users().messages().send().execute.return_value = {
+            'id': 'sent-msg-1',
+            'threadId': 'thread-1',
+            'labelIds': ['SENT']
+        }
+
+        with patch('app.mcp.tools.gmail_tools.open', mock_open(read_data=b'attachment data')):
+            with patch('app.mcp.tools.gmail_tools.mimetypes.guess_type', return_value=('text/csv', None)):
+                result = gmail_tools.send_message(
+                    to=['recipient@example.com'],
+                    subject='HTML with Attachment',
+                    body='<html><body><h1>Report</h1></body></html>',
+                    is_html=True,
+                    attachments=[{
+                        'path': '/tmp/data.csv',
+                        'filename': 'Data Export.csv'
+                    }]
+                )
+
+        assert result['id'] == 'sent-msg-1'
+
+        call_args = gmail_tools.service.users().messages().send.call_args
+        raw_message = call_args[1]['body']['raw']
+        decoded = base64.urlsafe_b64decode(raw_message).decode('utf-8', errors='ignore')
+
+        assert 'multipart/mixed' in decoded
+        assert 'Data Export.csv' in decoded
+
+    def test_attachment_filename_override(self, gmail_tools):
+        """Test that custom filename overrides original path filename."""
+        import base64
+        from unittest.mock import mock_open
+
+        gmail_tools.service.users().messages().send().execute.return_value = {
+            'id': 'sent-msg-1',
+            'threadId': 'thread-1',
+            'labelIds': ['SENT']
+        }
+
+        with patch('app.mcp.tools.gmail_tools.open', mock_open(read_data=b'doc content')):
+            with patch('app.mcp.tools.gmail_tools.mimetypes.guess_type', return_value=('application/pdf', None)):
+                result = gmail_tools.send_message(
+                    to=['recipient@example.com'],
+                    subject='Custom Filename Test',
+                    body='See attached',
+                    attachments=[{
+                        'path': '/tmp/ugly_filename_123.pdf',
+                        'filename': 'Professional Report.pdf'
+                    }]
+                )
+
+        assert result['id'] == 'sent-msg-1'
+
+        call_args = gmail_tools.service.users().messages().send.call_args
+        raw_message = call_args[1]['body']['raw']
+        decoded = base64.urlsafe_b64decode(raw_message).decode('utf-8', errors='ignore')
+
+        assert 'Professional Report.pdf' in decoded
+        assert 'ugly_filename_123' not in decoded
+
+
+class TestLabelsAndOrganization:
+    """Tests for label and organization operations."""
+
+    def test_list_labels(self, gmail_tools):
+        """Test listing labels."""
+        gmail_tools.service.users().labels().list().execute.return_value = {
+            'labels': [
+                {
+                    'id': 'INBOX',
+                    'name': 'INBOX',
+                    'type': 'system'
+                },
+                {
+                    'id': 'Label_1',
+                    'name': 'Work',
+                    'type': 'user'
+                }
+            ]
+        }
+
+        result = gmail_tools.list_labels()
+
+        assert 'labels' in result
+        assert len(result['labels']) == 2
+
+    def test_modify_labels(self, gmail_tools):
+        """Test modifying labels."""
+        gmail_tools.service.users().messages().modify().execute.return_value = {
+            'id': 'msg-1',
+            'labelIds': ['INBOX', 'IMPORTANT', 'Work']
+        }
+
+        result = gmail_tools.modify_labels(
+            message_ids=['msg-1'],
+            add_labels=['IMPORTANT', 'Work'],
+            remove_labels=['UNREAD']
+        )
+
+        assert result['modified_count'] == 1
+        assert len(result['messages']) == 1
+
+    def test_mark_as_read(self, gmail_tools):
+        """Test marking messages as read."""
+        gmail_tools.service.users().messages().modify().execute.return_value = {
+            'id': 'msg-1',
+            'labelIds': ['INBOX']
+        }
+
+        result = gmail_tools.mark_as_read(['msg-1', 'msg-2'])
+
+        assert result['modified_count'] == 2
+
+    def test_mark_as_unread(self, gmail_tools):
+        """Test marking messages as unread."""
+        gmail_tools.service.users().messages().modify().execute.return_value = {
+            'id': 'msg-1',
+            'labelIds': ['INBOX', 'UNREAD']
+        }
+
+        result = gmail_tools.mark_as_unread(['msg-1'])
+
+        assert result['modified_count'] == 1
+
+
+class TestBatchOperations:
+    """Tests for batch operations."""
+
+    def test_batch_delete_trash(self, gmail_tools):
+        """Test batch delete (move to trash)."""
+        gmail_tools.service.users().messages().trash().execute.return_value = {}
+
+        result = gmail_tools.batch_delete(['msg-1', 'msg-2'], permanent=False)
+
+        assert result['deleted_count'] == 2
+
+    def test_batch_delete_permanent(self, gmail_tools):
+        """Test batch permanent delete."""
+        gmail_tools.service.users().messages().delete().execute.return_value = {}
+
+        result = gmail_tools.batch_delete(['msg-1'], permanent=True)
+
+        assert result['deleted_count'] == 1
+
+    def test_batch_archive(self, gmail_tools):
+        """Test batch archive."""
+        gmail_tools.service.users().messages().modify().execute.return_value = {
+            'id': 'msg-1',
+            'labelIds': ['ARCHIVED']
+        }
+
+        result = gmail_tools.batch_archive(['msg-1', 'msg-2'])
+
+        assert result['archived_count'] == 2
+
+
+class TestHelperMethods:
+    """Tests for internal helper methods."""
+
+    def test_parse_email_address_with_name(self, gmail_tools):
+        """Test parsing email address with name."""
+        result = gmail_tools._parse_email_address('John Doe <john@example.com>')
+
+        assert result['name'] == 'John Doe'
+        assert result['email'] == 'john@example.com'
+
+    def test_parse_email_address_without_name(self, gmail_tools):
+        """Test parsing email address without name."""
+        result = gmail_tools._parse_email_address('john@example.com')
+
+        assert result['name'] == ''
+        assert result['email'] == 'john@example.com'
+
+    def test_decode_body(self, gmail_tools):
+        """Test base64url body decoding."""
+        # "Hello World" in base64url
+        encoded = 'SGVsbG8gV29ybGQ='
+        result = gmail_tools._decode_body(encoded)
+
+        assert result == 'Hello World'
+
+    def test_decode_empty_body(self, gmail_tools):
+        """Test decoding empty body."""
+        result = gmail_tools._decode_body('')
+
+        assert result == ''
+
+
+class TestErrorHandling:
+    """Tests for error handling."""
+
+    def test_search_messages_api_error(self, gmail_tools):
+        """Test handling of API errors."""
+        from googleapiclient.errors import HttpError
+
+        mock_resp = Mock()
+        mock_resp.status = 403
+        mock_resp.reason = 'Forbidden'
+
+        gmail_tools.service.users().messages().list().execute.side_effect = HttpError(
+            mock_resp, b'Forbidden'
+        )
+
+        with pytest.raises(HttpError):
+            gmail_tools.search_messages('test')
+
+    def test_send_message_network_error(self, gmail_tools):
+        """Test handling of network errors."""
+        gmail_tools.service.users().messages().send().execute.side_effect = Exception(
+            "Network error"
+        )
+
+        with pytest.raises(Exception):
+            gmail_tools.send_message(
+                to=['test@example.com'],
+                subject='Test',
+                body='Test'
+            )

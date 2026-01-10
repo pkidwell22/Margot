@@ -1,0 +1,325 @@
+{
+  "client_name": "Gate Depot",
+  "audits": [
+    {
+      "date": "2025-12",
+      "issue_count": 22,
+      "avg_performance": 66
+    },
+    {
+      "date": "2025-12",
+      "issue_count": 24,
+      "avg_performance": 67
+    },
+    {
+      "date": "2025-12",
+      "issue_count": 23,
+      "avg_performance": 64
+    },
+    {
+      "date": "2025-12",
+      "issue_count": 23,
+      "avg_performance": 68
+    },
+    {
+      "date": "2025-12",
+      "issue_count": 23,
+      "avg_performance": 66
+    },
+    {
+      "date": "2025-12",
+      "issue_count": 23,
+      "avg_performance": 58
+    },
+    {
+      "date": "2025-12",
+      "issue_count": 22,
+      "avg_performance": 60
+    }
+  ],
+  "issues": {
+    "label": {
+      "audit_id": "label",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 7,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "redirects": {
+      "audit_id": "redirects",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 4,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "list": {
+      "audit_id": "list",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 7,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "label-content-name-mismatch": {
+      "audit_id": "label-content-name-mismatch",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 6,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "aria-required-children": {
+      "audit_id": "aria-required-children",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 7,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "mainthread-work-breakdown": {
+      "audit_id": "mainthread-work-breakdown",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 7,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "network-dependency-tree-insight": {
+      "audit_id": "network-dependency-tree-insight",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 7,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "target-size": {
+      "audit_id": "target-size",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 7,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "unminified-javascript": {
+      "audit_id": "unminified-javascript",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 7,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "document-latency-insight": {
+      "audit_id": "document-latency-insight",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 7,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "image-delivery-insight": {
+      "audit_id": "image-delivery-insight",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 7,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "forced-reflow-insight": {
+      "audit_id": "forced-reflow-insight",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 7,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "cls-culprits-insight": {
+      "audit_id": "cls-culprits-insight",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 4,
+      "resolved": true,
+      "resolved_date": "2025-12"
+    },
+    "color-contrast": {
+      "audit_id": "color-contrast",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 7,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "listitem": {
+      "audit_id": "listitem",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 7,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "unused-javascript": {
+      "audit_id": "unused-javascript",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 7,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "heading-order": {
+      "audit_id": "heading-order",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 7,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "bootup-time": {
+      "audit_id": "bootup-time",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 7,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "lcp-breakdown-insight": {
+      "audit_id": "lcp-breakdown-insight",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 7,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "unused-css-rules": {
+      "audit_id": "unused-css-rules",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 7,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "lcp-discovery-insight": {
+      "audit_id": "lcp-discovery-insight",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 7,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "render-blocking-insight": {
+      "audit_id": "render-blocking-insight",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 7,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "font-display-insight": {
+      "audit_id": "font-display-insight",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 4,
+      "resolved": true,
+      "resolved_date": "2025-12"
+    },
+    "image-alt": {
+      "audit_id": "image-alt",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 2,
+      "resolved": true,
+      "resolved_date": "2025-12"
+    },
+    "button-name": {
+      "audit_id": "button-name",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 1,
+      "resolved": true,
+      "resolved_date": "2025-12"
+    },
+    "layout-shifts": {
+      "audit_id": "layout-shifts",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 2,
+      "resolved": true,
+      "resolved_date": "2025-12"
+    },
+    "errors-in-console": {
+      "audit_id": "errors-in-console",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 1,
+      "resolved": true,
+      "resolved_date": "2025-12"
+    },
+    "image-size-responsive": {
+      "audit_id": "image-size-responsive",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 2,
+      "resolved": false,
+      "resolved_date": null
+    },
+    "crawlable-anchors": {
+      "audit_id": "crawlable-anchors",
+      "first_seen": "2025-12",
+      "last_seen": "2025-12",
+      "occurrences": 1,
+      "resolved": true,
+      "resolved_date": "2025-12"
+    }
+  },
+  "scores": [
+    {
+      "date": "2025-12",
+      "performance": 66,
+      "seo": 94,
+      "accessibility": 90,
+      "best_practices": 96
+    },
+    {
+      "date": "2025-12",
+      "performance": 67,
+      "seo": 94,
+      "accessibility": 89,
+      "best_practices": 96
+    },
+    {
+      "date": "2025-12",
+      "performance": 64,
+      "seo": 94,
+      "accessibility": 90,
+      "best_practices": 96
+    },
+    {
+      "date": "2025-12",
+      "performance": 68,
+      "seo": 94,
+      "accessibility": 89,
+      "best_practices": 96
+    },
+    {
+      "date": "2025-12",
+      "performance": 66,
+      "seo": 94,
+      "accessibility": 89,
+      "best_practices": 96
+    },
+    {
+      "date": "2025-12",
+      "performance": 58,
+      "seo": 94,
+      "accessibility": 89,
+      "best_practices": 96
+    },
+    {
+      "date": "2025-12",
+      "performance": 60,
+      "seo": 85,
+      "accessibility": 81,
+      "best_practices": 87
+    }
+  ]
+}

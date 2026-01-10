@@ -1,0 +1,270 @@
+"""Main FastAPI application entry point."""
+# CRITICAL: Fix Python 3.9 compatibility issue BEFORE importing Google libraries
+# The importlib.metadata.packages_distributions attribute was added in Python 3.10
+# Google API libraries try to use it and print errors to stdout when it's missing
+import importlib.metadata
+if not hasattr(importlib.metadata, 'packages_distributions'):
+    def packages_distributions():
+        return {}
+    importlib.metadata.packages_distributions = packages_distributions
+
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Response, Request
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.config import settings
+from app.routers import health, chat, search, auth, tts, conversations, admin, google_cloud_connections, uploads, images, coding_practices, coding_agent, specialized_research, light_research, deep_research_v2, devices, skills, browser
+
+# Configure logging
+logging.basicConfig(
+    level=logging.DEBUG if settings.debug else logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+)
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Lifecycle manager for FastAPI application."""
+    # Force print to console (uvicorn sometimes suppresses logger.info)
+    print("\n" + "=" * 80)
+    print("MARGOT BACKEND STARTING")
+    print("=" * 80)
+
+    logger.info("=" * 80)
+    logger.info("MARGOT BACKEND STARTING")
+    logger.info("=" * 80)
+    logger.info(f"Server: {settings.api_host}:{settings.api_port}")
+    logger.info(f"Environment: {settings.environment}")
+
+    # API Key Diagnostics
+    logger.info("[API] Checking API keys...")
+    if settings.openrouter_api_key:
+        masked_key = f"{settings.openrouter_api_key[:10]}...{settings.openrouter_api_key[-10:]}"
+        print(f"[OK] OpenRouter API key loaded: {masked_key}")
+        logger.info(f"   [OK] OpenRouter API key loaded: {masked_key}")
+    else:
+        print(f"[ERROR] OpenRouter API key is EMPTY!")
+        logger.error(f"   [ERROR] OpenRouter API key is EMPTY!")
+        logger.error(f"      Check .env file has OPENROUTER_API_KEY set")
+
+    print(f"[MODEL] Coordinator: {settings.coordinator_model}")
+    print(f"[MODEL] Writer: {settings.writer_model}")
+    print(f"[MODEL] Fast: {settings.fast_model}")
+    print("=" * 80 + "\n")
+
+    logger.info(f"[MODEL] Coordinator: {settings.coordinator_model}")
+    logger.info(f"[MODEL] Writer: {settings.writer_model}")
+    logger.info(f"[MODEL] Fast: {settings.fast_model}")
+
+    # ElevenLabs TTS Diagnostics
+    logger.info("[TTS] ElevenLabs Configuration:")
+    if settings.elevenlabs_api_key:
+        masked_key = f"{settings.elevenlabs_api_key[:10]}...{settings.elevenlabs_api_key[-10:]}" if len(settings.elevenlabs_api_key) > 20 else "***"
+        logger.info(f"   [OK] API key configured: {masked_key}")
+        print(f"[TTS] ElevenLabs API key configured: {masked_key}")
+    else:
+        logger.warning("   [WARNING] ElevenLabs API key not set (TTS will use browser fallback)")
+        print("[TTS] ElevenLabs API key not configured - browser TTS will be used")
+
+    if settings.elevenlabs_voice_id:
+        logger.info(f"   [OK] Voice ID: {settings.elevenlabs_voice_id}")
+    else:
+        logger.warning("   [WARNING] Voice ID not configured")
+
+    logger.info("[CORS] CORS Configuration:")
+    for origin in settings.cors_origins:
+        logger.info(f"   {origin}")
+    if settings.allow_all_localhost:
+        logger.info(f"   All localhost/* origins (allow_all_localhost=True)")
+
+    # Initialize MCP clients
+    logger.info("[MCP] Initializing MCP clients...")
+
+    # Initialize Desktop Commander
+    try:
+        from app.mcp.desktop_commander_client import get_desktop_commander_client
+        dc_client = await get_desktop_commander_client()
+        logger.info(f"[MCP] Desktop Commander initialized ({len(dc_client.available_tools)} tools)")
+    except Exception as e:
+        logger.warning(f"[MCP] Desktop Commander failed: {e}")
+
+    # Initialize GitHub MCP
+    try:
+        from app.mcp.github_client import get_github_client
+        github_client = await get_github_client()
+        logger.info(f"[MCP] GitHub MCP initialized ({len(github_client.available_tools)} tools)")
+    except Exception as e:
+        logger.warning(f"[MCP] GitHub MCP failed: {e}")
+
+    # Initialize Google Cloud MCP
+    try:
+        from app.mcp.google_cloud_client import get_google_cloud_client
+        from app.services.google_oauth import get_oauth_service
+
+        oauth_service = get_oauth_service()
+
+        if oauth_service.is_authenticated():
+            gcloud_client = await get_google_cloud_client()
+            logger.info(f"[MCP] Google Cloud initialized ({len(gcloud_client.available_tools)} tools)")
+        else:
+            logger.info("[MCP] Google Cloud not authenticated - run POST /api/auth/google/start")
+    except Exception as e:
+        logger.warning(f"[MCP] Google Cloud initialization failed: {e}")
+        logger.info("[MCP] Google Cloud will be available after OAuth authentication")
+
+    # Initialize tool schemas cache (PERFORMANCE OPTIMIZATION)
+    print("[CACHE] Initializing tool schemas cache...")
+    logger.info("[CACHE] Initializing tool schemas cache...")
+    try:
+        from app.routers.chat import initialize_tools_cache
+        await initialize_tools_cache()
+    except Exception as e:
+        print(f"[CACHE] Failed to initialize tool cache: {e}")
+        logger.error(f"[CACHE] Failed to initialize tool cache: {e}")
+
+    # Initialize Skills Manager
+    try:
+        from app.services.skills_manager import get_skills_manager
+        skills_manager = get_skills_manager()
+        skill_names = list(skills_manager.skills.keys())
+        logger.info(f"[SKILLS] Loaded {len(skill_names)} skills: {skill_names}")
+        print(f"[SKILLS] Loaded {len(skill_names)} skills: {skill_names}")
+    except Exception as e:
+        logger.warning(f"[SKILLS] Failed to initialize: {e}")
+
+    yield
+
+    # Cleanup on shutdown
+    logger.info("Shutting down Margot backend server...")
+
+    # Close MCP connections
+    try:
+        from app.mcp.desktop_commander_client import close_desktop_commander_client
+        await close_desktop_commander_client()
+        logger.info("[MCP] Desktop Commander closed")
+    except Exception as e:
+        logger.warning(f"[MCP] Desktop Commander cleanup error: {e}")
+
+    try:
+        from app.mcp.github_client import close_github_client
+        await close_github_client()
+        logger.info("[MCP] GitHub MCP closed")
+    except Exception as e:
+        logger.warning(f"[MCP] GitHub MCP cleanup error: {e}")
+
+    # Close Google Cloud MCP
+    try:
+        from app.mcp.google_cloud_client import close_google_cloud_client
+        await close_google_cloud_client()
+        logger.info("[MCP] Google Cloud MCP closed")
+    except Exception as e:
+        logger.warning(f"[MCP] Google Cloud cleanup error: {e}")
+
+
+# Create FastAPI application
+app = FastAPI(
+    title="Margot AI Assistant API",
+    description="Backend API for Margot - Your AI Desktop Assistant",
+    version="0.1.0",
+    lifespan=lifespan
+)
+
+
+# Raw logging middleware - runs BEFORE CORS (add this middleware LAST so it runs FIRST)
+from starlette.middleware.base import BaseHTTPMiddleware
+
+class RawLogMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        if request.method == "OPTIONS":
+            origin = request.headers.get('origin', 'NOT SET')
+            logger.info(f"[DEBUG] CORS PREFLIGHT: {request.method} {request.url.path}")
+            logger.info(f"   Origin: {origin}")
+            
+            # Check if origin is allowed
+            if origin and origin not in settings.cors_origins:
+                if settings.allow_all_localhost and ('localhost' in origin or '127.0.0.1' in origin):
+                    logger.info(f"   [OK] Allowing localhost origin (allow_all_localhost=True)")
+                else:
+                    logger.warning(f"   [WARNING]  Origin NOT in allowed list!")
+                    logger.warning(f"   Allowed origins: {settings.cors_origins}")
+        
+        response = await call_next(request)
+        
+        if request.method == "OPTIONS":
+            logger.info(f"   Response: {response.status_code}")
+            if response.status_code != 200:
+                logger.error(f"   [ERROR] CORS PREFLIGHT FAILED - Check origin configuration!")
+        
+        return response
+
+
+# Configure CORS (this processes OPTIONS automatically)
+# In development, allow all localhost origins for flexibility
+cors_origins = settings.cors_origins
+if settings.allow_all_localhost and settings.environment == "development":
+    # Add wildcard for localhost development (FastAPI will handle specific origins)
+    logger.info("[CORS] CORS: Development mode - allowing all localhost origins")
+    
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["*"],
+)
+
+
+# Add raw logging middleware LAST (so it runs FIRST)
+app.add_middleware(RawLogMiddleware)
+
+# Include routers
+app.include_router(health.router, prefix="/api", tags=["health"])
+app.include_router(chat.router, prefix="/api", tags=["chat"])
+app.include_router(search.router, prefix="/api", tags=["search"])
+app.include_router(auth.router, tags=["auth"])
+app.include_router(google_cloud_connections.router, tags=["google-cloud"])  # Multi-connection management
+app.include_router(tts.router, prefix="/api", tags=["tts"])
+app.include_router(conversations.router, prefix="/api", tags=["conversations"])
+app.include_router(admin.router, prefix="/api", tags=["admin"])
+app.include_router(uploads.router, prefix="/api", tags=["files"])
+app.include_router(images.router, tags=["images"])  # Nano Banana image generation
+app.include_router(coding_practices.router, prefix="/api", tags=["coding-practices"])  # Freya RAG system
+app.include_router(coding_agent.router, prefix="/api", tags=["coding-agent"])  # Freya coding subagent
+app.include_router(specialized_research.router, tags=["specialized-research"])  # Legacy - backward compat
+app.include_router(light_research.router, tags=["light-research"])  # Light Research (4-agent, fast, cheap)
+app.include_router(deep_research_v2.router, tags=["deep-research-v2"])  # Deep Research V2 (coming soon)
+app.include_router(devices.router, prefix="/api", tags=["devices"])  # iOS device registration
+app.include_router(skills.router, prefix="/api", tags=["skills"])  # Agent Skills management
+app.include_router(browser.router, prefix="/api", tags=["browser"])  # Browser control status
+
+
+# Log all registered routes for debugging
+logger.info("[ROUTES] Registered routes:")
+for route in app.routes:
+    if hasattr(route, 'methods') and hasattr(route, 'path'):
+        methods = ', '.join(sorted(route.methods)) if route.methods else 'N/A'
+        logger.info(f"   {methods:30} {route.path}")
+
+
+@app.get("/")
+async def root():
+    """Root endpoint."""
+    return {
+        "app": "Margot AI Assistant",
+        "version": "0.1.0",
+        "status": "running"
+    }
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(
+        "main:app",
+        host=settings.api_host,
+        port=settings.api_port,
+        reload=settings.debug
+    )
