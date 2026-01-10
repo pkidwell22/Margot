@@ -1,1 +1,0 @@
-"""Margot backend application."""

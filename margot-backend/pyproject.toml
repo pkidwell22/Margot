@@ -1,3 +1,0 @@
-[tool.uvicorn]
-reload = true
-reload_excludes = ["venv/*", ".git/*", "__pycache__/*", "*.pyc", "tests/*"]

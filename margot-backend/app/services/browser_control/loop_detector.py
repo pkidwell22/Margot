@@ -24,7 +24,7 @@ class LoopDetector:
     def __init__(
         self,
         max_same_action: int = 3,
-        max_same_url: int = 5,
+        max_same_url: int = 10,  # Aligned with AGENTS spec - pages may need multiple actions before URL changes
         history_size: int = 10
     ):
         self.max_same_action = max_same_action

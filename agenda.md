@@ -1,1 +1,0 @@
-1. Shopify Agent: the Shopify subagent will bear the sole responsibility of serving the role as a Shopify developer, business owner, and marketer. Users will query the shopify agent

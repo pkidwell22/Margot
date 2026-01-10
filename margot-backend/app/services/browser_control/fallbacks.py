@@ -40,7 +40,8 @@ class FallbackStrategy:
             {
                 "name": "wait_and_retry",
                 "description": "Wait longer for page load",
-                "action": {"tool": "browser_wait_for", "params": {"timeout": 3000}},
+                # browser_snapshot acts as implicit wait - fetches page state after network settles
+                "action": {"tool": "browser_snapshot", "params": {}},
                 "when": "Page might still be loading"
             },
             {

@@ -7,6 +7,7 @@ BROWSER-009: Latency optimization (parallel capture, reduced waits).
 """
 
 import asyncio
+import hashlib
 import logging
 import re
 from typing import Optional
@@ -49,7 +50,8 @@ class ActionVerifier:
         state = {
             "url": url,
             "snapshot": snapshot,
-            "snapshot_hash": hash(snapshot[:5000]) if snapshot else None,
+            # Use stable hash (blake2b) instead of Python's randomized hash()
+            "snapshot_hash": hashlib.blake2b(snapshot[:5000].encode(), digest_size=8).hexdigest() if snapshot else None,
             "tab_count": tab_count
         }
 
