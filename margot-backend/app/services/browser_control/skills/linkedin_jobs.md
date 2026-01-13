@@ -59,11 +59,14 @@ The search is successful when:
 - Click "Next" button to continue
 
 **Page 2: Resume**
-Two options:
-1. Select existing: Click on a previously uploaded resume thumbnail
-2. Upload new: Look for "Upload resume" button, then file input
+**IMPORTANT**: Do NOT change the resume selection if one is already selected!
+
+1. Check if a resume is already selected (highlighted border, checkmark, or "Selected" indicator)
+2. If already selected: Just click "Next" - do NOT click any resume thumbnails
+3. Only if NO resume is selected: Click the first/most recent resume thumbnail
+4. Only use "Upload resume" if specifically instructed by user
 - Supported: PDF, DOC, DOCX
-- After selecting/uploading, click "Next"
+- After verifying selection, click "Next"
 
 **Page 3: Additional Questions (varies)**
 - May include: Years of experience, work authorization, salary expectations

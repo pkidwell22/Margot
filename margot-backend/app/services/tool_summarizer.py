@@ -248,6 +248,9 @@ Tool Result:
         """
         Summarize tool result if it exceeds threshold, otherwise return as JSON.
 
+        Optimized to serialize only once, reusing the serialized string for
+        both threshold checking and return value.
+
         Args:
             tool_name: Name of the tool
             result: Full tool result
@@ -255,19 +258,80 @@ Tool Result:
         Returns:
             Either summary (str) or original result (JSON str)
         """
-        if self.should_summarize(tool_name, result):
-            # Summarize large result
+        # Single serialization for both threshold check and potential return
+        try:
+            result_str = json.dumps(result)
+        except (TypeError, ValueError) as e:
+            logger.warning(f"Failed to serialize result for {tool_name}: {e}")
+            return str(result)[:5000]
+
+        threshold = self.thresholds.get(tool_name, self.thresholds["default"])
+
+        if len(result_str) > threshold:
+            logger.info(f"Tool result {tool_name} exceeds threshold ({len(result_str)} > {threshold} chars)")
+            # Summarize large result using pre-serialized string
             try:
-                summary = await self.summarize(tool_name, result)
+                summary = await self._summarize_from_string(tool_name, result_str)
                 return f"[SUMMARIZED] {summary}"
             except Exception as e:
                 # Fallback to truncated JSON if summarization fails
                 logger.error(f"Summarization failed, using truncated fallback: {e}")
-                result_str = json.dumps(result)
                 return result_str[:5000] + "\n\n... (truncated due to size, summarization failed)"
         else:
-            # Small result - return as-is
-            return json.dumps(result)
+            # Small result - return pre-serialized string
+            return result_str
+
+    async def _summarize_from_string(
+        self,
+        tool_name: str,
+        result_str: str,
+        max_summary_tokens: int = 500,
+    ) -> str:
+        """
+        Summarize pre-serialized tool result using LLM.
+
+        Args:
+            tool_name: Name of the tool
+            result_str: Pre-serialized result string
+            max_summary_tokens: Maximum tokens for summary
+
+        Returns:
+            Concise summary string
+        """
+        # Truncate very large results before sending to summarizer
+        if len(result_str) > 20000:
+            result_str = result_str[:20000] + "\n\n... (truncated)"
+            logger.info(f"Truncated {tool_name} result to 20K chars before summarization")
+
+        # Create summarization prompt
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "You are a data summarization expert. "
+                    "Extract only the KEY facts and findings from tool results. "
+                    "Be concise but comprehensive. "
+                    "Focus on actionable information and important metrics. "
+                    "Use bullet points and clear structure."
+                )
+            },
+            {
+                "role": "user",
+                "content": self._get_summarization_prompt(tool_name, result_str)
+            }
+        ]
+
+        # Call cheap model for summarization
+        response = await self.llm_service.get_completion(
+            messages=messages,
+            model=self.summarization_model,
+            temperature=0.3,
+            max_tokens=max_summary_tokens,
+        )
+
+        summary = response.get("content", "")
+        logger.info(f"Summarized {tool_name} result: {len(result_str)} chars -> {len(summary)} chars")
+        return summary
 
 
 # Singleton instance for use across the application

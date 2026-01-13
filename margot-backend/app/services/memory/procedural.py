@@ -133,18 +133,21 @@ class ProceduralMemory(BaseMemory):
 
         where_clause = " AND ".join(filter_conditions) if filter_conditions else "TRUE"
 
-        # Hybrid search with success rate weighting
-        # Use string interpolation for embedding to avoid parameter binding issues with pgvector
+        # Hybrid search with success rate weighting using CAST() for proper parameter binding
+        # (avoids asyncpg issues with :: operator while enabling query plan caching)
         query_sql = text(f"""
             SELECT id, user_id, name, description, workflow_template,
                    tags, usage_count, success_rate, version, created_at, updated_at, metadata,
-                   1 - (embedding <=> '{embedding_str}'::vector) AS similarity,
-                   (1 - (embedding <=> '{embedding_str}'::vector)) * success_rate AS weighted_score
+                   1 - (embedding <=> CAST(:embedding AS vector)) AS similarity,
+                   (1 - (embedding <=> CAST(:embedding AS vector))) * success_rate AS weighted_score
             FROM procedural_memories
             WHERE {where_clause}
             ORDER BY weighted_score DESC
             LIMIT :top_k
         """)
+
+        # Add embedding to params for parameterized binding
+        params["embedding"] = embedding_str
 
         result = await db.execute(query_sql, params)
         rows = result.fetchall()

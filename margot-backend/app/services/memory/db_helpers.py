@@ -35,8 +35,8 @@ async def fetch_with_similarity(
     if metadata_filter:
         where_clause += f" AND {metadata_filter}"
 
-    # Build query
-    # Use string interpolation for embedding to avoid parameter binding issues with pgvector
+    # Build query using CAST() for proper parameter binding
+    # (avoids asyncpg issues with :: operator while enabling query plan caching)
     query_sql = f"""
         SELECT
             id,
@@ -47,10 +47,10 @@ async def fetch_with_similarity(
             created_at,
             updated_at,
             metadata,
-            1 - (embedding <=> '{embedding_str}'::vector) AS similarity
+            1 - (embedding <=> CAST(:embedding AS vector)) AS similarity
         FROM {table}
         {where_clause}
-        ORDER BY embedding <=> '{embedding_str}'::vector
+        ORDER BY embedding <=> CAST(:embedding AS vector)
         LIMIT :top_k
     """
 
@@ -58,7 +58,8 @@ async def fetch_with_similarity(
         text(query_sql),
         {
             "user_id": user_id,
-            "top_k": top_k
+            "top_k": top_k,
+            "embedding": embedding_str
         }
     )
 

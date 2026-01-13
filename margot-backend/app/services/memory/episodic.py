@@ -150,18 +150,21 @@ class EpisodicMemory(BaseMemory):
 
         where_clause = " AND ".join(filter_conditions)
 
-        # Hybrid search with importance weighting
-        # Use string interpolation for embedding to avoid parameter binding issues with pgvector
+        # Hybrid search with importance weighting using CAST() for proper parameter binding
+        # (avoids asyncpg issues with :: operator while enabling query plan caching)
         query_sql = text(f"""
             SELECT id, user_id, conversation_id, summary, key_topics,
                    importance_score, created_at, metadata,
-                   1 - (embedding <=> '{embedding_str}'::vector) AS similarity,
-                   (1 - (embedding <=> '{embedding_str}'::vector)) * importance_score AS weighted_score
+                   1 - (embedding <=> CAST(:embedding AS vector)) AS similarity,
+                   (1 - (embedding <=> CAST(:embedding AS vector))) * importance_score AS weighted_score
             FROM episodic_memories
             WHERE {where_clause}
             ORDER BY weighted_score DESC
             LIMIT :top_k
         """)
+
+        # Add embedding to params for parameterized binding
+        params["embedding"] = embedding_str
 
         result = await db.execute(query_sql, params)
         rows = result.fetchall()

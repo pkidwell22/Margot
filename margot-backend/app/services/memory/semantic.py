@@ -241,19 +241,21 @@ class SemanticMemory(BaseMemory):
 
         where_clause = " AND ".join(filter_conditions)
 
-        # Hybrid search query
-        # Use string interpolation for embedding to avoid parameter binding issues with pgvector
-        # (asyncpg doesn't handle :param::vector syntax well when mixing with positional params)
+        # Hybrid search query using CAST() for proper parameter binding
+        # (avoids asyncpg issues with :: operator while enabling query plan caching)
         query_str = f"""
             SELECT id, user_id, content, category, confidence,
                    created_at, updated_at, metadata,
-                   1 - (embedding <=> '{embedding_str}'::vector) AS similarity
+                   1 - (embedding <=> CAST(:embedding AS vector)) AS similarity
             FROM semantic_memories
             WHERE {where_clause}
-            ORDER BY embedding <=> '{embedding_str}'::vector
+            ORDER BY embedding <=> CAST(:embedding AS vector)
             LIMIT :top_k
         """
         query_sql = text(query_str)
+
+        # Add embedding to params for parameterized binding
+        params["embedding"] = embedding_str
 
         result = await db.execute(query_sql, params)
         rows = result.fetchall()

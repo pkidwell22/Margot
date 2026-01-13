@@ -82,6 +82,7 @@ class Settings(BaseSettings):
 
     # Server Configuration
     debug: bool = False
+    debug_verbose: bool = False  # Enable verbose print() to console (disable in production)
     api_host: str = "127.0.0.1"
     api_port: int = 8000
 

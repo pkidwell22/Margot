@@ -70,7 +70,7 @@ Requires Chrome with CDP enabled (user launches with margot-chrome alias).""",
                 "target_count": {
                     "type": "integer",
                     "description": "Number of jobs to apply to (for job application tasks)",
-                    "default": 10
+                    "default": 1
                 },
                 "user_name": {
                     "type": "string",
@@ -92,7 +92,7 @@ async def handle_browser_control(
     task: str,
     max_steps: int = 75,
     resume_path: Optional[str] = None,
-    target_count: int = 10,
+    target_count: int = 1,
     user_name: Optional[str] = None,
     on_step: Optional[Callable] = None
 ) -> dict:
@@ -147,7 +147,7 @@ async def handle_browser_control(
         context=context if context else None
     )
 
-    logger.info(f"[BROWSER] Task result: success={result.get('success')}, steps={result.get('steps_completed')}")
+    logger.info(f"[BROWSER] Task result: success={result.get('success')}, completed={result.get('completed')}/{result.get('total')}")
     return result
 
 

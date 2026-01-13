@@ -12,6 +12,7 @@
 | **Browser Agent** | ✅ Complete | Web automation via Playwright + task decomposition |
 | **Browser Skills** | ✅ Complete | Agent-driven skill discovery (BROWSER-006) |
 | **Browser Reliability** | ✅ Complete | Action verification + loop detection (BROWSER-007/008) |
+| **Ralph Loop Pattern** | 🔴 Not Started | Iterate-until-success with fresh context (BROWSER-015) |
 | **Safety Layer** | 🔴 Not Started | Approval flow for risky actions |
 | **Dashboard** | 🔴 Not Started | UI to watch and control automation |
 
@@ -235,6 +236,36 @@ Reduced per-step overhead from ~3-5 seconds to ~1-2 seconds:
 | Skip low-risk | ~1s (some) | ~3-5s |
 | **Total** | **~2-3s** | **~20-30s** |
 
+### BROWSER-015: Ralph Loop Pattern
+**Status:** 🔴 Not Started
+**Priority:** P1 - High
+**Depends on:** BROWSER-003 ✅, BROWSER-005 ✅, BROWSER-007 ✅
+
+Implement the Ralph Wiggum loop pattern - iterate until verifiable success with fresh context each iteration.
+
+**Key concept:** Instead of accumulating step history (which degrades model performance), each iteration gets only the current page state. The browser IS the memory.
+
+**Architecture:**
+```
+MARGOT (meta-orchestrator)
+    │
+    └─▶ BROWSER ORCHESTRATOR (manages loop sequences)
+            │
+            ├─▶ RalphLoop: "Find job" (max 5 iterations)
+            ├─▶ RalphLoop: "Apply" (max 15 iterations)  
+            └─▶ RalphLoop: "Return to list" (max 3 iterations)
+```
+
+**Benefits:**
+- Context stays constant regardless of task length
+- No model degradation over 100+ step tasks
+- Clean failure isolation (one loop fails, others unaffected)
+- Machine-verifiable success criteria
+
+**Files to create:**
+- `ralph_loop.py` - Core loop implementation
+- `orchestrator.py` - Multi-loop coordination
+
 ### MAC-002: Safety Layer
 **Status:** 🔴 Not Started  
 **Depends on:** MAC-001 ✅
@@ -281,8 +312,9 @@ Unified UI showing:
 9. ✅ ~~Add BROWSER-008~~ (Reliability Layer Fixes)
 10. ✅ ~~Add BROWSER-009~~ (Latency Optimization)
 11. **🔥 Test Browser Agent** - Validate Google Docs + LinkedIn workflows
-12. Add MAC-002 Safety Layer - Before production use
-13. Add DASHBOARD-001 - Control center UI
+12. **Add BROWSER-015** - Ralph Loop Pattern (iterate-until-success)
+13. Add MAC-002 Safety Layer - Before production use
+14. Add DASHBOARD-001 - Control center UI
 
 ---
 
@@ -334,6 +366,7 @@ margot/computer-use/                       # Tickets & documentation
 ├── BROWSER-005-skills-framework.md        # ✅ Complete - LinkedIn MVP
 ├── BROWSER-008-reliability-fixes.md       # ✅ Complete - Loop/input/tab fixes
 ├── BROWSER-009-latency-optimization.md    # ✅ Complete - 20-30s faster per task
+├── BROWSER-015-ralph-loop-pattern.md      # 🔴 Not Started - Fresh context loops
 └── DASHBOARD-001-control-center.md        # 🔴 Not Started
 ```
 

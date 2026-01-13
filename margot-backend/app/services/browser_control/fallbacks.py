@@ -24,6 +24,12 @@ class FallbackStrategy:
     FALLBACKS = {
         "click_failed": [
             {
+                "name": "visual_click",
+                "description": "Use Claude Vision to find and click element precisely",
+                "action": None,  # Built dynamically with element text from context
+                "when": "Standard click had no effect on complex UI element"
+            },
+            {
                 "name": "try_enter_key",
                 "description": "Press Enter instead of clicking",
                 "action": {"tool": "browser_press_key", "params": {"key": "Enter"}},
@@ -127,6 +133,14 @@ class FallbackStrategy:
     def _build_dynamic_action(self, fallback_name: str, context: dict) -> Optional[dict]:
         """Build action that needs context."""
 
+        if fallback_name == "visual_click":
+            # Extract element description from context
+            element = context.get("element", "")
+            if element:
+                # Use visual_click internal tool - expects "target" param
+                return {"tool": "visual_click", "params": {"target": element}}
+            return None
+
         if fallback_name == "click_then_type":
             ref = context.get("ref")
             text = context.get("text")
@@ -160,7 +174,11 @@ def get_fallback_for_verification_failure(verification_result: dict) -> Optional
     """
     details = verification_result.get("details", "").lower()
 
-    if "click" in details and ("no effect" in details or "no visible effect" in details):
+    # Click failures - check for various phrases indicating click had no/minimal effect
+    click_failed_phrases = [
+        "no effect", "no visible effect", "minimal effect", "had no effect"
+    ]
+    if "click" in details and any(phrase in details for phrase in click_failed_phrases):
         if "search" in details:
             return "search_not_submitting"
         return "click_failed"

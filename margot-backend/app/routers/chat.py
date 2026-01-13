@@ -18,6 +18,7 @@ from app.services.conversation_service import (
     get_conversation_message_count,
     get_conversation_messages_for_title,
 )
+from app.config import settings
 import asyncio
 import json
 import logging
@@ -28,9 +29,27 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
+
+def debug_print(msg: str) -> None:
+    """Print only if verbose debug mode is enabled (reduces I/O in production)."""
+    if settings.debug_verbose:
+        print(msg)
+
 # Global cache for tool schemas (loaded once at startup)
 _TOOLS_CACHE: Optional[List[Dict[str, Any]]] = None
 _TOOLS_CACHE_LOADED = False
+
+# Concurrency limit for parallel tool execution (prevents resource exhaustion)
+MAX_CONCURRENT_TOOLS = 5
+_tool_semaphore: Optional[asyncio.Semaphore] = None
+
+
+def get_tool_semaphore() -> asyncio.Semaphore:
+    """Get or create the tool execution semaphore (lazy initialization)."""
+    global _tool_semaphore
+    if _tool_semaphore is None:
+        _tool_semaphore = asyncio.Semaphore(MAX_CONCURRENT_TOOLS)
+    return _tool_semaphore
 
 # Load system prompt from external file
 PROMPTS_DIR = Path(__file__).parent.parent.parent / "prompts"  # Go up to margot-backend/
@@ -55,16 +74,35 @@ def load_system_prompt(prompt_file: Path) -> str:
 SYSTEM_PROMPT = load_system_prompt(COORDINATOR_PROMPT_FILE)
 logger.info(f"System prompt ready: {len(SYSTEM_PROMPT)} characters")
 
-def get_system_prompt_with_date() -> str:
+def get_static_system_prompt() -> str:
     """
-    Get system prompt with current date injected.
+    Get the static system prompt (cacheable by OpenRouter).
 
     Returns:
-        System prompt with {date} placeholder replaced with current date
+        System prompt without any dynamic content for optimal caching.
+    """
+    return SYSTEM_PROMPT
+
+
+def get_date_context() -> str:
+    """
+    Get the current date as a separate context string.
+
+    This is kept separate from the main system prompt to enable
+    OpenRouter prompt caching (system prompt stays byte-for-byte stable).
+
+    Returns:
+        Current date string for injection into context message.
     """
     from datetime import datetime
     current_date = datetime.now().strftime("%A, %B %d, %Y")
-    return SYSTEM_PROMPT.format(date=current_date)
+    return f"Today's date is {current_date}."
+
+
+# Backward compatibility alias (deprecated)
+def get_system_prompt_with_date() -> str:
+    """Deprecated: Use get_static_system_prompt() + get_date_context() instead."""
+    return get_static_system_prompt()
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 llm_service = get_llm_service()
@@ -370,7 +408,7 @@ async def initialize_tools_cache():
     if _TOOLS_CACHE_LOADED:
         return _TOOLS_CACHE
 
-    print("[CACHE] Initializing tool schemas cache...")
+    debug_print("[CACHE] Initializing tool schemas cache...")
     logger.info("[CACHE] Initializing tool schemas cache...")
     start_time = time.time()
 
@@ -474,7 +512,7 @@ async def initialize_tools_cache():
 
     elapsed = time.time() - start_time
     msg = f"[OK] Tool cache initialized: {len(tools)} tools in {elapsed:.2f}s"
-    print(msg)
+    debug_print(msg)
     logger.info(msg)
 
     return tools
@@ -834,7 +872,10 @@ async def execute_tools_parallel(
     connection_id: Optional[str]
 ) -> list[dict]:
     """
-    Execute multiple tool calls in parallel using asyncio.gather().
+    Execute multiple tool calls in parallel using asyncio.gather() with concurrency limit.
+
+    Uses a semaphore to limit concurrent tool executions, preventing resource
+    exhaustion during tool storms while maintaining parallelism benefits.
 
     Args:
         tool_calls: List of tool call dicts from LLM
@@ -845,34 +886,34 @@ async def execute_tools_parallel(
     Returns:
         List of result dicts (same order as input)
     """
-    logger.info(f"[PARALLEL] Executing {len(tool_calls)} tools in parallel")
+    logger.info(f"[PARALLEL] Executing {len(tool_calls)} tools in parallel (max {MAX_CONCURRENT_TOOLS} concurrent)")
 
-    tasks = []
-    for tool_call in tool_calls:
+    semaphore = get_tool_semaphore()
+
+    async def execute_with_semaphore(tool_call: dict) -> dict:
+        """Execute a single tool call with semaphore throttling."""
         function_name = tool_call["function"]["name"]
         try:
             arguments = json.loads(tool_call["function"]["arguments"])
         except json.JSONDecodeError:
-            # Create a task that returns an error
-            async def error_task():
-                return {
-                    "success": False,
-                    "content": f"Invalid JSON arguments for {function_name}"
-                }
-            tasks.append(error_task())
-            continue
+            return {
+                "success": False,
+                "content": f"Invalid JSON arguments for {function_name}"
+            }
 
-        # Create async task for this tool
-        task = execute_tool_call(
-            function_name,
-            arguments,
-            user_query=user_query,
-            user_id=user_id,
-            connection_id=connection_id
-        )
-        tasks.append(task)
+        async with semaphore:
+            return await execute_tool_call(
+                function_name,
+                arguments,
+                user_query=user_query,
+                user_id=user_id,
+                connection_id=connection_id
+            )
 
-    # Execute all tools in parallel
+    # Create tasks with semaphore wrapping
+    tasks = [execute_with_semaphore(tool_call) for tool_call in tool_calls]
+
+    # Execute all tools in parallel (semaphore limits actual concurrency)
     results = await asyncio.gather(*tasks, return_exceptions=True)
 
     # Convert exceptions to error results
@@ -1217,7 +1258,7 @@ async def stream_with_tool_calling(
         def log_timing(step: str):
             elapsed = time.time() - request_start
             msg = f"[TIMER] [{elapsed:.3f}s] {step}"
-            print(msg)  # Force print to console
+            debug_print(msg)  # Only print if debug_verbose enabled
             logger.info(msg)
 
         log_timing("Request received")
@@ -1237,16 +1278,16 @@ async def stream_with_tool_calling(
         log_timing(f"Tools loaded ({len(tools_to_use)} tools) - CACHED")
 
         # Log which tools are available
-        print(f"\n{'='*80}")
-        print(f"[TOOLS] AVAILABLE FOR THIS QUERY:")
-        print(f"{'='*80}")
+        debug_print(f"\n{'='*80}")
+        debug_print(f"[TOOLS] AVAILABLE FOR THIS QUERY:")
+        debug_print(f"{'='*80}")
         if tools_to_use:
             for i, tool in enumerate(tools_to_use, 1):
                 tool_name = tool.get("function", {}).get("name", "Unknown")
-                print(f"   {i}. {tool_name}")
+                debug_print(f"   {i}. {tool_name}")
         else:
-            print("   [WARNING] NO TOOLS AVAILABLE")
-        print(f"{'='*80}\n")
+            debug_print("   [WARNING] NO TOOLS AVAILABLE")
+        debug_print(f"{'='*80}\n")
 
         logger.info(f"[START] Starting ReAct loop | Tools: {len(tools_to_use)} | tool_choice: {tool_choice_param}")
 
@@ -1255,9 +1296,9 @@ async def stream_with_tool_calling(
 
         # ReAct loop: Allow multiple rounds of tool calling
         for iteration in range(MAX_TOOL_ITERATIONS):
-            print(f"\n{'='*80}")
-            print(f"[REACT] ITERATION {iteration + 1}/{MAX_TOOL_ITERATIONS}")
-            print(f"{'='*80}")
+            debug_print(f"\n{'='*80}")
+            debug_print(f"[REACT] ITERATION {iteration + 1}/{MAX_TOOL_ITERATIONS}")
+            debug_print(f"{'='*80}")
             logger.info(f"[REACT] Iteration {iteration + 1}/{MAX_TOOL_ITERATIONS}")
 
             # Track tool calls for this iteration
@@ -1269,15 +1310,15 @@ async def stream_with_tool_calling(
             if iteration == 0:
                 # First iteration: Use meta-router decision
                 current_tool_choice = tool_choice_param
-                print(f"[CONFIG] Using meta-router decision: tool_choice={current_tool_choice}")
+                debug_print(f"[CONFIG] Using meta-router decision: tool_choice={current_tool_choice}")
             else:
                 # Subsequent iterations: Let LLM decide
                 current_tool_choice = "auto"
-                print(f"[CONFIG] Letting LLM decide: tool_choice={current_tool_choice}")
+                debug_print(f"[CONFIG] Letting LLM decide: tool_choice={current_tool_choice}")
                 # Emit thinking status for subsequent iterations
                 yield emit_status("thinking", "Considering next steps...")
 
-            print(f"[CONFIG] Available tools: {len(tools_to_use)}")
+            debug_print(f"[CONFIG] Available tools: {len(tools_to_use)}")
             logger.info(f"[REACT] Streaming with tools={len(tools_to_use)}, tool_choice={current_tool_choice}")
 
             log_timing("Starting LLM request to OpenRouter")
@@ -1295,7 +1336,7 @@ async def stream_with_tool_calling(
                     f"{before_stats['total_tokens']} → {after_stats['total_tokens']} tokens "
                     f"({tokens_saved_this_prune} tokens saved)"
                 )
-                print(f"[CONTEXT] Context pruned: {before_stats['message_count']} → {after_stats['message_count']} messages")
+                debug_print(f"[CONTEXT] Context pruned: {before_stats['message_count']} → {after_stats['message_count']} messages")
 
                 # Update conversation metrics in database
                 if conv_id and user_id:
@@ -1370,7 +1411,7 @@ async def stream_with_tool_calling(
                 elif delta.content:
                     content_count += 1
                     if content_count == 1:
-                        print(f"\n[RESPONSE] MODEL GENERATING RESPONSE...")
+                        debug_print(f"\n[RESPONSE] MODEL GENERATING RESPONSE...")
                         # Emit generating status on first content chunk
                         yield emit_status("generating", "Writing response...")
                     if content_count <= 5:
@@ -1381,9 +1422,9 @@ async def stream_with_tool_calling(
 
                 # Check finish reason
                 if finish_reason == "tool_calls":
-                    print(f"\n{'='*80}")
-                    print(f"[TOOL_CALL] MODEL REQUESTED {len(tool_call_buffer)} TOOL CALL(S)")
-                    print(f"{'='*80}")
+                    debug_print(f"\n{'='*80}")
+                    debug_print(f"[TOOL_CALL] MODEL REQUESTED {len(tool_call_buffer)} TOOL CALL(S)")
+                    debug_print(f"{'='*80}")
                     logger.info(f"[REACT] Tool calls requested: {len(tool_call_buffer)} tools")
 
                     # Convert buffer to list of tool calls (sorted by index)
@@ -1394,18 +1435,18 @@ async def stream_with_tool_calling(
                         function_name = tool_call["function"]["name"]
                         arguments_str = tool_call["function"]["arguments"]
 
-                        print(f"\n[TOOL_CALL] #{index + 1}:")
-                        print(f"   Function: {function_name}")
+                        debug_print(f"\n[TOOL_CALL] #{index + 1}:")
+                        debug_print(f"   Function: {function_name}")
                         try:
                             args_dict = json.loads(arguments_str)
-                            print(f"   Arguments:")
+                            debug_print(f"   Arguments:")
                             for key, value in args_dict.items():
                                 val_str = str(value)
                                 if len(val_str) > 100:
                                     val_str = val_str[:100] + "..."
-                                print(f"      {key}: {val_str}")
+                                debug_print(f"      {key}: {val_str}")
                         except:
-                            print(f"   Arguments: {arguments_str[:200]}")
+                            debug_print(f"   Arguments: {arguments_str[:200]}")
 
                     # Analyze dependencies for parallel execution
                     dependencies = analyze_tool_dependencies(tool_calls_list)
@@ -1433,7 +1474,7 @@ async def stream_with_tool_calling(
                     execution_start = time.time()
 
                     if len(tool_calls_list) > 1 and dependencies["parallel_safe"]:
-                        print(f"\n[PARALLEL] Executing {len(tool_calls_list)} tools in PARALLEL")
+                        debug_print(f"\n[PARALLEL] Executing {len(tool_calls_list)} tools in PARALLEL")
                         logger.info(f"[PARALLEL] Parallel execution of {len(tool_calls_list)} tools")
 
                         # Execute all tools in parallel
@@ -1445,10 +1486,10 @@ async def stream_with_tool_calling(
                         )
                     else:
                         if len(tool_calls_list) > 1:
-                            print(f"\n[SEQUENTIAL] Executing {len(tool_calls_list)} tools SEQUENTIALLY (dependencies detected)")
+                            debug_print(f"\n[SEQUENTIAL] Executing {len(tool_calls_list)} tools SEQUENTIALLY (dependencies detected)")
                             logger.info(f"[SEQUENTIAL] Sequential execution due to dependencies")
                         else:
-                            print(f"\n[SEQUENTIAL] Executing single tool")
+                            debug_print(f"\n[SEQUENTIAL] Executing single tool")
 
                         # Execute tools sequentially
                         results = []
@@ -1492,7 +1533,7 @@ async def stream_with_tool_calling(
 
                     # Log execution metrics
                     execution_mode = "PARALLEL" if (len(tool_calls_list) > 1 and dependencies["parallel_safe"]) else "SEQUENTIAL"
-                    print(f"\n[METRICS] {execution_mode} execution completed in {execution_duration:.2f}s")
+                    debug_print(f"\n[METRICS] {execution_mode} execution completed in {execution_duration:.2f}s")
                     logger.info(f"[METRICS] {execution_mode}: {len(tool_calls_list)} tools in {execution_duration:.2f}s")
 
                     # Record metrics for monitoring
@@ -1510,9 +1551,9 @@ async def stream_with_tool_calling(
 
                         # Log result
                         result_preview = result["content"][:200] if len(result["content"]) > 200 else result["content"]
-                        print(f"\n[RESULT] Tool #{index + 1}: {result_preview}")
+                        debug_print(f"\n[RESULT] Tool #{index + 1}: {result_preview}")
                         if len(result["content"]) > 200:
-                            print(f"      ... (truncated, total length: {len(result['content'])} chars)")
+                            debug_print(f"      ... (truncated, total length: {len(result['content'])} chars)")
 
                         # Emit search images via SSE if available (for frontend display)
                         if result.get("searchImages") and len(result["searchImages"]) >= 2:
@@ -1559,20 +1600,20 @@ async def stream_with_tool_calling(
                     break
 
                 elif finish_reason == "stop":
-                    print(f"\n[COMPLETE] MODEL FINISHED - Providing final answer")
+                    debug_print(f"\n[COMPLETE] MODEL FINISHED - Providing final answer")
                     logger.info(f"[REACT] LLM finished (no more tools needed)")
                     # LLM is done, will exit ReAct loop below
                     break
                 elif finish_reason == "length":
-                    print(f"\n[WARNING] MODEL HIT TOKEN LIMIT")
+                    debug_print(f"\n[WARNING] MODEL HIT TOKEN LIMIT")
                     logger.warning(f"[REACT] LLM hit max_tokens limit")
                     break
 
             # Check if we should exit ReAct loop
             if finish_reason == "stop":
-                print(f"\n{'='*80}")
-                print(f"[SUCCESS] TASK COMPLETED in {iteration + 1} iteration(s)")
-                print(f"{'='*80}\n")
+                debug_print(f"\n{'='*80}")
+                debug_print(f"[SUCCESS] TASK COMPLETED in {iteration + 1} iteration(s)")
+                debug_print(f"{'='*80}\n")
                 logger.info(f"[REACT] Task completed successfully in {iteration + 1} iterations")
                 break
             elif finish_reason == "length":
@@ -1583,13 +1624,13 @@ async def stream_with_tool_calling(
                 break
 
             # More tools needed, continue to next iteration
-            print(f"\n{'='*80}")
-            print(f"[CONTINUE] ITERATION {iteration + 1} COMPLETE - Continuing to iteration {iteration + 2}")
-            print(f"{'='*80}\n")
+            debug_print(f"\n{'='*80}")
+            debug_print(f"[CONTINUE] ITERATION {iteration + 1} COMPLETE - Continuing to iteration {iteration + 2}")
+            debug_print(f"{'='*80}\n")
 
         # Check if we hit max iterations
         if iteration + 1 >= MAX_TOOL_ITERATIONS:
-            print(f"\n[WARNING] REACHED MAX ITERATIONS ({MAX_TOOL_ITERATIONS})")
+            debug_print(f"\n[WARNING] REACHED MAX ITERATIONS ({MAX_TOOL_ITERATIONS})")
             logger.warning(f"[REACT] Reached MAX_TOOL_ITERATIONS ({MAX_TOOL_ITERATIONS})")
             # Send informative warning to user
             warning_msg = (
@@ -1734,19 +1775,23 @@ async def inject_memory_context(
                 None
             )
 
+            # Build context message with date (date is dynamic, so it goes here not in system prompt)
+            date_context = get_date_context()
+            context_content = f"## Session Info\n{date_context}\n\n## User Context\n{memory_context}"
+
             if system_idx is not None:
                 # Insert memory context as separate system message AFTER main system prompt
                 messages.insert(system_idx + 1, {
                     "role": "system",
-                    "content": f"## User Context\n{memory_context}"
+                    "content": context_content
                 })
                 logger.info(f"[MEMORY] Added separate context message: {context.get('total_items', 0)} items")
             else:
-                # No system prompt exists, create both
-                messages.insert(0, {"role": "system", "content": get_system_prompt_with_date()})
+                # No system prompt exists, create both (static prompt for caching + dynamic context)
+                messages.insert(0, {"role": "system", "content": get_static_system_prompt()})
                 messages.insert(1, {
                     "role": "system",
-                    "content": f"## User Context\n{memory_context}"
+                    "content": context_content
                 })
                 logger.info(f"[MEMORY] Created system prompt with separate context: {context.get('total_items', 0)} items")
         else:
@@ -3140,7 +3185,9 @@ Write the essay:"""
 
     # Add system prompt if not present (and memory didn't add it)
     if not messages or messages[0]["role"] != "system":
-        messages.insert(0, {"role": "system", "content": get_system_prompt_with_date()})
+        # Use static system prompt for optimal caching, add date as separate message
+        messages.insert(0, {"role": "system", "content": get_static_system_prompt()})
+        messages.insert(1, {"role": "system", "content": f"## Session Info\n{get_date_context()}"})
 
     if request.stream:
         # Schedule background memory extraction (if memory enabled)

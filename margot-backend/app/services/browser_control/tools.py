@@ -5,10 +5,13 @@ These tools are available to the agent during execution,
 but NOT exposed to the Coordinator. The agent uses these for:
 - Loading skills (domain knowledge)
 - Reading local files (resume, documents)
+- Generating cover letters
+- Visual clicking
 """
 
 import logging
 from typing import Any, Optional
+from app.services.llm_service import get_llm_service
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +86,12 @@ The cover letter will be generated based on:
 Returns the cover letter text to be typed into the form.""",
             "parameters": {
                 "type": "object",
-                "properties": {},
+                "properties": {
+                    "job_title": {"type": "string", "description": "Job title"},
+                    "company": {"type": "string", "description": "Company name"},
+                    "requirements": {"type": "string", "description": "Key requirements"},
+                    "snapshot": {"type": "string", "description": "Page content if extraction fails"}
+                },
                 "required": []
             }
         }
@@ -136,15 +144,6 @@ def get_internal_tool_names() -> list[str]:
 def _extract_screenshot_base64(screenshot_result: Any) -> Optional[str]:
     """
     Extract base64 image data from browser_screenshot result.
-
-    The screenshot tool returns data in various formats depending on the
-    Playwright MCP implementation. This function handles common patterns.
-
-    Args:
-        screenshot_result: Result from playwright.call_tool("browser_screenshot", {})
-
-    Returns:
-        Base64 encoded image string, or None if extraction fails
     """
     if not screenshot_result:
         return None
@@ -196,10 +195,142 @@ def _extract_screenshot_base64(screenshot_result: Any) -> Optional[str]:
     return None
 
 
+# Standalone handlers
+
+async def handle_cover_letter(
+    job_title: str,
+    company: str,
+    requirements: str,
+    snapshot: str = ""
+) -> str:
+    """Generate a tailored cover letter."""
+    # Use existing cover letter generator logic
+    from .cover_letter import get_cover_letter_generator
+    from .user_config import get_user_context, get_example_cover_letters
+    
+    # Construct minimal job context if not provided
+    job_context = {
+        "job_title": job_title or "Position",
+        "company_name": company or "Company",
+        "requirements": [requirements] if requirements else [],
+        "responsibilities": []
+    }
+    
+    # If snapshot provided and we need more info, we could extract it, 
+    # but for now rely on params
+    
+    user_context = get_user_context()
+    example_letters = get_example_cover_letters()
+    
+    generator = get_cover_letter_generator()
+    cover_letter = await generator.generate(
+        job_context=job_context,
+        user_context=user_context,
+        example_letters=example_letters,
+        max_words=250
+    )
+    
+    return cover_letter
+
+
+async def handle_visual_click(
+    target: str,
+    context: str,
+    playwright: Any
+) -> dict:
+    """Use visual click assistant."""
+    from .visual_click import get_visual_click_assistant
+    
+    # Step 1: Take screenshot
+    logger.info(f"[VISUAL-CLICK] Taking screenshot for target: {target}")
+    screenshot_result = await playwright.call_tool("browser_screenshot", {})
+
+    if not screenshot_result:
+        return {"success": False, "error": "Failed to take screenshot"}
+
+    screenshot_base64 = _extract_screenshot_base64(screenshot_result)
+    if not screenshot_base64:
+        return {"success": False, "error": "Could not extract screenshot data"}
+
+    # Step 2: Use vision to identify element
+    assistant = get_visual_click_assistant()
+    identification = await assistant.identify_element(
+        screenshot_base64=screenshot_base64,
+        target_description=target,
+        context=context
+    )
+
+    if not identification.get("found"):
+        return {
+            "success": False,
+            "error": f"Could not visually identify: {target}",
+            "details": identification
+        }
+
+    # Step 3: Try clicking with identified element text
+    element_text = identification.get("element_text", target)
+    
+    logger.info(f"[VISUAL-CLICK] Attempting click on '{element_text}'")
+    
+    click_result = await playwright.call_tool("browser_click", {
+        "element": element_text
+    })
+
+    if click_result and click_result.get("content"):
+        content = str(click_result.get("content", ""))
+        if "error" not in content.lower():
+            return {
+                "success": True,
+                "result": f"Clicked '{element_text}' (identified by vision)",
+                "method": "element_text"
+            }
+
+    # Step 4: Fallback to coordinate clicking
+    logger.info(f"[VISUAL-CLICK] Element click failed, trying coordinates")
+    
+    screenshot_result2 = await playwright.call_tool("browser_screenshot", {})
+    screenshot_base64_2 = _extract_screenshot_base64(screenshot_result2)
+
+    if screenshot_base64_2:
+        coords = await assistant.get_click_coordinates(
+            screenshot_base64=screenshot_base64_2,
+            target_description=target
+        )
+
+        if coords.get("found") and coords.get("x") and coords.get("y"):
+            x, y = coords["x"], coords["y"]
+            
+            # Use JavaScript to click at coordinates
+            js_click = await playwright.call_tool("browser_evaluate", {
+                "expression": f"""
+                    (function() {{
+                        const element = document.elementFromPoint({x}, {y});
+                        if (element) {{
+                            element.click();
+                            return 'Clicked: ' + element.tagName;
+                        }}
+                        return 'No element at coordinates';
+                    }})()
+                """
+            })
+            
+            return {
+                "success": True,
+                "result": f"Clicked at ({x}, {y})",
+                "method": "coordinates",
+                "coordinates": {"x": x, "y": y}
+            }
+
+    return {
+        "success": False,
+        "error": f"Visual click failed for: {target}"
+    }
+
+
 async def execute_internal_tool(
     tool_name: str,
     params: dict,
-    skill_registry: Any,
+    skill_registry: Any = None,
     file_handler: Any = None,
     browser_agent: Any = None,
     page_snapshot: str = "",
@@ -207,26 +338,16 @@ async def execute_internal_tool(
 ) -> dict:
     """
     Execute an internal browser agent tool.
-
-    Args:
-        tool_name: Name of the internal tool
-        params: Tool parameters
-        skill_registry: SkillRegistry instance
-        file_handler: BrowserFileHandler instance for file operations
-        browser_agent: BrowserAgent instance for cover letter generation
-        page_snapshot: Current page snapshot for context
-        playwright: PlaywrightMCPClient instance for visual_click
-
-    Returns:
-        {success: bool, result: Any, error: str}
+    Maintained for backward compatibility and routing.
     """
 
     if tool_name == "generate_cover_letter":
-        if not browser_agent:
-            return {"success": False, "error": "Browser agent not available"}
-
+        # New implementation uses standalone handler
         try:
-            cover_letter = await browser_agent.generate_cover_letter(
+            cover_letter = await handle_cover_letter(
+                job_title=params.get("job_title", ""),
+                company=params.get("company", ""),
+                requirements=params.get("requirements", ""),
                 snapshot=page_snapshot
             )
             return {
@@ -238,7 +359,23 @@ async def execute_internal_tool(
             logger.error(f"Cover letter generation failed: {e}")
             return {"success": False, "error": f"Cover letter generation failed: {e}"}
 
+    elif tool_name == "visual_click":
+        if not playwright:
+            return {"success": False, "error": "Playwright client not available"}
+            
+        try:
+            return await handle_visual_click(
+                target=params.get("target"),
+                context=params.get("context", ""),
+                playwright=playwright
+            )
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
     elif tool_name == "load_browser_skill":
+        if not skill_registry:
+             return {"success": False, "error": "Skill registry not available"}
+             
         skill_name = params.get("skill_name")
         if not skill_name:
             return {"success": False, "error": "skill_name is required"}
@@ -258,6 +395,8 @@ async def execute_internal_tool(
             }
 
     elif tool_name == "list_available_skills":
+        if not skill_registry:
+             return {"success": False, "error": "Skill registry not available"}
         skills = skill_registry.list_skills()
         return {
             "success": True,
@@ -284,121 +423,5 @@ async def execute_internal_tool(
                 "success": False,
                 "error": f"Could not read file: {path}"
             }
-
-    elif tool_name == "visual_click":
-        # BROWSER-014: Visual Click Assistant
-        if not playwright:
-            return {"success": False, "error": "Playwright client not available for visual_click"}
-
-        target = params.get("target")
-        if not target:
-            return {"success": False, "error": "target is required for visual_click"}
-
-        context = params.get("context", "")
-
-        try:
-            from .visual_click import get_visual_click_assistant
-
-            # Step 1: Take screenshot
-            logger.info(f"[VISUAL-CLICK] Taking screenshot for target: {target}")
-            screenshot_result = await playwright.call_tool("browser_screenshot", {})
-
-            if not screenshot_result:
-                return {"success": False, "error": "Failed to take screenshot"}
-
-            # Extract base64 from screenshot result
-            screenshot_base64 = _extract_screenshot_base64(screenshot_result)
-            if not screenshot_base64:
-                return {"success": False, "error": "Could not extract screenshot data"}
-
-            # Step 2: Use vision to identify element
-            assistant = get_visual_click_assistant()
-            identification = await assistant.identify_element(
-                screenshot_base64=screenshot_base64,
-                target_description=target,
-                context=context
-            )
-
-            if not identification.get("found"):
-                return {
-                    "success": False,
-                    "error": f"Could not visually identify: {target}",
-                    "details": identification
-                }
-
-            # Step 3: Try clicking with identified element text
-            element_text = identification.get("element_text", target)
-            element_type = identification.get("element_type", "unknown")
-            confidence = identification.get("confidence", "unknown")
-
-            logger.info(
-                f"[VISUAL-CLICK] Attempting click on '{element_text}' "
-                f"(type: {element_type}, confidence: {confidence})"
-            )
-
-            click_result = await playwright.call_tool("browser_click", {
-                "element": element_text
-            })
-
-            if click_result and click_result.get("content"):
-                # Check if click succeeded
-                content = str(click_result.get("content", ""))
-                if "error" not in content.lower():
-                    return {
-                        "success": True,
-                        "result": f"Clicked '{element_text}' (identified by vision)",
-                        "method": "element_text",
-                        "identification": identification
-                    }
-
-            # Step 4: Fallback to coordinate clicking
-            logger.info(f"[VISUAL-CLICK] Element click failed, trying coordinates")
-
-            # Take fresh screenshot for coordinates
-            screenshot_result2 = await playwright.call_tool("browser_screenshot", {})
-            screenshot_base64_2 = _extract_screenshot_base64(screenshot_result2)
-
-            if screenshot_base64_2:
-                coords = await assistant.get_click_coordinates(
-                    screenshot_base64=screenshot_base64_2,
-                    target_description=target
-                )
-
-                if coords.get("found") and coords.get("x") and coords.get("y"):
-                    x, y = coords["x"], coords["y"]
-
-                    # Use JavaScript to click at coordinates
-                    js_click = await playwright.call_tool("browser_evaluate", {
-                        "expression": f"""
-                            (function() {{
-                                const element = document.elementFromPoint({x}, {y});
-                                if (element) {{
-                                    element.click();
-                                    return 'Clicked: ' + element.tagName + ' ' + (element.textContent || '').substring(0, 50);
-                                }}
-                                return 'No element at coordinates';
-                            }})()
-                        """
-                    })
-
-                    js_result = str(js_click.get("content", "")) if js_click else ""
-
-                    if "Clicked:" in js_result:
-                        return {
-                            "success": True,
-                            "result": f"Clicked at ({x}, {y}): {js_result}",
-                            "method": "coordinates",
-                            "coordinates": {"x": x, "y": y}
-                        }
-
-            return {
-                "success": False,
-                "error": f"Visual click failed for: {target}",
-                "tried": ["element_text", "coordinates"]
-            }
-
-        except Exception as e:
-            logger.error(f"[VISUAL-CLICK] Error: {e}")
-            return {"success": False, "error": f"Visual click error: {e}"}
 
     return {"success": False, "error": f"Unknown internal tool: {tool_name}"}

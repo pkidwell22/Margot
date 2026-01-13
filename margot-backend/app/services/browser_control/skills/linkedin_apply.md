@@ -299,27 +299,41 @@ Action: Click "Next" button (bottom right of modal)
 
 ### Page 2: Resume
 
-Two scenarios:
+**CRITICAL: Do NOT change the resume if one is already selected!**
 
-**A) Select Existing Resume:**
+LinkedIn remembers your default resume. If a resume is already selected, just proceed.
+
+**A) Resume Already Selected (MOST COMMON):**
 ```
-1. Look for resume thumbnails/cards (previously uploaded)
-2. Click the most recent/relevant one
-3. Verify selection: highlighted border, checkmark, or "Selected" text
+1. Look for resume thumbnails/cards
+2. Check if one is ALREADY SELECTED:
+   - Highlighted border (blue/green outline)
+   - Checkmark icon visible
+   - "Selected" text indicator
+   - Different background color than other options
+3. If a resume IS already selected:
+   - DO NOT click any resume thumbnail
+   - Just click "Next" button immediately
+4. Proceed to next page
+```
+
+**B) No Resume Selected (RARE):**
+```
+1. Only if NO resume shows selection indicator
+2. Click the FIRST/most recent resume thumbnail
+3. Verify it becomes selected
 4. Click "Next"
 ```
 
-**B) Upload New Resume:**
+**C) Upload New Resume (ONLY IF USER REQUESTS):**
 ```
-1. Click "Upload resume" button
-2. Handle file input:
-   - Locate the file input element (may be hidden)
-   - If browser_upload_file tool available, use it
-   - Otherwise, the input element needs the file path
-3. Supported formats: PDF (preferred), DOC, DOCX
-4. Max size: 2MB
-5. Wait for upload confirmation (progress bar completes, filename appears)
-6. Click "Next"
+1. Only use this if user specifically asks to upload a new resume
+2. Click "Upload resume" button
+3. Handle file input
+4. Supported formats: PDF (preferred), DOC, DOCX
+5. Max size: 2MB
+6. Wait for upload confirmation
+7. Click "Next"
 ```
 
 ### Page 3: Screening Questions
