@@ -2392,105 +2392,140 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 
 ### 14. Browser Agent - Agentic Browser Control
 
-**Purpose**: Intelligent browser automation with task decomposition, agent-driven skill discovery, and multi-layer reliability. Controls the user's Chrome browser via Playwright MCP to complete multi-step web tasks.
+**Purpose**: Intelligent browser automation using the Ralph Loop pattern for reliable multi-step web tasks. Controls the user's Chrome browser via Playwright MCP with fresh context each iteration.
 
-**Status**: ✅ **IMPLEMENTED** (2025-01-09) - Skills + Reliability + Latency + Memory Architecture
+**Status**: ✅ **MAJOR REFACTOR** (2025-01-12) - Ralph Loop Pattern + Modal-Aware Filtering
 
-**Model**: `x-ai/grok-4.1-fast` (via OpenRouter) - Same as Coordinator
+**Model**: `openai/gpt-4o-mini` (via OpenRouter) for loop iterations, `x-ai/grok-4.1-fast` for task decomposition
 
 **When to Use**:
 - User toggles "Browser Control" mode in chat input (globe icon)
 - User's message starts with `[BROWSER CONTROL MODE]`
 - User asks to do something on a website (navigate, click, fill forms, search)
-- Multi-step web workflows that need observation between steps
+- Multi-step web workflows like LinkedIn job applications
 
 **When NOT to Use**:
 - Task requires native Mac apps (use `mac_control` instead)
 - An API tool exists for the task (use `gmail_send` instead of opening Gmail)
 - Simple information lookup (use `web_search`)
 
-**Architecture**:
+**Architecture** - Ralph Wiggum Loop Pattern (BROWSER-015):
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                      Browser Agent                           │
-│                   (Grok 4.1 Fast)                            │
+│                   BrowserOrchestrator                        │
+│                                                              │
+│  OrchestrationPlan: "Apply to 3 jobs"                       │
+│  ├─ Cycle 1: [find_job] → [apply] → [return_to_list]       │
+│  ├─ Cycle 2: [find_job] → [apply] → [return_to_list]       │
+│  └─ Cycle 3: [find_job] → [apply] → [return_to_list]       │
+│                                                              │
+│  Progress: completed=2, total=3                             │
+└──────────────────────────┬──────────────────────────────────┘
+                           │
+                           ▼
+┌─────────────────────────────────────────────────────────────┐
+│                      RalphLoop                               │
+│              (Fresh context each iteration)                  │
 │                                                              │
 │  ┌──────────────────────────────────────────────────────┐   │
-│  │  PHASE 0: MEMORY RETRIEVAL                           │   │
-│  │  • Query past workflows for similar tasks            │   │
-│  │  • Get site-specific knowledge and failure patterns  │   │
+│  │  1. OBSERVE: Get page snapshot (NO HISTORY)          │   │
+│  │     • Modal-aware filtering (extracts dialog only)   │   │
+│  │     • Strips console noise, truncates to 40K chars   │   │
 │  └──────────────────────────────────────────────────────┘   │
 │                           │                                  │
 │                           ▼                                  │
 │  ┌──────────────────────────────────────────────────────┐   │
-│  │  PHASE 1: DECOMPOSE (with memory context)            │   │
-│  │                                                      │   │
-│  │  Task: "Go to linkedin, click jobs, search 'AI'"     │   │
-│  │  Memory: Similar workflow succeeded with 6 steps     │   │
-│  │                                                      │   │
-│  │  Steps:                                              │   │
-│  │  □ 1. Navigate to linkedin.com                       │   │
-│  │  □ 2. Find and click "Jobs" link/button             │   │
-│  │  □ 3. Locate the job search input field             │   │
-│  │  □ 4. Type "junior ai developer"                    │   │
-│  │  □ 5. Submit search (Enter - learned from memory)   │   │
-│  │  □ 6. Verify job results are displayed              │   │
+│  │  2. VERIFY: Check success criteria                   │   │
+│  │     • LLM-based verification (YES/NO)                │   │
+│  │     • Exit loop early if criteria met                │   │
 │  └──────────────────────────────────────────────────────┘   │
 │                           │                                  │
 │                           ▼                                  │
 │  ┌──────────────────────────────────────────────────────┐   │
-│  │  PHASE 2: EXECUTE WITH TRACKING                      │   │
-│  │                                                      │   │
-│  │  For each step:                                      │   │
-│  │  1. Get page snapshot (accessibility tree)           │   │
-│  │  2. Include site knowledge in decision prompt        │   │
-│  │  3. Decide action based on current state             │   │
-│  │  4. Execute action via Playwright MCP               │   │
-│  │  5. Verify step completion                           │   │
-│  │  6. Move to next step or retry                       │   │
+│  │  3. DECIDE: LLM picks ONE action                     │   │
+│  │     • Fresh reasoning (no message history)           │   │
+│  │     • Skill context injected                         │   │
+│  │     • Blacklisted elements excluded (BROWSER-016)    │   │
 │  └──────────────────────────────────────────────────────┘   │
 │                           │                                  │
 │                           ▼                                  │
 │  ┌──────────────────────────────────────────────────────┐   │
-│  │  PHASE 3: MEMORY STORAGE                             │   │
-│  │  • Success → Store workflow (global, benefits all)   │   │
-│  │  • Failure → Store anti-pattern (avoid next time)    │   │
+│  │  4. EXECUTE: Run action with verification            │   │
+│  │     • ActionVerifier checks effect                   │   │
+│  │     • LoopDetector catches repetition                │   │
+│  │     • FallbackStrategy tries alternatives            │   │
 │  └──────────────────────────────────────────────────────┘   │
 │                           │                                  │
 │                           ▼                                  │
-│               Playwright MCP Server                          │
-│          (Chrome DevTools Protocol)                          │
+│               Repeat until success or limits                 │
 └─────────────────────────────────────────────────────────────┘
 ```
 
 **Key Components**:
-- **Backend Service**: `app/services/browser_control/agent.py` - `BrowserAgent` class with reliability layers + memory
-- **Tool Definition**: `app/mcp/tools/browser_control.py` - Coordinator tool interface
-- **Prompts**: `app/services/browser_control/prompts.py` - Dynamic skill + memory-aware prompts
+- **Ralph Loop**: `app/services/browser_control/ralph_loop.py` - Core stateless loop implementation
+- **Orchestrator**: `app/services/browser_control/orchestrator.py` - Multi-loop orchestration with progress tracking
+- **Agent**: `app/services/browser_control/agent.py` - `BrowserAgent` class, task decomposition, tool execution
+- **Tool Definition**: `app/mcp/tools/browser_control.py` - Coordinator tool interface (default count: 1)
 - **Connection**: `app/services/browser_control/connection.py` - Chrome CDP connection check
 - **Playwright Client**: `app/mcp/playwright_client.py` - MCP server communication
 - **Skills Registry**: `app/services/browser_control/skills/registry.py` - Skill discovery & directory
 - **Internal Tools**: `app/services/browser_control/tools.py` - load_browser_skill, read_local_file
-- **Verification**: `app/services/browser_control/verification.py` - Action verification layer
+- **Verification**: `app/services/browser_control/verification.py` - Action verification layer (BROWSER-016 click trust)
 - **Loop Detector**: `app/services/browser_control/loop_detector.py` - Detects repetitive patterns
 - **Fallbacks**: `app/services/browser_control/fallbacks.py` - Alternative action strategies
-- **Memory Integration**: `app/services/memory/procedural.py` - Workflow storage/retrieval
-- **Memory Extractor**: `app/services/memory/extractor.py` - Auto-tags browser workflows
 - **Frontend Toggle**: `ChatInput.tsx` - Browser control mode toggle
 
-**Core Methods**:
+**Core Classes**:
 
-**Task Decomposition** (`_decompose_task`):
-- Breaks complex tasks into 3-10 discrete steps
-- Each step is ONE action (navigate, click, type, etc.)
-- Includes verification steps where needed
-- Returns structured JSON with step descriptions and types
+**RalphLoop** (`ralph_loop.py`):
+```python
+@dataclass
+class LoopConfig:
+    task: str                    # What to do
+    success_criteria: str        # How to verify success
+    max_iterations: int = 15     # Loop limit
+    timeout_seconds: int = 300   # Overall timeout
+    model: str = "openai/gpt-4o-mini"  # Fast, cheap
+    skill_context: Optional[str] = None
+```
+- Fresh context each iteration (browser IS the memory)
+- Modal-aware snapshot filtering for LinkedIn Easy Apply
+- Element blacklisting after repeated failures (BROWSER-016)
+- Integrates ActionVerifier, LoopDetector, FallbackStrategy
 
-**Step Execution** (`_get_action_for_step`):
-- Analyzes current page state via accessibility tree snapshot
-- Decides action to accomplish current step
-- Uses element refs from snapshot for precise targeting
-- Returns: action to take, step complete, or step failed
+**BrowserOrchestrator** (`orchestrator.py`):
+```python
+@dataclass
+class OrchestrationPlan:
+    goal: str
+    loops: List[LoopTask]
+    repeat_count: int = 1        # For "apply to N jobs"
+    failure_mode: FailureMode    # FAIL_FAST, SKIP_CYCLE, CONTINUE
+    min_success_rate: float      # 0.5 = 50% success acceptable
+```
+- Manages sequences of Ralph Loops
+- Tracks `completed_cycles` / `total_cycles` for application counting
+- Pre-built plans: `linkedin_apply_plan()`, `pagespeed_audit_plan()`
+
+**Modal-Aware Filtering** (BROWSER-015 fix):
+```python
+# In _truncate_snapshot():
+# Extracts ONLY modal content when LinkedIn Easy Apply dialog is open
+modal_match = re.search(
+    r'(dialog\s+"[^"]+"\s+\[active\].*?Dialog content end\.)',
+    text, re.DOTALL | re.IGNORECASE
+)
+```
+- Prevents LLM confusion from seeing background elements
+- LinkedIn modal markers: `dialog [active]` → `Dialog content end.`
+- Filters 60K+ chars of background, passes ~5-10K of modal content
+
+**Job Count Extraction** (`agent.py`):
+```python
+def _extract_job_count(self, task: str) -> int:
+    # Parses "apply to one job", "apply to 5 jobs", etc.
+    # Returns 1 as safe default
+```
 
 **Available Browser Tools** (via Playwright MCP):
 - `browser_navigate`: Go to a URL
@@ -2504,66 +2539,46 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 - `browser_tab_*`: Tab management (new, close, list, select)
 
 **Configuration**:
-- Max steps: 75 (increased for skill-based workflows)
-- Max retries per step: 3 (retry failed steps)
-- Verification wait: 0.2s (reduced from 0.5s - BROWSER-009)
-- Low-risk actions (type, scroll): Skip verification for speed
+- Loop iterations: 15 max per loop (configurable)
+- Loop timeout: 300 seconds (5 minutes)
+- Snapshot size: 40K chars max (modal filtering reduces further)
+- Element blacklist limit: 5 (hard break after too many failures)
+- Default job count: 1 (safe default, extracts from task text)
 
 **Skills Framework** (BROWSER-006):
-- Agent sees skill directory in system prompt
-- Decides when to call `load_browser_skill` tool
+- Agent loads skill via `load_browser_skill` tool
 - Skills provide site-specific knowledge (selectors, workflows, gotchas)
-- Available skills: `linkedin_jobs.md` (more to come)
+- Available skills: `linkedin_jobs.md`, `linkedin_apply.md`
+- Skills injected into loop prompt as `skill_context`
 
-**Reliability Layers** (BROWSER-007/008):
-- **ActionVerifier**: Checks if actions actually worked (URL change, content change)
-- **LoopDetector**: Detects `same_action` (3x), `same_url` (10x), `same_step` patterns
+**Reliability Layers** (BROWSER-007/008/016):
+- **ActionVerifier**: Checks if actions worked (returns `{verified, assumed, details}` dict)
+- **LoopDetector**: Detects `same_action` (3x), triggers element blacklisting
 - **FallbackStrategy**: Tries alternatives when actions fail (Enter key, different selector)
-- **StepTracker**: Prevents re-doing completed steps
-- **Tab Awareness**: Detects and switches to new tabs automatically
-- **Input Detection**: Assumes success for focus actions on text fields
+- **Element Blacklisting** (BROWSER-016): Tracks failed element refs, tells LLM to avoid them
+- **Modal Filtering**: Extracts only dialog content when LinkedIn Easy Apply modal is open
 
-**Memory Architecture** (BROWSER-010):
+**Application Tracking**:
 
-Bidirectional memory integration with Margot's procedural memory system:
-
+The orchestrator tracks successful applications:
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                    Margot Coordinator                            │
-│  Stores: user_id + auto-tags "browser_workflow"                 │
-│  when browser tools detected                                     │
-└──────────────────────────┬──────────────────────────────────────┘
-                           │
-                           ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                  procedural_memories table                       │
-│  ┌─────────────────────┐    ┌─────────────────────────────────┐│
-│  │ user_id = NULL      │    │ user_id = "user123"             ││
-│  │ (global learnings)  │    │ (user's Margot workflows)       ││
-│  └─────────────────────┘    └─────────────────────────────────┘│
-└──────────────────────────┬──────────────────────────────────────┘
-                           │
-                           ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                      Browser Agent                               │
-│  WRITES → user_id=NULL (global - benefits all users)            │
-│  READS  → user_id=NULL OR user_id=X (both)                      │
-└─────────────────────────────────────────────────────────────────┘
+Logs show:
+[BROWSER] LinkedIn apply plan: count=1, query='junior AI developer'
+[ORCHESTRATOR] ✓ Cycle 1 completed successfully (1/1 applications)
+[ORCHESTRATOR] === FINAL RESULT: 1/1 applications completed ===
+[BROWSER] Task result: success=True, completed=1/1
 ```
 
-- **Writes**: Global (`user_id=None`) - universal learnings like "Enter key more reliable than click on LinkedIn"
-- **Reads**: Both global AND user-specific - leverages Margot's knowledge about the user
-- **Auto-tagging**: `MemoryExtractor` detects browser tool usage → adds `browser_workflow` tag
-- **Task decomposition**: Queries memory for similar past workflows before planning
-- **Step execution**: Includes site-specific knowledge (quirks, reliable selectors)
-- **Learning**: Stores successful workflows and failure patterns after each task
-
-**Memory Methods**:
-- `_retrieve_relevant_memories(task)`: Query past workflows for decomposition
-- `_get_site_knowledge(domain)`: Get site-specific patterns and failure modes
-- `_store_successful_workflow(task, steps)`: Save successful patterns
-- `_store_failure_pattern(task, step_index, error)`: Save what NOT to do
-- `_extract_task_tags(task)`: Extract domain/action tags (linkedin, job_search, etc.)
+Return value includes:
+```python
+{
+    "success": True,
+    "result": "Completed 1/1 cycles. Loops: 3 succeeded, 0 failed.",
+    "completed": 1,  # Number of successful applications
+    "total": 1,      # Target count
+    "details": [...] # Per-loop breakdown
+}
+```
 
 **Chrome Connection**:
 - Requires Chrome with CDP enabled on port 9222
@@ -2571,37 +2586,55 @@ Bidirectional memory integration with Margot's procedural memory system:
 - Or: `/Applications/Google\ Chrome.app/Contents/MacOS/Google\ Chrome --remote-debugging-port=9222 --user-data-dir="$HOME/.margot-chrome"`
 - Separate profile preserves user's main Chrome session
 
-**Example Flow**:
+**Example Flow** - LinkedIn Job Application:
 ```
 User enables Browser Control toggle
   ↓
-Types: "Navigate to linkedin and search for 'junior ai developer'"
+Types: "Apply to one junior AI developer job with easy apply"
   ↓
-Backend routes to BrowserAgent (bypasses direct Coordinator)
+Backend routes to BrowserAgent
   ↓
-PHASE 1: Decompose into 6 steps
+_extract_job_count() → returns 1
+linkedin_apply_plan() → creates OrchestrationPlan with 3 loops:
+  - find_job: Find Easy Apply job
+  - apply: Complete application form
+  - return_to_list: Close modal, return to results
   ↓
-PHASE 2: Execute each step with observe-act loop
-  Step 1: browser_navigate → linkedin.com ✓
-  Step 2: browser_click → Jobs link ✓
-  Step 3: Verify search field visible ✓
-  Step 4: browser_type → "junior ai developer" ✓
-  Step 5: browser_press_key → Enter ✓
-  Step 6: Verify results displayed ✓
+BrowserOrchestrator.execute_plan() starts Cycle 1:
   ↓
-Return: "Completed all 6 steps"
+  RalphLoop "find_job" (max 5 iterations):
+    Iteration 1: browser_navigate → linkedin.com/jobs
+    Iteration 2: browser_type → "junior AI developer"
+    Iteration 3: browser_press_key → Enter
+    Iteration 4: browser_click → first Easy Apply job
+    → Success criteria met ✓
+  ↓
+  RalphLoop "apply" (max 20 iterations):
+    [RALPH] Modal detected, focusing on 8432 chars of modal content
+    Iteration 1: browser_click → "Next" button
+    Iteration 2: browser_click → "Next" button
+    Iteration 3: browser_click → "Submit application"
+    → Success criteria met ✓
+  ↓
+  RalphLoop "return_to_list" (max 3 iterations):
+    Iteration 1: browser_click → "Dismiss" button
+    → Success criteria met ✓
+  ↓
+[ORCHESTRATOR] ✓ Cycle 1 completed successfully (1/1 applications)
+  ↓
+Return: {"success": true, "completed": 1, "total": 1}
 ```
 
 **Error Handling**:
 - Chrome not connected: Returns instructions to launch Chrome
-- Step failed: Retries up to 3 times before failing
-- Max iterations: Returns partial completion status
-- Validation errors: Detected in Playwright responses
+- Max iterations: Loop exits, orchestrator handles failure mode
+- Element blacklisting: After 5 failed elements, loop gives up
+- Timeout: `asyncio.wait_for` enforces 5-minute timeout per loop
 
 **Frontend Features**:
 - Globe icon toggle for browser control mode
 - `[BROWSER CONTROL MODE]` prefix auto-added to messages
-- Real-time step progress (when streaming enabled)
+- Progress callbacks for real-time updates
 - Chrome connection status indicator
 
 **Safety Rules**:
@@ -2609,6 +2642,17 @@ Return: "Completed all 6 steps"
 - User sees all actions happening in real-time
 - No hidden automation - full transparency
 - Respects site login states (uses user's sessions)
+- Default to 1 job application (safe default)
+
+**Model Selection Strategy**:
+| Component | Model | Reason |
+|-----------|-------|--------|
+| Loop iterations | gpt-4o-mini | Fast, cheap (~$0.10 per 10 apps) |
+| Success verification | gpt-4o-mini | Simple yes/no decision |
+| Task decomposition | grok-4.1-fast | Complex reasoning |
+| Cover letter | claude-sonnet-4 | Quality matters |
+
+**Cost Estimate**: ~$0.15 for 1 LinkedIn job application (15-20 loop iterations)
 
 ---
 
