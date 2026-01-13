@@ -8,6 +8,7 @@ if not hasattr(importlib.metadata, 'packages_distributions'):
         return {}
     importlib.metadata.packages_distributions = packages_distributions
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -80,24 +81,35 @@ async def lifespan(app: FastAPI):
     if settings.allow_all_localhost:
         logger.info(f"   All localhost/* origins (allow_all_localhost=True)")
 
-    # Initialize MCP clients
-    logger.info("[MCP] Initializing MCP clients...")
+    # Initialize MCP clients with timeouts to prevent blocking startup
+    logger.info("[MCP] Initializing MCP clients (with 30s timeout each)...")
+    MCP_INIT_TIMEOUT = 30  # seconds
 
     # Initialize Desktop Commander
     try:
         from app.mcp.desktop_commander_client import get_desktop_commander_client
-        dc_client = await get_desktop_commander_client()
+        dc_client = await asyncio.wait_for(get_desktop_commander_client(), timeout=MCP_INIT_TIMEOUT)
         logger.info(f"[MCP] Desktop Commander initialized ({len(dc_client.available_tools)} tools)")
+        print(f"[MCP] Desktop Commander initialized ({len(dc_client.available_tools)} tools)")
+    except asyncio.TimeoutError:
+        logger.warning(f"[MCP] Desktop Commander initialization timed out after {MCP_INIT_TIMEOUT}s - will initialize on first use")
+        print(f"[MCP] Desktop Commander timed out - will initialize lazily")
     except Exception as e:
         logger.warning(f"[MCP] Desktop Commander failed: {e}")
+        print(f"[MCP] Desktop Commander failed: {e}")
 
     # Initialize GitHub MCP
     try:
         from app.mcp.github_client import get_github_client
-        github_client = await get_github_client()
+        github_client = await asyncio.wait_for(get_github_client(), timeout=MCP_INIT_TIMEOUT)
         logger.info(f"[MCP] GitHub MCP initialized ({len(github_client.available_tools)} tools)")
+        print(f"[MCP] GitHub MCP initialized ({len(github_client.available_tools)} tools)")
+    except asyncio.TimeoutError:
+        logger.warning(f"[MCP] GitHub MCP initialization timed out after {MCP_INIT_TIMEOUT}s - will initialize on first use")
+        print(f"[MCP] GitHub MCP timed out - will initialize lazily")
     except Exception as e:
         logger.warning(f"[MCP] GitHub MCP failed: {e}")
+        print(f"[MCP] GitHub MCP failed: {e}")
 
     # Initialize Google Cloud MCP
     try:
@@ -107,13 +119,19 @@ async def lifespan(app: FastAPI):
         oauth_service = get_oauth_service()
 
         if oauth_service.is_authenticated():
-            gcloud_client = await get_google_cloud_client()
+            gcloud_client = await asyncio.wait_for(get_google_cloud_client(), timeout=MCP_INIT_TIMEOUT)
             logger.info(f"[MCP] Google Cloud initialized ({len(gcloud_client.available_tools)} tools)")
+            print(f"[MCP] Google Cloud initialized ({len(gcloud_client.available_tools)} tools)")
         else:
             logger.info("[MCP] Google Cloud not authenticated - run POST /api/auth/google/start")
+            print("[MCP] Google Cloud not authenticated - run POST /api/auth/google/start")
+    except asyncio.TimeoutError:
+        logger.warning(f"[MCP] Google Cloud initialization timed out after {MCP_INIT_TIMEOUT}s - will initialize on first use")
+        print(f"[MCP] Google Cloud timed out - will initialize lazily")
     except Exception as e:
         logger.warning(f"[MCP] Google Cloud initialization failed: {e}")
         logger.info("[MCP] Google Cloud will be available after OAuth authentication")
+        print(f"[MCP] Google Cloud failed: {e}")
 
     # Initialize tool schemas cache (PERFORMANCE OPTIMIZATION)
     print("[CACHE] Initializing tool schemas cache...")
