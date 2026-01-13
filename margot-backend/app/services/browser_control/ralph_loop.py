@@ -584,11 +584,13 @@ Respond with JSON only. Take ONE action.
                 # No next section, just remove console messages to end
                 text = text[:console_start]
 
-        # MODAL/DIALOG FOCUS: Extract ONLY modal content if active dialog present
-        # LinkedIn Easy Apply uses: dialog "Job Title" [active] ... Dialog content end.
+        # MODAL/DIALOG FOCUS: Extract ONLY modal content if LinkedIn dialog present
+        # LinkedIn Easy Apply uses: dialog "Job Title" ... Dialog content start. ... Dialog content end.
+        # The [active] attribute may be on the dialog OR on an inner element (like a region)
+        # We rely on the "Dialog content start/end" markers which are LinkedIn-specific
         # This prevents the LLM from seeing (and being confused by) background elements
         modal_match = re.search(
-            r'(dialog\s+"[^"]+"\s+\[active\].*?Dialog content end\.)',
+            r'(dialog\s+"[^"]+".*?Dialog content start\..*?Dialog content end\.)',
             text,
             re.DOTALL | re.IGNORECASE
         )
