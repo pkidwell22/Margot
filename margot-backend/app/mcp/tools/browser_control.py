@@ -113,14 +113,16 @@ async def handle_browser_control(
     logger.info(f"[BROWSER] Executing task: {task}")
     if resume_path:
         logger.info(f"[BROWSER] Resume path: {resume_path}")
-    if target_count != 10:
+    if target_count != 1:
         logger.info(f"[BROWSER] Target count: {target_count}")
 
     # Build context for skills framework
     context = {}
     if resume_path:
         context["resume_path"] = resume_path
-    if target_count:
+    # Only pass target_count if explicitly provided (not the default of 1)
+    # This allows agent to extract count from task text when not specified
+    if target_count and target_count != 1:
         context["target_count"] = target_count
     if user_name:
         context["user_name"] = user_name
