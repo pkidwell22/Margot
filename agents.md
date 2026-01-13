@@ -5369,3 +5369,37 @@ xcrun simctl launch "iPhone 17" AI.Margot.Margot
 **Skills System**: The skills infrastructure (`skills_manager.py`, `skill_tools.py`) remains in place for future use, but no active skills are currently deployed.
 
 ---
+
+## Recent Updates (2026-01-13)
+
+### MCP Client Initialization Timeout Protection
+
+**Status**: ✅ **IMPLEMENTED**
+
+**Problem**: Backend server would hang indefinitely during startup if MCP subprocess clients (Desktop Commander, GitHub, Google Cloud) were slow to respond. The blocking `subprocess.Popen.stdout.readline()` calls inside async functions caused the entire server to freeze.
+
+**Solution**: Added `asyncio.wait_for()` timeouts (30 seconds) around each MCP client initialization in `main.py`. If an MCP client times out, the server continues starting and the client will initialize lazily on first use.
+
+**Files Modified**:
+- `app/main.py` - Added 30s timeouts to MCP initialization with `asyncio.wait_for()`
+
+**Configuration**:
+```python
+MCP_INIT_TIMEOUT = 30  # seconds
+
+# Desktop Commander with timeout
+dc_client = await asyncio.wait_for(get_desktop_commander_client(), timeout=MCP_INIT_TIMEOUT)
+
+# GitHub MCP with timeout
+github_client = await asyncio.wait_for(get_github_client(), timeout=MCP_INIT_TIMEOUT)
+
+# Google Cloud MCP with timeout
+gcloud_client = await asyncio.wait_for(get_google_cloud_client(), timeout=MCP_INIT_TIMEOUT)
+```
+
+**Behavior**:
+- If MCP client initializes within 30s: Normal operation, tools available immediately
+- If MCP client times out: Warning logged, server continues, client initializes on first tool use
+- Prevents server from hanging indefinitely during startup
+
+---
