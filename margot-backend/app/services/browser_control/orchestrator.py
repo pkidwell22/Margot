@@ -227,19 +227,27 @@ class BrowserOrchestrator:
         )
     
     def _generate_summary(
-        self, 
-        completed_cycles: int, 
+        self,
+        completed_cycles: int,
         total_cycles: int,
         details: List[dict]
     ) -> str:
         """Generate human-readable summary."""
         successful_loops = sum(1 for d in details if d["success"])
         failed_loops = len(details) - successful_loops
-        
-        return (
-            f"Completed {completed_cycles}/{total_cycles} cycles. "
-            f"Loops: {successful_loops} succeeded, {failed_loops} failed."
-        )
+
+        # Be VERY explicit to prevent Coordinator hallucination
+        if total_cycles > 1:
+            return (
+                f"ACTUAL RESULT: Completed exactly {completed_cycles} out of {total_cycles} requested applications. "
+                f"DO NOT report more than {completed_cycles} applications - only {completed_cycles} were actually submitted. "
+                f"Technical details: {successful_loops} loops succeeded, {failed_loops} failed."
+            )
+        else:
+            return (
+                f"Completed {completed_cycles}/{total_cycles} cycles. "
+                f"Loops: {successful_loops} succeeded, {failed_loops} failed."
+            )
 
 
 # Pre-built plans for common tasks
