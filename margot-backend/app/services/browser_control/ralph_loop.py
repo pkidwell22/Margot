@@ -23,6 +23,7 @@ from app.services.llm_service import get_llm_service
 from .verification import ActionVerifier
 from .loop_detector import LoopDetector
 from .fallbacks import FallbackStrategy, get_fallback_for_verification_failure
+from .visual_click import get_visual_click_assistant
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +98,10 @@ class RalphLoop:
         # BROWSER-016: Element blacklisting for loop recovery
         self.blacklisted_refs: set = set()
         self.max_blacklisted = 5  # Hard break after this many blacklisted elements
+
+        # BROWSER-018: Visual fallback tracking
+        self.visual_assist_used_this_iteration = False
+        self.failed_click_attempts: list[str] = []
     
     async def run(
         self,
@@ -170,7 +175,10 @@ class RalphLoop:
         on_iteration: Optional[Callable]
     ) -> Optional[RalphResult]:
         """Execute a single iteration. Returns RalphResult if loop should exit."""
-        
+
+        # BROWSER-018: Reset visual assist flag for new iteration
+        self.visual_assist_used_this_iteration = False
+
         # 1. OBSERVE: Fresh page state (NO HISTORY)
         page_state = await self._get_fresh_state()
         
@@ -295,7 +303,34 @@ class RalphLoop:
         # This catches repeated identical actions even when clicks are "trusted"
         loop_info = self.loop_detector.check_for_loop()
         if loop_info:
-            logger.warning(f"[RALPH] Loop detected: {loop_info.get('recommendation')}")
+            # DIAGNOSTIC: Log exactly what action is being repeated
+            element_preview = str(params.get("element", ""))[:50] if params.get("element") else ""
+            logger.warning(
+                f"[RALPH] Loop detected: {loop_info.get('recommendation')} | "
+                f"action={action} | ref={params.get('ref')} | element={element_preview}"
+            )
+
+            # BROWSER-018: Try visual assist for ANY stuck action (not just clicks)
+            if not self.visual_assist_used_this_iteration:
+                logger.warning(f"[RALPH] Attempting visual assist for {action}...")
+                element_desc = params.get("element", params.get("ref", "unknown"))
+                self.failed_click_attempts.append(f"{action}:{element_desc}")
+
+                visual_result = await self._try_visual_assist(
+                    action=action,
+                    params=params,
+                    failed_attempts=self.failed_click_attempts
+                )
+
+                if visual_result.get("success"):
+                    logger.warning(f"[RALPH] Visual assist succeeded: {visual_result.get('action_taken')}")
+                    self.loop_detector.reset()
+                    self.visual_assist_used_this_iteration = False
+                    return  # Action succeeded, continue to next iteration
+
+                # Visual also failed - mark used, then continue to blacklisting
+                self.visual_assist_used_this_iteration = True
+                logger.warning(f"[RALPH] Visual assist failed: {visual_result.get('error')}")
 
             # BROWSER-016: Blacklist the element ref if this is a click action
             if action == "browser_click" and "ref" in params:
@@ -338,7 +373,141 @@ class RalphLoop:
                                         await self.playwright.call_tool(fb_action["tool"], fb_action["params"])
                             except:
                                 pass  # Next iteration will handle it
-    
+
+    async def _try_visual_assist(
+        self,
+        action: str,
+        params: dict,
+        failed_attempts: list[str]
+    ) -> dict:
+        """
+        BROWSER-018: Vision-based assistance when stuck.
+
+        Handles:
+        - browser_click failures: Find correct element to click
+        - browser_type failures: Diagnose form and fill empty fields
+        - Other actions: Log and return failure
+        """
+        logger.warning(f"[RALPH] _try_visual_assist entered: action={action}")
+        try:
+            # 1. Take screenshot
+            logger.warning("[RALPH] Taking screenshot for visual assist...")
+            screenshot_result = await self.playwright.call_tool("browser_screenshot", {})
+            logger.warning(f"[RALPH] Screenshot result: {type(screenshot_result).__name__}, success={screenshot_result.get('success') if isinstance(screenshot_result, dict) else 'N/A'}")
+            # DEBUG: Log actual content structure to diagnose extraction issue
+            if isinstance(screenshot_result, dict):
+                content = screenshot_result.get("content", "")
+                content_preview = str(content)[:200] if content else "EMPTY"
+                logger.warning(f"[RALPH] Screenshot content type={type(content).__name__}, preview={content_preview}")
+            if not (isinstance(screenshot_result, dict) and screenshot_result.get("success")):
+                return {"success": False, "error": "Failed to take screenshot"}
+
+            # 2. Extract base64 data
+            screenshot_base64 = self._extract_screenshot_base64(screenshot_result)
+            if not screenshot_base64:
+                return {"success": False, "error": "Could not extract screenshot data"}
+
+            assistant = get_visual_click_assistant()
+            context = f"LinkedIn Easy Apply. Failed: {', '.join(failed_attempts)}"
+
+            # 3. Handle browser_click - find element to click
+            if action == "browser_click":
+                target = params.get("element", params.get("ref", "button"))
+                logger.warning(f"[RALPH] Calling Claude Vision to identify: {target}")
+
+                result = await assistant.identify_element(
+                    screenshot_base64=screenshot_base64,
+                    target_description=target,
+                    context=context
+                )
+                logger.warning(f"[RALPH] Claude Vision returned: found={result.get('found')}, element={result.get('element_text', 'N/A')}")
+
+                if result.get("found") and result.get("element_text"):
+                    logger.warning(f"[RALPH] Vision identified: {result.get('element_text')} (confidence: {result.get('confidence')})")
+                    click_result = await self.playwright.call_tool("browser_click", {
+                        "element": result["element_text"]
+                    })
+                    if isinstance(click_result, dict) and click_result.get("success"):
+                        return {"success": True, "action_taken": f"clicked '{result['element_text']}'"}
+
+                # Coordinate fallback for clicks
+                coords_result = await assistant.get_click_coordinates(
+                    screenshot_base64=screenshot_base64,
+                    target_description=target
+                )
+
+                if coords_result.get("found"):
+                    x, y = coords_result["x"], coords_result["y"]
+                    js_result = await self.playwright.call_tool("browser_evaluate", {
+                        "expression": f"document.elementFromPoint({x}, {y})?.click()"
+                    })
+                    if isinstance(js_result, dict) and js_result.get("success"):
+                        return {"success": True, "action_taken": f"clicked at ({x}, {y})"}
+
+                return {"success": False, "error": f"Could not click: {target}"}
+
+            # 4. Handle browser_type - diagnose form and fill fields
+            elif action == "browser_type":
+                result = await assistant.diagnose_form(
+                    screenshot_base64=screenshot_base64,
+                    context="LinkedIn Easy Apply form - identify empty required fields"
+                )
+
+                if result.get("empty_fields"):
+                    # Fill the first empty required field
+                    field = result["empty_fields"][0]
+                    logger.warning(f"[RALPH] Vision found empty field: {field.get('label')} -> suggesting '{field.get('suggested_value')}'")
+
+                    type_result = await self.playwright.call_tool("browser_type", {
+                        "element": field["label"],
+                        "text": field["suggested_value"]
+                    })
+                    if isinstance(type_result, dict) and type_result.get("success"):
+                        return {"success": True, "action_taken": f"filled '{field['label']}' with '{field['suggested_value']}'"}
+
+                return {"success": False, "error": f"Could not fill form: {result.get('diagnosis', 'unknown issue')}"}
+
+            # 5. Other actions - not yet supported
+            else:
+                return {"success": False, "error": f"Visual assist not implemented for action: {action}"}
+
+        except Exception as e:
+            import traceback
+            logger.error(f"[RALPH] Visual assist error: {type(e).__name__}: {e}")
+            logger.error(f"[RALPH] Traceback:\n{traceback.format_exc()}")
+            return {"success": False, "error": str(e)}
+
+    def _extract_screenshot_base64(self, screenshot_result: dict) -> Optional[str]:
+        """Extract base64 data from browser_screenshot result."""
+        content = screenshot_result.get("content", "")
+
+        if isinstance(content, dict) and "data" in content:
+            return content["data"]
+
+        if isinstance(content, str):
+            # Handle data URI format
+            if "base64," in content:
+                return content.split("base64,")[1]
+
+            # Handle JSON-encoded content array from Playwright MCP
+            # Format: [{"type": "image", "data": "base64...", "mimeType": "image/png"}]
+            if content.startswith("["):
+                try:
+                    import json
+                    parsed = json.loads(content)
+                    if isinstance(parsed, list):
+                        for item in parsed:
+                            if item.get("type") == "image" and item.get("data"):
+                                return item["data"]
+                except (json.JSONDecodeError, TypeError):
+                    pass
+
+            # Might be raw base64 (long string without slashes in first portion)
+            if len(content) > 100 and "/" not in content[:50]:
+                return content
+
+        return None
+
     async def _get_fresh_state(self) -> dict:
         """Get current page state. No history, just NOW."""
         try:

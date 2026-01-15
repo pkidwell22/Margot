@@ -1,6 +1,6 @@
 # BROWSER-014: Visual Click Assistant (Claude Vision Integration)
 
-**Status**: Planned  
+**Status**: ⚠️ SUPERSEDED by BROWSER-018 - See BROWSER-018-visual-fallback-integration.md for implementation ticket  
 **Priority**: Critical  
 **Parent Ticket**: BROWSER-011 (LinkedIn Job Application)  
 **Estimated Effort**: 3-4 hours

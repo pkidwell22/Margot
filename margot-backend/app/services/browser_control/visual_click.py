@@ -250,6 +250,115 @@ Respond with JSON only:
                 "error": str(e)
             }
 
+    async def diagnose_form(
+        self,
+        screenshot_base64: str,
+        context: str = ""
+    ) -> Dict[str, Any]:
+        """
+        Diagnose why a form isn't progressing.
+
+        Identifies empty required fields, validation errors, and suggests
+        values to fill in (especially for LinkedIn Easy Apply experience questions).
+
+        Args:
+            screenshot_base64: Base64 encoded screenshot (PNG)
+            context: Additional context about the form
+
+        Returns:
+            {
+                "diagnosis": "brief explanation of what's blocking progress",
+                "empty_fields": [
+                    {"label": "field label text", "suggested_value": "value to enter"}
+                ],
+                "validation_errors": ["error message 1", ...],
+                "next_action": "what to do next"
+            }
+        """
+
+        system_prompt = f"""You are analyzing a web form to diagnose why it's stuck and not progressing.
+
+CONTEXT: {context if context else "Form appears stuck"}
+
+Look for:
+1. Empty required fields (marked with * or showing validation errors)
+2. Validation error messages (red text, alert icons)
+3. The state of the Next/Submit/Continue button
+4. Any modal or dialog that might be blocking
+
+For LinkedIn Easy Apply experience fields, suggest reasonable values:
+- "How many years of experience with X?" → suggest "3" or "5" (whole numbers)
+- Yes/No questions → suggest "Yes" if it seems beneficial
+- Skill proficiency → suggest "Advanced" or "Intermediate"
+
+IMPORTANT: Focus on fields that are visually empty or showing errors.
+
+Respond with JSON only:
+{{
+    "diagnosis": "brief explanation (e.g., '4 empty required fields with validation errors')",
+    "empty_fields": [
+        {{"label": "exact field label text as shown", "suggested_value": "value to enter"}}
+    ],
+    "validation_errors": ["error message 1"],
+    "next_action": "fill empty fields then click Next"
+}}"""
+
+        user_content = [
+            {
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": screenshot_base64
+                }
+            },
+            {
+                "type": "text",
+                "text": "Analyze this form and identify what's preventing progress. Find all empty required fields."
+            }
+        ]
+
+        try:
+            response = await self.client.messages.create(
+                model=self.model,
+                max_tokens=800,  # Need more tokens for form analysis
+                system=system_prompt,
+                messages=[{"role": "user", "content": user_content}]
+            )
+
+            content = response.content[0].text.strip()
+
+            # Handle markdown code blocks if present
+            if content.startswith("```"):
+                content = content.split("```")[1]
+                if content.startswith("json"):
+                    content = content[4:]
+                content = content.strip()
+
+            result = json.loads(content)
+
+            logger.info(
+                f"[VISUAL-CLICK] Form diagnosis: {result.get('diagnosis')} | "
+                f"Empty fields: {len(result.get('empty_fields', []))}"
+            )
+
+            return result
+
+        except json.JSONDecodeError as e:
+            logger.error(f"[VISUAL-CLICK] Failed to parse form diagnosis: {e}")
+            return {
+                "diagnosis": "Failed to parse response",
+                "empty_fields": [],
+                "error": f"Invalid JSON: {e}"
+            }
+        except Exception as e:
+            logger.error(f"[VISUAL-CLICK] Form diagnosis failed: {e}")
+            return {
+                "diagnosis": "Analysis failed",
+                "empty_fields": [],
+                "error": str(e)
+            }
+
 
 # Singleton instance
 _assistant: Optional[VisualClickAssistant] = None
