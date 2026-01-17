@@ -418,7 +418,7 @@ def get_tool_definitions() -> List[Dict]:
         {
             "type": "function",
             "function": {
-                "name": "browser_screenshot",
+                "name": "browser_take_screenshot",
                 "description": "Take a screenshot of the current page. Returns base64 encoded image.",
                 "parameters": {
                     "type": "object",

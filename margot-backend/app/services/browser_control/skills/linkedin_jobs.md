@@ -47,7 +47,10 @@ The search is successful when:
 ## Application Flow (Easy Apply)
 
 ### Identifying Easy Apply Jobs
-- Look for "Easy Apply" button (usually blue/highlighted)
+- Look for the **Easy Apply button** in the job details pane (usually blue/highlighted)
+- Easy Apply appears as a **button** with nested text "Easy Apply" inside it
+- Click the **button ref** that wraps the Easy Apply text (not the nested generic text itself)
+- Ignore generic "Easy Apply" badges in the job list (not actionable)
 - Jobs without Easy Apply show just "Apply" - these redirect externally
 - For automated applications, focus on Easy Apply jobs
 

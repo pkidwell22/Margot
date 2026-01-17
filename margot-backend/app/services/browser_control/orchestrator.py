@@ -269,8 +269,15 @@ def linkedin_apply_plan(job_query: str, count: int = 10) -> OrchestrationPlan:
                 timeout_seconds=60
             ),
             LoopTask(
+                name="open_easy_apply",
+                task="Click the Easy Apply button to open the application modal",
+                success_criteria="Application dialog/modal is visible (e.g., dialog 'Apply to ...')",
+                max_iterations=5,
+                timeout_seconds=60
+            ),
+            LoopTask(
                 name="apply",
-                task="Complete the Easy Apply application form",
+                task="Complete the Easy Apply form in the modal (fill required fields, resolve validation alerts, then submit)",
                 success_criteria="'Application submitted' or 'Applied' confirmation visible",
                 max_iterations=20,
                 timeout_seconds=180

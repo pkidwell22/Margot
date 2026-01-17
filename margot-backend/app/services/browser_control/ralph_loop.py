@@ -24,6 +24,7 @@ from .verification import ActionVerifier
 from .loop_detector import LoopDetector
 from .fallbacks import FallbackStrategy, get_fallback_for_verification_failure
 from .visual_click import get_visual_click_assistant
+from .screenshot_utils import extract_base64_from_screenshot_result
 
 logger = logging.getLogger(__name__)
 
@@ -392,7 +393,7 @@ class RalphLoop:
         try:
             # 1. Take screenshot
             logger.warning("[RALPH] Taking screenshot for visual assist...")
-            screenshot_result = await self.playwright.call_tool("browser_screenshot", {})
+            screenshot_result = await self.playwright.call_tool("browser_take_screenshot", {})
             logger.warning(f"[RALPH] Screenshot result: {type(screenshot_result).__name__}, success={screenshot_result.get('success') if isinstance(screenshot_result, dict) else 'N/A'}")
             # DEBUG: Log actual content structure to diagnose extraction issue
             if isinstance(screenshot_result, dict):
@@ -423,12 +424,22 @@ class RalphLoop:
                 logger.warning(f"[RALPH] Claude Vision returned: found={result.get('found')}, element={result.get('element_text', 'N/A')}")
 
                 if result.get("found") and result.get("element_text"):
-                    logger.warning(f"[RALPH] Vision identified: {result.get('element_text')} (confidence: {result.get('confidence')})")
-                    click_result = await self.playwright.call_tool("browser_click", {
-                        "element": result["element_text"]
+                    element_text = result["element_text"]
+                    logger.warning(f"[RALPH] Vision identified: {element_text} (confidence: {result.get('confidence')})")
+                    click_function = (
+                        "() => {"
+                        f"const target = {json.dumps(element_text)};"
+                        "const buttons = Array.from(document.querySelectorAll('button'));"
+                        "const match = buttons.find(btn => (btn.innerText || '').includes(target));"
+                        "if (match) { match.click(); return true; }"
+                        "return false;"
+                        "}"
+                    )
+                    click_result = await self.playwright.call_tool("browser_evaluate", {
+                        "function": click_function
                     })
                     if isinstance(click_result, dict) and click_result.get("success"):
-                        return {"success": True, "action_taken": f"clicked '{result['element_text']}'"}
+                        return {"success": True, "action_taken": f"clicked button containing '{element_text}'"}
 
                 # Coordinate fallback for clicks
                 coords_result = await assistant.get_click_coordinates(
@@ -439,7 +450,7 @@ class RalphLoop:
                 if coords_result.get("found"):
                     x, y = coords_result["x"], coords_result["y"]
                     js_result = await self.playwright.call_tool("browser_evaluate", {
-                        "expression": f"document.elementFromPoint({x}, {y})?.click()"
+                        "function": f"() => document.elementFromPoint({x}, {y})?.click()"
                     })
                     if isinstance(js_result, dict) and js_result.get("success"):
                         return {"success": True, "action_taken": f"clicked at ({x}, {y})"}
@@ -478,35 +489,8 @@ class RalphLoop:
             return {"success": False, "error": str(e)}
 
     def _extract_screenshot_base64(self, screenshot_result: dict) -> Optional[str]:
-        """Extract base64 data from browser_screenshot result."""
-        content = screenshot_result.get("content", "")
-
-        if isinstance(content, dict) and "data" in content:
-            return content["data"]
-
-        if isinstance(content, str):
-            # Handle data URI format
-            if "base64," in content:
-                return content.split("base64,")[1]
-
-            # Handle JSON-encoded content array from Playwright MCP
-            # Format: [{"type": "image", "data": "base64...", "mimeType": "image/png"}]
-            if content.startswith("["):
-                try:
-                    import json
-                    parsed = json.loads(content)
-                    if isinstance(parsed, list):
-                        for item in parsed:
-                            if item.get("type") == "image" and item.get("data"):
-                                return item["data"]
-                except (json.JSONDecodeError, TypeError):
-                    pass
-
-            # Might be raw base64 (long string without slashes in first portion)
-            if len(content) > 100 and "/" not in content[:50]:
-                return content
-
-        return None
+        """Extract base64 data from browser_take_screenshot result."""
+        return extract_base64_from_screenshot_result(screenshot_result)
 
     async def _get_fresh_state(self) -> dict:
         """Get current page state. No history, just NOW."""
@@ -640,6 +624,13 @@ you MUST interact with elements INSIDE that dialog, not elements behind it.
 - Dialogs contain "Dialog content start" and "Dialog content end" markers
 - Forms inside dialogs have buttons like "Next", "Continue", "Submit", "Review"
 - IGNORE elements outside the dialog until it's closed
+
+## EASY APPLY BUTTON TARGETING (LINKEDIN)
+
+When opening Easy Apply, click the **button** element that contains "Easy Apply" as nested text.
+The button will have [cursor=pointer]. Do NOT click `generic: Easy Apply` directly —
+that's either the badge (wrong) or the text inside the button (also wrong).
+Click the button ref that wraps the Easy Apply text.
 
 ## FORM FIELD PRIORITY
 

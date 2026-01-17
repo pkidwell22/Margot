@@ -315,6 +315,24 @@ Premium multi-agent research system:
 
 ---
 
+## Development
+
+### Starting the Servers
+
+**Frontend** (Terminal 1):
+```bash
+cd ~/Projects/Margot/margot/margot-ui
+npm run tauri dev
+```
+
+**Backend** (Terminal 2):
+```bash
+cd ~/Projects/Margot/margot/margot-backend
+./venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+---
+
 ## Configuration
 
 ### Environment Variables (`.env`)

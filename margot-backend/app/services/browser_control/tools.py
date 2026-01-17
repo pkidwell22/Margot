@@ -9,9 +9,11 @@ but NOT exposed to the Coordinator. The agent uses these for:
 - Visual clicking
 """
 
+import json
 import logging
 from typing import Any, Optional
 from app.services.llm_service import get_llm_service
+from .screenshot_utils import extract_base64_from_screenshot_result
 
 logger = logging.getLogger(__name__)
 
@@ -142,57 +144,8 @@ def get_internal_tool_names() -> list[str]:
 
 
 def _extract_screenshot_base64(screenshot_result: Any) -> Optional[str]:
-    """
-    Extract base64 image data from browser_screenshot result.
-    """
-    if not screenshot_result:
-        return None
-
-    try:
-        # Pattern 1: Direct content with base64 data
-        if isinstance(screenshot_result, dict):
-            content = screenshot_result.get("content", "")
-
-            # If content is a list (MCP format), extract text/image items
-            if isinstance(content, list):
-                for item in content:
-                    if isinstance(item, dict):
-                        # Image content block
-                        if item.get("type") == "image":
-                            source = item.get("source", {})
-                            if source.get("type") == "base64":
-                                return source.get("data")
-                        # Text with base64 data
-                        elif item.get("type") == "text":
-                            text = item.get("text", "")
-                            if text.startswith("data:image"):
-                                # Extract base64 from data URL
-                                return text.split(",", 1)[1] if "," in text else None
-
-            # If content is a string
-            elif isinstance(content, str):
-                # Check for data URL format
-                if content.startswith("data:image"):
-                    return content.split(",", 1)[1] if "," in content else None
-                # Check if it's raw base64
-                elif len(content) > 100:  # Likely base64 data
-                    return content
-
-            # Pattern 2: Nested result structure
-            if "result" in screenshot_result:
-                return _extract_screenshot_base64({"content": screenshot_result["result"]})
-
-        # Pattern 3: Direct string (raw base64)
-        elif isinstance(screenshot_result, str):
-            if screenshot_result.startswith("data:image"):
-                return screenshot_result.split(",", 1)[1] if "," in screenshot_result else None
-            elif len(screenshot_result) > 100:
-                return screenshot_result
-
-    except Exception as e:
-        logger.error(f"[VISUAL-CLICK] Failed to extract screenshot base64: {e}")
-
-    return None
+    """Extract base64 image data from browser_take_screenshot result."""
+    return extract_base64_from_screenshot_result(screenshot_result)
 
 
 # Standalone handlers
@@ -243,7 +196,7 @@ async def handle_visual_click(
     
     # Step 1: Take screenshot
     logger.info(f"[VISUAL-CLICK] Taking screenshot for target: {target}")
-    screenshot_result = await playwright.call_tool("browser_screenshot", {})
+    screenshot_result = await playwright.call_tool("browser_take_screenshot", {})
 
     if not screenshot_result:
         return {"success": False, "error": "Failed to take screenshot"}
@@ -272,23 +225,30 @@ async def handle_visual_click(
     
     logger.info(f"[VISUAL-CLICK] Attempting click on '{element_text}'")
     
-    click_result = await playwright.call_tool("browser_click", {
-        "element": element_text
+    click_function = (
+        "() => {"
+        f"const target = {json.dumps(element_text)};"
+        "const buttons = Array.from(document.querySelectorAll('button'));"
+        "const match = buttons.find(btn => (btn.innerText || '').includes(target));"
+        "if (match) { match.click(); return true; }"
+        "return false;"
+        "}"
+    )
+    click_result = await playwright.call_tool("browser_evaluate", {
+        "function": click_function
     })
 
-    if click_result and click_result.get("content"):
-        content = str(click_result.get("content", ""))
-        if "error" not in content.lower():
-            return {
-                "success": True,
-                "result": f"Clicked '{element_text}' (identified by vision)",
-                "method": "element_text"
-            }
+    if click_result and click_result.get("success"):
+        return {
+            "success": True,
+            "result": f"Clicked button containing '{element_text}' (identified by vision)",
+            "method": "dom_button"
+        }
 
     # Step 4: Fallback to coordinate clicking
     logger.info(f"[VISUAL-CLICK] Element click failed, trying coordinates")
     
-    screenshot_result2 = await playwright.call_tool("browser_screenshot", {})
+    screenshot_result2 = await playwright.call_tool("browser_take_screenshot", {})
     screenshot_base64_2 = _extract_screenshot_base64(screenshot_result2)
 
     if screenshot_base64_2:
@@ -302,15 +262,15 @@ async def handle_visual_click(
             
             # Use JavaScript to click at coordinates
             js_click = await playwright.call_tool("browser_evaluate", {
-                "expression": f"""
-                    (function() {{
+                "function": f"""
+                    () => {{
                         const element = document.elementFromPoint({x}, {y});
                         if (element) {{
                             element.click();
                             return 'Clicked: ' + element.tagName;
                         }}
                         return 'No element at coordinates';
-                    }})()
+                    }}
                 """
             })
             
