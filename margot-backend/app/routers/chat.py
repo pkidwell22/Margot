@@ -2853,12 +2853,11 @@ Write the essay:"""
                 media_type="text/event-stream"
             )
 
-        # Import Light Research system
-        from app.services.light_research import (
-            SpecializedResearchOrchestrator,
-            ResearchSynthesizer,
+        # Import Light Research V2 system
+        from app.services.light_research.orchestrator_v2 import (
+            LightResearchOrchestrator,
         )
-        from app.models.research import SpecializedResearchState
+        from app.services.light_research.models_v2 import OrchestrationResult
 
         # Memory management for light research conversations
         lr_memory_manager = None
@@ -2900,7 +2899,7 @@ Write the essay:"""
                         lr_conv_id,
                         role="user",
                         content=user_query,
-                        metadata={"research_mode": "light_4agent"}
+                        metadata={"research_mode": "light_v2"}
                     )
                     logger.info(f"[LIGHT_RESEARCH] Stored user message")
 
@@ -2909,7 +2908,7 @@ Write the essay:"""
                 # Continue without memory if it fails
 
         async def light_research_stream():
-            """Stream 4-agent light research with real-time updates"""
+            """Stream V2 light research with real-time subtopic updates"""
             import asyncio
             nonlocal lr_memory_manager, lr_conv_id
 
@@ -2920,15 +2919,15 @@ Write the essay:"""
             async def emit_event(event: dict) -> None:
                 await event_queue.put(event)
 
-            # Initialize Part 2 orchestrator
-            orchestrator = SpecializedResearchOrchestrator(
+            # Initialize V2 orchestrator
+            orchestrator = LightResearchOrchestrator(
                 user_id=request.user_id or "anonymous",
-                connection_id=None,  # TODO: Get from request if needed
+                connection_id=None,
                 emit_event=emit_event,
             )
 
             # Send initial status
-            yield f"data: {json.dumps({'type': 'status', 'status': 'initializing', 'detail': 'Starting 4-agent deep research...'})}\n\n"
+            yield f"data: {json.dumps({'type': 'status', 'status': 'initializing', 'detail': 'Starting light research...'})}\n\n"
 
             # Start research in background task
             research_task = asyncio.create_task(orchestrator.run_parallel(user_query))
@@ -2940,15 +2939,10 @@ Write the essay:"""
 
                     if event.get("type") == "research_progress":
                         data = event.get("data", {})
-                        # Send progress update
+                        # Forward progress event with correct type for frontend handler
                         progress_event = {
-                            'type': 'status',
-                            'status': data.get('state', 'researching'),
-                            'detail': data.get('message', 'Researching...'),
-                            'progress': data.get('progress_percent', 0),
-                            'current_agent': data.get('current_agent'),
-                            'sources_found': data.get('sources_found', 0),
-                            'facts_extracted': data.get('facts_extracted', 0),
+                            'type': 'research_progress',  # Keep original type for frontend
+                            'data': data,  # Forward the data payload as-is
                         }
                         yield f"data: {json.dumps(progress_event)}\n\n"
                     else:
@@ -2962,130 +2956,32 @@ Write the essay:"""
             # Get orchestration result
             orchestration_result = await research_task
 
-            # Emit agent completion events
-            for ar in orchestration_result.agent_results:
-                agent_event = {
-                    'type': 'agent_complete',
-                    'agent': ar.agent_type.value,
-                    'success': ar.success,
-                    'sources_count': len(ar.output.sources) if ar.output else 0,
-                    'facts_count': len(ar.output.facts) if ar.output else 0,
-                    'execution_time': ar.execution_time,
-                    'error': ar.error,
-                }
-                yield f"data: {json.dumps(agent_event)}\n\n"
-
-            # Synthesize final report with Grok
-            yield f"data: {json.dumps({'type': 'status', 'status': 'synthesizing', 'detail': 'Synthesizing final report...'})}\n\n"
-
-            synthesizer = ResearchSynthesizer()
-            synthesis_result = await synthesizer.synthesize(orchestration_result)
-
-            # Build final report as markdown content
-            report = synthesis_result.report
-            report_content = f"""# Deep Research Report: {report.query}
-
-## Executive Summary
-{report.summary}
-
-"""
-            # Add sections
-            for section in report.sections:
-                report_content += f"## {section.get('title', 'Section')}\n{section.get('content', '')}\n\n"
-                if section.get('key_facts'):
-                    report_content += "**Key Facts:**\n"
-                    for fact in section['key_facts']:
-                        report_content += f"- {fact}\n"
-                    report_content += "\n"
-
-            # Add contradictions if any
-            if report.contradictions:
-                report_content += "## Contradictions Found\n"
-                for c in report.contradictions:
-                    report_content += f"- {c}\n"
-                report_content += "\n"
-
-            # Add gaps if any
-            if report.gaps:
-                report_content += "## Information Gaps\n"
-                for g in report.gaps:
-                    report_content += f"- {g}\n"
-                report_content += "\n"
-
-            # Add agent outputs section
-            if report.agent_outputs:
-                report_content += "---\n\n## Agent Research Outputs\n\n"
-
-                agent_info = {
-                    'explorer': {'name': 'Explorer', 'focus': 'Broad Discovery'},
-                    'analyst': {'name': 'Analyst', 'focus': 'Deep Analysis'},
-                    'synthesizer': {'name': 'Synthesizer', 'focus': 'Pattern Recognition'},
-                    'specialist': {'name': 'Specialist', 'focus': 'Domain Expertise'},
-                }
-
-                for agent_type in ['explorer', 'analyst', 'synthesizer', 'specialist']:
-                    output = report.agent_outputs.get(agent_type)
-                    if output:
-                        info = agent_info.get(agent_type, {})
-                        name = info.get('name', agent_type.title())
-                        focus = info.get('focus', '')
-
-                        report_content += f"### {name} Agent\n"
-                        report_content += f"*{focus}* | {len(output.sources)} sources | {len(output.facts)} facts | {output.execution_time_seconds:.1f}s\n\n"
-
-                        # Summary
-                        if output.summary:
-                            report_content += f"**Summary:** {output.summary}\n\n"
-
-                        # Key facts
-                        if output.facts:
-                            report_content += "**Facts Found:**\n"
-                            for fact in output.facts[:5]:  # Top 5
-                                conf_pct = int(fact.confidence * 100)
-                                report_content += f"- {fact.claim} ({conf_pct}% confidence)\n"
-                            if len(output.facts) > 5:
-                                report_content += f"- *...and {len(output.facts) - 5} more*\n"
-                            report_content += "\n"
-
-                        # Sources
-                        if output.sources:
-                            report_content += "**Sources:**\n"
-                            for src in output.sources[:5]:  # Top 5
-                                report_content += f"- [{src.title}]({src.url})\n"
-                            if len(output.sources) > 5:
-                                report_content += f"- *...and {len(output.sources) - 5} more*\n"
-                            report_content += "\n"
-
-                        # Gaps & contradictions
-                        if output.gaps:
-                            report_content += f"**Gaps:** {', '.join(output.gaps[:3])}\n\n"
-                        if output.contradictions:
-                            report_content += f"**Contradictions:** {', '.join(output.contradictions[:3])}\n\n"
-
-                        report_content += "---\n\n"
-
-            # Add sources section
-            report_content += f"## Sources ({len(report.sources)} found)\n"
-            for i, source in enumerate(report.sources[:20], 1):  # Limit to 20
-                cred = source.credibility if hasattr(source.credibility, 'value') else source.credibility
-                report_content += f"{i}. [{source.title}]({source.url}) - {cred} credibility\n"
-
-            report_content += f"\n---\n*Research completed in {report.execution_time_seconds:.1f} seconds using 4 specialized agents*"
+            # V2 includes synthesis - use built-in to_markdown()
+            report = orchestration_result.report
+            if report:
+                report_content = report.to_markdown()
+                # Add timing footer
+                duration = orchestration_result.state.duration_seconds if orchestration_result.state else 0
+                report_content += f"---\n*Research completed in {duration:.1f} seconds*"
+            else:
+                # Handle case where report generation failed
+                report_content = "# Research Failed\n\nUnable to generate research report. Please try again."
 
             # Save assistant message to conversation
             if lr_memory_manager and lr_conv_id:
                 try:
                     async with get_db_session() as db:
+                        duration = orchestration_result.state.duration_seconds if orchestration_result.state else 0
                         await lr_memory_manager.add_message(
                             db,
                             lr_conv_id,
                             role="assistant",
                             content=report_content,
                             metadata={
-                                "research_mode": "light_4agent",
-                                "sources_count": len(report.sources),
-                                "facts_count": len(report.facts),
-                                "execution_time": report.execution_time_seconds,
+                                "research_mode": "light_v2",
+                                "sources_count": len(orchestration_result.all_sources),
+                                "facts_count": len(orchestration_result.all_facts),
+                                "execution_time": duration,
                             }
                         )
                         logger.info(f"[LIGHT_RESEARCH] Stored assistant response")
