@@ -24,7 +24,7 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 │ • Short    │ │ • File Ops     │ │  • Veo 3.1 (Video)       │
 │ • Semantic │ │ • GitHub       │ │  • Freya (Coding)        │
 │ • Episodic │ │ • Google Cloud │ │  • Browser Agent (Web)   │
-│ • Procedur │ │ • Voice TTS    │ │  • Light Research (4 LLMs)│
+│ • Procedur │ │ • Voice TTS    │ │  • Light Research V2      │
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
 
@@ -2660,30 +2660,30 @@ Return: {"success": true, "completed": 1, "total": 1}
 
 Margot offers three research capabilities:
 
-| Feature | Standard Margot | Light Research | Deep Research V2 |
-|---------|-----------------|----------------|------------------|
-| Agents | 1 (Grok) | 4 specialized | 4 independent |
-| Research depth | Single perspective | Role-based perspectives | Angle-based complete research |
+| Feature | Standard Margot | Light Research V2 | Deep Research V2 |
+|---------|-----------------|-------------------|------------------|
+| Architecture | 1 (Grok) | Subtopic-based pipeline | 4 independent researchers |
+| Research depth | Single perspective | Subtopic decomposition | Angle-based complete research |
 | Qualifying questions | No | No | Yes (when needed) |
 | Cross-pollination | N/A | No | Yes (Round 2) |
 | Source credibility | Basic | Basic | Required (4-tier) |
 | Criticism search | Optional | Optional | Required |
-| Report length | Varies | ~200-400 words/agent | 500-1500 words/agent |
-| Synthesis | N/A | Basic combination | Consensus/disagreement analysis |
+| Report format | Varies | Built-in `to_markdown()` | Structured with consensus |
+| Synthesis | N/A | Automatic | Consensus/disagreement analysis |
 | Est. time | 5-15s | 30-90s | 90-180s |
 | Est. cost | ~$0.001 | ~$0.01 | ~$0.016 |
-| Best for | Quick questions | Multi-perspective overview | Thorough research |
+| Best for | Quick questions | Comprehensive subtopic research | Thorough research |
 
 ### Standard Chat
 - Single model (Grok 4.1 Fast)
 - Tool access for real-time data
 - Best for: Quick questions, tasks, conversations
 
-### Light Research
-- 4 specialized agents (Explorer, Analyst, Synthesizer, Specialist)
-- Parallel execution (~45-90 seconds)
+### Light Research V2
+- Subtopic-based pipeline: Planning → Research → Synthesis
+- Parallel subtopic researchers with granular progress events
 - ~$0.01 per query
-- Best for: Multi-perspective overviews, quick research
+- Best for: Comprehensive research with automatic report formatting
 
 ### Deep Research V2
 - 4 independent researchers with dynamic angle assignment
@@ -2702,7 +2702,7 @@ Margot offers three research capabilities:
 
 **Status**: ✅ **IMPLEMENTED** (2025-11-30)
 
-> **Note**: Deep Research V2 is the premium tier, above Light Research. It provides the most thorough research with required criticism searches, source credibility assessment, and cross-pollination between agents.
+> **Note**: Deep Research V2 is the premium tier, above Light Research V2. It provides the most thorough research with required criticism searches, source credibility assessment, and cross-pollination between agents.
 
 **Architecture**: Four independent researchers with dynamic angle assignment:
 
@@ -2991,76 +2991,73 @@ class WorkerConfig:
 
 ---
 
-### 15. Light Research - Specialized Four-Agent System
+### 15. Light Research V2 - Subtopic-Based Research System
 
-**Purpose**: Fast, cost-effective multi-perspective research (~$0.01 per query) using four specialized LLM agents working in parallel to gather, verify, synthesize, and analyze information.
+**Purpose**: Fast, cost-effective research (~$0.01 per query) using a subtopic-based approach that decomposes queries into focused research areas, researches them in parallel, and synthesizes findings into a comprehensive report.
 
-**Status**: ✅ **IMPLEMENTED** (2025-11-28)
+**Status**: ✅ **V2 IMPLEMENTED** (2025-01-20)
 
-> **Note**: Light Research is the middle tier between standard Margot chat and the upcoming Deep Research V2. It was previously called "Deep Research Part 2".
+> **Note**: Light Research V2 replaces the previous 4-agent system (Explorer, Analyst, Synthesizer, Specialist) with a simpler subtopic-based pipeline that provides granular progress events and built-in report formatting.
 
-**Architecture**: Four specialized agents run in parallel, each with distinct roles:
+**Architecture**: Three-phase pipeline with parallel subtopic research:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                    Specialized Research Orchestrator                      │
-│                        (asyncio.gather parallel execution)                │
+│                    Light Research Orchestrator V2                        │
+│                      (LightResearchOrchestrator)                         │
 └────────────────────────────────┬────────────────────────────────────────┘
+                                 │
+                    ┌────────────▼────────────┐
+                    │     PLANNING PHASE      │
+                    │     (Grok 4.1 Fast)     │
+                    │                         │
+                    │ • Query decomposition   │
+                    │ • Subtopic generation   │
+                    │ • Search query planning │
+                    └────────────┬────────────┘
                                  │
         ┌────────────────────────┼────────────────────────────────────┐
         │                        │                                    │
 ┌───────▼───────┐ ┌──────────────▼──────────────┐ ┌──────────────────▼────┐
-│   Explorer    │ │         Analyst              │ │    Synthesizer        │
-│(Gemini Flash) │ │      (Gemini Flash)          │ │  (DeepSeek Chat)      │
-│               │ │                              │ │                       │
-│ Broad         │ │ Fact verification            │ │ Pattern recognition   │
-│ discovery     │ │ Credibility assessment       │ │ Theme identification  │
-│ Entity        │ │ Source quality               │ │ Contradiction         │
-│ mapping       │ │ Primary sources              │ │ detection             │
-└───────────────┘ └──────────────────────────────┘ └───────────────────────┘
+│  Subtopic 1   │ │        Subtopic 2           │ │      Subtopic N       │
+│  Researcher   │ │        Researcher           │ │      Researcher       │
+│               │ │                             │ │                       │
+│ • Search      │ │ • Search                    │ │ • Search              │
+│ • Scrape      │ │ • Scrape                    │ │ • Scrape              │
+│ • Compress    │ │ • Compress                  │ │ • Compress            │
+└───────────────┘ └─────────────────────────────┘ └───────────────────────┘
                                  │
                     ┌────────────▼────────────┐
-                    │       Specialist        │
-                    │    (DeepSeek Chat)      │
+                    │   SYNTHESIS PHASE       │
+                    │   (Grok 4.1 Fast)       │
                     │                         │
-                    │ Technical depth         │
-                    │ Domain expertise        │
-                    │ Academic sources        │
-                    └─────────────────────────┘
-                                 │
-                    ┌────────────▼────────────┐
-                    │    Grok 4.1 Fast        │
-                    │  (Final Synthesis)      │
-                    │                         │
-                    │ • Knowledge graph       │
-                    │ • Report generation     │
-                    │ • Citation merging      │
+                    │ • Combine findings      │
+                    │ • Generate sections     │
+                    │ • Format citations      │
+                    │ • to_markdown() output  │
                     └─────────────────────────┘
 ```
 
-**Agent Specifications**:
+**Research Pipeline**:
 
-| Agent | Model | Role | Focus |
-|-------|-------|------|-------|
-| **Explorer** | Gemini 2.0 Flash | Broad Discovery | Cast wide net, find diverse sources, identify key entities |
-| **Analyst** | Gemini 2.0 Flash | Fact Verification | Verify claims, check methodology, assess credibility |
-| **Synthesizer** | DeepSeek Chat | Pattern Recognition | Find connections, identify themes, spot contradictions |
-| **Specialist** | DeepSeek Chat | Domain Expert | Technical depth, proper terminology, expert sources |
-| **Orchestrator/Synthesis** | Grok 4.1 Fast | Final Output | Combine findings, generate report |
+| Phase | Component | Description |
+|-------|-----------|-------------|
+| **Planning** | ResearchCoordinator | Decomposes query into 2-4 focused subtopics with search queries |
+| **Research** | SubtopicResearcher | For each subtopic: search → scrape → compress (fact extraction) |
+| **Synthesis** | ReportSynthesizer | Combines all findings into FinalReport with `to_markdown()` |
 
 **When to Use**:
 - User selects "Light Research" option in chat menu (chat bar toggle)
-- Complex research queries requiring multiple perspectives
-- Fact-checking and verification tasks
-- Comprehensive topic analysis with citations
+- Complex research queries requiring comprehensive coverage
+- Topics that benefit from subtopic decomposition
+- Research with citation requirements
 
 **Integration**:
-- Light research is triggered via the main chat endpoint (`/api/chat/completions`) with `use_light_research: true` (or `use_deep_research: true` for backward compatibility)
-- Progress events stream via SSE alongside normal chat responses
-- `useChat` hook tracks agent progress state (`lightResearchProgress`)
-- `LightResearchProgress` component renders between user query and assistant response
-- Dashboard remains visible after completion (shows "Light Research Complete")
-- Final report is streamed as markdown content with "Agent Research Outputs" section
+- Light research is triggered via the main chat endpoint (`/api/chat/completions`) with `use_light_research: true`
+- Progress events stream via SSE with granular subtopic updates
+- `useChat` hook tracks research progress state (`lightResearchProgress`)
+- `LightResearchProgress` component renders progress between user query and assistant response
+- Final report uses V2's built-in `FinalReport.to_markdown()` method
 
 **Slash Command Menu**:
 - Typing "/" in chat input opens command menu
@@ -3069,117 +3066,100 @@ class WorkerConfig:
 - Glass aesthetic matching chat-input-menu styling
 - Filters as you type (e.g., "/light" shows only Light Research)
 
-**Performance Targets**:
-| Metric | Target |
-|--------|--------|
-| Total research time | < 285 seconds |
-| Per-agent timeout | 225 seconds |
-| Total orchestration timeout | 285 seconds |
-| Sources collected | 20-50 |
-| Facts extracted | 15-40 |
-| Citation accuracy | > 95% |
+**Configuration** (`LightResearchConfig`):
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `planner_model` | grok-4.1-fast | Model for query decomposition |
+| `researcher_model` | grok-4.1-fast | Model for fact extraction |
+| `synthesis_model` | grok-4.1-fast | Model for final report |
+| `max_subtopics` | 4 | Maximum subtopics to research |
+| `min_subtopics` | 2 | Minimum subtopics to research |
+| `search_results_per_subtopic` | 5 | URLs found per subtopic |
+| `max_urls_to_scrape` | 3 | URLs scraped per subtopic |
+| `max_facts_per_subtopic` | 8 | Facts extracted per subtopic |
+| `max_concurrent_researchers` | 4 | Parallel researcher limit |
 
-**Cost Estimates** (per research query):
-| Component | Model | Est. Tokens | Cost |
-|-----------|-------|-------------|------|
-| Orchestrator | Grok 4.1 Fast | ~5K | ~$0.003 |
-| Explorer | Gemini 2.0 Flash | ~8K | ~$0.001 |
-| Analyst | Gemini 2.0 Flash | ~8K | ~$0.001 |
-| Synthesizer | DeepSeek Chat | ~8K | ~$0.005 |
-| Specialist | DeepSeek Chat | ~8K | ~$0.005 |
-| Final Synthesis | Grok 4.1 Fast | ~15K | ~$0.008 |
-| **Total** | | ~52K | **~$0.02** |
+**SSE Event Types** (V2):
+- `research_progress` - Unified progress event with nested data:
+  - `state`: "exploring" | "generating_report" | "complete" | "error"
+  - `progress_percent`: 0-100
+  - `sources_found`: cumulative count
+  - `facts_extracted`: cumulative count
+  - `message`: human-readable status
+  - `event_type`: granular event name
 
-**API Endpoints**:
-- `POST /api/light-research/start` - Start research (returns immediately)
-- `GET /api/light-research/{id}/stream` - SSE progress stream
-- `GET /api/light-research/{id}/status` - Current status
-- `GET /api/light-research/{id}/report` - Final report
-- `GET /api/light-research/{id}/knowledge-graph` - Entity relationships
-- `DELETE /api/light-research/{id}` - Cancel/delete
-- `GET /api/light-research/history` - Past research
-
-> Legacy endpoints (`/api/specialized-research/*`) remain available for backward compatibility.
-
-**SSE Event Types**:
-- `status` - Status updates with detail message
-- `subagent_started` - Agent began research (agent name, role)
-- `subagent_progress` - Agent iteration progress (iteration, tool_calls, sources, facts)
-- `subagent_complete` - Agent finished (sources count, facts count, execution time)
-- `agent_complete` - Final agent status (success/error, counts, time)
-- `complete` - Research finished, report ready
+**Granular Event Types** (in `event_type` field):
+- `planning_started` - Query decomposition begun
+- `planning_complete` - Subtopics identified
+- `subtopic_started` - Subtopic research begun
+- `subtopic_search_complete` - URLs found for subtopic
+- `subtopic_scrape_complete` - Pages scraped for subtopic
+- `subtopic_compress_complete` - Facts extracted for subtopic
+- `subtopic_complete` - Subtopic research finished
+- `synthesis_started` - Report generation begun
+- `research_complete` - Final report ready
 - `error` - Error occurred
 
-**Backend Files**:
-- `app/services/light_research/specialized_orchestrator.py` - Parallel execution with asyncio.gather
-- `app/services/light_research/base_subagent.py` - Base agent class with ReAct loop, emits progress events
-- `app/services/light_research/explorer.py` - Explorer agent (Gemini 2.0 Flash FREE)
-- `app/services/light_research/analyst.py` - Analyst agent (Gemini 2.0 Flash FREE)
-- `app/services/light_research/synthesizer.py` - Synthesizer agent (DeepSeek Chat)
-- `app/services/light_research/specialist.py` - Specialist agent (DeepSeek Chat)
-- `app/services/light_research/specialized_synthesis.py` - Grok synthesis
-- `app/services/light_research/knowledge_graph.py` - Entity relationship graph
-- `app/services/light_research/config.py` - Model configs for all agents
-- `app/routers/light_research.py` - Standalone Light Research API router
+**Backend Files** (V2):
+- `app/services/light_research/orchestrator_v2.py` - Main orchestrator with `run_parallel()`
+- `app/services/light_research/models_v2.py` - Data models (SubtopicFindings, FinalReport, ResearchEvent, etc.)
+- `app/services/light_research/research_agents_v2.py` - ResearchCoordinator and SubtopicResearcher
+- `app/services/light_research/synthesis_v2.py` - ReportSynthesizer with `to_markdown()`
 - `app/routers/chat.py` - Light research via main chat endpoint (SSE streaming)
 
 **Frontend Files**:
 - `src/hooks/useChat.ts` - Main chat hook with light research progress state
-- `src/hooks/useLightResearch.ts` - Dedicated SSE hook (standalone mode)
-- `src/components/LightResearchProgress.tsx` - Real-time 4-agent progress display
+- `src/components/LightResearchProgress.tsx` - Real-time progress display
 - `src/components/LightResearchProgress.css` - Progress component styling
-- `src/components/specialized-research/SpecializedResearchDashboard.tsx` - Standalone dashboard
-- `src/components/specialized-research/AgentStatusGrid.tsx`
-- `src/components/specialized-research/SpecializedSourcesFeed.tsx`
-- `src/components/specialized-research/SpecializedFactsList.tsx`
-- `src/components/specialized-research/SpecializedResearchReport.tsx`
-- `src/components/specialized-research/AgentOutputsCollapsible.tsx` - Collapsible agent outputs
 
 **Real-Time Progress Display**:
-When light research is active, `LightResearchProgress` component shows 4 columns:
-- Each column represents one agent (Explorer, Analyst, Synthesizer, Specialist)
-- Unified logo green color (`rgb(34, 197, 94)`) for all agents
-- Status indicators: pending (dot), running (spinner), complete (green checkmark), error (X)
-- Live metrics during research: iteration count, tool calls, sources found, facts extracted
-- Final metrics after completion: total sources, facts, execution time
+When light research is active, `LightResearchProgress` component shows:
+- Current phase indicator (Planning → Researching → Synthesizing)
+- Progress bar with percentage
+- Cumulative metrics: sources found, facts extracted
+- Current subtopic being researched
 - Glass aesthetic matching chat-input-menu (backdrop blur, layered shadows)
-- Header updates: "Light Research in Progress" → "Light Research Complete"
-- Positioned between user query and assistant response (not at end of messages)
-- Responsive design: 4 cols > 2 cols > 1 col based on viewport
+- Header updates based on phase completion
+- Positioned between user query and assistant response
 
-**Output Format**:
-All agents return standardized `SubagentOutput`:
-```json
-{
-  "agent": "explorer|analyst|synthesizer|specialist",
-  "summary": "2-3 sentence overview",
-  "facts": [
-    {
-      "claim": "Specific factual claim",
-      "confidence": 0.85,
-      "sources": ["url1", "url2"],
-      "entities": ["Entity1", "Entity2"]
-    }
-  ],
-  "sources": [
-    {
-      "url": "https://...",
-      "title": "Source Title",
-      "type": "academic|web|github",
-      "credibility": "high|medium|low"
-    }
-  ],
-  "entities": [
-    {
-      "name": "Entity Name",
-      "type": "person|org|product|concept|technology|event",
-      "description": "Brief description"
-    }
-  ],
-  "gaps": ["What couldn't be found"],
-  "contradictions": ["Conflicting information found"]
-}
+**Report Output** (`FinalReport.to_markdown()`):
+```markdown
+# Research Report: {query}
+
+## Executive Summary
+{executive_summary}
+
+## Key Findings
+- {finding_1}
+- {finding_2}
+...
+
+## {Section Title}
+{section_content}
+
+## Methodology
+{methodology}
+
+## Limitations
+{limitations}
+
+## Sources
+[1] [Title](url) - domain
+[2] [Title](url) - domain
+...
 ```
+
+**V1 vs V2 Comparison**:
+
+| Aspect | V1 (4-Agent) | V2 (Subtopic-Based) |
+|--------|--------------|---------------------|
+| Architecture | 4 specialized agents | Subtopic decomposition |
+| Agents | Explorer, Analyst, Synthesizer, Specialist | Single researcher per subtopic |
+| Models | Mixed (Gemini, DeepSeek, Grok) | Unified (Grok 4.1 Fast) |
+| Progress Events | Agent-based | Subtopic-based (granular) |
+| Report Formatting | Manual (~100 lines) | Built-in `to_markdown()` |
+| Report Fields | `agent_outputs`, `contradictions`, `gaps` | `sections`, `limitations`, `citations` |
+| Metadata | `research_mode: "light_4agent"` | `research_mode: "light_v2"` |
 
 ---
 
