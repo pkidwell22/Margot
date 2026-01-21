@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 class ResearchConfig:
     planner_model: str = "x-ai/grok-4.1-fast"
     researcher_model: str = "x-ai/grok-4.1-fast"
+    compressor_model: str = "openai/gpt-4o-mini"  # Cheap model for content compression
     max_subtopics: int = 4
     min_subtopics: int = 2
     search_results_per_subtopic: int = 5
@@ -57,6 +58,17 @@ Respond ONLY with JSON: {{"reasoning": "...", "subtopics": [{{"id": "subtopic_1"
         return {}
 
 class SubtopicResearcher:
+    COMPRESS_PROMPT = """Extract key facts from this content about "{title}".
+
+Rules:
+- Bullet points only, no prose
+- Include specific numbers, dates, names, quotes
+- Skip boilerplate, navigation, ads
+- Max 30 bullet points
+
+Content:
+{content}"""
+
     EXTRACT_PROMPT = """Extract key facts from this content about "{title}". Respond ONLY with JSON: {{"key_facts": ["Fact [1]", ...], "summary": "...", "analysis": "...", "confidence": 0.8}}
 CONTENT: {content}"""
 
@@ -71,6 +83,8 @@ CONTENT: {content}"""
         emit_event: Optional[Callable[[ResearchEvent], Awaitable[None]]] = None,
         cumulative_sources: int = 0,
         cumulative_facts: int = 0,
+        subtopics_completed: int = 0,
+        get_subtopics: Optional[Callable[[], List[Dict]]] = None,
     ) -> SubtopicFindings:
         sources, urls = [], []
         for q in subtopic.search_queries[:2]:
@@ -91,6 +105,8 @@ CONTENT: {content}"""
                 urls_found=len(urls),
                 cumulative_sources=cumulative_sources + len(sources),
                 cumulative_facts=cumulative_facts,
+                subtopics_completed=subtopics_completed,
+                subtopics=get_subtopics() if get_subtopics else None,
             ))
 
         if not sources:
@@ -112,25 +128,47 @@ CONTENT: {content}"""
                 urls_scraped=len(scraped),
                 cumulative_sources=cumulative_sources + len(sources),
                 cumulative_facts=cumulative_facts,
+                subtopics_completed=subtopics_completed,
+                subtopics=get_subtopics() if get_subtopics else None,
             ))
 
         if not scraped:
             scraped = [f"[{i+1}] {s.title}\n{s.snippet}" for i, s in enumerate(sources) if s.snippet]
 
+        # Compression step - use cheap model to condense content before extraction
+        raw_content = "\n---\n".join(scraped)
+        compressed_content = raw_content
+        if len(raw_content) > 1000:  # Only compress if substantial content
+            try:
+                compress_response = await self.llm.get_completion(
+                    messages=[{"role": "user", "content": self.COMPRESS_PROMPT.format(
+                        title=subtopic.title,
+                        content=raw_content
+                    )}],
+                    model=self.config.compressor_model,
+                    temperature=0.1,
+                    max_tokens=1500,
+                )
+                compressed_content = compress_response.get("content", raw_content)
+
+                # Emit compression complete event
+                if emit_event:
+                    await emit_event(create_subtopic_compress_complete_event(
+                        subtopic=subtopic, index=index, total=total,
+                        facts_extracted=0,  # Facts come in next step
+                        cumulative_sources=cumulative_sources + len(sources),
+                        cumulative_facts=cumulative_facts,
+                        subtopics_completed=subtopics_completed,
+                        subtopics=get_subtopics() if get_subtopics else None,
+                    ))
+            except Exception as e:
+                logger.warning(f"Compression failed for {subtopic.title}, using raw content: {e}")
+                compressed_content = raw_content
+
+        # Extraction step - use researcher model to extract structured facts
         try:
-            response = await self.llm.get_completion(messages=[{"role": "user", "content": self.EXTRACT_PROMPT.format(title=subtopic.title, content="\n---\n".join(scraped))}], model=self.config.researcher_model, temperature=0.3, max_tokens=2000)
+            response = await self.llm.get_completion(messages=[{"role": "user", "content": self.EXTRACT_PROMPT.format(title=subtopic.title, content=compressed_content)}], model=self.config.researcher_model, temperature=0.3, max_tokens=2000)
             data = self._parse_json(response.get("content", ""))
-            facts_count = len(data.get("key_facts", []))
-
-            # Emit compress complete event
-            if emit_event:
-                await emit_event(create_subtopic_compress_complete_event(
-                    subtopic=subtopic, index=index, total=total,
-                    facts_extracted=facts_count,
-                    cumulative_sources=cumulative_sources + len(sources),
-                    cumulative_facts=cumulative_facts + facts_count,
-                ))
-
             return SubtopicFindings(subtopic=subtopic, sources=sources, key_facts=data.get("key_facts", [])[:self.config.max_facts_per_subtopic], summary=data.get("summary", ""), analysis=data.get("analysis", ""), confidence=data.get("confidence", 0.5))
         except Exception as e:
             return SubtopicFindings(subtopic=subtopic, sources=sources, error=str(e))
@@ -150,21 +188,57 @@ class ResearchCoordinator:
         self.planner = ResearchPlanner(llm_service, config)
 
     async def plan_and_research(self, query: str, state: ResearchState, emit_event: Optional[Callable[[ResearchEvent], Awaitable[None]]] = None) -> List[SubtopicFindings]:
-        async def emit(e): 
-            if emit_event: await emit_event(e)
-        
+        max_progress = 0
+
+        async def emit(e: ResearchEvent):
+            nonlocal max_progress
+            if emit_event:
+                # Ensure progress only increases (never jumps backwards during parallel execution)
+                if e.progress_percent > max_progress:
+                    max_progress = e.progress_percent
+                else:
+                    e.progress_percent = max_progress
+                await emit_event(e)
+
         cumulative_sources, cumulative_facts = 0, 0
         await emit(create_planning_started_event())
         state.start_planning()
         plan = await self.planner.create_plan(query)
         state.set_plan(plan)
         await emit(create_planning_complete_event(plan))
-        
+
+        # Track status of each subtopic
+        subtopic_statuses: Dict[str, str] = {st.id: "pending" for st in plan.subtopics}
+        subtopic_stats: Dict[str, Dict] = {st.id: {"sources": 0, "facts": 0} for st in plan.subtopics}
+        subtopics_completed = 0
+
+        def build_subtopics_array() -> List[Dict]:
+            return [
+                {
+                    "id": st.id,
+                    "title": st.title,
+                    "status": subtopic_statuses[st.id],
+                    "sources": subtopic_stats[st.id]["sources"],
+                    "facts": subtopic_stats[st.id]["facts"],
+                }
+                for st in plan.subtopics
+            ]
+
         semaphore = asyncio.Semaphore(self.config.max_concurrent_researchers)
+
         async def do_research(st: Subtopic, idx: int) -> SubtopicFindings:
-            nonlocal cumulative_sources, cumulative_facts
+            nonlocal cumulative_sources, cumulative_facts, subtopics_completed
             async with semaphore:
-                await emit(create_subtopic_started_event(st, idx, len(plan.subtopics), cumulative_sources, cumulative_facts))
+                # Mark as running
+                subtopic_statuses[st.id] = "running"
+
+                await emit(create_subtopic_started_event(
+                    st, idx, len(plan.subtopics),
+                    cumulative_sources, cumulative_facts,
+                    subtopics_completed=subtopics_completed,
+                    subtopics=build_subtopics_array(),
+                ))
+
                 finding = await SubtopicResearcher(self.llm, self.firecrawl, self.config).research_subtopic(
                     subtopic=st,
                     index=idx,
@@ -172,12 +246,25 @@ class ResearchCoordinator:
                     emit_event=emit,
                     cumulative_sources=cumulative_sources,
                     cumulative_facts=cumulative_facts,
+                    subtopics_completed=subtopics_completed,
+                    get_subtopics=build_subtopics_array,
                 )
+
+                # Mark as complete, update stats
+                subtopic_statuses[st.id] = "complete"
+                subtopic_stats[st.id] = {"sources": finding.source_count, "facts": finding.fact_count}
+                subtopics_completed += 1
                 cumulative_sources += finding.source_count
                 cumulative_facts += finding.fact_count
-                await emit(create_subtopic_complete_event(finding, idx, len(plan.subtopics), cumulative_sources, cumulative_facts))
+
+                await emit(create_subtopic_complete_event(
+                    finding, idx, len(plan.subtopics),
+                    cumulative_sources, cumulative_facts,
+                    subtopics_completed=subtopics_completed,
+                    subtopics=build_subtopics_array(),
+                ))
                 return finding
-        
+
         results = await asyncio.gather(*[do_research(st, i) for i, st in enumerate(plan.subtopics)], return_exceptions=True)
         findings = []
         for i, r in enumerate(results):

@@ -329,15 +329,15 @@ class ResearchEvent:
     timestamp: datetime = field(default_factory=datetime.now)
 
     def _map_phase_to_state(self) -> str:
-        """Map internal phase to production state string"""
+        """Map internal phase to frontend-expected state string"""
         mapping = {
-            ResearchPhase.PLANNING: "exploring",
-            ResearchPhase.RESEARCHING: "exploring",
-            ResearchPhase.SYNTHESIZING: "generating_report",
+            ResearchPhase.PLANNING: "planning",
+            ResearchPhase.RESEARCHING: "researching",
+            ResearchPhase.SYNTHESIZING: "synthesizing",
             ResearchPhase.COMPLETE: "complete",
-            ResearchPhase.FAILED: "error",
+            ResearchPhase.FAILED: "failed",
         }
-        return mapping.get(self.phase, "exploring")
+        return mapping.get(self.phase, "researching")
 
     def to_dict(self) -> dict:
         """
@@ -466,7 +466,10 @@ def create_planning_complete_event(plan: ResearchPlan) -> ResearchEvent:
         progress_percent=10,
         data={
             "message": f"Identified {plan.subtopic_count} research areas",
-            "subtopics": [s.title for s in plan.subtopics],
+            "subtopics": [
+                {"id": s.id, "title": s.title, "status": "pending", "sources": 0, "facts": 0}
+                for s in plan.subtopics
+            ],
             "subtopic_count": plan.subtopic_count,
         },
     )
@@ -478,21 +481,32 @@ def create_subtopic_started_event(
     total: int,
     cumulative_sources: int = 0,
     cumulative_facts: int = 0,
+    subtopics_completed: int = 0,
+    subtopics: Optional[List[Dict[str, Any]]] = None,
 ) -> ResearchEvent:
     """Create event for subtopic research start"""
-    progress = 10 + int((index / total) * 80)
+    # Base progress from completed subtopics (70% of research phase)
+    base_progress = 10 + int((subtopics_completed / total) * 70)
+    # Small bonus for in-progress work (max 5%)
+    in_progress_bonus = min(5, int((1 / total) * 10))
+    progress = min(base_progress + in_progress_bonus, 80)
+
+    data = {
+        "message": f"Researching: {subtopic.title}",
+        "subtopic": subtopic.title,
+        "index": index + 1,
+        "total": total,
+        "sources_found": cumulative_sources,
+        "facts_extracted": cumulative_facts,
+    }
+    if subtopics is not None:
+        data["subtopics"] = subtopics
+
     return ResearchEvent(
         event_type="subtopic_started",
         phase=ResearchPhase.RESEARCHING,
         progress_percent=progress,
-        data={
-            "message": f"Researching: {subtopic.title}",
-            "subtopic": subtopic.title,
-            "index": index + 1,
-            "total": total,
-            "sources_found": cumulative_sources,
-            "facts_extracted": cumulative_facts,
-        },
+        data=data,
     )
 
 
@@ -502,23 +516,31 @@ def create_subtopic_complete_event(
     total: int,
     cumulative_sources: int,
     cumulative_facts: int,
+    subtopics_completed: int = 0,
+    subtopics: Optional[List[Dict[str, Any]]] = None,
 ) -> ResearchEvent:
     """Create event for subtopic research completion"""
-    progress = 10 + int(((index + 1) / total) * 80)
+    # Progress based on completed subtopics (including this one)
+    progress = 10 + int((subtopics_completed / total) * 70)
+
+    data = {
+        "message": f"Completed: {finding.subtopic.title}",
+        "subtopic": finding.subtopic.title,
+        "index": index + 1,
+        "total": total,
+        "new_sources": finding.source_count,
+        "new_facts": finding.fact_count,
+        "sources_found": cumulative_sources,
+        "facts_extracted": cumulative_facts,
+    }
+    if subtopics is not None:
+        data["subtopics"] = subtopics
+
     return ResearchEvent(
         event_type="subtopic_complete",
         phase=ResearchPhase.RESEARCHING,
         progress_percent=progress,
-        data={
-            "message": f"Completed: {finding.subtopic.title}",
-            "subtopic": finding.subtopic.title,
-            "index": index + 1,
-            "total": total,
-            "new_sources": finding.source_count,
-            "new_facts": finding.fact_count,
-            "sources_found": cumulative_sources,
-            "facts_extracted": cumulative_facts,
-        },
+        data=data,
     )
 
 
@@ -529,25 +551,33 @@ def create_subtopic_search_complete_event(
     urls_found: int,
     cumulative_sources: int = 0,
     cumulative_facts: int = 0,
+    subtopics_completed: int = 0,
+    subtopics: Optional[List[Dict[str, Any]]] = None,
 ) -> ResearchEvent:
     """Create event for subtopic search completion (30% of subtopic allocation)"""
     subtopic_allocation = 70 / total
-    subtopic_base = 10 + (index * subtopic_allocation)
-    progress = int(subtopic_base + (subtopic_allocation * 0.30))
+    base_progress = 10 + int((subtopics_completed / total) * 70)
+    step_bonus = int(subtopic_allocation * 0.30)  # 30% of subtopic allocation
+    progress = base_progress + step_bonus
+
+    data = {
+        "message": f"Found {urls_found} sources for: {subtopic.title}",
+        "subtopic": subtopic.title,
+        "index": index + 1,
+        "total": total,
+        "urls_found": urls_found,
+        "sources_found": cumulative_sources,
+        "facts_extracted": cumulative_facts,
+        "step": "search",
+    }
+    if subtopics is not None:
+        data["subtopics"] = subtopics
+
     return ResearchEvent(
         event_type="subtopic_search_complete",
         phase=ResearchPhase.RESEARCHING,
         progress_percent=progress,
-        data={
-            "message": f"Found {urls_found} sources for: {subtopic.title}",
-            "subtopic": subtopic.title,
-            "index": index + 1,
-            "total": total,
-            "urls_found": urls_found,
-            "sources_found": cumulative_sources,
-            "facts_extracted": cumulative_facts,
-            "step": "search",
-        },
+        data=data,
     )
 
 
@@ -558,25 +588,33 @@ def create_subtopic_scrape_complete_event(
     urls_scraped: int,
     cumulative_sources: int = 0,
     cumulative_facts: int = 0,
+    subtopics_completed: int = 0,
+    subtopics: Optional[List[Dict[str, Any]]] = None,
 ) -> ResearchEvent:
-    """Create event for subtopic scraping completion (80% cumulative of subtopic)"""
+    """Create event for subtopic scraping completion (60% of subtopic allocation)"""
     subtopic_allocation = 70 / total
-    subtopic_base = 10 + (index * subtopic_allocation)
-    progress = int(subtopic_base + (subtopic_allocation * 0.80))
+    base_progress = 10 + int((subtopics_completed / total) * 70)
+    step_bonus = int(subtopic_allocation * 0.60)  # 60% of subtopic allocation
+    progress = base_progress + step_bonus
+
+    data = {
+        "message": f"Scraped {urls_scraped} pages for: {subtopic.title}",
+        "subtopic": subtopic.title,
+        "index": index + 1,
+        "total": total,
+        "urls_scraped": urls_scraped,
+        "sources_found": cumulative_sources,
+        "facts_extracted": cumulative_facts,
+        "step": "scrape",
+    }
+    if subtopics is not None:
+        data["subtopics"] = subtopics
+
     return ResearchEvent(
         event_type="subtopic_scrape_complete",
         phase=ResearchPhase.RESEARCHING,
         progress_percent=progress,
-        data={
-            "message": f"Scraped {urls_scraped} pages for: {subtopic.title}",
-            "subtopic": subtopic.title,
-            "index": index + 1,
-            "total": total,
-            "urls_scraped": urls_scraped,
-            "sources_found": cumulative_sources,
-            "facts_extracted": cumulative_facts,
-            "step": "scrape",
-        },
+        data=data,
     )
 
 
@@ -587,24 +625,32 @@ def create_subtopic_compress_complete_event(
     facts_extracted: int,
     cumulative_sources: int = 0,
     cumulative_facts: int = 0,
+    subtopics_completed: int = 0,
+    subtopics: Optional[List[Dict[str, Any]]] = None,
 ) -> ResearchEvent:
-    """Create event for subtopic compression completion (100% of subtopic)"""
+    """Create event for subtopic compression completion (90% of subtopic allocation)"""
     subtopic_allocation = 70 / total
-    subtopic_base = 10 + (index * subtopic_allocation)
-    progress = int(subtopic_base + subtopic_allocation)
+    base_progress = 10 + int((subtopics_completed / total) * 70)
+    step_bonus = int(subtopic_allocation * 0.90)  # 90% of subtopic allocation
+    progress = base_progress + step_bonus
+
+    data = {
+        "message": f"Extracted {facts_extracted} facts for: {subtopic.title}",
+        "subtopic": subtopic.title,
+        "index": index + 1,
+        "total": total,
+        "sources_found": cumulative_sources,
+        "facts_extracted": cumulative_facts,
+        "step": "compress",
+    }
+    if subtopics is not None:
+        data["subtopics"] = subtopics
+
     return ResearchEvent(
         event_type="subtopic_compress_complete",
         phase=ResearchPhase.RESEARCHING,
         progress_percent=progress,
-        data={
-            "message": f"Extracted {facts_extracted} facts for: {subtopic.title}",
-            "subtopic": subtopic.title,
-            "index": index + 1,
-            "total": total,
-            "sources_found": cumulative_sources,
-            "facts_extracted": cumulative_facts,
-            "step": "compress",
-        },
+        data=data,
     )
 
 
