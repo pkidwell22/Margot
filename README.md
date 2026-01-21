@@ -22,11 +22,11 @@ Margot is a sophisticated AI assistant built on a multi-agent architecture with 
 ┌──────▼─────┐ ┌───▼────────────┐ ┌────────────────────▼─────┐
 │  Memory    │ │ Tool Services  │ │  Specialized Subagents   │
 │  Manager   │ │                │ │                          │
-│            │ │ • Web Search   │ │  • Deep Research         │
-│ • Short    │ │ • File Ops     │ │  • Nano Banana (Images)  │
-│ • Semantic │ │ • GitHub       │ │  • Veo 3.1 (Video)       │
-│ • Episodic │ │ • Google Cloud │ │  • Freya (Coding)        │
-│ • Procedur │ │ • Voice TTS    │ │                          │
+│            │ │ • Web Search   │ │  • Light Research V2     │
+│ • Short    │ │ • File Ops     │ │  • Deep Research V2      │
+│ • Semantic │ │ • GitHub       │ │  • Nano Banana (Images)  │
+│ • Episodic │ │ • Google Cloud │ │  • Veo 3.1 (Video)       │
+│ • Procedur │ │ • Voice TTS    │ │  • Freya (Coding)        │
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
 
@@ -52,23 +52,32 @@ Margot is a sophisticated AI assistant built on a multi-agent architecture with 
 - **Google Cloud** - GA4, Search Console, Gmail, Drive, Sheets
 - **Voice** - Text-to-speech via ElevenLabs
 
-### Deep Research
-- **Multi-Perspective Research** - Inspired by OpenAI Deep Research, Anthropic's multi-agent systems, and Stanford STORM
-- **Parallel Subagents** - 3-5 perspective-specific research agents work concurrently
-- **Hybrid Sources** - Web search + Google Drive + Gmail + Memory system
-- **Citation Verification** - Every claim matched to supporting sources
-- **Real-Time Progress** - Live updates as research unfolds
+### Research Tiers
+Two research modes for different needs:
+
+**Light Research V2** (~$0.01/query, 30-90s)
+- Subtopic-based pipeline: Planning → Research → Synthesis
+- Query decomposition into 2-4 focused subtopics
+- Parallel research with granular progress events
+- Automatic report formatting via `to_markdown()`
+
+**Deep Research V2** (~$0.016/query, 90-180s)
+- 4 independent researchers with dynamic angle assignment
+- Qualifying questions for ambiguous queries
+- Cross-pollination between agents
+- Required criticism searches and source credibility assessment
 
 ```
-Query → Perspective Discovery → Parallel Research → Synthesis → Cited Report
-              │                        │
-              ▼                        ▼
-        (3-5 angles)          ┌─────────────────┐
-                              │ Subagent 1 (Web)│
-                              │ Subagent 2 (Web)│
-                              │ Subagent 3 (Drive)│
-                              │ Subagent 4 (Memory)│
-                              └─────────────────┘
+Light Research V2:
+Query → Planning → [Subtopic 1] → Synthesis → Cited Report
+                   [Subtopic 2]
+                   [Subtopic N]
+
+Deep Research V2:
+Query → Qualifying Qs → [Researcher 1] → Cross-Pollination → Synthesis
+                        [Researcher 2]
+                        [Researcher 3]
+                        [Researcher 4]
 ```
 
 ### Coding Assistant
@@ -178,7 +187,8 @@ Margot/
 │   │   ├── routers/         # API endpoints
 │   │   ├── services/        # Business logic
 │   │   │   ├── memory/      # Memory system
-│   │   │   ├── deep_research/
+│   │   │   ├── light_research/  # Light Research V2
+│   │   │   ├── deep_research/   # Deep Research V2
 │   │   │   ├── image_service.py
 │   │   │   └── video_service.py
 │   │   ├── mcp/             # MCP tool clients
