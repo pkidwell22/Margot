@@ -18,10 +18,10 @@ class ResearchConfig:
     compressor_model: str = "openai/gpt-4o-mini"  # Cheap model for content compression
     max_subtopics: int = 4
     min_subtopics: int = 2
-    search_results_per_subtopic: int = 5
-    max_urls_to_scrape: int = 3
-    max_content_length: int = 8000
-    max_facts_per_subtopic: int = 8
+    search_results_per_subtopic: int = 8
+    max_urls_to_scrape: int = 5
+    max_content_length: int = 12000
+    max_facts_per_subtopic: int = 12
     max_concurrent_researchers: int = 4
     search_timeout: float = 30.0
     scrape_timeout: float = 30.0
@@ -64,7 +64,7 @@ Rules:
 - Bullet points only, no prose
 - Include specific numbers, dates, names, quotes
 - Skip boilerplate, navigation, ads
-- Max 30 bullet points
+- Max 50 bullet points
 
 Content:
 {content}"""
@@ -117,7 +117,7 @@ CONTENT: {content}"""
             try:
                 r = await asyncio.wait_for(self.firecrawl.scrape_url(url), timeout=self.config.scrape_timeout)
                 if r.get("success") and r.get("markdown"):
-                    scraped.append(f"[{i+1}] {r.get('title', url)}\n{r['markdown'][:2000]}")
+                    scraped.append(f"[{i+1}] {r.get('title', url)}\n{r['markdown'][:3000]}")
                     if i < len(sources): sources[i].content = r['markdown'][:self.config.max_content_length]
             except: pass
 

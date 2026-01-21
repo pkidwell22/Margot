@@ -16,10 +16,10 @@ class LightResearchConfig:
     synthesis_model: str = "x-ai/grok-4.1-fast"
     max_subtopics: int = 4
     min_subtopics: int = 2
-    search_results_per_subtopic: int = 5
-    max_urls_to_scrape: int = 3
-    max_content_length: int = 8000
-    max_facts_per_subtopic: int = 8
+    search_results_per_subtopic: int = 8
+    max_urls_to_scrape: int = 5
+    max_content_length: int = 12000
+    max_facts_per_subtopic: int = 12
     max_concurrent_researchers: int = 4
     max_key_findings: int = 7
     max_sections: int = 5
