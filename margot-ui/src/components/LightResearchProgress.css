@@ -1,5 +1,5 @@
 /**
- * LightResearchProgress - Real-time 4-agent progress display
+ * LightResearchProgress V2 - Phase-based progress display
  * Apple glass aesthetic with clean, minimal design
  */
 
@@ -40,98 +40,52 @@
   color: rgba(255, 255, 255, 0.5);
 }
 
-.agents-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 1rem;
-}
-
-@media (max-width: 900px) {
-  .agents-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (max-width: 500px) {
-  .agents-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* Agent Column */
-.agent-column {
-  padding: 1rem;
-  background: rgba(0, 0, 0, 0.2);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 12px;
-  transition: all 0.3s ease;
-}
-
-.agent-column.running {
-  border-color: var(--agent-color);
-  box-shadow: 0 0 20px rgba(var(--agent-color), 0.15);
-}
-
-.agent-column.complete {
-  border-color: rgba(34, 197, 94, 0.4);
-  background: rgba(34, 197, 94, 0.05);
-}
-
-.agent-column.error {
-  border-color: rgba(239, 68, 68, 0.4);
-  background: rgba(239, 68, 68, 0.05);
-}
-
-.agent-header {
+/* Phase indicator row */
+.phase-row {
   display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  margin-bottom: 0.75rem;
+  justify-content: space-around;
+  margin: 1rem 0 1.25rem;
+  padding: 0 1rem;
 }
 
-.agent-info {
+.phase-item {
   display: flex;
   flex-direction: column;
-  gap: 0.125rem;
+  align-items: center;
+  gap: 0.5rem;
 }
 
-.agent-name {
-  font-size: 0.9rem;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.9);
+.phase-indicator {
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.agent-role {
-  font-size: 0.7rem;
-  color: rgba(255, 255, 255, 0.5);
+.phase-item.complete .phase-indicator { color: rgb(34, 197, 94); }
+.phase-item.active .phase-indicator { color: rgb(59, 130, 246); }
+.phase-item.pending .phase-indicator { color: rgba(255, 255, 255, 0.3); }
+
+.phase-indicator svg {
+  width: 16px;
+  height: 16px;
 }
 
-/* Status Indicators */
-.status-dot {
-  width: 20px;
-  height: 20px;
+.phase-dot {
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.15);
-  flex-shrink: 0;
+  background: currentColor;
 }
 
-.status-dot.pending {
-  animation: pulse-dim 2s ease-in-out infinite;
-}
-
-@keyframes pulse-dim {
-  0%, 100% { opacity: 0.5; }
-  50% { opacity: 0.8; }
-}
-
-.status-spinner {
-  width: 20px;
-  height: 20px;
-  border: 2px solid rgba(255, 255, 255, 0.1);
-  border-top-width: 2px;
+.phase-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(59, 130, 246, 0.3);
+  border-top-color: rgb(59, 130, 246);
   border-radius: 50%;
   animation: spin 1s linear infinite;
-  flex-shrink: 0;
 }
 
 @keyframes spin {
@@ -139,78 +93,90 @@
   to { transform: rotate(360deg); }
 }
 
-.status-check {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.status-check svg {
-  width: 12px;
-  height: 12px;
-}
-
-.status-error {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: rgba(239, 68, 68, 0.2);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #ef4444;
-  flex-shrink: 0;
-}
-
-.status-error svg {
-  width: 12px;
-  height: 12px;
-}
-
-/* Metrics */
-.agent-metrics {
-  min-height: 60px;
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
-}
-
-.metric {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+.phase-label {
   font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.6);
 }
 
-.metric-label {
+.phase-item.active .phase-label { color: rgb(59, 130, 246); }
+.phase-item.complete .phase-label { color: rgb(34, 197, 94); }
+
+/* Subtopics list */
+.subtopics-list {
+  margin: 1rem 0;
+  padding: 0.75rem;
+  background: rgba(0, 0, 0, 0.2);
+  border-radius: 8px;
+}
+
+.subtopics-header {
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.5);
+  margin-bottom: 0.5rem;
+}
+
+.subtopic-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0;
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.subtopic-row.complete { color: rgb(34, 197, 94); }
+.subtopic-row.running { color: rgb(59, 130, 246); }
+.subtopic-row.pending { color: rgba(255, 255, 255, 0.4); }
+.subtopic-row.error { color: rgb(239, 68, 68); }
+
+.subtopic-status {
+  width: 1rem;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.subtopic-title { flex: 1; }
+
+.subtopic-stats {
+  font-size: 0.75rem;
   color: rgba(255, 255, 255, 0.5);
 }
 
-.metric-value {
-  font-weight: 500;
-  color: rgba(255, 255, 255, 0.85);
-  font-variant-numeric: tabular-nums;
+/* Totals and progress bar */
+.progress-totals {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.6);
+  margin-bottom: 0.5rem;
 }
 
-.waiting-text {
-  font-size: 0.75rem;
-  color: rgba(255, 255, 255, 0.4);
-  font-style: italic;
+.progress-bar-container {
+  height: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 2px;
+  overflow: hidden;
 }
 
-.error-text {
-  font-size: 0.75rem;
-  color: #ef4444;
-  word-break: break-word;
+.progress-bar {
+  height: 100%;
+  background: rgb(34, 197, 94);
+  transition: width 0.3s ease;
+}
+
+.error-message {
+  margin-top: 0.75rem;
+  padding: 0.5rem;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  border-radius: 6px;
+  color: rgb(239, 68, 68);
+  font-size: 0.85rem;
 }
 
 /* Light mode adjustments */
 @media (prefers-color-scheme: light) {
-  .deep-research-progress {
+  .light-research-progress {
     background: rgba(255, 255, 255, 0.6);
     border: 1px solid rgba(0, 0, 0, 0.08);
     border-top-color: rgba(255, 255, 255, 0.9);
@@ -230,36 +196,39 @@
     color: rgba(0, 0, 0, 0.5);
   }
 
-  .agent-column {
-    background: rgba(255, 255, 255, 0.5);
-    border-color: rgba(0, 0, 0, 0.08);
+  .phase-item.pending .phase-indicator {
+    color: rgba(0, 0, 0, 0.3);
   }
 
-  .agent-name {
-    color: rgba(0, 0, 0, 0.85);
+  .phase-label {
+    color: rgba(0, 0, 0, 0.6);
   }
 
-  .agent-role {
+  .subtopics-list {
+    background: rgba(0, 0, 0, 0.05);
+  }
+
+  .subtopics-header {
     color: rgba(0, 0, 0, 0.5);
   }
 
-  .status-dot {
-    background: rgba(0, 0, 0, 0.15);
+  .subtopic-row {
+    color: rgba(0, 0, 0, 0.8);
   }
 
-  .status-spinner {
-    border-color: rgba(0, 0, 0, 0.1);
-  }
-
-  .metric-label {
-    color: rgba(0, 0, 0, 0.5);
-  }
-
-  .metric-value {
-    color: rgba(0, 0, 0, 0.85);
-  }
-
-  .waiting-text {
+  .subtopic-row.pending {
     color: rgba(0, 0, 0, 0.4);
+  }
+
+  .subtopic-stats {
+    color: rgba(0, 0, 0, 0.5);
+  }
+
+  .progress-totals {
+    color: rgba(0, 0, 0, 0.6);
+  }
+
+  .progress-bar-container {
+    background: rgba(0, 0, 0, 0.1);
   }
 }

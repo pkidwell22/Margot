@@ -25,23 +25,27 @@ export interface StatusInfo {
   detail: string;
 }
 
-// Light Research agent progress tracking
-export type AgentType = 'explorer' | 'analyst' | 'synthesizer' | 'specialist';
-export type AgentStatus = 'pending' | 'running' | 'complete' | 'error';
+// V2 Light Research types
+export type ResearchPhase = 'planning' | 'researching' | 'synthesizing' | 'complete' | 'failed';
 
-export interface AgentProgress {
-  status: AgentStatus;
-  iteration?: number;
-  toolCalls?: number;
-  sources?: number;
-  facts?: number;
-  executionTime?: number;
-  error?: string;
+export interface SubtopicProgress {
+  id: string;
+  title: string;
+  status: 'pending' | 'running' | 'complete' | 'error';
+  sources: number;
+  facts: number;
 }
 
 export interface LightResearchProgress {
   isActive: boolean;
-  agents: Record<AgentType, AgentProgress>;
+  phase: ResearchPhase;
+  progressPercent: number;
+  sourcesFound: number;
+  factsExtracted: number;
+  subtopics: SubtopicProgress[];
+  currentSubtopic?: string;
+  message?: string;
+  error?: string;
 }
 
 // Deep Research V2 agent progress tracking (4 independent researchers)
@@ -81,12 +85,14 @@ export interface DeepResearchV2Progress {
   error: string | null;
 }
 
-// Initial state for light research agents
-const initialAgentProgress: Record<AgentType, AgentProgress> = {
-  explorer: { status: 'pending' },
-  analyst: { status: 'pending' },
-  synthesizer: { status: 'pending' },
-  specialist: { status: 'pending' },
+// Initial state for V2 Light Research
+const initialLightResearchProgress: LightResearchProgress = {
+  isActive: false,
+  phase: 'planning',
+  progressPercent: 0,
+  sourcesFound: 0,
+  factsExtracted: 0,
+  subtopics: [],
 };
 
 // Initial state for Deep Research V2
@@ -169,11 +175,8 @@ export const useChat = (options?: UseChatOptions) => {
   const addConversation = useConversationStore((state) => state.addConversation);
   const updateConversationLocal = useConversationStore((state) => state.updateConversationLocal);
 
-  // Light Research progress state - tracks 4 specialized agents
-  const [lightResearchProgress, setLightResearchProgress] = useState<LightResearchProgress>({
-    isActive: false,
-    agents: { ...initialAgentProgress },
-  });
+  // Light Research V2 progress state - tracks dynamic subtopics
+  const [lightResearchProgress, setLightResearchProgress] = useState<LightResearchProgress>(initialLightResearchProgress);
 
   // Deep Research V2 progress state - tracks 4 independent researchers with cross-pollination
   const [deepResearchV2Progress, setDeepResearchV2Progress] = useState<DeepResearchV2Progress>(initialDeepResearchV2Progress);
@@ -303,12 +306,12 @@ export const useChat = (options?: UseChatOptions) => {
       console.log('[STREAM] Added temp conversation to sidebar:', tempConversation.id);
     }
 
-    // Initialize light research progress if enabled
+    // Initialize light research V2 progress if enabled
     if (useDeepResearch) {
-      console.log('[STREAM] Initializing light research progress tracking');
+      console.log('[STREAM] Initializing light research V2 progress tracking');
       setLightResearchProgress({
+        ...initialLightResearchProgress,
         isActive: true,
-        agents: { ...initialAgentProgress },
       });
     }
 
@@ -540,72 +543,30 @@ export const useChat = (options?: UseChatOptions) => {
                   continue;
                 }
 
-                // Handle deep research agent events
-                if (parsed.type === 'subagent_started') {
-                  const agent = parsed.agent as AgentType;
-                  console.log(`[STREAM] [LIGHT_RESEARCH] Agent started: ${agent}`);
-                  setLightResearchProgress(prev => ({
-                    ...prev,
-                    agents: {
-                      ...prev.agents,
-                      [agent]: { status: 'running' as AgentStatus }
-                    }
-                  }));
-                  continue;
-                }
+                // Handle V2 Light Research progress events
+                if (parsed.type === 'research_progress') {
+                  const data = parsed.data || {};
+                  console.log(`[STREAM] [LIGHT_RESEARCH_V2] ${data.state}: ${data.message}`);
 
-                if (parsed.type === 'subagent_progress') {
-                  const agent = parsed.agent as AgentType;
-                  console.log(`[STREAM] [LIGHT_RESEARCH] Agent progress: ${agent} - iter ${parsed.iteration}, tools ${parsed.tool_calls}, sources ${parsed.sources}, facts ${parsed.facts}`);
-                  setLightResearchProgress(prev => ({
-                    ...prev,
-                    agents: {
-                      ...prev.agents,
-                      [agent]: {
-                        status: 'running' as AgentStatus,
-                        iteration: parsed.iteration,
-                        toolCalls: parsed.tool_calls,
-                        sources: parsed.sources,
-                        facts: parsed.facts,
-                      }
-                    }
+                  // Parse subtopics if present
+                  const subtopics: SubtopicProgress[] = (data.subtopics || []).map((st: any) => ({
+                    id: st.id || st.title,
+                    title: st.title || 'Subtopic',
+                    status: st.status || 'pending',
+                    sources: st.sources || st.new_sources || 0,
+                    facts: st.facts || st.new_facts || 0,
                   }));
-                  continue;
-                }
 
-                if (parsed.type === 'subagent_complete') {
-                  const agent = parsed.agent as AgentType;
-                  console.log(`[STREAM] [LIGHT_RESEARCH] Agent complete: ${agent} - ${parsed.sources} sources, ${parsed.facts} facts, ${parsed.time?.toFixed(1)}s`);
                   setLightResearchProgress(prev => ({
-                    ...prev,
-                    agents: {
-                      ...prev.agents,
-                      [agent]: {
-                        status: 'complete' as AgentStatus,
-                        sources: parsed.sources,
-                        facts: parsed.facts,
-                        executionTime: parsed.time,
-                      }
-                    }
-                  }));
-                  continue;
-                }
-
-                if (parsed.type === 'agent_complete') {
-                  const agent = parsed.agent as AgentType;
-                  console.log(`[STREAM] [LIGHT_RESEARCH] Agent final: ${agent} - success: ${parsed.success}`);
-                  setLightResearchProgress(prev => ({
-                    ...prev,
-                    agents: {
-                      ...prev.agents,
-                      [agent]: {
-                        status: parsed.success ? 'complete' as AgentStatus : 'error' as AgentStatus,
-                        sources: parsed.sources_count,
-                        facts: parsed.facts_count,
-                        executionTime: parsed.execution_time,
-                        error: parsed.error,
-                      }
-                    }
+                    isActive: true,
+                    phase: (data.state || prev.phase) as ResearchPhase,
+                    progressPercent: data.progress_percent ?? prev.progressPercent,
+                    sourcesFound: data.sources_found ?? prev.sourcesFound,
+                    factsExtracted: data.facts_extracted ?? prev.factsExtracted,
+                    subtopics: subtopics.length > 0 ? subtopics : prev.subtopics,
+                    currentSubtopic: data.current_subtopic || data.subtopic,
+                    message: data.message,
+                    error: data.error,
                   }));
                   continue;
                 }
@@ -1437,11 +1398,8 @@ export const useChat = (options?: UseChatOptions) => {
     setToolStatus(null);
     setStatusInfo(null);
     setConversationId(null);  // Clear conversation ID, backend will create new one
-    // Reset light research progress for new conversation
-    setLightResearchProgress({
-      isActive: false,
-      agents: { ...initialAgentProgress },
-    });
+    // Reset light research V2 progress for new conversation
+    setLightResearchProgress(initialLightResearchProgress);
     // Reset Deep Research V2 progress for new conversation
     setDeepResearchV2Progress(initialDeepResearchV2Progress);
     console.log('[MEMORY] Starting new conversation (backend will create ID)');
@@ -1495,17 +1453,14 @@ export const useChat = (options?: UseChatOptions) => {
       setConversationId(convId);
       setToolStatus(null);
 
-      // Restore light research progress from localStorage
+      // Restore light research V2 progress from localStorage
       const savedProgress = loadLightResearchProgress(convId);
       if (savedProgress) {
-        console.log('[MEMORY] Restoring light research progress for conversation:', convId);
+        console.log('[MEMORY] Restoring light research V2 progress for conversation:', convId);
         setLightResearchProgress(savedProgress);
       } else {
         // Reset to initial state if no saved progress
-        setLightResearchProgress({
-          isActive: false,
-          agents: { ...initialAgentProgress },
-        });
+        setLightResearchProgress(initialLightResearchProgress);
       }
 
       // Restore Deep Research V2 progress from localStorage

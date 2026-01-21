@@ -1,14 +1,33 @@
 /**
- * DeepResearchProgress - Real-time 4-agent progress display for Deep Research
- * Shows each specialized agent's status during the research process
+ * DeepResearchProgress - LEGACY component for 4-agent progress display
+ * This component is deprecated. Use DeepResearchV2Progress for new development.
+ * Kept for backwards compatibility with any existing references.
  */
 
 import React from 'react';
-import { LightResearchProgress as ProgressState, AgentType, AgentProgress } from '../hooks/useChat';
 import './DeepResearchProgress.css';
 
+// Legacy types - kept locally since they were removed from useChat.ts
+type AgentType = 'explorer' | 'analyst' | 'synthesizer' | 'specialist';
+type AgentStatus = 'pending' | 'running' | 'complete' | 'error';
+
+interface AgentProgress {
+  status: AgentStatus;
+  iteration?: number;
+  toolCalls?: number;
+  sources?: number;
+  facts?: number;
+  executionTime?: number;
+  error?: string;
+}
+
+interface LegacyProgressState {
+  isActive: boolean;
+  agents: Record<AgentType, AgentProgress>;
+}
+
 interface DeepResearchProgressProps {
-  progress: ProgressState;
+  progress: LegacyProgressState;
 }
 
 // Single color for all agents - matches logo green

@@ -1,178 +1,127 @@
 /**
- * LightResearchProgress - Real-time 4-agent progress display for Light Research
- * Shows each specialized agent's status during the research process
+ * LightResearchProgress V2 - Phase-based progress display for Light Research
+ * Shows planning → researching → synthesizing phases with dynamic subtopics
  */
 
 import React from 'react';
-import { LightResearchProgress as ProgressState, AgentType, AgentProgress } from '../hooks/useChat';
+import { LightResearchProgress as ProgressState, ResearchPhase, SubtopicProgress } from '../hooks/useChat';
 import './LightResearchProgress.css';
 
-interface LightResearchProgressProps {
+interface Props {
   progress: ProgressState;
 }
 
-// Single color for all agents - matches logo green
-const AGENT_COLOR = 'rgb(34, 197, 94)';
-
-const AGENT_INFO: Record<AgentType, { label: string; role: string }> = {
-  explorer: {
-    label: 'Explorer',
-    role: 'Broad Discovery',
-  },
-  analyst: {
-    label: 'Analyst',
-    role: 'Fact Verification',
-  },
-  synthesizer: {
-    label: 'Synthesizer',
-    role: 'Pattern Recognition',
-  },
-  specialist: {
-    label: 'Specialist',
-    role: 'Domain Expertise',
-  },
+const PHASE_LABELS: Record<ResearchPhase, string> = {
+  planning: 'Planning',
+  researching: 'Researching',
+  synthesizing: 'Synthesizing',
+  complete: 'Complete',
+  failed: 'Failed',
 };
 
-const AGENT_ORDER: AgentType[] = ['explorer', 'analyst', 'synthesizer', 'specialist'];
+const PhaseIndicator: React.FC<{
+  phase: ResearchPhase;
+  currentPhase: ResearchPhase;
+  isComplete: boolean;
+}> = ({ phase, currentPhase, isComplete }) => {
+  const phases: ResearchPhase[] = ['planning', 'researching', 'synthesizing'];
+  const phaseIndex = phases.indexOf(phase);
+  const currentIndex = phases.indexOf(currentPhase);
 
-const StatusIndicator: React.FC<{ status: AgentProgress['status']; color: string }> = ({ status, color }) => {
-  if (status === 'pending') {
-    return <div className="status-dot pending" />;
-  }
-  if (status === 'running') {
-    return (
-      <div className="status-spinner" style={{ borderTopColor: color }}>
-        <div className="spinner-inner" />
-      </div>
-    );
-  }
-  if (status === 'complete') {
-    return (
-      <div className="status-check" style={{ backgroundColor: color }}>
-        <svg viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3">
-          <polyline points="20 6 9 17 4 12" />
-        </svg>
-      </div>
-    );
-  }
-  if (status === 'error') {
-    return (
-      <div className="status-error">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <line x1="18" y1="6" x2="6" y2="18" />
-          <line x1="6" y1="6" x2="18" y2="18" />
-        </svg>
-      </div>
-    );
-  }
-  return null;
-};
-
-const AgentColumn: React.FC<{ agent: AgentType; progress: AgentProgress }> = ({ agent, progress }) => {
-  const info = AGENT_INFO[agent];
+  let status: 'complete' | 'active' | 'pending' = 'pending';
+  if (isComplete || phaseIndex < currentIndex) status = 'complete';
+  else if (phaseIndex === currentIndex) status = 'active';
 
   return (
-    <div
-      className={`agent-column ${progress.status}`}
-      style={{ '--agent-color': AGENT_COLOR } as React.CSSProperties}
-    >
-      <div className="agent-header">
-        <StatusIndicator status={progress.status} color={AGENT_COLOR} />
-        <div className="agent-info">
-          <span className="agent-name">{info.label}</span>
-          <span className="agent-role">{info.role}</span>
-        </div>
+    <div className={`phase-item ${status}`}>
+      <div className="phase-indicator">
+        {status === 'complete' && (
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+            <polyline points="20 6 9 17 4 12" />
+          </svg>
+        )}
+        {status === 'active' && <div className="phase-spinner" />}
+        {status === 'pending' && <div className="phase-dot" />}
       </div>
-
-      <div className="agent-metrics">
-        {progress.status === 'pending' && (
-          <span className="waiting-text">Waiting...</span>
-        )}
-
-        {progress.status === 'running' && (
-          <>
-            {progress.iteration !== undefined && (
-              <div className="metric">
-                <span className="metric-label">Iteration</span>
-                <span className="metric-value">{progress.iteration}</span>
-              </div>
-            )}
-            {progress.toolCalls !== undefined && (
-              <div className="metric">
-                <span className="metric-label">Tool Calls</span>
-                <span className="metric-value">{progress.toolCalls}</span>
-              </div>
-            )}
-            {progress.sources !== undefined && (
-              <div className="metric">
-                <span className="metric-label">Sources</span>
-                <span className="metric-value">{progress.sources}</span>
-              </div>
-            )}
-            {progress.facts !== undefined && (
-              <div className="metric">
-                <span className="metric-label">Facts</span>
-                <span className="metric-value">{progress.facts}</span>
-              </div>
-            )}
-          </>
-        )}
-
-        {progress.status === 'complete' && (
-          <>
-            <div className="metric">
-              <span className="metric-label">Sources</span>
-              <span className="metric-value">{progress.sources || 0}</span>
-            </div>
-            <div className="metric">
-              <span className="metric-label">Facts</span>
-              <span className="metric-value">{progress.facts || 0}</span>
-            </div>
-            {progress.executionTime !== undefined && (
-              <div className="metric">
-                <span className="metric-label">Time</span>
-                <span className="metric-value">{progress.executionTime.toFixed(1)}s</span>
-              </div>
-            )}
-          </>
-        )}
-
-        {progress.status === 'error' && (
-          <span className="error-text">{progress.error || 'Failed'}</span>
-        )}
-      </div>
+      <span className="phase-label">{PHASE_LABELS[phase]}</span>
     </div>
   );
 };
 
-export const LightResearchProgress: React.FC<LightResearchProgressProps> = ({ progress }) => {
-  if (!progress.isActive) {
-    return null;
-  }
+const SubtopicRow: React.FC<{ subtopic: SubtopicProgress }> = ({ subtopic }) => (
+  <div className={`subtopic-row ${subtopic.status}`}>
+    <span className="subtopic-status">
+      {subtopic.status === 'complete' && '\u2713'}
+      {subtopic.status === 'running' && '\u25CF'}
+      {subtopic.status === 'pending' && '\u25CB'}
+      {subtopic.status === 'error' && '\u2717'}
+    </span>
+    <span className="subtopic-title">{subtopic.title}</span>
+    {(subtopic.status === 'complete' || subtopic.status === 'running') && (
+      <span className="subtopic-stats">
+        ({subtopic.sources} sources, {subtopic.facts} facts)
+      </span>
+    )}
+  </div>
+);
 
-  // Check if all agents are complete or errored (not pending/running)
-  const allDone = AGENT_ORDER.every(agent =>
-    progress.agents[agent].status === 'complete' || progress.agents[agent].status === 'error'
-  );
+export const LightResearchProgress: React.FC<Props> = ({ progress }) => {
+  if (!progress.isActive) return null;
+
+  const isComplete = progress.phase === 'complete';
+  const isFailed = progress.phase === 'failed';
 
   return (
     <div className="light-research-progress">
       <div className="progress-header">
-        <h3>{allDone ? 'Light Research Complete' : 'Light Research in Progress'}</h3>
+        <h3>
+          {isComplete ? 'Research Complete' : isFailed ? 'Research Failed' : 'Light Research in Progress'}
+        </h3>
         <span className="progress-subtitle">
-          {allDone ? 'All agents finished' : '4 specialized agents researching in parallel'}
+          {progress.message || `Researching ${progress.subtopics.length} subtopics`}
         </span>
       </div>
 
-      <div className="agents-grid">
-        {AGENT_ORDER.map(agent => (
-          <AgentColumn
-            key={agent}
-            agent={agent}
-            progress={progress.agents[agent]}
+      {/* Phase indicators */}
+      <div className="phase-row">
+        {(['planning', 'researching', 'synthesizing'] as ResearchPhase[]).map(phase => (
+          <PhaseIndicator
+            key={phase}
+            phase={phase}
+            currentPhase={progress.phase}
+            isComplete={isComplete}
           />
         ))}
       </div>
+
+      {/* Subtopics list */}
+      {progress.subtopics.length > 0 && (
+        <div className="subtopics-list">
+          <div className="subtopics-header">Subtopics:</div>
+          {progress.subtopics.map(st => (
+            <SubtopicRow key={st.id} subtopic={st} />
+          ))}
+        </div>
+      )}
+
+      {/* Totals */}
+      <div className="progress-totals">
+        <span>Total: {progress.sourcesFound} sources, {progress.factsExtracted} facts</span>
+        <span>Progress: {progress.progressPercent}%</span>
+      </div>
+
+      {/* Progress bar */}
+      <div className="progress-bar-container">
+        <div
+          className="progress-bar"
+          style={{ width: `${progress.progressPercent}%` }}
+        />
+      </div>
+
+      {/* Error message */}
+      {isFailed && progress.error && (
+        <div className="error-message">{progress.error}</div>
+      )}
     </div>
   );
 };

@@ -1,11 +1,11 @@
 """
-Light Research API Endpoints
+Light Research API Endpoints - V2
 
-REST API and SSE streaming for the four-agent light research system.
+REST API and SSE streaming for the task-based light research system.
 Provides real-time progress updates during research.
 
-Light Research is the middle tier - fast, cheap (~$0.01), good for
-quick multi-perspective queries.
+Light Research V2 uses query decomposition into subtopics with parallel research
+and synthesis - fast, cheap (~$0.01), good for quick multi-perspective queries.
 """
 
 import asyncio
@@ -19,18 +19,13 @@ from fastapi import APIRouter, HTTPException, Query, BackgroundTasks
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.models.research import (
-    SpecializedResearchState,
-    SpecializedResearchProgress,
-    SpecializedResearchReport,
+from app.services.light_research.orchestrator_v2 import (
+    LightResearchOrchestrator,
+    LightResearchConfig,
 )
-from app.services.light_research.specialized_orchestrator import (
-    SpecializedResearchOrchestrator,
+from app.services.light_research.models_v2 import (
     OrchestrationResult,
-)
-from app.services.light_research.specialized_synthesis import (
-    ResearchSynthesizer,
-    SynthesisResult,
+    ResearchPhase,
 )
 
 logger = logging.getLogger(__name__)
@@ -97,13 +92,12 @@ async def start_research(
     background_tasks: BackgroundTasks,
 ) -> StartResearchResponse:
     """
-    Start a new light research task.
+    Start a new light research task (V2).
 
-    Runs four specialized agents in parallel:
-    - Explorer: Broad discovery
-    - Analyst: Fact verification
-    - Synthesizer: Pattern recognition
-    - Specialist: Domain expertise
+    V2 decomposes queries into subtopics and researches them in parallel:
+    1. Planning: Query decomposition into 2-4 subtopics
+    2. Research: Parallel web search and content extraction per subtopic
+    3. Synthesis: Combines findings into a cohesive report with citations
 
     Returns immediately with research_id. Use /stream endpoint to follow progress.
     """
@@ -117,15 +111,14 @@ async def start_research(
         "query": request.query,
         "user_id": request.user_id,
         "connection_id": request.connection_id,
-        "state": SpecializedResearchState.INITIALIZING.value,
+        "state": ResearchPhase.PLANNING.value,
         "progress_percent": 0,
         "sources_found": 0,
         "facts_extracted": 0,
-        "entities_found": 0,
+        "entities_found": 0,  # V2 doesn't track entities, kept for API compatibility
         "started_at": datetime.utcnow(),
         "completed_at": None,
         "report": None,
-        "knowledge_graph": None,
         "orchestration_result": None,
         "error": None,
         "event_queue": asyncio.Queue(),
@@ -156,8 +149,10 @@ async def run_research_background(
     connection_id: Optional[str],
 ) -> None:
     """
-    Background task to run light research.
+    Background task to run light research V2.
 
+    V2 uses query decomposition into subtopics with parallel research.
+    Synthesis is handled internally by the orchestrator.
     Updates active_research state and pushes events to queue.
     """
     research = active_research.get(research_id)
@@ -179,82 +174,38 @@ async def run_research_background(
                 research["sources_found"] = data.get("sources_found", research["sources_found"])
                 research["facts_extracted"] = data.get("facts_extracted", research["facts_extracted"])
 
-        # Create orchestrator with progress callback
-        orchestrator = SpecializedResearchOrchestrator(
+        # Create V2 orchestrator with progress callback
+        orchestrator = LightResearchOrchestrator(
             user_id=user_id,
             connection_id=connection_id,
             emit_event=emit_event,
         )
 
-        # Run parallel research
+        # Run parallel research (V2 includes synthesis internally)
         orchestration_result = await orchestrator.run_parallel(query)
         research["orchestration_result"] = orchestration_result
 
-        # Emit orchestration complete
-        await event_queue.put({
-            "type": "orchestration_complete",
-            "data": {
-                "success_count": orchestration_result.success_count,
-                "sources_count": len(orchestration_result.all_sources),
-                "facts_count": len(orchestration_result.all_facts),
-                "entities_count": len(orchestration_result.all_entities),
-                "total_time": orchestration_result.total_time,
-            }
-        })
-
-        # Emit agent results
-        for ar in orchestration_result.agent_results:
-            await event_queue.put({
-                "type": "agent_complete",
-                "data": {
-                    "agent": ar.agent_type.value,
-                    "success": ar.success,
-                    "sources_count": len(ar.output.sources) if ar.output else 0,
-                    "facts_count": len(ar.output.facts) if ar.output else 0,
-                    "execution_time": ar.execution_time,
-                    "error": ar.error,
-                }
-            })
-
-        # Update progress for synthesis
-        research["state"] = SpecializedResearchState.GENERATING_REPORT.value
-        research["progress_percent"] = 75
-        await event_queue.put({
-            "type": "progress",
-            "data": {
-                "state": "generating_report",
-                "progress_percent": 75,
-                "message": "Generating final report with Grok...",
-                "sources_found": len(orchestration_result.all_sources),
-                "facts_extracted": len(orchestration_result.all_facts),
-            }
-        })
-
-        # Synthesize report with Grok
-        synthesizer = ResearchSynthesizer()
-        synthesis_result = await synthesizer.synthesize(orchestration_result)
-
-        # Store results
-        research["report"] = synthesis_result.report
-        research["knowledge_graph"] = synthesis_result.knowledge_graph
-        research["state"] = SpecializedResearchState.COMPLETE.value
+        # Store results - V2 provides report directly on OrchestrationResult
+        research["report"] = orchestration_result.report
+        research["state"] = ResearchPhase.COMPLETE.value
         research["progress_percent"] = 100
         research["completed_at"] = datetime.utcnow()
-        research["sources_found"] = len(synthesis_result.report.sources)
-        research["facts_extracted"] = len(synthesis_result.report.facts)
-        research["entities_found"] = len(synthesis_result.report.entities)
+
+        if orchestration_result.report:
+            research["sources_found"] = orchestration_result.report.citation_count
+            research["facts_extracted"] = len(orchestration_result.report.key_findings)
 
         # Emit complete event
         await event_queue.put({
             "type": "complete",
             "data": {
                 "research_id": research_id,
-                "sources_count": len(synthesis_result.report.sources),
-                "facts_count": len(synthesis_result.report.facts),
-                "entities_count": len(synthesis_result.report.entities),
-                "sections_count": len(synthesis_result.report.sections),
-                "total_time": synthesis_result.report.execution_time_seconds,
-                "report_ready": True,
+                "sources_count": len(orchestration_result.all_sources),
+                "facts_count": len(orchestration_result.all_facts),
+                "entities_count": 0,  # V2 doesn't track entities
+                "sections_count": len(orchestration_result.report.sections) if orchestration_result.report else 0,
+                "total_time": orchestration_result.total_time,
+                "report_ready": orchestration_result.report is not None,
             }
         })
 
@@ -263,7 +214,7 @@ async def run_research_background(
     except Exception as e:
         logger.error(f"[LIGHT RESEARCH] Research {research_id} failed: {e}")
 
-        research["state"] = SpecializedResearchState.ERROR.value
+        research["state"] = ResearchPhase.FAILED.value
         research["error"] = str(e)
 
         await event_queue.put({
@@ -356,14 +307,14 @@ async def get_research_report(research_id: str) -> dict:
     Returns the complete report including:
     - Executive summary
     - Sections with citations
-    - All sources, facts, and entities
-    - Contradictions and gaps identified
+    - Key findings
+    - Sources and citations
     """
     research = active_research.get(research_id)
     if not research:
         raise HTTPException(status_code=404, detail="Research not found")
 
-    if research["state"] != SpecializedResearchState.COMPLETE.value:
+    if research["state"] != ResearchPhase.COMPLETE.value:
         raise HTTPException(
             status_code=400,
             detail=f"Research not complete. Current state: {research['state']}"
@@ -373,7 +324,8 @@ async def get_research_report(research_id: str) -> dict:
     if not report:
         raise HTTPException(status_code=500, detail="Report not available")
 
-    return report.model_dump()
+    # V2 FinalReport uses to_dict() instead of model_dump()
+    return report.to_dict()
 
 
 @router.get("/{research_id}/knowledge-graph")
@@ -381,24 +333,17 @@ async def get_knowledge_graph(research_id: str) -> dict:
     """
     Get the knowledge graph from the research.
 
-    Returns nodes (entities) and edges (relationships)
-    in a format suitable for visualization.
+    NOTE: V2 does not generate knowledge graphs. This endpoint is kept for
+    API compatibility but returns a 501 Not Implemented status.
     """
     research = active_research.get(research_id)
     if not research:
         raise HTTPException(status_code=404, detail="Research not found")
 
-    if research["state"] != SpecializedResearchState.COMPLETE.value:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Research not complete. Current state: {research['state']}"
-        )
-
-    kg = research.get("knowledge_graph")
-    if not kg:
-        raise HTTPException(status_code=500, detail="Knowledge graph not available")
-
-    return kg.to_dict()
+    raise HTTPException(
+        status_code=501,
+        detail="Knowledge graph not available in V2. Use /report endpoint instead."
+    )
 
 
 @router.get("/{research_id}/knowledge-graph/mermaid")
@@ -406,23 +351,17 @@ async def get_knowledge_graph_mermaid(research_id: str) -> dict:
     """
     Get the knowledge graph as Mermaid diagram syntax.
 
-    Useful for rendering the graph in markdown.
+    NOTE: V2 does not generate knowledge graphs. This endpoint is kept for
+    API compatibility but returns a 501 Not Implemented status.
     """
     research = active_research.get(research_id)
     if not research:
         raise HTTPException(status_code=404, detail="Research not found")
 
-    if research["state"] != SpecializedResearchState.COMPLETE.value:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Research not complete. Current state: {research['state']}"
-        )
-
-    kg = research.get("knowledge_graph")
-    if not kg:
-        raise HTTPException(status_code=500, detail="Knowledge graph not available")
-
-    return {"mermaid": kg.to_mermaid()}
+    raise HTTPException(
+        status_code=501,
+        detail="Knowledge graph not available in V2. Use /report endpoint instead."
+    )
 
 
 @router.delete("/{research_id}")
@@ -435,10 +374,10 @@ async def cancel_research(research_id: str) -> dict:
 
     # If still running, mark as cancelled
     if research["state"] not in [
-        SpecializedResearchState.COMPLETE.value,
-        SpecializedResearchState.ERROR.value
+        ResearchPhase.COMPLETE.value,
+        ResearchPhase.FAILED.value
     ]:
-        research["state"] = SpecializedResearchState.ERROR.value
+        research["state"] = ResearchPhase.FAILED.value
         research["error"] = "Cancelled by user"
 
         # Signal end of stream
@@ -489,8 +428,8 @@ async def get_research_history(
             started_at=r["started_at"],
             completed_at=r.get("completed_at"),
             execution_time_seconds=(
-                r["report"].execution_time_seconds
-                if r.get("report")
+                r["orchestration_result"].total_time
+                if r.get("orchestration_result")
                 else None
             ),
         )
@@ -504,10 +443,10 @@ async def get_research_history(
 
 @router.get("/health")
 async def health_check() -> dict:
-    """Health check for the light research service."""
+    """Health check for the light research V2 service."""
     return {
         "status": "healthy",
-        "service": "light-research",
+        "service": "light-research-v2",
         "active_research_count": len(active_research),
         "timestamp": datetime.utcnow().isoformat(),
     }
