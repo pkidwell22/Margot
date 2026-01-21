@@ -548,14 +548,25 @@ export const useChat = (options?: UseChatOptions) => {
                   const data = parsed.data || {};
                   console.log(`[STREAM] [LIGHT_RESEARCH_V2] ${data.state}: ${data.message}`);
 
-                  // Parse subtopics if present
-                  const subtopics: SubtopicProgress[] = (data.subtopics || []).map((st: any) => ({
-                    id: st.id || st.title,
-                    title: st.title || 'Subtopic',
-                    status: st.status || 'pending',
-                    sources: st.sources || st.new_sources || 0,
-                    facts: st.facts || st.new_facts || 0,
-                  }));
+                  // Parse subtopics if present (handles both string array and object array)
+                  const subtopics: SubtopicProgress[] = (data.subtopics || []).map((st: any, idx: number) => {
+                    if (typeof st === 'string') {
+                      return {
+                        id: `subtopic_${idx}`,
+                        title: st,
+                        status: 'pending' as const,
+                        sources: 0,
+                        facts: 0,
+                      };
+                    }
+                    return {
+                      id: st.id || `subtopic_${idx}`,
+                      title: st.title || 'Subtopic',
+                      status: st.status || 'pending',
+                      sources: st.sources || st.new_sources || 0,
+                      facts: st.facts || st.new_facts || 0,
+                    };
+                  });
 
                   setLightResearchProgress(prev => ({
                     isActive: true,

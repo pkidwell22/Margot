@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 class LightResearchConfig:
     planner_model: str = "x-ai/grok-4.1-fast"
     researcher_model: str = "x-ai/grok-4.1-fast"
+    compressor_model: str = "openai/gpt-4o-mini"  # Cheap model for content compression
     synthesis_model: str = "x-ai/grok-4.1-fast"
     max_subtopics: int = 4
     min_subtopics: int = 2
@@ -26,7 +27,7 @@ class LightResearchConfig:
     scrape_timeout: float = 30.0
 
     def to_research_config(self) -> ResearchConfig:
-        return ResearchConfig(planner_model=self.planner_model, researcher_model=self.researcher_model, max_subtopics=self.max_subtopics, min_subtopics=self.min_subtopics, search_results_per_subtopic=self.search_results_per_subtopic, max_urls_to_scrape=self.max_urls_to_scrape, max_content_length=self.max_content_length, max_facts_per_subtopic=self.max_facts_per_subtopic, max_concurrent_researchers=self.max_concurrent_researchers, search_timeout=self.search_timeout, scrape_timeout=self.scrape_timeout)
+        return ResearchConfig(planner_model=self.planner_model, researcher_model=self.researcher_model, compressor_model=self.compressor_model, max_subtopics=self.max_subtopics, min_subtopics=self.min_subtopics, search_results_per_subtopic=self.search_results_per_subtopic, max_urls_to_scrape=self.max_urls_to_scrape, max_content_length=self.max_content_length, max_facts_per_subtopic=self.max_facts_per_subtopic, max_concurrent_researchers=self.max_concurrent_researchers, search_timeout=self.search_timeout, scrape_timeout=self.scrape_timeout)
 
     def to_synthesis_config(self) -> SynthesisConfig:
         return SynthesisConfig(synthesis_model=self.synthesis_model, max_key_findings=self.max_key_findings, max_sections=self.max_sections)
