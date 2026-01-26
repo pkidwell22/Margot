@@ -20,17 +20,19 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import requests
 
 API_BASE = "http://127.0.0.1:8000/api/google-cloud/connections"
-USER_ID = "default-user"
+USER_ID = "patrick"
 
 CONNECTIONS = [
     {
-        "connection_name": "Mountain Meadow Systems",
-        "connection_type": "productivity", 
+        "connection_name": "Mountain Meadow Gmail",
+        "connection_type": "productivity",
+        "use_secondary_client": True,
         "description": "Gmail, Drive, Sheets, Calendar"
     },
     {
         "connection_name": "Gate Depot Marketing",
         "connection_type": "marketing",
+        "use_secondary_client": False,
         "description": "GA4, GSC, GMC ([REDACTED_EMAIL])"
     }
 ]

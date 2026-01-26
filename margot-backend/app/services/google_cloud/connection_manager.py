@@ -499,16 +499,13 @@ class GoogleCloudConnectionManager:
         import json
         from pathlib import Path
 
-        # Secrets are stored in /Users/user/Desktop/Margot/margot/secrets/
-        secrets_base = Path("/Users/user/Desktop/Margot/margot/secrets")
-
-        # Determine which client secret file to use
+        # Use client secret paths from settings
         if connection_type == "productivity":
             # Mountain Meadow Systems - Gmail/Drive/Sheets
-            client_secret_path = secrets_base / "productivity.json"
+            client_secret_path = Path(settings.google_client_secret_path_2)
         else:
             # Marketing - GA4/GSC/GMC (Gate Depot/Light Exports)
-            client_secret_path = secrets_base / "marketing" / "marketing.json"
+            client_secret_path = Path(settings.google_client_secret_path)
 
         try:
             with open(client_secret_path, 'r') as f:

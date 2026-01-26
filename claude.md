@@ -147,6 +147,107 @@ Two OAuth connections via `google_cloud_config.py`:
 
 **Default Resolution**: Gate Depot GA4 ([CLIENT_PROPERTY_ID]) for analytics queries without explicit property.
 
+#### OAuth Connection Reestablishment
+
+**When to Reestablish**: When OAuth tokens expire or authentication fails (typically every 7 days if unused).
+
+**Critical Details**:
+- **User ID**: `c1d707fd-3cee-4ad4-a20d-3ba4eda2258e` (from `margot-ui/src/utils/userManager.ts`)
+- **Backend must be running**: `localhost:8000`
+- **Browser will auto-open**: You must complete authentication in the browser for each connection
+- **Timeout**: 120 seconds per connection - complete auth before timeout
+
+**Step-by-Step Process**:
+
+1. **Delete all expired connections**:
+```bash
+cd ~/Projects/Margot/margot/margot-backend
+./venv/bin/python -c "
+import asyncio
+from app.database import get_db_session
+from sqlalchemy import text
+
+async def delete():
+    async with get_db_session() as db:
+        result = await db.execute(
+            text('DELETE FROM google_cloud_connections WHERE user_id = :user_id'),
+            {'user_id': 'c1d707fd-3cee-4ad4-a20d-3ba4eda2258e'}
+        )
+        await db.commit()
+        print(f'Deleted {result.rowcount} connections')
+
+asyncio.run(delete())
+"
+```
+
+2. **Reestablish Mountain Meadow (productivity)**:
+```bash
+curl -X POST "http://localhost:8000/api/google-cloud/connections/oauth/start?user_id=c1d707fd-3cee-4ad4-a20d-3ba4eda2258e" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "connection_name": "Mountain Meadow Gmail",
+    "connection_type": "productivity",
+    "use_secondary_client": true
+  }'
+```
+**Browser opens** → Sign in with `[REDACTED_EMAIL]` → Grant permissions → Returns success JSON
+
+3. **Reestablish Gate Depot (marketing)**:
+```bash
+curl -X POST "http://localhost:8000/api/google-cloud/connections/oauth/start?user_id=c1d707fd-3cee-4ad4-a20d-3ba4eda2258e" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "connection_name": "Gate Depot Marketing",
+    "connection_type": "marketing",
+    "use_secondary_client": false
+  }'
+```
+**Browser opens** → Sign in with `[REDACTED_EMAIL]` → Grant permissions → Returns success JSON
+
+4. **Verify both connections are active**:
+```bash
+curl -X GET "http://localhost:8000/api/google-cloud/connections?user_id=c1d707fd-3cee-4ad4-a20d-3ba4eda2258e" | python3 -m json.tool
+```
+
+**Expected Output**:
+```json
+{
+  "connections": [
+    {
+      "name": "Mountain Meadow Gmail",
+      "connection_type": "productivity",
+      "google_email": "[REDACTED_EMAIL]",
+      "is_active": true,
+      "is_default": true,
+      "scopes": [12 scopes including gmail, drive, sheets, calendar]
+    },
+    {
+      "name": "Gate Depot Marketing",
+      "connection_type": "marketing",
+      "google_email": "[REDACTED_EMAIL]",
+      "is_active": true,
+      "is_default": false,
+      "scopes": [6 scopes including analytics, search console, merchant center]
+    }
+  ]
+}
+```
+
+**Troubleshooting**:
+- **"OAuth flow failed or timed out"**: Browser didn't complete auth in 120 seconds - run the curl command again
+- **"duplicate key" error**: Connections already exist - run step 1 to delete them first
+- **Browser doesn't open**: Check backend is running on `localhost:8000`
+- **Wrong user_id**: Frontend uses UUID `c1d707fd-3cee-4ad4-a20d-3ba4eda2258e`, NOT "patrick" or "default-user"
+
+**Client Secret Paths**:
+- Productivity (Mountain Meadow): `/Users/user/Desktop/Margot/margot/secrets/productivity.json`
+- Marketing (Gate Depot): `/Users/user/Desktop/Margot/margot/secrets/marketing/marketing.json`
+
+**Files to Reference**:
+- Backend OAuth service: `app/services/google_cloud/oauth_service.py`
+- Connection manager: `app/services/google_cloud/connection_manager.py`
+- Frontend user ID: `margot-ui/src/utils/userManager.ts` (PRIMARY_USER_ID constant)
+
 #### GA4 Tools (Google Analytics 4)
 - `run_report` - Custom reports with dimensions, metrics, filters
 - `run_realtime_report` - Live visitor data
