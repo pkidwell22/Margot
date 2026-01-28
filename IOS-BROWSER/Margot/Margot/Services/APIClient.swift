@@ -34,7 +34,7 @@ final class APIClient: ObservableObject {
 
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = TimeZone(identifier: "America/New_York")
+            formatter.timeZone = TimeZone(identifier: "UTC")
 
             // Try with milliseconds
             formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSS"

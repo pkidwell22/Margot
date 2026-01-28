@@ -46,6 +46,7 @@
 		001AAA001AAA004A /* AdvancedSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA004B /* AdvancedSettingsView.swift */; };
 		001AAA001AAA004C /* VideoPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA004D /* VideoPlayerView.swift */; };
 		001AAA001AAA004E /* SlashCommandSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA004F /* SlashCommandSheet.swift */; };
+		001AAA001AAA0050 /* AttachmentProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0051 /* AttachmentProcessor.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -88,6 +89,7 @@
 		001AAA001AAA004B /* AdvancedSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedSettingsView.swift; sourceTree = "<group>"; };
 		001AAA001AAA004D /* VideoPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoPlayerView.swift; sourceTree = "<group>"; };
 		001AAA001AAA004F /* SlashCommandSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SlashCommandSheet.swift; sourceTree = "<group>"; };
+		001AAA001AAA0051 /* AttachmentProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentProcessor.swift; sourceTree = "<group>"; };
 		001AAA001AAA0100 /* Margot.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Margot.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -157,6 +159,7 @@
 				001AAA001AAA001C /* SSEClient.swift */,
 				001AAA001AAA001E /* APIClient.swift */,
 				001AAA001AAA0020 /* ConnectionMonitor.swift */,
+				001AAA001AAA0051 /* AttachmentProcessor.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -317,6 +320,7 @@
 				001AAA001AAA004A /* AdvancedSettingsView.swift in Sources */,
 				001AAA001AAA004C /* VideoPlayerView.swift in Sources */,
 				001AAA001AAA004E /* SlashCommandSheet.swift in Sources */,
+				001AAA001AAA0050 /* AttachmentProcessor.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

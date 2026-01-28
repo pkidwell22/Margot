@@ -411,6 +411,16 @@ struct AttachmentOptionsSheet: View {
     @State private var showPhotoPicker = false
     @State private var showDocumentPicker = false
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
+    @State private var showAlert = false
+    @State private var alertMessage = ""
+
+    private var remainingSlots: Int {
+        Constants.Attachments.maxTotalAttachments - pendingAttachments.count
+    }
+
+    private var canAddMore: Bool {
+        remainingSlots > 0
+    }
 
     var body: some View {
         NavigationStack {
@@ -422,13 +432,13 @@ struct AttachmentOptionsSheet: View {
                         HStack(spacing: 12) {
                             Image(systemName: "photo.on.rectangle")
                                 .font(.system(size: 20))
-                                .foregroundStyle(.brandGreen)
+                                .foregroundStyle(canAddMore ? .brandGreen : .gray)
                                 .frame(width: 28)
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Photo Library")
                                     .font(.body)
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(canAddMore ? .white : .gray)
 
                                 Text("Choose photos or videos")
                                     .font(.caption)
@@ -442,6 +452,7 @@ struct AttachmentOptionsSheet: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    .disabled(!canAddMore)
                     .listRowBackground(Color.white.opacity(0.05))
 
                     Button(action: {
@@ -450,13 +461,13 @@ struct AttachmentOptionsSheet: View {
                         HStack(spacing: 12) {
                             Image(systemName: "doc")
                                 .font(.system(size: 20))
-                                .foregroundStyle(.brandGreen)
+                                .foregroundStyle(canAddMore ? .brandGreen : .gray)
                                 .frame(width: 28)
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Choose File")
                                     .font(.body)
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(canAddMore ? .white : .gray)
 
                                 Text("Documents, PDFs, and more")
                                     .font(.caption)
@@ -470,9 +481,10 @@ struct AttachmentOptionsSheet: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    .disabled(!canAddMore)
                     .listRowBackground(Color.white.opacity(0.05))
                 } header: {
-                    Text("Add Attachment")
+                    Text(canAddMore ? "Add Attachment" : "Attachment Limit Reached (\(Constants.Attachments.maxTotalAttachments) max)")
                 }
             }
             .listStyle(.insetGrouped)
@@ -493,14 +505,16 @@ struct AttachmentOptionsSheet: View {
         .photosPicker(
             isPresented: $showPhotoPicker,
             selection: $selectedPhotoItems,
-            maxSelectionCount: 5,
+            maxSelectionCount: min(5, remainingSlots),
             matching: .any(of: [.images, .videos])
         )
         .onChange(of: selectedPhotoItems) { _, newItems in
             Task {
                 await processSelectedPhotos(newItems)
                 selectedPhotoItems = []
-                dismiss()
+                if !showAlert {
+                    dismiss()
+                }
             }
         }
         .fileImporter(
@@ -509,7 +523,16 @@ struct AttachmentOptionsSheet: View {
             allowsMultipleSelection: true
         ) { result in
             handleFileImportResult(result)
-            dismiss()
+            if !showAlert {
+                dismiss()
+            }
+        }
+        .alert("Attachment Limit", isPresented: $showAlert) {
+            Button("OK", role: .cancel) {
+                dismiss()
+            }
+        } message: {
+            Text(alertMessage)
         }
         .presentationDetents([.medium])
         .presentationDragIndicator(.visible)
@@ -535,118 +558,36 @@ struct AttachmentOptionsSheet: View {
 
     @MainActor
     private func processSelectedPhotos(_ items: [PhotosPickerItem]) async {
-        for item in items {
-            if let data = try? await item.loadTransferable(type: Data.self) {
-                let mimeType: String
-                let filename: String
-                var thumbnail: UIImage?
+        let processor = AttachmentProcessor.shared
+        let result = await processor.processPhotos(items, remainingSlots: remainingSlots)
 
-                if item.supportedContentTypes.contains(.png) {
-                    mimeType = "image/png"
-                    filename = "image_\(UUID().uuidString.prefix(8)).png"
-                    thumbnail = UIImage(data: data)
-                } else if item.supportedContentTypes.contains(.jpeg) {
-                    mimeType = "image/jpeg"
-                    filename = "image_\(UUID().uuidString.prefix(8)).jpg"
-                    thumbnail = UIImage(data: data)
-                } else if item.supportedContentTypes.contains(.heic) {
-                    mimeType = "image/heic"
-                    filename = "image_\(UUID().uuidString.prefix(8)).heic"
-                    thumbnail = UIImage(data: data)
-                } else if item.supportedContentTypes.contains(.movie) || item.supportedContentTypes.contains(.quickTimeMovie) {
-                    mimeType = "video/quicktime"
-                    filename = "video_\(UUID().uuidString.prefix(8)).mov"
-                    thumbnail = nil
-                } else if item.supportedContentTypes.contains(.mpeg4Movie) {
-                    mimeType = "video/mp4"
-                    filename = "video_\(UUID().uuidString.prefix(8)).mp4"
-                    thumbnail = nil
-                } else {
-                    mimeType = "image/jpeg"
-                    filename = "image_\(UUID().uuidString.prefix(8)).jpg"
-                    thumbnail = UIImage(data: data)
-                }
+        pendingAttachments.append(contentsOf: result.attachments)
 
-                if thumbnail == nil, let uiImage = UIImage(data: data) {
-                    thumbnail = uiImage
-                }
-
-                let attachment = PendingAttachment(
-                    data: data,
-                    filename: filename,
-                    mimeType: mimeType,
-                    thumbnail: thumbnail
-                )
-                pendingAttachments.append(attachment)
-            }
+        if !result.skippedFiles.isEmpty {
+            alertMessage = processor.formatFileTooLargeMessage(filenames: result.skippedFiles)
+            showAlert = true
         }
     }
 
     private func handleFileImportResult(_ result: Result<[URL], Error>) {
         switch result {
         case .success(let urls):
-            for url in urls {
-                guard url.startAccessingSecurityScopedResource() else { continue }
-                defer { url.stopAccessingSecurityScopedResource() }
+            let processor = AttachmentProcessor.shared
+            let processingResult = processor.processFiles(urls, remainingSlots: remainingSlots)
 
-                do {
-                    let data = try Data(contentsOf: url)
-                    let filename = url.lastPathComponent
-                    let mimeType = mimeTypeForURL(url)
+            pendingAttachments.append(contentsOf: processingResult.attachments)
 
-                    var thumbnail: UIImage?
-                    if mimeType.hasPrefix("image/"), let image = UIImage(data: data) {
-                        thumbnail = image
-                    }
-
-                    let attachment = PendingAttachment(
-                        data: data,
-                        filename: filename,
-                        mimeType: mimeType,
-                        thumbnail: thumbnail
-                    )
-                    pendingAttachments.append(attachment)
-                } catch {
-                    print("[AttachmentOptionsSheet] Failed to read file: \(error)")
-                }
+            if !processingResult.skippedFiles.isEmpty {
+                alertMessage = processor.formatFileTooLargeMessage(filenames: processingResult.skippedFiles)
+                showAlert = true
+            } else if processingResult.slotLimitReached {
+                alertMessage = processor.formatSlotLimitMessage(added: processingResult.attachments.count)
+                showAlert = true
             }
+
         case .failure(let error):
             print("[AttachmentOptionsSheet] File import failed: \(error)")
         }
-    }
-
-    private func mimeTypeForURL(_ url: URL) -> String {
-        let pathExtension = url.pathExtension.lowercased()
-
-        let mimeTypes: [String: String] = [
-            "pdf": "application/pdf",
-            "txt": "text/plain",
-            "rtf": "application/rtf",
-            "html": "text/html",
-            "htm": "text/html",
-            "json": "application/json",
-            "xml": "application/xml",
-            "csv": "text/csv",
-            "doc": "application/msword",
-            "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            "xls": "application/vnd.ms-excel",
-            "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            "ppt": "application/vnd.ms-powerpoint",
-            "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-            "png": "image/png",
-            "jpg": "image/jpeg",
-            "jpeg": "image/jpeg",
-            "gif": "image/gif",
-            "heic": "image/heic",
-            "webp": "image/webp",
-            "mp4": "video/mp4",
-            "mov": "video/quicktime",
-            "mp3": "audio/mpeg",
-            "wav": "audio/wav",
-            "m4a": "audio/mp4"
-        ]
-
-        return mimeTypes[pathExtension] ?? "application/octet-stream"
     }
 }
 

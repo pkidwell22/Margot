@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct ConversationSidebar: View {
     @Environment(AppState.self) private var appState
@@ -35,6 +36,11 @@ struct ConversationSidebar: View {
             listViewModel.bind(settings: appSettings)
             await listViewModel.loadConversations()
         }
+        .onChange(of: appSettings.userId) { _, _ in
+            Task {
+                await listViewModel.loadConversations()
+            }
+        }
     }
 
     private func selectConversation(_ conversation: Conversation) {
@@ -43,6 +49,12 @@ struct ConversationSidebar: View {
         appState.closeSidebar()
         Task {
             await chatViewModel.loadConversation(conversation)
+
+            // Haptic feedback on error (toast already shows via ChatView)
+            if chatViewModel.errorMessage != nil {
+                let generator = UINotificationFeedbackGenerator()
+                generator.notificationOccurred(.error)
+            }
         }
     }
 }

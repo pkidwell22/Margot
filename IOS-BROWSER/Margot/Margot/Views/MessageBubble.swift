@@ -396,35 +396,38 @@ struct InlineVideoPlayer: View {
 // MARK: - Markdown Theme
 
 extension MarkdownUI.Theme {
-    nonisolated(unsafe) static let margot = Theme()
-        .text {
-            ForegroundColor(.white)
-            FontSize(16)
-        }
-        .code {
-            FontFamilyVariant(.monospaced)
-            FontSize(14)
-            BackgroundColor(Color.white.opacity(0.1))
-            ForegroundColor(.brandGreen)
-        }
-        .codeBlock { config in
-            config.label
-                .relativeLineSpacing(.em(0.2))
-                .markdownTextStyle {
-                    FontFamilyVariant(.monospaced)
-                    FontSize(13)
-                    ForegroundColor(.white.opacity(0.9))
-                }
-                .padding(12)
-                .background(Color.white.opacity(0.05))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-        }
-        .link {
-            ForegroundColor(.brandGreen)
-        }
-        .strong {
-            FontWeight(.semibold)
-        }
+    @MainActor
+    static var margot: Theme {
+        Theme()
+            .text {
+                ForegroundColor(.white)
+                FontSize(16)
+            }
+            .code {
+                FontFamilyVariant(.monospaced)
+                FontSize(14)
+                BackgroundColor(Color.white.opacity(0.1))
+                ForegroundColor(.brandGreen)
+            }
+            .codeBlock { config in
+                config.label
+                    .relativeLineSpacing(.em(0.2))
+                    .markdownTextStyle {
+                        FontFamilyVariant(.monospaced)
+                        FontSize(13)
+                        ForegroundColor(.white.opacity(0.9))
+                    }
+                    .padding(12)
+                    .background(Color.white.opacity(0.05))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .link {
+                ForegroundColor(.brandGreen)
+            }
+            .strong {
+                FontWeight(.semibold)
+            }
+    }
 }
 
 #Preview {

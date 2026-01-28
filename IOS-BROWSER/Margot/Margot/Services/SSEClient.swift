@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Delegate-based SSE client wrapped in AsyncThrowingStream
 /// Supports cancellation, timeout handling, and automatic cleanup
@@ -7,7 +8,12 @@ final class SSEClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private var task: URLSessionDataTask?
     private var continuation: AsyncThrowingStream<SSEEvent, Error>.Continuation?
     private let parser = SSEParser()
-    private var isActive = false
+    private let isActiveLock = OSAllocatedUnfairLock(initialState: false)
+
+    private var isActive: Bool {
+        get { isActiveLock.withLock { $0 } }
+        set { isActiveLock.withLock { $0 = newValue } }
+    }
 
     /// Create an async stream of SSE events for a request
     func stream(request: URLRequest) -> AsyncThrowingStream<SSEEvent, Error> {
