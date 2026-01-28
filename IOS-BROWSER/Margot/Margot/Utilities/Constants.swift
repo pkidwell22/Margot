@@ -12,7 +12,23 @@ enum Constants {
     }
 
     enum UI {
-        static let brandGreen = Color(hex: "00D26A")
+        // Brand colors
+        static let brandGreen = Color(hex: "22c55e")
+
+        // Background colors
+        static let backgroundMain = Color(hex: "1a1a1a")
+        static let backgroundSidebar = Color(hex: "171717")
+
+        // Text opacity levels
+        static let textPrimary: Double = 0.9
+        static let textSecondary: Double = 0.7
+        static let textTertiary: Double = 0.5
+
+        // Glass effect
+        static let glassBackground = Color(red: 40/255, green: 40/255, blue: 40/255).opacity(0.3)
+        static let glassBorderOpacity: Double = 0.2
+
+        // Layout
         static let inputBarHeight: CGFloat = 56
         static let messageMaxWidth: CGFloat = 0.85 // 85% of screen width
         static let cornerRadius: CGFloat = 20

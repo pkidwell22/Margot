@@ -5,16 +5,14 @@ struct StatusBadge: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            // Animated indicator
-            Circle()
-                .fill(Color.brandGreen)
-                .frame(width: 8, height: 8)
-                .modifier(PulseModifier())
+            // Spinning ring indicator
+            SpinningRing()
+                .frame(width: 14, height: 14)
 
             // Status text
             Text(status.displayText)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.white.opacity(Constants.UI.textSecondary))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -25,18 +23,24 @@ struct StatusBadge: View {
     }
 }
 
-struct PulseModifier: ViewModifier {
-    @State private var scale: CGFloat = 1.0
+struct SpinningRing: View {
+    @State private var rotation: Double = 0
 
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(scale)
-            .animation(
-                Animation.easeInOut(duration: 0.6).repeatForever(autoreverses: true),
-                value: scale
+    var body: some View {
+        Circle()
+            .trim(from: 0, to: 0.7)
+            .stroke(
+                Color.brandGreen,
+                style: StrokeStyle(lineWidth: 2, lineCap: .round)
             )
+            .rotationEffect(.degrees(rotation))
             .onAppear {
-                scale = 1.3
+                withAnimation(
+                    .linear(duration: 0.8)
+                    .repeatForever(autoreverses: false)
+                ) {
+                    rotation = 360
+                }
             }
     }
 }

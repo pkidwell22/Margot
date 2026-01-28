@@ -31,7 +31,7 @@ struct ConversationSidebar: View {
             }
         }
         .frame(width: 280)
-        .background(Color.black)
+        .background(Constants.UI.backgroundSidebar)
         .task {
             listViewModel.bind(settings: appSettings)
             await listViewModel.loadConversations()
@@ -65,9 +65,11 @@ struct SidebarHeader: View {
 
     var body: some View {
         HStack {
-            Text("Conversations")
-                .font(.headline)
-                .foregroundStyle(.white)
+            Text("CHAT LIBRARY")
+                .font(.caption)
+                .fontWeight(.semibold)
+                .foregroundStyle(.white.opacity(Constants.UI.textTertiary))
+                .tracking(1.2)
             Spacer()
             Button(action: {
                 Haptics.light()

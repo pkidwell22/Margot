@@ -54,7 +54,12 @@ struct SSEEventRaw: Codable, Sendable {
     let timestamp: String?
     // Images
     let images: [ImageAttachment]?
-    let searchImages: [SearchImage]?
+    // Search images - backend may send as "searchImages" (camelCase) or "search_images" (snake_case)
+    private let searchImagesSnake: [SearchImage]?
+    private let searchImagesCamel: [SearchImage]?
+    var searchImages: [SearchImage]? {
+        searchImagesCamel ?? searchImagesSnake
+    }
     // Video
     let video: VideoAttachment?
     // Title update
@@ -69,7 +74,8 @@ struct SSEEventRaw: Codable, Sendable {
     enum CodingKeys: String, CodingKey {
         case type, content, status, detail, timestamp
         case images, video, title, usage, message, error
-        case searchImages = "search_images"
+        case searchImagesSnake = "search_images"
+        case searchImagesCamel = "searchImages"
         case conversationId = "conversation_id"
     }
 
@@ -84,7 +90,7 @@ struct SSEEventRaw: Codable, Sendable {
         case "status":
             return .status(status: status ?? "unknown", detail: detail)
 
-        case "search_images":
+        case "search_images", "searchImages":
             return .searchImages(searchImages ?? [])
 
         case "images":

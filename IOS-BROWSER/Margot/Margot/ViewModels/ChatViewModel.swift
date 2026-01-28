@@ -284,6 +284,7 @@ final class ChatViewModel {
             streamingState?.setStatus(status, detail: detail)
 
         case .searchImages(let images):
+            print("[ChatViewModel] Received \(images.count) search images")
             streamingState?.addSearchImages(images)
 
         case .images(let images):

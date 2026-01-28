@@ -18,6 +18,7 @@ struct MessageBubble: View {
                 if !message.content.isEmpty {
                     Markdown(message.content)
                         .markdownTheme(.margot)
+                        .markdownImageProvider(MargotImageProvider())
                         .textSelection(.enabled)
                 }
 
@@ -78,11 +79,7 @@ struct MessageBubble: View {
 
     @ViewBuilder
     private var bubbleBackground: some View {
-        if isUser {
-            Color.brandGreen.opacity(0.15)
-        } else {
-            Color.white.opacity(0.05)
-        }
+        Color.clear
     }
 }
 
@@ -109,6 +106,7 @@ struct StreamingMessageBubble: View {
                 if !state.content.isEmpty {
                     Markdown(state.content)
                         .markdownTheme(.margot)
+                        .markdownImageProvider(MargotImageProvider())
                         .textSelection(.enabled)
                 }
 
@@ -129,7 +127,7 @@ struct StreamingMessageBubble: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .background(Color.white.opacity(0.05))
+            .background(Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: Constants.UI.cornerRadius))
 
             Spacer(minLength: 40)
@@ -276,6 +274,101 @@ struct ImagePlaceholder: View {
     }
 }
 
+// MARK: - Inline Markdown Image
+
+struct InlineMarkdownImage: View {
+    let url: URL?
+    @State private var showFullScreen = false
+
+    var body: some View {
+        Group {
+            if let url = url {
+                AsyncImage(url: url) { phase in
+                    switch phase {
+                    case .success(let image):
+                        image
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(maxWidth: .infinity)
+                            .frame(maxHeight: 300)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .onTapGesture {
+                                Haptics.light()
+                                showFullScreen = true
+                            }
+                    case .failure:
+                        inlineImagePlaceholder(failed: true)
+                    case .empty:
+                        inlineImagePlaceholder(failed: false)
+                    @unknown default:
+                        EmptyView()
+                    }
+                }
+            } else {
+                inlineImagePlaceholder(failed: true)
+            }
+        }
+        .fullScreenCover(isPresented: $showFullScreen) {
+            if let url = url {
+                SingleImageGalleryView(imageURL: url.absoluteString)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func inlineImagePlaceholder(failed: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 8)
+            .fill(Color.white.opacity(0.05))
+            .frame(maxWidth: .infinity)
+            .frame(height: 150)
+            .overlay {
+                if failed {
+                    VStack(spacing: 8) {
+                        Image(systemName: "photo")
+                            .font(.title2)
+                            .foregroundStyle(Color.white.opacity(0.3))
+                        Text("Image failed to load")
+                            .font(.caption)
+                            .foregroundStyle(Color.white.opacity(0.5))
+                    }
+                } else {
+                    ProgressView()
+                        .tint(.brandGreen)
+                }
+            }
+    }
+}
+
+// MARK: - Single Image Gallery View
+
+struct SingleImageGalleryView: View {
+    let imageURL: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            ZoomableImageView(imageURL: imageURL)
+
+            VStack {
+                HStack {
+                    Spacer()
+                    Button(action: { dismiss() }) {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 32))
+                            .foregroundStyle(.white.opacity(0.8))
+                            .padding()
+                    }
+                    .accessibilityLabel("Close")
+                }
+                Spacer()
+            }
+        }
+        .statusBarHidden()
+    }
+}
+
 struct InlineVideoPlayer: View {
     let video: VideoAttachment
 
@@ -400,13 +493,14 @@ extension MarkdownUI.Theme {
     static var margot: Theme {
         Theme()
             .text {
-                ForegroundColor(.white)
-                FontSize(16)
+                ForegroundColor(.white.opacity(Constants.UI.textPrimary))
+                FontFamily(.custom("BricolageGrotesque-Regular"))
+                FontSize(15)
             }
             .code {
                 FontFamilyVariant(.monospaced)
-                FontSize(14)
-                BackgroundColor(Color.white.opacity(0.1))
+                FontSize(13)
+                BackgroundColor(Color.clear)
                 ForegroundColor(.brandGreen)
             }
             .codeBlock { config in
@@ -415,7 +509,7 @@ extension MarkdownUI.Theme {
                     .markdownTextStyle {
                         FontFamilyVariant(.monospaced)
                         FontSize(13)
-                        ForegroundColor(.white.opacity(0.9))
+                        ForegroundColor(.white.opacity(Constants.UI.textPrimary))
                     }
                     .padding(12)
                     .background(Color.white.opacity(0.05))
@@ -425,8 +519,16 @@ extension MarkdownUI.Theme {
                 ForegroundColor(.brandGreen)
             }
             .strong {
-                FontWeight(.semibold)
+                FontFamily(.custom("BricolageGrotesque-SemiBold"))
             }
+    }
+}
+
+// MARK: - Custom Image Provider
+
+struct MargotImageProvider: ImageProvider {
+    func makeImage(url: URL?) -> some View {
+        InlineMarkdownImage(url: url)
     }
 }
 

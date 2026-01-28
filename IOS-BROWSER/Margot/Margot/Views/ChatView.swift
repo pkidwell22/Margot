@@ -17,7 +17,7 @@ struct ChatView: View {
     var body: some View {
         ZStack {
             // Background
-            Color.black.ignoresSafeArea()
+            Constants.UI.backgroundMain.ignoresSafeArea()
 
             // Content
             VStack(spacing: 0) {
@@ -253,17 +253,18 @@ struct UploadProgressView: View {
 
 struct EmptyStateView: View {
     var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "bubble.left.and.bubble.right")
-                .font(.system(size: 48))
-                .foregroundStyle(.brandGreen.opacity(0.5))
-
-            Text("Start a conversation")
-                .font(.title3)
-                .foregroundStyle(.secondary)
+        GeometryReader { geometry in
+            VStack {
+                Spacer()
+                Text("Hi! I'm Margot.")
+                    .font(.title2)
+                    .fontWeight(.medium)
+                    .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
+                Spacer()
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height - 140) // Account for header and input bar
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.top, 100)
+        .frame(height: UIScreen.main.bounds.height - 200) // Approximate available height
     }
 }
 
@@ -489,7 +490,7 @@ struct AttachmentOptionsSheet: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(Color.black)
+            .background(Constants.UI.backgroundMain)
             .navigationTitle("Add Files")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -502,6 +503,7 @@ struct AttachmentOptionsSheet: View {
                 }
             }
         }
+        .presentationBackground(Constants.UI.backgroundMain)
         .photosPicker(
             isPresented: $showPhotoPicker,
             selection: $selectedPhotoItems,

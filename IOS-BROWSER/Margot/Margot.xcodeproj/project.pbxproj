@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		001AAA001AAA0064 /* BricolageGrotesque-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0060 /* BricolageGrotesque-Regular.ttf */; };
+		001AAA001AAA0065 /* BricolageGrotesque-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0061 /* BricolageGrotesque-Medium.ttf */; };
+		001AAA001AAA0066 /* BricolageGrotesque-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0062 /* BricolageGrotesque-SemiBold.ttf */; };
+		001AAA001AAA0067 /* BricolageGrotesque-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0063 /* BricolageGrotesque-Bold.ttf */; };
 		001AAA001AAA0001 /* MargotApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0002 /* MargotApp.swift */; };
 		001AAA001AAA0003 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0004 /* ContentView.swift */; };
 		001AAA001AAA0005 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0006 /* Assets.xcassets */; };
@@ -50,6 +54,10 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		001AAA001AAA0060 /* BricolageGrotesque-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = BricolageGrotesque-Regular.ttf; sourceTree = "<group>"; };
+		001AAA001AAA0061 /* BricolageGrotesque-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BricolageGrotesque-Medium.ttf"; sourceTree = "<group>"; };
+		001AAA001AAA0062 /* BricolageGrotesque-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BricolageGrotesque-SemiBold.ttf"; sourceTree = "<group>"; };
+		001AAA001AAA0063 /* BricolageGrotesque-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BricolageGrotesque-Bold.ttf"; sourceTree = "<group>"; };
 		001AAA001AAA0002 /* MargotApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MargotApp.swift; sourceTree = "<group>"; };
 		001AAA001AAA0004 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		001AAA001AAA0006 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -125,8 +133,20 @@
 				001AAA001AAA0205 /* ViewModels */,
 				001AAA001AAA0206 /* Views */,
 				001AAA001AAA0207 /* Utilities */,
+				001AAA001AAA0208 /* Fonts */,
 			);
 			path = Margot;
+			sourceTree = "<group>";
+		};
+		001AAA001AAA0208 /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				001AAA001AAA0060 /* BricolageGrotesque-Regular.ttf */,
+				001AAA001AAA0061 /* BricolageGrotesque-Medium.ttf */,
+				001AAA001AAA0062 /* BricolageGrotesque-SemiBold.ttf */,
+				001AAA001AAA0063 /* BricolageGrotesque-Bold.ttf */,
+			);
+			path = Fonts;
 			sourceTree = "<group>";
 		};
 		001AAA001AAA0202 /* Products */ = {
@@ -273,6 +293,10 @@
 			buildActionMask = 2147483647;
 			files = (
 				001AAA001AAA0005 /* Assets.xcassets in Resources */,
+				001AAA001AAA0064 /* BricolageGrotesque-Regular.ttf in Resources */,
+				001AAA001AAA0065 /* BricolageGrotesque-Medium.ttf in Resources */,
+				001AAA001AAA0066 /* BricolageGrotesque-SemiBold.ttf in Resources */,
+				001AAA001AAA0067 /* BricolageGrotesque-Bold.ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

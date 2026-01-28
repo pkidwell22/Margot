@@ -1,22 +1,21 @@
 import SwiftUI
 
 struct TypingIndicator: View {
-    @State private var animationPhase = 0
+    @State private var isVisible = true
 
-    let timer = Timer.publish(every: 0.3, on: .main, in: .common).autoconnect()
+    let timer = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(0..<3, id: \.self) { index in
+        HStack(spacing: 3) {
+            ForEach(0..<3, id: \.self) { _ in
                 Circle()
-                    .fill(Color.white.opacity(0.5))
-                    .frame(width: 8, height: 8)
-                    .offset(y: animationPhase == index ? -4 : 0)
-                    .animation(.easeInOut(duration: 0.3), value: animationPhase)
+                    .fill(Color.white.opacity(isVisible ? 0.5 : 0.2))
+                    .frame(width: 4, height: 4)
             }
         }
+        .animation(.easeInOut(duration: 0.3), value: isVisible)
         .onReceive(timer) { _ in
-            animationPhase = (animationPhase + 1) % 3
+            isVisible.toggle()
         }
     }
 }

@@ -179,7 +179,7 @@ struct AdvancedSettingsView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color.black)
+        .background(Constants.UI.backgroundMain)
         .navigationTitle("Advanced")
         .navigationBarTitleDisplayMode(.inline)
         .preferredColorScheme(.dark)

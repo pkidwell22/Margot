@@ -102,6 +102,37 @@ struct MessageMetadata: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case images, video, files
-        case searchImages = "search_images"
+        // Backend may send as "searchImages" (camelCase) or "search_images" (snake_case)
+        case searchImagesSnake = "search_images"
+        case searchImagesCamel = "searchImages"
+    }
+
+    init(images: [ImageAttachment]? = nil, searchImages: [SearchImage]? = nil, video: VideoAttachment? = nil, files: [FileAttachment]? = nil) {
+        self.images = images
+        self.searchImages = searchImages
+        self.video = video
+        self.files = files
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        images = try container.decodeIfPresent([ImageAttachment].self, forKey: .images)
+        video = try container.decodeIfPresent(VideoAttachment.self, forKey: .video)
+        files = try container.decodeIfPresent([FileAttachment].self, forKey: .files)
+
+        // Try camelCase first (what backend saves), then snake_case
+        if let camel = try container.decodeIfPresent([SearchImage].self, forKey: .searchImagesCamel) {
+            searchImages = camel
+        } else {
+            searchImages = try container.decodeIfPresent([SearchImage].self, forKey: .searchImagesSnake)
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(images, forKey: .images)
+        try container.encodeIfPresent(searchImages, forKey: .searchImagesCamel)
+        try container.encodeIfPresent(video, forKey: .video)
+        try container.encodeIfPresent(files, forKey: .files)
     }
 }

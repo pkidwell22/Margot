@@ -161,7 +161,7 @@ struct SettingsView: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(Color.black)
+            .background(Constants.UI.backgroundMain)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -183,6 +183,7 @@ struct SettingsView: View {
                 }
             }
         }
+        .presentationBackground(Constants.UI.backgroundMain)
         .preferredColorScheme(.dark)
     }
 

@@ -36,6 +36,7 @@ struct ImageAttachment: Codable, Identifiable, Equatable, Sendable {
 }
 
 /// Search result image
+/// Backend sends: imageUrl, sourceUrl, title, imageWidth, imageHeight
 struct SearchImage: Codable, Equatable, Sendable {
     let url: String
     let thumbnailUrl: String?
@@ -43,8 +44,10 @@ struct SearchImage: Codable, Equatable, Sendable {
     let source: String?
 
     enum CodingKeys: String, CodingKey {
-        case url, title, source
-        case thumbnailUrl = "thumbnail_url"
+        case title
+        case url = "imageUrl"           // Backend sends imageUrl
+        case source = "sourceUrl"       // Backend sends sourceUrl
+        case thumbnailUrl               // Not sent by backend, but kept for compatibility
     }
 }
 

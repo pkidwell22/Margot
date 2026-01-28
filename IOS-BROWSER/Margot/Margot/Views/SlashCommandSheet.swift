@@ -97,7 +97,7 @@ struct SlashCommandSheet: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(Color.black)
+            .background(Constants.UI.backgroundMain)
             .navigationTitle("Commands")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -110,6 +110,7 @@ struct SlashCommandSheet: View {
                 }
             }
         }
+        .presentationBackground(Constants.UI.backgroundMain)
         .presentationDetents([.medium])
         .presentationDragIndicator(.visible)
         .preferredColorScheme(.dark)
