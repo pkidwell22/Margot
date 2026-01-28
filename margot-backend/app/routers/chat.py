@@ -1251,6 +1251,9 @@ async def stream_with_tool_calling(
     complete_assistant_response = ""
     # Track search images for saving to database
     collected_search_images = []
+    # Track token usage across all iterations
+    total_prompt_tokens = 0
+    total_completion_tokens = 0
 
     try:
         # PERFORMANCE: Start timing
@@ -1387,6 +1390,23 @@ async def stream_with_tool_calling(
 
                 delta = chunk.choices[0].delta
                 finish_reason = chunk.choices[0].finish_reason
+
+                # Capture usage from final chunk (with stream_options.include_usage)
+                # Debug: Log chunk structure on final chunks
+                if finish_reason:
+                    logger.info(f"[CHUNK_DEBUG] Final chunk: {chunk}")
+                    logger.info(f"[CHUNK_DEBUG] Final chunk attrs: {[a for a in dir(chunk) if not a.startswith('_')]}")
+                    logger.info(f"[CHUNK_DEBUG] Has usage attr: {hasattr(chunk, 'usage')}")
+                    if hasattr(chunk, 'usage'):
+                        logger.info(f"[CHUNK_DEBUG] Usage value: {chunk.usage}")
+                    # Check for x_openrouter field (OpenRouter-specific)
+                    if hasattr(chunk, 'x_openrouter'):
+                        logger.info(f"[CHUNK_DEBUG] x_openrouter: {chunk.x_openrouter}")
+
+                if hasattr(chunk, 'usage') and chunk.usage:
+                    total_prompt_tokens += chunk.usage.prompt_tokens or 0
+                    total_completion_tokens += chunk.usage.completion_tokens or 0
+                    logger.info(f"[USAGE] Captured: prompt={chunk.usage.prompt_tokens}, completion={chunk.usage.completion_tokens}")
 
                 # Handle tool calls (accumulate in buffer)
                 if delta.tool_calls:
@@ -1695,8 +1715,15 @@ async def stream_with_tool_calling(
             except Exception as e:
                 logger.error(f"[MEMORY] Failed to store assistant message: {e}")
 
-        # Send completion signal
-        yield "data: [DONE]\n\n"
+        # Send completion signal with usage stats
+        done_event = {"type": "done"}
+        if total_prompt_tokens > 0 or total_completion_tokens > 0:
+            done_event["usage"] = {
+                "prompt_tokens": total_prompt_tokens,
+                "completion_tokens": total_completion_tokens
+            }
+            logger.info(f"[DONE] Sending usage: prompt={total_prompt_tokens}, completion={total_completion_tokens}")
+        yield f"data: {json.dumps(done_event)}\n\n"
 
     except Exception as e:
         logger.error(f"[ERROR] Error in streaming: {e}")

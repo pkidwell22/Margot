@@ -131,6 +131,7 @@ class LLMService:
                 "temperature": temperature,
                 "max_tokens": max_tokens,
                 "stream": True,
+                "stream_options": {"include_usage": True},  # Get token usage in final chunk
             }
 
             # Add tools if provided
