@@ -1775,6 +1775,8 @@ perf_diff = comparison["comparison"]["categories"]["PERFORMANCE"]["difference"]
 
 **Purpose**: Text-to-speech conversion
 
+**Model**: `eleven_turbo_v2_5` (default)
+
 **When to Use**:
 - Voice output requested
 - Audio generation
@@ -1786,7 +1788,31 @@ perf_diff = comparison["comparison"]["categories"]["PERFORMANCE"]["difference"]
 
 ---
 
-### 11. Nano Banana Pro Image Generation
+### 11. Sora Video Generation
+
+**Purpose**: AI video generation using OpenAI Sora 2
+
+**Status**: ✅ **IMPLEMENTED**
+
+**Models**:
+- `sora-2` (default) - Standard quality
+- `sora-2-pro` - Higher quality, slower, more expensive
+
+**When to Use**:
+- Text-to-video generation requested
+- Image-to-video conversion (first frame reference)
+- Video remixing
+
+**Features**:
+- Resolutions: 720p (1280x720), 1080p (1920x1080)
+- Duration: configurable in seconds
+- Base64-encoded MP4 output
+
+**Location**: `margot-backend/app/services/sora_service.py`
+
+---
+
+### 12. Nano Banana Pro Image Generation
 
 **Purpose**: AI image generation, editing, and blending using Google's Gemini 3 Pro Image model
 
@@ -1910,7 +1936,7 @@ IMAGE_ENABLE_SEARCH_GROUNDING=true
 
 ---
 
-### 12. Freya Coding Subagent
+### 13. Freya Coding Subagent
 
 **Purpose**: Specialized coding agent with RAG-enhanced best practices for code generation, refactoring, debugging, and test writing.
 
@@ -2276,7 +2302,7 @@ pytest tests/e2e/ -v -m e2e --cov=app
 
 ---
 
-### 13. Veo 3.1 Video Generation
+### 14. Veo 3.1 Video Generation
 
 **Purpose**: AI video generation using Google's Veo 3.1 model for text-to-video, image-to-video, and video extension
 
@@ -2390,7 +2416,7 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 
 ---
 
-### 14. Browser Agent - Agentic Browser Control
+### 15. Browser Agent - Agentic Browser Control
 
 **Purpose**: Intelligent browser automation using the Ralph Loop pattern for reliable multi-step web tasks. Controls the user's Chrome browser via Playwright MCP with fresh context each iteration.
 
@@ -2696,7 +2722,7 @@ Margot offers three research capabilities:
 
 ---
 
-### 14. Deep Research V2 - Premium Multi-Agent Research System
+### 16. Deep Research V2 - Premium Multi-Agent Research System
 
 **Purpose**: Premium tier research (FREE with Grok 4.1 Fast) with 4 independent researcher agents, qualifying questions, dynamic angle assignment, cross-pollination between agents, and comprehensive synthesis with consensus/disagreement analysis.
 
@@ -2991,7 +3017,7 @@ class WorkerConfig:
 
 ---
 
-### 15. Light Research V2 - Subtopic-Based Research System
+### 17. Light Research V2 - Subtopic-Based Research System
 
 **Purpose**: Fast, cost-effective research (~$0.01 per query) using a subtopic-based approach that decomposes queries into focused research areas, researches them in parallel, and synthesizes findings into a comprehensive report.
 
@@ -3163,7 +3189,7 @@ When light research is active, `LightResearchProgress` component shows:
 
 ---
 
-### 15. Conversation Service
+### 18. Conversation Service
 
 **Purpose**: Chat history management and conversation operations
 
@@ -4496,7 +4522,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ---
 
-### 16. Email Formatter Service
+### 19. Email Formatter Service
 
 **Status**: ✅ **IMPLEMENTED** (2025-12-04)
 
@@ -5240,9 +5266,9 @@ const CopyButton = ({ code }: { code: string }) => {
 
 **Status**: ✅ **IMPLEMENTED**
 
-**Location**: `IOS-MARGOT-APP/Margot/`
+**Location**: `IOS-BROWSER/Margot/Margot/`
 
-**Overview**: Native iOS client for Margot built with SwiftUI for iOS 17+.
+**Overview**: Native iOS client for Margot built with SwiftUI for iOS 17+. Rebuilt in January 2026 with improved architecture.
 
 #### Key Features
 
@@ -5276,24 +5302,65 @@ const CopyButton = ({ code }: { code: string }) => {
   - Opacity-based fade in/out animation
   - Shows tool status during processing
 
+- ✅ **File Attachments** (iOS-009)
+  - Photo library, camera, and file picker integration
+  - Attachment preview bar with thumbnails
+  - Multi-file upload with progress tracking
+  - Image gallery view for assistant responses
+
+- ✅ **Advanced Settings** (iOS-010)
+  - Specialized agent toggles (Freya, Nano Banana, Veo, Browser Control)
+  - Temperature slider (0-1) for response randomness
+  - Max tokens slider (1024-16384) for response length
+  - Debug info toggle and export logs functionality
+
 #### Architecture
 
 ```
-IOS-MARGOT-APP/Margot/
+IOS-BROWSER/Margot/Margot/
+├── ContentView.swift              # Root view container
+├── MargotApp.swift                # App entry point
 ├── Views/
-│   ├── ChatView.swift           # Main interface with floating buttons
-│   ├── ChatInput.swift          # Glass-effect input bar
-│   ├── MessageBubble.swift      # Message display with markdown
-│   └── SidebarOverlay.swift     # Conversation list sidebar
+│   ├── ChatView.swift              # Main interface with floating buttons
+│   ├── ChatInputBar.swift          # Glass-effect input bar
+│   ├── MessageBubble.swift         # Message display with markdown
+│   ├── ConversationSidebar.swift   # Conversation list sidebar
+│   ├── SidebarContainer.swift      # Sidebar wrapper
+│   ├── SettingsView.swift          # Settings panel
+│   ├── AdvancedSettingsView.swift  # Advanced settings (iOS-010)
+│   ├── AttachmentButton.swift      # Attachment menu (iOS-009)
+│   ├── AttachmentPreviewBar.swift  # Attachment previews (iOS-009)
+│   ├── ImageGalleryView.swift      # Image gallery (iOS-009)
+│   ├── FileAttachmentRow.swift     # File display (iOS-009)
+│   ├── VideoPlayerView.swift       # Full-screen video player
+│   ├── SlashCommandSheet.swift     # Slash command menu (/)
+│   ├── StatusBadge.swift           # Status indicator
+│   ├── TypingIndicator.swift       # Typing animation
+│   └── ConnectionBadge.swift       # Connection status
 ├── ViewModels/
-│   ├── ChatViewModel.swift      # @Observable chat state
-│   └── ConversationListViewModel.swift
+│   ├── ChatViewModel.swift         # @Observable chat state
+│   ├── ConversationListViewModel.swift
+│   ├── AppSettings.swift           # Persisted settings (@AppStorage)
+│   └── AppState.swift              # App-wide state
 ├── Services/
-│   ├── APIClient.swift          # SSE streaming client
-│   └── SSEParser.swift          # Event parsing
-└── Models/
-    ├── Message.swift            # Chat message model
-    └── Conversation.swift       # Conversation metadata
+│   ├── APIClient.swift             # SSE streaming client
+│   ├── SSEClient.swift             # SSE connection handler
+│   ├── SSEParser.swift             # Event parsing
+│   ├── ConnectionMonitor.swift     # Network monitoring
+│   └── AttachmentProcessor.swift   # Shared attachment processing (iOS-019)
+├── Models/
+│   ├── Message.swift               # Chat message model
+│   ├── Conversation.swift          # Conversation metadata
+│   ├── ChatRequest.swift           # API request model
+│   ├── SSEEvent.swift              # SSE event types
+│   ├── StreamingState.swift        # Streaming state
+│   ├── Attachments.swift           # Attachment models (iOS-009)
+│   ├── FileUpload.swift            # Upload response (iOS-009)
+│   └── ToolCall.swift              # Tool call model
+└── Utilities/
+    ├── Constants.swift             # API URLs, defaults
+    ├── Colors.swift                # Brand colors
+    └── Haptics.swift               # Haptic feedback
 ```
 
 #### Swift Patterns
@@ -5302,23 +5369,23 @@ IOS-MARGOT-APP/Margot/
 - `@MainActor` for UI-bound classes
 - `nonisolated` for delegate methods
 - `@Bindable` for observable bindings
+- `@AppStorage` for persisted settings
 
 #### Building
 
 ```bash
 # Build and install
 xcodebuild -scheme Margot -sdk iphonesimulator \
-  -destination 'platform=iOS Simulator,name=iPhone 17' clean build
-xcrun simctl install "iPhone 17" \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' clean build
+xcrun simctl install "iPhone 17 Pro" \
   ~/Library/Developer/Xcode/DerivedData/Margot-*/Build/Products/Debug-iphonesimulator/Margot.app
-xcrun simctl launch "iPhone 17" AI.Margot.Margot
+xcrun simctl launch "iPhone 17 Pro" com.mountainmeadowsystems.margot
 ```
 
-#### Files Added
+#### Files Location
 
-- `IOS-MARGOT-APP/Margot/` - Complete iOS app codebase
-- `IOS-MARGOT-APP/agents.md` - iOS-specific documentation
-- `ios-app-tickets/` - Development tickets and UX specs
+- `IOS-BROWSER/Margot/` - Complete iOS app codebase
+- `claude_tickets/` - Development tickets and specs
 
 ---
 
@@ -5381,5 +5448,71 @@ gcloud_client = await asyncio.wait_for(get_google_cloud_client(), timeout=MCP_IN
 - If MCP client initializes within 30s: Normal operation, tools available immediately
 - If MCP client times out: Warning logged, server continues, client initializes on first tool use
 - Prevents server from hanging indefinitely during startup
+
+---
+
+## Recent Updates (2026-01-27)
+
+### iOS App Rebuild & Advanced Settings (iOS-010)
+
+**Status**: ✅ **IMPLEMENTED**
+
+**Location**: `IOS-BROWSER/Margot/Margot/`
+
+**Overview**: The iOS app was rebuilt with improved architecture in `IOS-BROWSER/` directory. iOS-010 adds advanced settings for power users including specialized agent toggles, model parameters, and debug tools.
+
+#### iOS-010: Advanced Settings & Configuration
+
+**New File Created**:
+- `Views/AdvancedSettingsView.swift` - Advanced settings panel with three sections
+
+**Files Modified**:
+1. `ViewModels/AppSettings.swift` - Added new `@AppStorage` properties:
+   - Specialized agents: `useFreya`, `useNanoBanana`, `useVeo`, `useBrowserControl`
+   - Model parameters: `temperature` (Double), `maxTokens` (Int)
+   - Debug: `showDebugInfo`
+
+2. `Models/ChatRequest.swift` - Added agent mode fields:
+   - `useFreya`, `useNanoBanana`, `useVeo`, `useBrowserControl`
+   - Mapped to snake_case for API: `use_freya`, `use_nano_banana`, `use_veo`, `use_browser_control`
+
+3. `Views/SettingsView.swift` - Added NavigationLink to AdvancedSettingsView
+
+4. `ViewModels/ChatViewModel.swift` - Passes all advanced settings to ChatRequest
+
+#### Advanced Settings Features
+
+**Specialized Agents Section**:
+- Freya toggle - Code generation and debugging subagent
+- Nano Banana toggle - FLUX image generation
+- Veo toggle - Google Veo video generation
+- Browser Control toggle - Automated web browsing
+
+**Model Parameters Section**:
+- Temperature slider (0.0-1.0, step 0.1) - Controls response randomness
+- Max Tokens slider (1024-16384, step 1024) - Controls response length
+- Human-readable display (e.g., "4K", "8K", "16K")
+
+**Debug Section**:
+- Show Debug Info toggle - Display token usage and timing
+- Export Logs button - Share sheet with app diagnostics
+
+#### API Request Format
+
+```json
+{
+  "messages": [...],
+  "temperature": 0.3,
+  "max_tokens": 4096,
+  "use_freya": false,
+  "use_nano_banana": false,
+  "use_veo": false,
+  "use_browser_control": false,
+  "enable_memory": true,
+  "enable_reasoning": false,
+  "use_light_research": false,
+  "use_deep_research_v2": false
+}
+```
 
 ---
