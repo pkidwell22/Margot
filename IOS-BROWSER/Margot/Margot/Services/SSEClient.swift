@@ -1,0 +1,142 @@
+import Foundation
+
+/// Delegate-based SSE client wrapped in AsyncThrowingStream
+/// Supports cancellation, timeout handling, and automatic cleanup
+final class SSEClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private var session: URLSession?
+    private var task: URLSessionDataTask?
+    private var continuation: AsyncThrowingStream<SSEEvent, Error>.Continuation?
+    private let parser = SSEParser()
+    private var isActive = false
+
+    /// Create an async stream of SSE events for a request
+    func stream(request: URLRequest) -> AsyncThrowingStream<SSEEvent, Error> {
+        // Cancel any existing task
+        cancel()
+        parser.reset()
+
+        return AsyncThrowingStream { [weak self] continuation in
+            guard let self = self else {
+                continuation.finish(throwing: SSEError.clientDeallocated)
+                return
+            }
+
+            self.continuation = continuation
+            self.isActive = true
+
+            let config = URLSessionConfiguration.default
+            config.timeoutIntervalForRequest = Constants.Timeouts.sseRequest
+            config.timeoutIntervalForResource = Constants.Timeouts.sseResource
+
+            self.session = URLSession(
+                configuration: config,
+                delegate: self,
+                delegateQueue: nil
+            )
+
+            self.task = self.session?.dataTask(with: request)
+            self.task?.resume()
+
+            continuation.onTermination = { [weak self] _ in
+                self?.cancel()
+            }
+        }
+    }
+
+    /// Cancel the current stream
+    func cancel() {
+        guard isActive else { return }
+        isActive = false
+
+        task?.cancel()
+        task = nil
+        session?.invalidateAndCancel()
+        session = nil
+        continuation?.finish()
+        continuation = nil
+        parser.reset()
+    }
+
+    // MARK: - URLSessionDataDelegate
+
+    nonisolated func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard isActive, let text = String(data: data, encoding: .utf8) else { return }
+
+        let events = parser.parse(text)
+        for event in events {
+            // Skip keepalive in stream output
+            if case .keepalive = event { continue }
+
+            continuation?.yield(event)
+
+            // Finish stream on done or error
+            if case .done = event {
+                isActive = false
+                continuation?.finish()
+            } else if case .error(let message) = event {
+                isActive = false
+                continuation?.finish(throwing: SSEError.serverError(message))
+            }
+        }
+    }
+
+    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard isActive else { return }
+        isActive = false
+
+        if let error = error {
+            // Ignore cancellation errors
+            if (error as NSError).code == NSURLErrorCancelled {
+                continuation?.finish()
+                return
+            }
+            continuation?.finish(throwing: error)
+        } else {
+            continuation?.finish()
+        }
+    }
+
+    nonisolated func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        guard let httpResponse = response as? HTTPURLResponse else {
+            completionHandler(.cancel)
+            continuation?.finish(throwing: SSEError.invalidResponse)
+            return
+        }
+
+        if httpResponse.statusCode != 200 {
+            completionHandler(.cancel)
+            continuation?.finish(throwing: SSEError.httpError(httpResponse.statusCode))
+            return
+        }
+
+        completionHandler(.allow)
+    }
+}
+
+enum SSEError: LocalizedError {
+    case clientDeallocated
+    case invalidResponse
+    case httpError(Int)
+    case serverError(String)
+    case connectionLost
+
+    var errorDescription: String? {
+        switch self {
+        case .clientDeallocated:
+            return "Connection was closed"
+        case .invalidResponse:
+            return "Invalid server response"
+        case .httpError(let code):
+            return "Server error (\(code))"
+        case .serverError(let message):
+            return message
+        case .connectionLost:
+            return "Connection lost"
+        }
+    }
+}

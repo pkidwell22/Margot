@@ -1,0 +1,436 @@
+import SwiftUI
+import AVKit
+@preconcurrency import MarkdownUI
+
+struct MessageBubble: View {
+    let message: Message
+
+    @State private var selectedImageIndex: Int?
+
+    private var isUser: Bool { message.isUser }
+
+    var body: some View {
+        HStack {
+            if isUser { Spacer(minLength: 40) }
+
+            VStack(alignment: isUser ? .trailing : .leading, spacing: 8) {
+                // Text content
+                if !message.content.isEmpty {
+                    Markdown(message.content)
+                        .markdownTheme(.margot)
+                        .textSelection(.enabled)
+                }
+
+                // File attachments (if any)
+                if let files = message.metadata?.files, !files.isEmpty {
+                    FileAttachmentsGrid(files: files)
+                }
+
+                // Images (if any) - tappable for gallery
+                if message.hasImages {
+                    TappableImageGrid(
+                        images: message.allImages,
+                        selectedIndex: $selectedImageIndex
+                    )
+                }
+
+                // Video (if any)
+                if let video = message.metadata?.video {
+                    InlineVideoPlayer(video: video)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(bubbleBackground)
+            .clipShape(RoundedRectangle(cornerRadius: Constants.UI.cornerRadius))
+
+            if !isUser { Spacer(minLength: 40) }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilityLabel)
+        .fullScreenCover(item: Binding(
+            get: { selectedImageIndex.map { ImageGalleryItem(index: $0) } },
+            set: { selectedImageIndex = $0?.index }
+        )) { item in
+            ImageGalleryView(
+                images: message.allImages,
+                selectedIndex: $selectedImageIndex
+            )
+        }
+    }
+
+    private var accessibilityLabel: String {
+        let speaker = isUser ? "You said" : "Margot said"
+        var label = "\(speaker): \(message.content)"
+        if let files = message.metadata?.files, !files.isEmpty {
+            label += ". \(files.count) files attached"
+        }
+        if message.hasImages {
+            label += ". \(message.allImages.count) images attached"
+        }
+        if message.metadata?.video != nil {
+            label += ". Video attached"
+        }
+        return label
+    }
+
+    @ViewBuilder
+    private var bubbleBackground: some View {
+        if isUser {
+            Color.brandGreen.opacity(0.15)
+        } else {
+            Color.white.opacity(0.05)
+        }
+    }
+}
+
+// Helper for fullScreenCover binding
+private struct ImageGalleryItem: Identifiable {
+    let index: Int
+    var id: Int { index }
+}
+
+// MARK: - Streaming Message Bubble
+
+struct StreamingMessageBubble: View {
+    let state: StreamingState
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 8) {
+                // Status indicator
+                if let status = state.currentStatus {
+                    StatusBadge(status: status)
+                }
+
+                // Streaming content
+                if !state.content.isEmpty {
+                    Markdown(state.content)
+                        .markdownTheme(.margot)
+                        .textSelection(.enabled)
+                }
+
+                // Search images (as they arrive)
+                if !state.searchImages.isEmpty {
+                    SearchImageGrid(images: state.searchImages)
+                }
+
+                // Generated images
+                if !state.images.isEmpty {
+                    ImageGrid(images: state.images)
+                }
+
+                // Typing indicator when no content yet
+                if state.content.isEmpty && state.currentStatus == nil {
+                    TypingIndicator()
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(Color.white.opacity(0.05))
+            .clipShape(RoundedRectangle(cornerRadius: Constants.UI.cornerRadius))
+
+            Spacer(minLength: 40)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityAddTraits(.updatesFrequently)
+    }
+
+    private var accessibilityLabel: String {
+        if let status = state.currentStatus {
+            return "Margot is \(status.displayText)"
+        } else if !state.content.isEmpty {
+            return "Margot is responding: \(state.content)"
+        } else {
+            return "Margot is thinking"
+        }
+    }
+}
+
+// MARK: - Tappable Image Grid (for gallery)
+
+struct TappableImageGrid: View {
+    let images: [ImageAttachment]
+    @Binding var selectedIndex: Int?
+
+    private let columns = [
+        GridItem(.flexible()),
+        GridItem(.flexible())
+    ]
+
+    var body: some View {
+        LazyVGrid(columns: columns, spacing: 8) {
+            ForEach(Array(images.enumerated()), id: \.element.id) { index, image in
+                AsyncImage(url: URL(string: image.thumbnailUrl ?? image.url)) { phase in
+                    switch phase {
+                    case .success(let img):
+                        img
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .frame(height: 120)
+                            .clipped()
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .onTapGesture {
+                                Haptics.light()
+                                selectedIndex = index
+                            }
+                    case .failure:
+                        ImagePlaceholder(failed: true)
+                    case .empty:
+                        ImagePlaceholder(failed: false)
+                    @unknown default:
+                        ImagePlaceholder(failed: false)
+                    }
+                }
+                .accessibilityLabel("Image \(index + 1) of \(images.count)")
+                .accessibilityHint("Double tap to view full screen")
+            }
+        }
+    }
+}
+
+// MARK: - Image Grid (non-tappable, for streaming)
+
+struct ImageGrid: View {
+    let images: [ImageAttachment]
+
+    private let columns = [
+        GridItem(.flexible()),
+        GridItem(.flexible())
+    ]
+
+    var body: some View {
+        LazyVGrid(columns: columns, spacing: 8) {
+            ForEach(images) { image in
+                AsyncImage(url: URL(string: image.thumbnailUrl ?? image.url)) { phase in
+                    switch phase {
+                    case .success(let img):
+                        img
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .frame(height: 120)
+                            .clipped()
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    case .failure:
+                        ImagePlaceholder(failed: true)
+                    case .empty:
+                        ImagePlaceholder(failed: false)
+                    @unknown default:
+                        ImagePlaceholder(failed: false)
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct SearchImageGrid: View {
+    let images: [SearchImage]
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(images, id: \.url) { image in
+                    AsyncImage(url: URL(string: image.thumbnailUrl ?? image.url)) { phase in
+                        switch phase {
+                        case .success(let img):
+                            img
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                                .frame(width: 80, height: 80)
+                                .clipped()
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                        default:
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(Color.white.opacity(0.1))
+                                .frame(width: 80, height: 80)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct ImagePlaceholder: View {
+    let failed: Bool
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 8)
+            .fill(Color.white.opacity(0.1))
+            .frame(height: 120)
+            .overlay {
+                if failed {
+                    Image(systemName: "photo")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ProgressView()
+                        .tint(.brandGreen)
+                }
+            }
+    }
+}
+
+struct InlineVideoPlayer: View {
+    let video: VideoAttachment
+
+    @State private var playableURL: URL?
+    @State private var thumbnail: UIImage?
+    @State private var isLoading = true
+    @State private var isPlaying = false
+    @State private var showFullScreen = false
+    @State private var player: AVPlayer?
+
+    var body: some View {
+        ZStack {
+            if isPlaying, let player = player {
+                // Inline video player
+                VideoPlayer(player: player)
+                    .aspectRatio(16/9, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(alignment: .topTrailing) {
+                        // Full screen button
+                        Button {
+                            showFullScreen = true
+                        } label: {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(.white)
+                                .padding(8)
+                                .background(.ultraThinMaterial)
+                                .clipShape(Circle())
+                        }
+                        .padding(8)
+                    }
+            } else {
+                // Thumbnail with play button
+                thumbnailView
+            }
+        }
+        .onAppear { prepareVideo() }
+        .onDisappear { player?.pause() }
+        .fullScreenCover(isPresented: $showFullScreen) {
+            if let url = playableURL {
+                VideoPlayerView(url: url)
+            }
+        }
+        .accessibilityLabel("Video")
+        .accessibilityHint("Double tap to play inline")
+    }
+
+    @ViewBuilder
+    private var thumbnailView: some View {
+        ZStack {
+            if let thumbnail {
+                Image(uiImage: thumbnail)
+                    .resizable()
+                    .aspectRatio(16/9, contentMode: .fill)
+            } else {
+                Rectangle()
+                    .fill(Color.white.opacity(0.1))
+                    .aspectRatio(16/9, contentMode: .fill)
+                    .overlay {
+                        if isLoading {
+                            ProgressView()
+                                .tint(.white)
+                        } else {
+                            // Video info fallback
+                            VStack(spacing: 4) {
+                                Image(systemName: "film")
+                                    .font(.title2)
+                                    .foregroundStyle(.secondary)
+                                if let duration = video.duration {
+                                    Text("\(duration)s")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                if let resolution = video.resolution {
+                                    Text(resolution)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+            }
+
+            // Play button overlay
+            if !isLoading {
+                Image(systemName: "play.circle.fill")
+                    .font(.system(size: 44))
+                    .foregroundStyle(.white.opacity(0.9))
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .onTapGesture { startPlayback() }
+    }
+
+    private func prepareVideo() {
+        Task { @MainActor in
+            guard let url = video.getPlayableURL() else {
+                isLoading = false
+                return
+            }
+            playableURL = url
+            thumbnail = await video.generateThumbnail(from: url)
+            isLoading = false
+        }
+    }
+
+    private func startPlayback() {
+        guard let url = playableURL else { return }
+        Haptics.light()
+        let newPlayer = AVPlayer(url: url)
+        newPlayer.isMuted = true  // Start muted
+        player = newPlayer
+        isPlaying = true
+        newPlayer.play()
+    }
+}
+
+// MARK: - Markdown Theme
+
+extension MarkdownUI.Theme {
+    nonisolated(unsafe) static let margot = Theme()
+        .text {
+            ForegroundColor(.white)
+            FontSize(16)
+        }
+        .code {
+            FontFamilyVariant(.monospaced)
+            FontSize(14)
+            BackgroundColor(Color.white.opacity(0.1))
+            ForegroundColor(.brandGreen)
+        }
+        .codeBlock { config in
+            config.label
+                .relativeLineSpacing(.em(0.2))
+                .markdownTextStyle {
+                    FontFamilyVariant(.monospaced)
+                    FontSize(13)
+                    ForegroundColor(.white.opacity(0.9))
+                }
+                .padding(12)
+                .background(Color.white.opacity(0.05))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .link {
+            ForegroundColor(.brandGreen)
+        }
+        .strong {
+            FontWeight(.semibold)
+        }
+}
+
+#Preview {
+    VStack {
+        MessageBubble(message: Message(role: .user, content: "Hello!"))
+        MessageBubble(message: Message(role: .assistant, content: "Hi! How can I help you today?"))
+    }
+    .background(Color.black)
+}

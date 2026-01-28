@@ -1,0 +1,94 @@
+import Foundation
+import SwiftUI
+
+/// Persisted app settings using @AppStorage
+/// Settings are read dynamically by ChatViewModel on each message send
+@MainActor
+@Observable
+final class AppSettings {
+    // MARK: - Server Configuration
+
+    @ObservationIgnored
+    @AppStorage("serverBaseURL") var serverBaseURL = Constants.API.defaultBaseURL
+
+    // MARK: - User Identity
+    // Must match desktop app user ID for shared OAuth connections
+    static let primaryUserId = "c1d707fd-3cee-4ad4-a20d-3ba4eda2258e"
+
+    @ObservationIgnored
+    @AppStorage("userId") var userId = AppSettings.primaryUserId
+
+    // MARK: - Feature Toggles
+
+    @ObservationIgnored
+    @AppStorage("enableReasoning") var enableReasoning = false
+
+    @ObservationIgnored
+    @AppStorage("enableMemory") var enableMemory = true
+
+    @ObservationIgnored
+    @AppStorage("useLightResearch") var useLightResearch = false
+
+    @ObservationIgnored
+    @AppStorage("useDeepResearch") var useDeepResearch = false
+
+    // MARK: - Specialized Agents
+
+    @ObservationIgnored
+    @AppStorage("useFreya") var useFreya = false
+
+    @ObservationIgnored
+    @AppStorage("useNanoBanana") var useNanoBanana = false
+
+    @ObservationIgnored
+    @AppStorage("useVeo") var useVeo = false
+
+    @ObservationIgnored
+    @AppStorage("useBrowserControl") var useBrowserControl = false
+
+    // MARK: - Model Parameters
+
+    @ObservationIgnored
+    @AppStorage("temperature") var temperature: Double = 0.3
+
+    @ObservationIgnored
+    @AppStorage("maxTokens") var maxTokens: Int = 4096
+
+    // MARK: - Debug
+
+    @ObservationIgnored
+    @AppStorage("showDebugInfo") var showDebugInfo = false
+
+    // MARK: - Validation
+
+    /// Validate and normalize server URL
+    func validateServerURL(_ url: String) -> String? {
+        var normalized = url.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // Add http:// if no scheme
+        if !normalized.contains("://") {
+            normalized = "http://" + normalized
+        }
+
+        // Remove trailing slash
+        while normalized.hasSuffix("/") {
+            normalized.removeLast()
+        }
+
+        // Validate URL format
+        guard URL(string: normalized) != nil else {
+            return nil
+        }
+
+        return normalized
+    }
+
+    /// Update server URL with validation
+    func setServerURL(_ url: String) -> Bool {
+        guard let normalized = validateServerURL(url) else {
+            return false
+        }
+        serverBaseURL = normalized
+        return true
+    }
+}

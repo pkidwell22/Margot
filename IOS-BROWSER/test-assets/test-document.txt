@@ -1,0 +1,6 @@
+This is a test document for testing file uploads in Margot.
+
+Lorem ipsum dolor sit amet, consectetur adipiscing elit. 
+Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.
+
+Created for upload cancellation testing.
