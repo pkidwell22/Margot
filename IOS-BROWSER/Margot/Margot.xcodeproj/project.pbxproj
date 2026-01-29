@@ -7,16 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		001AAA001AAA0064 /* BricolageGrotesque-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0060 /* BricolageGrotesque-Regular.ttf */; };
-		001AAA001AAA0065 /* BricolageGrotesque-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0061 /* BricolageGrotesque-Medium.ttf */; };
-		001AAA001AAA0066 /* BricolageGrotesque-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0062 /* BricolageGrotesque-SemiBold.ttf */; };
-		001AAA001AAA0067 /* BricolageGrotesque-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0063 /* BricolageGrotesque-Bold.ttf */; };
 		001AAA001AAA0001 /* MargotApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0002 /* MargotApp.swift */; };
 		001AAA001AAA0003 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0004 /* ContentView.swift */; };
 		001AAA001AAA0005 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0006 /* Assets.xcassets */; };
 		001AAA001AAA0007 /* Constants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0008 /* Constants.swift */; };
 		001AAA001AAA0009 /* Colors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA000A /* Colors.swift */; };
-		001AAA001AAA003E /* Haptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA003F /* Haptics.swift */; };
 		001AAA001AAA000B /* Message.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA000C /* Message.swift */; };
 		001AAA001AAA000D /* Attachments.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA000E /* Attachments.swift */; };
 		001AAA001AAA000F /* ToolCall.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0010 /* ToolCall.swift */; };
@@ -42,6 +37,7 @@
 		001AAA001AAA0037 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0038 /* SettingsView.swift */; };
 		001AAA001AAA0039 /* ConnectionBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA003A /* ConnectionBadge.swift */; };
 		001AAA001AAA003B /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = 001AAA001AAA003C /* MarkdownUI */; };
+		001AAA001AAA003E /* Haptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA003F /* Haptics.swift */; };
 		001AAA001AAA0040 /* FileUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0041 /* FileUpload.swift */; };
 		001AAA001AAA0042 /* AttachmentButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0043 /* AttachmentButton.swift */; };
 		001AAA001AAA0044 /* AttachmentPreviewBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0045 /* AttachmentPreviewBar.swift */; };
@@ -53,19 +49,18 @@
 		001AAA001AAA0050 /* AttachmentProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0051 /* AttachmentProcessor.swift */; };
 		001AAA001AAA0052 /* VegaLiteDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0053 /* VegaLiteDetector.swift */; };
 		001AAA001AAA0054 /* VegaLiteChartView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0055 /* VegaLiteChartView.swift */; };
+		001AAA001AAA0064 /* BricolageGrotesque-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0060 /* BricolageGrotesque-Regular.ttf */; };
+		001AAA001AAA0065 /* BricolageGrotesque-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0061 /* BricolageGrotesque-Medium.ttf */; };
+		001AAA001AAA0066 /* BricolageGrotesque-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0062 /* BricolageGrotesque-SemiBold.ttf */; };
+		001AAA001AAA0067 /* BricolageGrotesque-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0063 /* BricolageGrotesque-Bold.ttf */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		001AAA001AAA0060 /* BricolageGrotesque-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = BricolageGrotesque-Regular.ttf; sourceTree = "<group>"; };
-		001AAA001AAA0061 /* BricolageGrotesque-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BricolageGrotesque-Medium.ttf"; sourceTree = "<group>"; };
-		001AAA001AAA0062 /* BricolageGrotesque-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BricolageGrotesque-SemiBold.ttf"; sourceTree = "<group>"; };
-		001AAA001AAA0063 /* BricolageGrotesque-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BricolageGrotesque-Bold.ttf"; sourceTree = "<group>"; };
 		001AAA001AAA0002 /* MargotApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MargotApp.swift; sourceTree = "<group>"; };
 		001AAA001AAA0004 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		001AAA001AAA0006 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		001AAA001AAA0008 /* Constants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Constants.swift; sourceTree = "<group>"; };
 		001AAA001AAA000A /* Colors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Colors.swift; sourceTree = "<group>"; };
-		001AAA001AAA003F /* Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Haptics.swift; sourceTree = "<group>"; };
 		001AAA001AAA000C /* Message.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Message.swift; sourceTree = "<group>"; };
 		001AAA001AAA000E /* Attachments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Attachments.swift; sourceTree = "<group>"; };
 		001AAA001AAA0010 /* ToolCall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolCall.swift; sourceTree = "<group>"; };
@@ -91,6 +86,7 @@
 		001AAA001AAA0038 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		001AAA001AAA003A /* ConnectionBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionBadge.swift; sourceTree = "<group>"; };
 		001AAA001AAA003D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		001AAA001AAA003F /* Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Haptics.swift; sourceTree = "<group>"; };
 		001AAA001AAA0041 /* FileUpload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileUpload.swift; sourceTree = "<group>"; };
 		001AAA001AAA0043 /* AttachmentButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentButton.swift; sourceTree = "<group>"; };
 		001AAA001AAA0045 /* AttachmentPreviewBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentPreviewBar.swift; sourceTree = "<group>"; };
@@ -102,6 +98,10 @@
 		001AAA001AAA0051 /* AttachmentProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentProcessor.swift; sourceTree = "<group>"; };
 		001AAA001AAA0053 /* VegaLiteDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VegaLiteDetector.swift; sourceTree = "<group>"; };
 		001AAA001AAA0055 /* VegaLiteChartView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VegaLiteChartView.swift; sourceTree = "<group>"; };
+		001AAA001AAA0060 /* BricolageGrotesque-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BricolageGrotesque-Regular.ttf"; sourceTree = "<group>"; };
+		001AAA001AAA0061 /* BricolageGrotesque-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BricolageGrotesque-Medium.ttf"; sourceTree = "<group>"; };
+		001AAA001AAA0062 /* BricolageGrotesque-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BricolageGrotesque-SemiBold.ttf"; sourceTree = "<group>"; };
+		001AAA001AAA0063 /* BricolageGrotesque-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BricolageGrotesque-Bold.ttf"; sourceTree = "<group>"; };
 		001AAA001AAA0100 /* Margot.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Margot.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -140,17 +140,6 @@
 				001AAA001AAA0208 /* Fonts */,
 			);
 			path = Margot;
-			sourceTree = "<group>";
-		};
-		001AAA001AAA0208 /* Fonts */ = {
-			isa = PBXGroup;
-			children = (
-				001AAA001AAA0060 /* BricolageGrotesque-Regular.ttf */,
-				001AAA001AAA0061 /* BricolageGrotesque-Medium.ttf */,
-				001AAA001AAA0062 /* BricolageGrotesque-SemiBold.ttf */,
-				001AAA001AAA0063 /* BricolageGrotesque-Bold.ttf */,
-			);
-			path = Fonts;
 			sourceTree = "<group>";
 		};
 		001AAA001AAA0202 /* Products */ = {
@@ -232,6 +221,17 @@
 				001AAA001AAA0053 /* VegaLiteDetector.swift */,
 			);
 			path = Utilities;
+			sourceTree = "<group>";
+		};
+		001AAA001AAA0208 /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				001AAA001AAA0060 /* BricolageGrotesque-Regular.ttf */,
+				001AAA001AAA0061 /* BricolageGrotesque-Medium.ttf */,
+				001AAA001AAA0062 /* BricolageGrotesque-SemiBold.ttf */,
+				001AAA001AAA0063 /* BricolageGrotesque-Bold.ttf */,
+			);
+			path = Fonts;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -366,7 +366,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = FXBK5T9GY2;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Margot/Info.plist;
@@ -395,7 +395,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = FXBK5T9GY2;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Margot/Info.plist;
