@@ -5284,6 +5284,7 @@ const CopyButton = ({ code }: { code: string }) => {
   - Markdown rendering with MarkdownUI
   - Code syntax highlighting
   - Image and video attachment support
+  - Vega-Lite chart rendering (IOS-FEAT-002)
 
 - ✅ **Conversation Management**
   - Sliding sidebar overlay with search
@@ -5336,7 +5337,8 @@ IOS-BROWSER/Margot/Margot/
 │   ├── SlashCommandSheet.swift     # Slash command menu (/)
 │   ├── StatusBadge.swift           # Status indicator
 │   ├── TypingIndicator.swift       # Typing animation
-│   └── ConnectionBadge.swift       # Connection status
+│   ├── ConnectionBadge.swift       # Connection status
+│   └── VegaLiteChartView.swift     # Vega-Lite chart rendering (IOS-FEAT-002)
 ├── ViewModels/
 │   ├── ChatViewModel.swift         # @Observable chat state
 │   ├── ConversationListViewModel.swift
@@ -5360,7 +5362,8 @@ IOS-BROWSER/Margot/Margot/
 └── Utilities/
     ├── Constants.swift             # API URLs, defaults
     ├── Colors.swift                # Brand colors
-    └── Haptics.swift               # Haptic feedback
+    ├── Haptics.swift               # Haptic feedback
+    └── VegaLiteDetector.swift      # Vega-Lite spec detection (IOS-FEAT-002)
 ```
 
 #### Swift Patterns
@@ -5448,6 +5451,68 @@ gcloud_client = await asyncio.wait_for(get_google_cloud_client(), timeout=MCP_IN
 - If MCP client initializes within 30s: Normal operation, tools available immediately
 - If MCP client times out: Warning logged, server continues, client initializes on first tool use
 - Prevents server from hanging indefinitely during startup
+
+---
+
+## Recent Updates (2026-01-29)
+
+### iOS Vega-Lite Chart Rendering (IOS-FEAT-002)
+
+**Status**: ✅ **IMPLEMENTED**
+
+**Location**: `IOS-BROWSER/Margot/Margot/`
+
+**Overview**: Detect Vega-Lite JSON specifications in message content and render them as interactive charts using WKWebView + Vega-Embed, instead of displaying raw JSON code blocks.
+
+#### New Files Created
+
+1. **`Utilities/VegaLiteDetector.swift`** - Detection and extraction utilities:
+   - `ContentSegment` enum for markdown/chart content
+   - `isVegaLiteSpec(_:)` - Detects Vega-Lite JSON by `$schema` or structure (data + mark/encoding)
+   - `splitContentByCharts(_:)` - Parses markdown to extract Vega-Lite code blocks
+   - `containsVegaLiteSpec(_:)` - Quick check if content has any charts
+
+2. **`Views/VegaLiteChartView.swift`** - Chart rendering component:
+   - `VegaLiteChartView` - SwiftUI wrapper with loading/error states
+   - `VegaLiteWebView` - UIViewRepresentable wrapping WKWebView
+   - HTML template loading Vega/Vega-Lite/Vega-Embed from CDN
+   - Dark theme config (white labels, brandGreen marks)
+   - JavaScript message handler for load completion and height detection
+
+#### Files Modified
+
+1. **`Views/MessageBubble.swift`**:
+   - Added `MessageContentView` component that splits content into segments
+   - Updated `MessageBubble` to use `MessageContentView` for assistant messages
+   - Updated `StreamingMessageBubble` to use `MessageContentView`
+   - User messages continue to render plain markdown (no chart detection)
+
+2. **`Info.plist`**:
+   - Added explicit `NSExceptionDomains` for Tailscale IP and localhost
+   - Fixes ATS policy blocking HTTP connections to backend
+
+#### How It Works
+
+1. When a message is rendered, `MessageContentView` parses the content
+2. `VegaLiteDetector.splitContentByCharts()` identifies JSON code blocks
+3. Valid Vega-Lite specs (detected by `$schema` or structure) become `VegaLiteChartView`
+4. Other content remains as standard `Markdown` rendering
+5. Charts load in WKWebView with dark theme, showing loading spinner then chart
+
+#### Dark Theme Colors
+
+| Element | Value |
+|---------|-------|
+| Background | transparent |
+| Axis labels | rgba(255,255,255,0.7) |
+| Grid lines | rgba(255,255,255,0.1) |
+| Mark color | #22c55e (brandGreen) |
+
+#### Chart Sizing
+
+- Width: container (responsive)
+- Height: from spec or default 300pt
+- Max height: 400pt
 
 ---
 
