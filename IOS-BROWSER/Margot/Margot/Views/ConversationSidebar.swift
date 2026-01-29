@@ -119,13 +119,39 @@ struct ConversationRow: View {
     let conversation: Conversation
     let isSelected: Bool
 
+    /// Display title with common prefixes removed for cleaner sidebar
+    private var displayTitle: String {
+        guard let title = conversation.title else { return "New Conversation" }
+
+        // Common greeting prefixes to strip
+        let prefixes = [
+            "Hey Margot, ",
+            "Hey Margot ",
+            "Hi Margot, ",
+            "Hi Margot ",
+            "Margot, ",
+            "Margot "
+        ]
+
+        for prefix in prefixes {
+            if title.lowercased().hasPrefix(prefix.lowercased()) {
+                let stripped = String(title.dropFirst(prefix.count))
+                // Capitalize first letter of remaining text
+                return stripped.prefix(1).uppercased() + stripped.dropFirst()
+            }
+        }
+
+        return title
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(conversation.title ?? "New Conversation")
+            Text(displayTitle)
                 .font(.subheadline)
                 .fontWeight(isSelected ? .semibold : .regular)
                 .foregroundStyle(.white)
                 .lineLimit(2)
+                .truncationMode(.tail)
 
             HStack {
                 Text(relativeTime(from: conversation.updatedAt))

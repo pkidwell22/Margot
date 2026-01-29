@@ -61,8 +61,10 @@ struct ChatView: View {
                                 .id("bottom")
                         }
                         .padding(.top, 60) // Space for header
-                        .padding(.bottom, pendingAttachments.isEmpty ? 80 : 140) // Extra space for attachment bar
+                        .padding(.bottom, pendingAttachments.isEmpty ? 130 : 190) // Input bar (60) + status (24) + safe area buffer (46)
                     }
+                    .scrollIndicators(.hidden) // Native iOS feel - no scroll indicators
+                    .scrollDisabled(viewModel.messages.isEmpty && viewModel.streamingState == nil) // Disable scroll on welcome screen
                     .scrollDismissesKeyboard(.interactively)
                     .onAppear {
                         scrollProxy = proxy
@@ -79,7 +81,26 @@ struct ChatView: View {
                 }
             }
 
-            // Header overlay
+            // Header overlay with gradient for clean visual boundary
+            VStack(spacing: 0) {
+                // Gradient background that fades content behind header
+                LinearGradient(
+                    colors: [
+                        Constants.UI.backgroundMain,
+                        Constants.UI.backgroundMain.opacity(0.9),
+                        Constants.UI.backgroundMain.opacity(0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 100)
+                .allowsHitTesting(false) // Let touches pass through to content
+                .ignoresSafeArea(edges: .top)
+
+                Spacer()
+            }
+
+            // Header buttons overlay
             VStack {
                 ChatHeaderView()
                 Spacer()
@@ -499,9 +520,11 @@ struct AttachmentOptionsSheet: View {
                         Haptics.light()
                         dismiss()
                     }
+                    .fontWeight(.semibold)
                     .foregroundStyle(.brandGreen)
                 }
             }
+            .toolbarBackground(.hidden, for: .navigationBar)
         }
         .presentationBackground(Constants.UI.backgroundMain)
         .photosPicker(

@@ -42,6 +42,14 @@ struct MessageBubble: View {
             if isUser { Spacer(minLength: 40) }
 
             VStack(alignment: isUser ? .trailing : .leading, spacing: 8) {
+                // Images FIRST (search results, generated images) - tappable for gallery
+                if message.hasImages {
+                    TappableImageGrid(
+                        images: message.allImages,
+                        selectedIndex: $selectedImageIndex
+                    )
+                }
+
                 // Text content (with Vega-Lite chart support for assistant messages)
                 if !message.content.isEmpty {
                     if isUser {
@@ -59,14 +67,6 @@ struct MessageBubble: View {
                 // File attachments (if any)
                 if let files = message.metadata?.files, !files.isEmpty {
                     FileAttachmentsGrid(files: files)
-                }
-
-                // Images (if any) - tappable for gallery
-                if message.hasImages {
-                    TappableImageGrid(
-                        images: message.allImages,
-                        selectedIndex: $selectedImageIndex
-                    )
                 }
 
                 // Video (if any)
@@ -113,7 +113,18 @@ struct MessageBubble: View {
 
     @ViewBuilder
     private var bubbleBackground: some View {
-        Color.clear
+        if isUser {
+            // Glass effect for user messages - subtle frosted appearance
+            RoundedRectangle(cornerRadius: Constants.UI.cornerRadius)
+                .fill(.ultraThinMaterial)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Constants.UI.cornerRadius)
+                        .stroke(Color.white.opacity(0.1), lineWidth: 1)
+                )
+        } else {
+            // Clean/minimal for assistant messages
+            Color.clear
+        }
     }
 }
 
@@ -136,19 +147,19 @@ struct StreamingMessageBubble: View {
                     StatusBadge(status: status)
                 }
 
-                // Streaming content (with Vega-Lite chart support)
-                if !state.content.isEmpty {
-                    MessageContentView(content: state.content)
-                }
-
-                // Search images (as they arrive)
+                // Search images FIRST (as they arrive) - display at top for visual context
                 if !state.searchImages.isEmpty {
                     SearchImageGrid(images: state.searchImages)
                 }
 
-                // Generated images
+                // Generated images (also at top)
                 if !state.images.isEmpty {
                     ImageGrid(images: state.images)
+                }
+
+                // Streaming content (with Vega-Lite chart support)
+                if !state.content.isEmpty {
+                    MessageContentView(content: state.content)
                 }
 
                 // Typing indicator when no content yet
@@ -551,6 +562,27 @@ extension MarkdownUI.Theme {
             }
             .strong {
                 FontFamily(.custom("BricolageGrotesque-SemiBold"))
+            }
+            // Horizontal scrolling for tables to prevent truncation
+            .table { config in
+                ScrollView(.horizontal, showsIndicators: true) {
+                    config.label
+                        .markdownTableBorderStyle(
+                            .init(color: Color.white.opacity(0.2))
+                        )
+                }
+                .background(Color.white.opacity(0.03))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .tableCell { config in
+                config.label
+                    .markdownTextStyle {
+                        FontSize(13)
+                        ForegroundColor(.white.opacity(Constants.UI.textPrimary))
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .frame(minWidth: 80, alignment: config.column == 0 ? .leading : .trailing)
             }
     }
 }
