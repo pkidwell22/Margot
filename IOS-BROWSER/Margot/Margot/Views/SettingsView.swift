@@ -90,8 +90,8 @@ struct SettingsView: View {
                     )
 
                     ToggleRow(
-                        title: "Memory",
-                        subtitle: "Remember context from past conversations",
+                        title: "AI Memory",
+                        subtitle: "Learn preferences from past conversations",
                         systemImage: "memorychip",
                         isOn: Binding(
                             get: { settings.enableMemory },

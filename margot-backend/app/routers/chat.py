@@ -2268,14 +2268,14 @@ async def create_completion(
                 user_prompt = msg.content
                 break
 
-        # Memory integration for Nano Banana (if enabled and user_id provided)
+        # Persistence for Nano Banana (ALWAYS persist when user_id provided)
         nb_memory_manager = None
         nb_conv_id = None
 
-        if request.enable_memory and request.user_id:
+        if request.user_id:
             try:
                 nb_memory_manager = MemoryManager(user_id=request.user_id)
-                logger.info(f"[NANO_BANANA] Memory initialized for user {request.user_id}")
+                logger.info(f"[NANO_BANANA] Persistence initialized for user {request.user_id}")
 
                 async with get_db_session() as db:
                     if request.conversation_id:
@@ -2302,7 +2302,7 @@ async def create_completion(
                         )
                         logger.info(f"[NANO_BANANA] Created new image conversation {nb_conv_id}")
 
-                    # Store user message
+                    # Store user message (ALWAYS persist)
                     await nb_memory_manager.add_message(
                         db,
                         nb_conv_id,
@@ -2316,8 +2316,8 @@ async def create_completion(
                     logger.info(f"[NANO_BANANA] Stored user message")
 
             except Exception as e:
-                logger.error(f"[NANO_BANANA] Memory integration error: {e}")
-                # Continue without memory if it fails
+                logger.error(f"[NANO_BANANA] Persistence error: {e}")
+                # Continue without persistence if it fails
 
         # Build response headers
         response_headers = {
@@ -2326,7 +2326,7 @@ async def create_completion(
             "X-Accel-Buffering": "no",
         }
 
-        # Add conversation_id to response headers if memory enabled
+        # Add conversation_id to response headers if persistence enabled
         if nb_conv_id:
             response_headers["X-Conversation-ID"] = str(nb_conv_id)
             logger.info(f"[NANO_BANANA] Adding X-Conversation-ID header: {nb_conv_id}")
@@ -2348,9 +2348,9 @@ async def create_completion(
                 user_prompt = msg.content
                 break
 
-        # Get/create conversation for Sora
+        # Get/create conversation for Sora (ALWAYS persist when user_id provided)
         sora_conv_id = None
-        if request.enable_memory and request.user_id:
+        if request.user_id:
             try:
                 sora_memory_manager = MemoryManager(user_id=request.user_id)
                 async with get_db_session() as db:
@@ -2378,7 +2378,7 @@ async def create_completion(
                         )
                         logger.info(f"[SORA] Created new video conversation {sora_conv_id}")
 
-                    # Save user message
+                    # Save user message (ALWAYS persist)
                     await sora_memory_manager.add_message(
                         db, sora_conv_id, role="user", content=user_prompt
                     )
@@ -2412,14 +2412,14 @@ async def create_completion(
                 user_prompt = msg.content
                 break
 
-        # Memory integration for Veo (if enabled and user_id provided)
+        # Persistence for Veo (ALWAYS persist when user_id provided)
         veo_memory_manager = None
         veo_conv_id = None
 
-        if request.enable_memory and request.user_id:
+        if request.user_id:
             try:
                 veo_memory_manager = MemoryManager(user_id=request.user_id)
-                logger.info(f"[VEO] Memory initialized for user {request.user_id}")
+                logger.info(f"[VEO] Persistence initialized for user {request.user_id}")
 
                 async with get_db_session() as db:
                     if request.conversation_id:
@@ -2446,7 +2446,7 @@ async def create_completion(
                         )
                         logger.info(f"[VEO] Created new video conversation {veo_conv_id}")
 
-                    # Store user message
+                    # Store user message (ALWAYS persist)
                     await veo_memory_manager.add_message(
                         db,
                         veo_conv_id,
@@ -2462,8 +2462,8 @@ async def create_completion(
                     logger.info(f"[VEO] Stored user message")
 
             except Exception as e:
-                logger.error(f"[VEO] Memory integration error: {e}")
-                # Continue without memory if it fails
+                logger.error(f"[VEO] Persistence error: {e}")
+                # Continue without persistence if it fails
 
         # Build response headers
         response_headers = {
@@ -2472,7 +2472,7 @@ async def create_completion(
             "X-Accel-Buffering": "no",
         }
 
-        # Add conversation_id to response headers if memory enabled
+        # Add conversation_id to response headers if persistence enabled
         if veo_conv_id:
             response_headers["X-Conversation-ID"] = str(veo_conv_id)
             logger.info(f"[VEO] Adding X-Conversation-ID header: {veo_conv_id}")
@@ -2549,14 +2549,14 @@ async def create_completion(
             start_deep_research,
         )
 
-        # Memory management for deep research V2 conversations
+        # Persistence for deep research V2 conversations (ALWAYS persist when user_id provided)
         drv2_memory_manager = None
         drv2_conv_id = None
 
-        if request.enable_memory and request.user_id:
+        if request.user_id:
             try:
                 drv2_memory_manager = MemoryManager(user_id=request.user_id)
-                logger.info(f"[DEEP_RESEARCH_V2] Memory initialized for user {request.user_id}")
+                logger.info(f"[DEEP_RESEARCH_V2] Persistence initialized for user {request.user_id}")
 
                 async with get_db_session() as db:
                     if request.conversation_id:
@@ -2583,7 +2583,7 @@ async def create_completion(
                         )
                         logger.info(f"[DEEP_RESEARCH_V2] Created new conversation {drv2_conv_id}")
 
-                    # Store user message
+                    # Store user message (ALWAYS persist)
                     await drv2_memory_manager.add_message(
                         db,
                         drv2_conv_id,
@@ -2594,8 +2594,8 @@ async def create_completion(
                     logger.info(f"[DEEP_RESEARCH_V2] Stored user message")
 
             except Exception as e:
-                logger.error(f"[DEEP_RESEARCH_V2] Memory integration error: {e}")
-                # Continue without memory if it fails
+                logger.error(f"[DEEP_RESEARCH_V2] Persistence error: {e}")
+                # Continue without persistence if it fails
 
         async def deep_research_v2_stream():
             """Stream Deep Research V2 with real-time updates"""
@@ -2886,14 +2886,14 @@ Write the essay:"""
         )
         from app.services.light_research.models_v2 import OrchestrationResult
 
-        # Memory management for light research conversations
+        # Persistence for light research conversations (ALWAYS persist when user_id provided)
         lr_memory_manager = None
         lr_conv_id = None
 
-        if request.enable_memory and request.user_id:
+        if request.user_id:
             try:
                 lr_memory_manager = MemoryManager(user_id=request.user_id)
-                logger.info(f"[LIGHT_RESEARCH] Memory initialized for user {request.user_id}")
+                logger.info(f"[LIGHT_RESEARCH] Persistence initialized for user {request.user_id}")
 
                 async with get_db_session() as db:
                     if request.conversation_id:
@@ -2920,7 +2920,7 @@ Write the essay:"""
                         )
                         logger.info(f"[LIGHT_RESEARCH] Created new research conversation {lr_conv_id}")
 
-                    # Store user message
+                    # Store user message (ALWAYS persist)
                     await lr_memory_manager.add_message(
                         db,
                         lr_conv_id,
@@ -2931,8 +2931,8 @@ Write the essay:"""
                     logger.info(f"[LIGHT_RESEARCH] Stored user message")
 
             except Exception as e:
-                logger.error(f"[LIGHT_RESEARCH] Memory integration error: {e}")
-                # Continue without memory if it fails
+                logger.error(f"[LIGHT_RESEARCH] Persistence error: {e}")
+                # Continue without persistence if it fails
 
         async def light_research_stream():
             """Stream V2 light research with real-time subtopic updates"""
@@ -3046,18 +3046,20 @@ Write the essay:"""
     # Convert Pydantic models to dicts
     messages = [msg.model_dump() for msg in request.messages]
 
-    # Memory integration (if enabled and user_id provided)
+    # Persistence and memory integration
+    # - Persistence (conversation/message storage) happens when user_id is provided
+    # - Memory context injection only happens when enable_memory is also true
     memory_manager = None
     conv_id = None
     user_message_content = messages[-1]["content"] if messages and messages[-1]["role"] == "user" else ""
 
-    if request.enable_memory and request.user_id:
+    if request.user_id:
         try:
-            # Initialize memory manager for user
+            # Initialize memory manager for user (handles persistence)
             memory_manager = MemoryManager(user_id=request.user_id)
-            logger.info(f"[MEMORY] Initialized for user {request.user_id}")
+            logger.info(f"[PERSISTENCE] Initialized for user {request.user_id}")
 
-            # Get or create conversation
+            # Get or create conversation (ALWAYS persist when user_id provided)
             async with get_db_session() as db:
                 if request.conversation_id:
                     # Use client-provided conversation ID
@@ -3069,40 +3071,44 @@ Write the essay:"""
                             title=user_message_content[:50] + "..." if len(user_message_content) > 50 else user_message_content,
                             conversation_id=request.conversation_id
                         )
-                        logger.info(f"[MEMORY] Created conversation with client ID {conv_id}")
+                        logger.info(f"[PERSISTENCE] Created conversation with client ID {conv_id}")
                     except Exception:
                         # If creation fails (duplicate), use existing
                         conv_id = request.conversation_id
-                        logger.info(f"[MEMORY] Using existing conversation {conv_id}")
+                        logger.info(f"[PERSISTENCE] Using existing conversation {conv_id}")
                 else:
                     conv_id = await memory_manager.create_conversation(
                         db,
                         title=user_message_content[:50] + "..." if len(user_message_content) > 50 else user_message_content
                     )
-                    logger.info(f"[MEMORY] Created new conversation {conv_id}")
+                    logger.info(f"[PERSISTENCE] Created new conversation {conv_id}")
 
-                # Store user message in short-term memory
+                # Store user message (ALWAYS persist when user_id provided)
                 await memory_manager.add_message(
                     db,
                     conv_id,
                     role="user",
                     content=user_message_content
                 )
-                logger.info(f"[MEMORY] Stored user message")
+                logger.info(f"[PERSISTENCE] Stored user message")
 
-            # Inject memory context into messages
-            messages = await inject_memory_context(
-                memory_manager,
-                conv_id,
-                user_message_content,
-                messages
-            )
+            # Only inject memory context if memory is enabled
+            if request.enable_memory:
+                messages = await inject_memory_context(
+                    memory_manager,
+                    conv_id,
+                    user_message_content,
+                    messages
+                )
+                logger.info(f"[MEMORY] Injected memory context")
+            else:
+                logger.info(f"[MEMORY] Memory disabled, skipping context injection")
 
         except Exception as e:
-            logger.error(f"[MEMORY] Error during memory integration: {e}")
+            logger.error(f"[PERSISTENCE] Error during persistence/memory integration: {e}")
             # Continue without memory if it fails
             # BUT: preserve conv_id if it was created (needed for response header)
-            logger.warning(f"[MEMORY] Preserving conversation ID {conv_id} despite error")
+            logger.warning(f"[PERSISTENCE] Preserving conversation ID {conv_id} despite error")
             memory_manager = None
             # Don't reset conv_id - we need it for the response header!
 
@@ -3113,8 +3119,9 @@ Write the essay:"""
         messages.insert(1, {"role": "system", "content": f"## Session Info\n{get_date_context()}"})
 
     if request.stream:
-        # Schedule background memory extraction (if memory enabled)
-        if memory_manager and conv_id:
+        # Schedule background memory extraction (only if memory enabled AND we have persistence)
+        # Note: memory_manager is initialized when user_id provided, but extraction only when enable_memory
+        if memory_manager and conv_id and request.enable_memory:
             async def extract_memories_after_response():
                 """Extract memories from conversation after response completes."""
                 try:
@@ -3138,6 +3145,8 @@ Write the essay:"""
 
             background_tasks.add_task(extract_memories_after_response)
             logger.info(f"[MEMORY] Scheduled background extraction for conversation {conv_id}")
+        elif memory_manager and conv_id:
+            logger.info(f"[PERSISTENCE] Memory extraction skipped (memory disabled), conversation {conv_id} persisted")
 
             # Note: Title generation is now triggered inside stream_with_tool_calling
             # after the assistant message is saved, ensuring accurate message count
@@ -3149,10 +3158,10 @@ Write the essay:"""
             "X-Accel-Buffering": "no",
         }
 
-        # Add conversation_id to response headers if memory enabled
+        # Add conversation_id to response headers if persistence is enabled (user_id provided)
         if conv_id:
             response_headers["X-Conversation-ID"] = str(conv_id)
-            logger.info(f"[MEMORY] Adding X-Conversation-ID header: {conv_id}")
+            logger.info(f"[PERSISTENCE] Adding X-Conversation-ID header: {conv_id}")
 
         # Use tool-enabled streaming
         response = StreamingResponse(
@@ -3237,7 +3246,7 @@ Write the essay:"""
                 tool_choice="auto",
             )
 
-        # Store assistant response in memory (if enabled)
+        # Store assistant response (ALWAYS persist when user_id provided)
         if memory_manager and conv_id:
             try:
                 async with get_db_session() as db:
@@ -3251,19 +3260,22 @@ Write the essay:"""
                             "tokens": result.get("usage", {})
                         }
                     )
-                    logger.info(f"[MEMORY] Stored assistant response")
+                    logger.info(f"[PERSISTENCE] Stored assistant response")
 
-                # Schedule background memory extraction
-                background_tasks.add_task(
-                    memory_manager.process_conversation,
-                    conv_id
-                )
-                logger.info(f"[MEMORY] Scheduled background extraction for conversation {conv_id}")
+                # Schedule background memory extraction (only if memory enabled)
+                if request.enable_memory:
+                    background_tasks.add_task(
+                        memory_manager.process_conversation,
+                        conv_id
+                    )
+                    logger.info(f"[MEMORY] Scheduled background extraction for conversation {conv_id}")
+                else:
+                    logger.info(f"[PERSISTENCE] Memory extraction skipped (memory disabled)")
 
             except Exception as e:
-                logger.error(f"[MEMORY] Failed to store assistant response: {e}")
+                logger.error(f"[PERSISTENCE] Failed to store assistant response: {e}")
 
-        # Add conversation_id to result if memory enabled
+        # Add conversation_id to result if persistence is enabled (user_id provided)
         if conv_id:
             result["conversation_id"] = str(conv_id)
 

@@ -147,6 +147,11 @@ General knowledge → Direct answer
 - ✅ Background processing support
 - ✅ 11 comprehensive tests (3 passing, 8 require DB environment)
 
+**Persistence vs Memory** (iOS-036):
+- **Persistence**: Conversations and messages are ALWAYS saved when `user_id` is provided
+- **Memory Features**: Context injection and memory extraction only occur when `enable_memory=true`
+- This allows users to disable AI learning while still keeping conversation history
+
 **MemoryExtractor**:
 - ✅ LLM-powered extraction using Coordinator model (Grok 4.1 Fast)
 - ✅ Three extraction methods:

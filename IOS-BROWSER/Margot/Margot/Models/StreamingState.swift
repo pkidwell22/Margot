@@ -11,11 +11,17 @@ struct StreamingState: Equatable, Sendable {
     var error: String? = nil
     var usageStats: UsageStats? = nil
 
+    /// True until first content or status event received from backend
+    /// Used for background task protection - don't cancel stream during initialization
+    var isInitializing: Bool = true
+
     mutating func appendContent(_ text: String) {
+        isInitializing = false  // Backend is responding
         content += text
     }
 
     mutating func setStatus(_ status: String, detail: String?) {
+        isInitializing = false  // Backend acknowledged
         let statusType: ToolStatus.ToolStatusType
         switch status {
         case "searching": statusType = .searching

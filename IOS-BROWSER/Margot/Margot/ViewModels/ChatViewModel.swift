@@ -42,6 +42,11 @@ final class ChatViewModel {
     private let apiClient = APIClient.shared
     private var streamTask: Task<Void, Never>?
 
+    // MARK: - Background Task Protection
+
+    /// Background task identifier for protecting initial stream request
+    private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+
     // MARK: - Settings Reference (read dynamically on each send)
 
     private weak var settings: AppSettings?
@@ -136,6 +141,9 @@ final class ChatViewModel {
         streamTask = nil
         apiClient.cancelStream()
 
+        // End background task if active
+        endBackgroundTaskIfNeeded()
+
         // If we were streaming, finalize the partial message
         if var state = streamingState, !state.isComplete {
             state.complete()
@@ -145,6 +153,12 @@ final class ChatViewModel {
         streamingState = nil
         isUploading = false
         uploadProgress = nil
+    }
+
+    /// Check if the stream is still initializing (backend hasn't acknowledged yet)
+    /// Used by MargotApp to decide whether to cancel on background
+    var isStreamInitializing: Bool {
+        streamingState?.isInitializing ?? false
     }
 
     /// Clear error message
@@ -159,7 +173,23 @@ final class ChatViewModel {
 
     // MARK: - Private Methods
 
+    /// End the background task if one is active
+    private func endBackgroundTaskIfNeeded() {
+        guard backgroundTaskID != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTaskID)
+        backgroundTaskID = .invalid
+    }
+
     private func performSendMessage(_ content: String, attachments: [PendingAttachment]) async {
+        // Begin background task to protect the initial request until backend acknowledges
+        // This prevents data loss when user backgrounds app immediately after sending
+        backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "MargotSendMessage") { [weak self] in
+            // Expiration handler - called if we run out of background time
+            Task { @MainActor in
+                self?.cancelStream()
+            }
+        }
+
         var attachmentIds: [String] = []
         let userId = settings?.userId ?? "default"
 
@@ -267,6 +297,9 @@ final class ChatViewModel {
             }
         }
 
+        // Ensure background task is ended when streaming completes
+        endBackgroundTaskIfNeeded()
+
         // Finalize the streaming message
         if let state = streamingState {
             finalizeStreamingMessage(state)
@@ -276,6 +309,17 @@ final class ChatViewModel {
     }
 
     private func handleSSEEvent(_ event: SSEEvent) {
+        // End background task protection once backend has acknowledged the request
+        // (any meaningful event means the conversation was created on backend)
+        if streamingState?.isInitializing == true {
+            switch event {
+            case .content, .status, .searchImages, .images, .video, .done, .error:
+                endBackgroundTaskIfNeeded()
+            default:
+                break
+            }
+        }
+
         switch event {
         case .content(let text):
             streamingState?.appendContent(text)

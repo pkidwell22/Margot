@@ -22,7 +22,7 @@ struct ImageGalleryView: View {
                 set: { selectedIndex = $0 }
             )) {
                 ForEach(Array(images.enumerated()), id: \.element.id) { index, image in
-                    ZoomableImageView(imageURL: image.url)
+                    ZoomableImageView(imageURL: image.thumbnailUrl ?? image.url)
                         .tag(index)
                 }
             }

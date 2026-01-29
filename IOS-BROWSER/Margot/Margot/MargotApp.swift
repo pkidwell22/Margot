@@ -33,8 +33,12 @@ struct MargotApp: App {
             // Recheck connection when app becomes active
             Task { await appState.connectionMonitor.checkBackend() }
         case .background:
-            // Cancel any active streams
-            chatViewModel.cancelStream()
+            // Only cancel stream if past initialization phase
+            // During initialization, the background task protection keeps it alive
+            // until the backend has acknowledged and created the conversation
+            if !chatViewModel.isStreamInitializing {
+                chatViewModel.cancelStream()
+            }
         case .inactive:
             break
         @unknown default:
