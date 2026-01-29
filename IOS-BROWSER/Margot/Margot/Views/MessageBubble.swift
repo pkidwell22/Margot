@@ -2,6 +2,34 @@ import SwiftUI
 import AVKit
 @preconcurrency import MarkdownUI
 
+// MARK: - Message Content View
+
+/// Renders message content with support for inline Vega-Lite charts
+struct MessageContentView: View {
+    let content: String
+
+    var body: some View {
+        let segments = VegaLiteDetector.splitContentByCharts(content)
+
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(segments.indices, id: \.self) { index in
+                switch segments[index] {
+                case .markdown(let text):
+                    Markdown(text)
+                        .markdownTheme(.margot)
+                        .markdownImageProvider(MargotImageProvider())
+                        .textSelection(.enabled)
+
+                case .vegaLiteChart(let spec):
+                    VegaLiteChartView(spec: spec)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Message Bubble
+
 struct MessageBubble: View {
     let message: Message
 
@@ -14,12 +42,18 @@ struct MessageBubble: View {
             if isUser { Spacer(minLength: 40) }
 
             VStack(alignment: isUser ? .trailing : .leading, spacing: 8) {
-                // Text content
+                // Text content (with Vega-Lite chart support for assistant messages)
                 if !message.content.isEmpty {
-                    Markdown(message.content)
-                        .markdownTheme(.margot)
-                        .markdownImageProvider(MargotImageProvider())
-                        .textSelection(.enabled)
+                    if isUser {
+                        // User messages: plain markdown (no chart detection needed)
+                        Markdown(message.content)
+                            .markdownTheme(.margot)
+                            .markdownImageProvider(MargotImageProvider())
+                            .textSelection(.enabled)
+                    } else {
+                        // Assistant messages: support inline charts
+                        MessageContentView(content: message.content)
+                    }
                 }
 
                 // File attachments (if any)
@@ -102,12 +136,9 @@ struct StreamingMessageBubble: View {
                     StatusBadge(status: status)
                 }
 
-                // Streaming content
+                // Streaming content (with Vega-Lite chart support)
                 if !state.content.isEmpty {
-                    Markdown(state.content)
-                        .markdownTheme(.margot)
-                        .markdownImageProvider(MargotImageProvider())
-                        .textSelection(.enabled)
+                    MessageContentView(content: state.content)
                 }
 
                 // Search images (as they arrive)
