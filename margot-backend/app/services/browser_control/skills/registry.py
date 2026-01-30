@@ -3,15 +3,23 @@ Skill Registry for Browser Agent.
 
 Discovers available skills and provides a directory for the agent.
 The agent decides when to load skills - no programmatic keyword matching.
+
+NOTE: This is the legacy registry. When ENABLE_SKILLS_V2 is True, this
+delegates to the global SkillsManager for unified skill management.
 """
 
 import logging
 from pathlib import Path
 from typing import Optional
 
+from app.config import settings
+
 logger = logging.getLogger(__name__)
 
 SKILLS_DIR = Path(__file__).parent
+
+# Flag to check if V2 skills are enabled
+_ENABLE_SKILLS_V2 = getattr(settings, 'enable_skills_v2', False)
 
 
 class SkillRegistry:
@@ -116,6 +124,26 @@ class SkillRegistry:
         Returns:
             Skill content as string, or None if not found
         """
+        # V2 delegation: Try global SkillsManager first if enabled
+        if _ENABLE_SKILLS_V2:
+            try:
+                from app.services.skills_manager import get_skills_manager
+                manager = get_skills_manager()
+
+                # Try both underscore and hyphen versions of skill name
+                for name_variant in [skill_name, skill_name.replace("_", "-"), skill_name.replace("-", "_")]:
+                    if name_variant in manager.skills:
+                        content = manager.get_skill_content(name_variant)
+                        if content:
+                            logger.info(f"[SKILLS] V2 loaded: {name_variant} ({len(content)} chars)")
+                            return content
+
+                # Fall through to legacy if not found in V2
+                logger.debug(f"[SKILLS] Skill '{skill_name}' not in V2, trying legacy")
+            except Exception as e:
+                logger.warning(f"[SKILLS] V2 load failed, falling back to legacy: {e}")
+
+        # Legacy behavior
         if skill_name in self._cache:
             logger.debug(f"[SKILLS] Cache hit: {skill_name}")
             return self._cache[skill_name]

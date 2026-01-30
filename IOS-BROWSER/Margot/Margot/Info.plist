@@ -47,8 +47,6 @@
     <string>Margot needs access to your photos to attach images to messages.</string>
     <key>NSAppTransportSecurity</key>
     <dict>
-        <key>NSAllowsArbitraryLoads</key>
-        <true/>
         <key>NSAllowsLocalNetworking</key>
         <true/>
         <key>NSExceptionDomains</key>
@@ -64,6 +62,11 @@
             <dict>
                 <key>NSExceptionAllowsInsecureHTTPLoads</key>
                 <true/>
+                <key>NSIncludesSubdomains</key>
+                <true/>
+            </dict>
+            <key>cdn.jsdelivr.net</key>
+            <dict>
                 <key>NSIncludesSubdomains</key>
                 <true/>
             </dict>

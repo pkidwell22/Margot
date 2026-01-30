@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import yaml
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from app.services.skills_manager import (
@@ -21,6 +21,8 @@ from app.services.skills_manager import (
     SkillsManager,
     SkillValidationError
 )
+from app.services.skills import AgentType
+from app.services.skills_selector import select_skills
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/skills", tags=["skills"])
@@ -36,6 +38,13 @@ class SkillSummary(BaseModel):
     last_modified: Optional[str] = None
     has_scripts: bool = False
     has_references: bool = False
+    # V2 fields
+    agent_types: Optional[List[str]] = None
+    triggers: Optional[List[str]] = None
+    domains: Optional[List[str]] = None
+    url_patterns: Optional[List[str]] = None
+    tags: Optional[List[str]] = None
+    max_context_tokens: Optional[int] = None
 
 
 class SkillDetail(BaseModel):
@@ -81,19 +90,83 @@ class RefreshResponse(BaseModel):
     skill_names: List[str]
 
 
+# V2 Debug Select Models
+
+class DebugSelectRequest(BaseModel):
+    """Request body for debug skill selection."""
+    task: str = Field(description="The task description")
+    url: Optional[str] = Field(default=None, description="Optional current URL")
+    agent_type: str = Field(default="coordinator", description="Agent type: browser, coordinator, desktop, research")
+    budget_tokens: int = Field(default=2000, description="Token budget for skill selection")
+    max_skills: int = Field(default=3, description="Maximum skills to select")
+    include_content: bool = Field(default=False, description="Whether to include skill content in response")
+
+
+class MatchReasonResponse(BaseModel):
+    """A single match reason in debug output."""
+    kind: str
+    weight: int
+    detail: str
+
+
+class SkillCandidateResponse(BaseModel):
+    """A skill candidate in debug output."""
+    name: str
+    description: Optional[str] = None
+    score: int
+    reasons: List[MatchReasonResponse]
+    allowed_tools: Optional[List[str]] = None
+    max_context_tokens: Optional[int] = None
+
+
+class SelectedSkillResponse(BaseModel):
+    """A selected skill in debug output."""
+    name: str
+    score: int
+    reasons: List[MatchReasonResponse]
+    allowed_tools: Optional[List[str]] = None
+    content_length: int
+    truncated: bool = False
+
+
+class DebugSelectResponse(BaseModel):
+    """Response from debug skill selection."""
+    task: str
+    url: Optional[str]
+    agent_type: str
+    budget_tokens: int
+    remaining_budget: int
+    selected: List[SelectedSkillResponse]
+    candidates: List[SkillCandidateResponse]
+    total_skills_discovered: int
+    skills_matching_agent_type: int
+
+
 # Endpoints
 
 @router.get("", response_model=List[SkillSummary])
-async def list_skills() -> List[SkillSummary]:
+async def list_skills(
+    agent_type: Optional[str] = Query(default=None, description="Filter by agent type")
+) -> List[SkillSummary]:
     """
     List all available skills.
 
     Returns summary information for each discovered skill.
+    Optionally filter by agent type.
     """
-    logger.info("[SKILLS_API] Listing skills")
+    logger.info(f"[SKILLS_API] Listing skills (agent_type={agent_type})")
 
     skills_manager = get_skills_manager()
     skills_list = skills_manager.list_skills()
+
+    # Filter by agent type if specified
+    if agent_type:
+        agent_type_lower = agent_type.lower()
+        skills_list = [
+            s for s in skills_list
+            if s.get("agent_types") is None  # Include unspecified
+            or agent_type_lower in [at.lower() for at in s.get("agent_types", [])]
+        ]
 
     return [
         SkillSummary(
@@ -102,7 +175,14 @@ async def list_skills() -> List[SkillSummary]:
             path=s["path"],
             last_modified=s.get("last_modified"),
             has_scripts=s.get("has_scripts", False),
-            has_references=s.get("has_references", False)
+            has_references=s.get("has_references", False),
+            # V2 fields
+            agent_types=s.get("agent_types"),
+            triggers=s.get("triggers"),
+            domains=s.get("domains"),
+            url_patterns=s.get("url_patterns"),
+            tags=s.get("tags"),
+            max_context_tokens=s.get("max_context_tokens"),
         )
         for s in skills_list
     ]
@@ -431,3 +511,121 @@ async def get_skill_raw(skill_name: str) -> Dict[str, str]:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(e)
         )
+
+
+# V2 Debug Select Endpoints
+
+@router.post("/debug-select", response_model=DebugSelectResponse)
+async def debug_select_skills(request: DebugSelectRequest) -> DebugSelectResponse:
+    """
+    Debug skill selection for a given task and URL.
+
+    Returns detailed scoring information for all skills, including:
+    - Which skills were selected and why
+    - All candidate skills with their scores
+    - Match reasons for each skill
+
+    This endpoint is useful for debugging and tuning skill selection.
+    """
+    logger.info(f"[SKILLS_API] Debug select: task='{request.task[:50]}...' agent={request.agent_type}")
+
+    try:
+        # Parse agent type
+        agent_type = AgentType.from_string(request.agent_type)
+        if not agent_type:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid agent_type: {request.agent_type}. Must be one of: browser, coordinator, desktop, research"
+            )
+
+        # Run skill selection
+        result = select_skills(
+            task=request.task,
+            url=request.url,
+            agent_type=agent_type,
+            budget_tokens=request.budget_tokens,
+            max_skills=request.max_skills,
+            include_content=request.include_content,
+            include_zero_score=True,  # Include all candidates for debug
+        )
+
+        # Get total counts
+        skills_manager = get_skills_manager()
+        total_skills = len(skills_manager.skills)
+        matching_agent_type = len(skills_manager.list_skills_for_agent(request.agent_type))
+
+        # Build response
+        selected = [
+            SelectedSkillResponse(
+                name=s.name,
+                score=s.score,
+                reasons=[
+                    MatchReasonResponse(kind=r.kind, weight=r.weight, detail=r.detail)
+                    for r in s.reasons
+                ],
+                allowed_tools=s.allowed_tools,
+                content_length=len(s.content) if hasattr(s, 'content') else 0,
+                truncated=s.truncated,
+            )
+            for s in result.selected
+        ]
+
+        candidates = [
+            SkillCandidateResponse(
+                name=c.name,
+                description=skills_manager.skills.get(c.name, {}).description if c.name in skills_manager.skills else None,
+                score=c.score,
+                reasons=[
+                    MatchReasonResponse(kind=r.kind, weight=r.weight, detail=r.detail)
+                    for r in c.reasons
+                ],
+                allowed_tools=c.allowed_tools,
+                max_context_tokens=c.max_context_tokens,
+            )
+            for c in result.candidates
+        ]
+
+        return DebugSelectResponse(
+            task=result.task,
+            url=result.url,
+            agent_type=result.agent_type.value,
+            budget_tokens=result.budget_tokens,
+            remaining_budget=result.remaining_budget,
+            selected=selected,
+            candidates=candidates,
+            total_skills_discovered=total_skills,
+            skills_matching_agent_type=matching_agent_type,
+        )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"[SKILLS_API] Error in debug select: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(e)
+        )
+
+
+@router.get("/debug-select", response_model=DebugSelectResponse)
+async def debug_select_skills_get(
+    task: str = Query(description="The task description"),
+    url: Optional[str] = Query(default=None, description="Optional current URL"),
+    agent_type: str = Query(default="coordinator", description="Agent type"),
+    budget_tokens: int = Query(default=2000, description="Token budget"),
+    max_skills: int = Query(default=3, description="Maximum skills to select"),
+) -> DebugSelectResponse:
+    """
+    Browser-friendly GET endpoint for debug skill selection.
+
+    Same as POST /debug-select but accessible via query parameters.
+    """
+    request = DebugSelectRequest(
+        task=task,
+        url=url,
+        agent_type=agent_type,
+        budget_tokens=budget_tokens,
+        max_skills=max_skills,
+        include_content=False,  # GET doesn't include content by default
+    )
+    return await debug_select_skills(request)

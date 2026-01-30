@@ -8,6 +8,7 @@ BROWSER-008: Reliability Layer Fixes (loop detection, input element handling, ta
 BROWSER-009: Latency Optimization (removed fixed sleeps, parallel state capture)
 BROWSER-010: Memory Architecture - Learn from successful/failed workflows
 BROWSER-015: Ralph Wiggum Loop Pattern (NEW)
+SKILLS-V2: Unified Skills Framework with intelligent skill selection
 """
 
 import asyncio
@@ -15,13 +16,14 @@ import json
 import logging
 import os
 import re
-from typing import Callable, Optional, List, Dict, Any
+from typing import Callable, Optional, List, Dict, Any, Set
 from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
 
 from app.mcp.playwright_client import get_playwright_client, PlaywrightMCPClient
+from app.config import settings
 from .prompts import get_task_decomposition_prompt, get_step_execution_prompt
 from .connection import check_chrome_connection
 from .skills.registry import get_skill_registry, SkillRegistry
@@ -41,6 +43,20 @@ from app.database import get_db_session
 from .ralph_loop import RalphLoop, LoopConfig
 from .orchestrator import BrowserOrchestrator, linkedin_apply_plan, pagespeed_audit_plan, FailureMode, OrchestrationPlan, LoopTask
 
+# SKILLS-V2: Unified skill selection
+from app.services.skills import (
+    AgentType,
+    SkillSelectionResult,
+    SkillReevalPolicy,
+    DEFAULT_SKILL_TOKEN_BUDGET,
+)
+from app.services.skills_selector import (
+    select_skills,
+    extract_domain,
+    log_skill_selection,
+    log_skill_reeval,
+)
+
 load_dotenv()
 
 logger = logging.getLogger(__name__)
@@ -59,7 +75,9 @@ class BrowserAgent:
         max_retries_per_step: int = 3,
         model: str = "x-ai/grok-4.1-fast",
         enable_memory: bool = True,
-        user_id: Optional[str] = None
+        user_id: Optional[str] = None,
+        skill_reeval_policy: Optional[SkillReevalPolicy] = None,
+        skill_budget_tokens: int = DEFAULT_SKILL_TOKEN_BUDGET
     ):
         self.max_steps = max_steps
         self.max_retries_per_step = max_retries_per_step
@@ -69,7 +87,14 @@ class BrowserAgent:
 
         # Skill system (BROWSER-006)
         self.skill_registry: SkillRegistry = get_skill_registry()
-        
+
+        # SKILLS-V2: Unified skill selection
+        self.skill_reeval_policy = skill_reeval_policy or SkillReevalPolicy()
+        self.skill_budget_tokens = skill_budget_tokens
+        self._current_skill_selection: Optional[SkillSelectionResult] = None
+        self._consecutive_failures: int = 0
+        self._last_domain: Optional[str] = None
+
         # File handler (lazy init)
         self.file_handler: Optional[BrowserFileHandler] = None
 
@@ -180,10 +205,225 @@ class BrowserAgent:
 
     def _load_skill_for_task(self, task: str) -> Optional[str]:
         """Load relevant skill if task matches a known domain."""
-        # Simple keyword matching for now
+        # If SKILLS_V2 is enabled, use the unified skill selector
+        if settings.enable_skills_v2:
+            return self.initialize_for_task(task, initial_url=None)
+
+        # Legacy: Simple keyword matching
         if "linkedin" in task.lower():
             return self.skill_registry.load_skill("linkedin_jobs")
         return None
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # SKILLS-V2: Unified Skill Selection Methods
+    # ─────────────────────────────────────────────────────────────────────────
+
+    def _select_skills_for_task(
+        self,
+        task: str,
+        url: Optional[str]
+    ) -> SkillSelectionResult:
+        """
+        Select skills for a task using the unified skill selector.
+
+        Args:
+            task: The task description
+            url: Optional current URL
+
+        Returns:
+            SkillSelectionResult with selected skills
+        """
+        return select_skills(
+            task=task,
+            url=url,
+            agent_type=AgentType.BROWSER,
+            budget_tokens=self.skill_budget_tokens,
+            max_skills=3,
+            include_content=True,
+        )
+
+    def _legacy_load_skill(
+        self,
+        task: str,
+        url: Optional[str]
+    ) -> Optional[str]:
+        """
+        Legacy skill loading wrapper for backwards compatibility.
+
+        Args:
+            task: The task description
+            url: Optional current URL (unused in legacy)
+
+        Returns:
+            Skill content or None
+        """
+        if "linkedin" in task.lower():
+            return self.skill_registry.load_skill("linkedin_jobs")
+        return None
+
+    def _build_skill_context(self, selection: SkillSelectionResult) -> str:
+        """
+        Build skill context string from selected skills.
+
+        Args:
+            selection: The skill selection result
+
+        Returns:
+            Concatenated skill content with headers
+        """
+        if not selection.has_skills:
+            return ""
+
+        parts = []
+        for skill in selection.selected:
+            parts.append(f"### Skill: {skill.name}")
+            if skill.description:
+                parts.append(f"_{skill.description}_")
+            parts.append("")
+            parts.append(skill.content)
+            parts.append("")
+
+        return "\n".join(parts)
+
+    def should_reeval_skills(
+        self,
+        current_url: Optional[str],
+        loop_failed: bool = False
+    ) -> bool:
+        """
+        Check if skills should be re-evaluated.
+
+        Args:
+            current_url: Current browser URL
+            loop_failed: Whether the last loop iteration failed
+
+        Returns:
+            True if skills should be re-evaluated
+        """
+        if not settings.enable_skills_v2:
+            return False
+
+        if not self._current_skill_selection:
+            return True
+
+        policy = self.skill_reeval_policy
+
+        # Check domain change
+        if policy.on_domain_change and current_url:
+            current_domain = extract_domain(current_url)
+            if current_domain and current_domain != self._last_domain:
+                logger.info(f"[BROWSER] Domain changed: {self._last_domain} -> {current_domain}")
+                return True
+
+        # Check consecutive failures
+        if loop_failed:
+            self._consecutive_failures += 1
+            if policy.on_consecutive_failures > 0:
+                if self._consecutive_failures >= policy.on_consecutive_failures:
+                    logger.info(f"[BROWSER] {self._consecutive_failures} consecutive failures, re-evaluating skills")
+                    return True
+        else:
+            self._consecutive_failures = 0
+
+        return False
+
+    def reeval_skills(
+        self,
+        task: str,
+        url: Optional[str]
+    ) -> str:
+        """
+        Re-evaluate and reload skills.
+
+        Args:
+            task: The current task
+            url: Current browser URL
+
+        Returns:
+            Updated skill context string
+        """
+        old_skills = self._current_skill_selection.skill_names if self._current_skill_selection else []
+
+        self._current_skill_selection = self._select_skills_for_task(task, url)
+        self._last_domain = extract_domain(url) if url else None
+        self._consecutive_failures = 0
+
+        new_skills = self._current_skill_selection.skill_names
+
+        log_skill_reeval(
+            reason="domain_change" if url else "consecutive_failures",
+            old_skills=old_skills,
+            new_skills=new_skills,
+            url=url
+        )
+
+        return self._build_skill_context(self._current_skill_selection)
+
+    def _get_allowed_tools(self) -> Optional[Set[str]]:
+        """
+        Get the set of allowed tools from selected skills.
+
+        Returns:
+            Set of allowed tool names, or None if no restrictions
+        """
+        if not self._current_skill_selection or not self._current_skill_selection.has_skills:
+            return None
+
+        allowed = set()
+        for skill in self._current_skill_selection.selected:
+            if skill.allowed_tools:
+                allowed.update(skill.allowed_tools)
+
+        return allowed if allowed else None
+
+    def _check_tool_allowed(self, tool_name: str) -> bool:
+        """
+        Check if a tool is allowed by current skills (permissive mode - log but allow).
+
+        Args:
+            tool_name: The tool name to check
+
+        Returns:
+            True (always allows, but logs warnings)
+        """
+        allowed = self._get_allowed_tools()
+        if allowed is None:
+            return True
+
+        if tool_name not in allowed:
+            logger.warning(
+                f"[BROWSER] Tool '{tool_name}' not in allowed_tools for current skills. "
+                f"Allowing anyway (permissive mode). Allowed: {allowed}"
+            )
+
+        return True
+
+    def initialize_for_task(
+        self,
+        task: str,
+        initial_url: Optional[str] = None
+    ) -> str:
+        """
+        Initialize skill selection for a new task.
+
+        Args:
+            task: The task description
+            initial_url: Optional initial URL
+
+        Returns:
+            Skill context string for the system prompt
+        """
+        if not settings.enable_skills_v2:
+            # Fall back to legacy skill loading
+            return self._legacy_load_skill(task, initial_url) or ""
+
+        self._current_skill_selection = self._select_skills_for_task(task, initial_url)
+        self._last_domain = extract_domain(initial_url) if initial_url else None
+        self._consecutive_failures = 0
+
+        log_skill_selection(self._current_skill_selection, context="task_init")
+
+        return self._build_skill_context(self._current_skill_selection)
 
     def _extract_job_count(self, task: str) -> int:
         """Extract job count from task text like 'apply to one job' or 'apply to 5 jobs'."""

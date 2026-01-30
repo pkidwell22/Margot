@@ -1,174 +1,227 @@
 #!/usr/bin/env python3
 """
-Validation script for skills system.
-
-Run before deployment to verify all components work correctly.
+Validate Skills — Check all skill files for correct YAML frontmatter and structure.
 
 Usage:
-    python scripts/validate_skills.py
+    python scripts/validate_skills.py [--skills-dir SKILLS_DIR]
+
+Exit codes:
+    0 - All skills valid
+    1 - Validation errors found
 """
 
-import asyncio
+import argparse
+import re
 import sys
 from pathlib import Path
+from typing import List, Tuple
 
-# Add project root to path
-project_root = Path(__file__).parent.parent
-sys.path.insert(0, str(project_root))
-
-from app.services.skills_manager import get_skills_manager, SkillsManager
-from app.mcp.tools.skill_tools import load_skill, list_skills
+import yaml
 
 
-async def validate():
-    """Run all validation checks."""
-    print("=" * 60)
-    print("Skills System Validation")
-    print("=" * 60)
+# Valid agent types
+VALID_AGENT_TYPES = {"browser", "coordinator", "desktop", "research"}
 
+# Required frontmatter fields
+REQUIRED_FIELDS = {"name", "description"}
+
+# All allowed fields (both kebab and snake case)
+ALLOWED_FIELDS = {
+    "name", "description", "license", "allowed-tools", "allowed_tools", "metadata",
+    "agent-types", "agent_types", "triggers", "domains",
+    "url-patterns", "url_patterns", "required-context", "required_context",
+    "tags", "max-context-tokens", "max_context_tokens",
+    "success-criteria", "success_criteria",
+}
+
+
+def normalize_key(key: str) -> str:
+    """Convert kebab-case to snake_case."""
+    return key.replace("-", "_")
+
+
+def validate_skill(skill_dir: Path) -> List[str]:
+    """
+    Validate a single skill directory.
+
+    Args:
+        skill_dir: Path to skill directory
+
+    Returns:
+        List of error messages (empty if valid)
+    """
     errors = []
-    warnings = []
+    skill_md = skill_dir / "SKILL.md"
 
-    # Check 1: Skills discovery
-    print("\n[1] Checking skills discovery...")
+    # Check SKILL.md exists
+    if not skill_md.exists():
+        errors.append(f"Missing SKILL.md file")
+        return errors
+
+    content = skill_md.read_text(encoding="utf-8")
+
+    # Extract frontmatter
+    frontmatter_match = re.match(r'^---\s*\n(.*?)\n---\s*\n', content, re.DOTALL)
+    if not frontmatter_match:
+        errors.append("SKILL.md must start with YAML frontmatter (--- delimiters)")
+        return errors
+
+    # Parse YAML
     try:
-        manager = get_skills_manager()
-        skills = manager.skills
-        print(f"    ✓ Discovered {len(skills)} skills")
-        for name in sorted(skills.keys()):
-            meta = skills[name]
-            badges = []
-            if meta.has_scripts:
-                badges.append("scripts")
-            if meta.has_references:
-                badges.append("references")
-            badge_str = f" [{', '.join(badges)}]" if badges else ""
-            print(f"      - {name}{badge_str}")
-    except Exception as e:
-        errors.append(f"Discovery failed: {e}")
-        print(f"    ✗ Failed: {e}")
-        return False
+        frontmatter = yaml.safe_load(frontmatter_match.group(1))
+    except yaml.YAMLError as e:
+        errors.append(f"Invalid YAML in frontmatter: {e}")
+        return errors
 
-    if len(skills) == 0:
-        warnings.append("No skills discovered - skills directory may be empty")
-        print("    ⚠ No skills discovered")
+    if not isinstance(frontmatter, dict):
+        errors.append("Frontmatter must be a YAML mapping")
+        return errors
 
-    # Check 2: Required skills exist (optional - depends on deployment)
-    print("\n[2] Checking recommended skills...")
-    recommended = ["scout-audit", "audit-mappings"]
-    for skill in recommended:
-        if skill in skills:
-            print(f"    ✓ {skill} found")
+    # Normalize keys
+    normalized = {normalize_key(k): v for k, v in frontmatter.items()}
+
+    # Check required fields
+    missing = REQUIRED_FIELDS - set(normalized.keys())
+    if missing:
+        errors.append(f"Missing required fields: {missing}")
+
+    # Check for unexpected fields
+    normalized_allowed = {normalize_key(f) for f in ALLOWED_FIELDS}
+    unexpected = set(normalized.keys()) - normalized_allowed
+    if unexpected:
+        errors.append(f"Unexpected fields: {unexpected}")
+
+    # Validate name format (kebab-case)
+    name = normalized.get("name", "")
+    if name:
+        if not re.match(r'^[a-z][a-z0-9-]*$', name):
+            errors.append(f"Name must be lowercase kebab-case: '{name}'")
+
+        # Name should match directory
+        if skill_dir.name != name:
+            errors.append(f"Directory name '{skill_dir.name}' must match skill name '{name}'")
+
+    # Validate description length
+    description = normalized.get("description", "")
+    if len(description) > 1024:
+        errors.append(f"Description exceeds 1024 character limit: {len(description)} chars")
+
+    # Validate agent_types
+    agent_types = normalized.get("agent_types")
+    if agent_types:
+        if not isinstance(agent_types, list):
+            errors.append("agent_types must be a list")
         else:
-            warnings.append(f"Recommended skill missing: {skill}")
-            print(f"    ⚠ {skill} not found (optional)")
+            for at in agent_types:
+                if at.lower() not in VALID_AGENT_TYPES:
+                    errors.append(f"Invalid agent_type: '{at}'. Must be one of: {VALID_AGENT_TYPES}")
 
-    # Check 3: Skills load correctly
-    print("\n[3] Checking skill loading...")
-    for name in sorted(skills.keys()):
-        try:
-            result = await load_skill(name)
-            if result["success"]:
-                content_len = len(result["content"])
-                print(f"    ✓ {name} loads ({content_len} chars)")
-            else:
-                errors.append(f"Skill load failed: {name}: {result['error']}")
-                print(f"    ✗ {name} failed: {result['error']}")
-        except Exception as e:
-            errors.append(f"Skill load error: {name}: {e}")
-            print(f"    ✗ {name} error: {e}")
-
-    # Check 4: System prompt generation
-    print("\n[4] Checking system prompt generation...")
-    try:
-        prompt = manager.generate_system_prompt_section()
-        if "<available_skills>" in prompt:
-            # Estimate tokens (rough: 4 chars per token)
-            estimated_tokens = len(prompt) / 4
-            print(f"    ✓ System prompt generated ({len(prompt)} chars, ~{estimated_tokens:.0f} tokens)")
+    # Validate domains (allow localhost, IPs)
+    domains = normalized.get("domains")
+    if domains:
+        if not isinstance(domains, list):
+            errors.append("domains must be a list")
         else:
-            errors.append("System prompt missing skills section")
-            print("    ✗ Missing skills section")
-    except Exception as e:
-        errors.append(f"System prompt generation failed: {e}")
-        print(f"    ✗ Failed: {e}")
+            for domain in domains:
+                # Basic domain validation - allow common patterns
+                if not re.match(r'^[\w.-]+(\.[a-z]{2,})?$', domain, re.IGNORECASE):
+                    # Allow localhost and IPs
+                    if domain not in ("localhost", "127.0.0.1") and not re.match(r'^\d+\.\d+\.\d+\.\d+$', domain):
+                        errors.append(f"Potentially invalid domain: '{domain}'")
 
-    # Check 5: Frontmatter validation
-    print("\n[5] Validating skill frontmatter...")
-    for name, meta in sorted(skills.items()):
-        issues = []
-        if len(meta.description) > 1024:
-            issues.append("description > 1024 chars")
-        if not meta.description.strip():
-            issues.append("empty description")
-        if len(meta.description) < 10:
-            issues.append("description too short")
-
-        if issues:
-            errors.append(f"{name}: {', '.join(issues)}")
-            print(f"    ✗ {name}: {', '.join(issues)}")
+    # Validate url_patterns
+    url_patterns = normalized.get("url_patterns")
+    if url_patterns:
+        if not isinstance(url_patterns, list):
+            errors.append("url_patterns must be a list")
         else:
-            print(f"    ✓ {name} valid")
+            for pattern in url_patterns:
+                if not pattern.startswith("/"):
+                    errors.append(f"URL pattern must start with '/': '{pattern}'")
 
-    # Check 6: Skills with resources
-    print("\n[6] Checking skills with resources...")
-    for name, meta in sorted(skills.items()):
-        if meta.has_scripts or meta.has_references:
-            try:
-                result = await load_skill(name, include_resources=True)
-                if result["success"]:
-                    script_count = len(result.get("scripts", {}))
-                    ref_count = len(result.get("references", {}))
-                    print(f"    ✓ {name}: {script_count} scripts, {ref_count} references")
-                else:
-                    errors.append(f"Resource load failed: {name}")
-                    print(f"    ✗ {name} resource load failed")
-            except Exception as e:
-                errors.append(f"Resource load error: {name}: {e}")
-                print(f"    ✗ {name} error: {e}")
+    # Validate max_context_tokens
+    max_tokens = normalized.get("max_context_tokens")
+    if max_tokens is not None:
+        if not isinstance(max_tokens, int):
+            errors.append(f"max_context_tokens must be an integer: '{max_tokens}'")
+        elif max_tokens < 100 or max_tokens > 10000:
+            errors.append(f"max_context_tokens should be 100-10000: {max_tokens}")
 
-    # Check 7: Performance check
-    print("\n[7] Performance check...")
-    import time
-    start = time.time()
-    manager.discover_skills()
-    discovery_time = time.time() - start
+    # Validate triggers, tags are lists
+    for field in ("triggers", "tags", "required_context", "allowed_tools"):
+        value = normalized.get(field)
+        if value is not None and not isinstance(value, list):
+            errors.append(f"{field} must be a list")
 
-    if discovery_time < 1.0:
-        print(f"    ✓ Discovery completed in {discovery_time*1000:.1f}ms")
-    else:
-        warnings.append(f"Discovery slow: {discovery_time:.2f}s")
-        print(f"    ⚠ Discovery slow: {discovery_time:.2f}s")
+    return errors
 
-    # Summary
-    print("\n" + "=" * 60)
 
-    if warnings:
-        print(f"WARNINGS ({len(warnings)}):")
-        for warning in warnings:
-            print(f"  ⚠ {warning}")
+def validate_skills_directory(skills_dir: Path) -> Tuple[int, int]:
+    """
+    Validate all skills in a directory.
 
-    if errors:
-        print(f"\nVALIDATION FAILED - {len(errors)} errors:")
-        for error in errors:
-            print(f"  ✗ {error}")
-        return False
-    else:
-        print("VALIDATION PASSED - All checks successful")
-        return True
+    Args:
+        skills_dir: Path to skills directory
+
+    Returns:
+        Tuple of (valid_count, error_count)
+    """
+    if not skills_dir.exists():
+        print(f"Skills directory does not exist: {skills_dir}")
+        return 0, 0
+
+    valid_count = 0
+    error_count = 0
+
+    for item in sorted(skills_dir.iterdir()):
+        if not item.is_dir():
+            continue
+
+        # Skip common non-skill directories
+        if item.name.startswith(".") or item.name == "__pycache__":
+            continue
+
+        skill_md = item / "SKILL.md"
+        if not skill_md.exists():
+            continue
+
+        errors = validate_skill(item)
+
+        if errors:
+            error_count += 1
+            print(f"\n❌ {item.name}")
+            for error in errors:
+                print(f"   - {error}")
+        else:
+            valid_count += 1
+            print(f"✅ {item.name}")
+
+    return valid_count, error_count
 
 
 def main():
-    """Entry point."""
-    try:
-        success = asyncio.run(validate())
-        sys.exit(0 if success else 1)
-    except KeyboardInterrupt:
-        print("\nValidation cancelled")
+    parser = argparse.ArgumentParser(description="Validate skill files")
+    parser.add_argument(
+        "--skills-dir",
+        type=Path,
+        default=Path(__file__).parent.parent / "skills",
+        help="Path to skills directory"
+    )
+    args = parser.parse_args()
+
+    print(f"Validating skills in: {args.skills_dir}\n")
+
+    valid_count, error_count = validate_skills_directory(args.skills_dir)
+
+    print(f"\n{'='*40}")
+    print(f"Results: {valid_count} valid, {error_count} errors")
+
+    if error_count > 0:
+        print("\nValidation FAILED")
         sys.exit(1)
-    except Exception as e:
-        print(f"\nValidation error: {e}")
-        sys.exit(1)
+    else:
+        print("\nValidation PASSED")
+        sys.exit(0)
 
 
 if __name__ == "__main__":

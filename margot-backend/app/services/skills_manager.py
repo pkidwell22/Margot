@@ -19,6 +19,11 @@ from datetime import datetime
 
 logger = logging.getLogger(__name__)
 
+# Directories to scan for skills (relative to project root)
+SKILLS_DIRECTORIES = [
+    "skills",  # New unified skills directory
+]
+
 
 @dataclass
 class SkillMetadata:
@@ -34,6 +39,16 @@ class SkillMetadata:
     last_modified: Optional[datetime] = None
     has_scripts: bool = False
     has_references: bool = False
+
+    # V2 fields for unified skill selection
+    agent_types: Optional[List[str]] = None  # e.g., ["browser", "coordinator"]
+    triggers: Optional[List[str]] = None  # e.g., ["search for jobs", "find jobs"]
+    domains: Optional[List[str]] = None  # e.g., ["linkedin.com", "www.linkedin.com"]
+    url_patterns: Optional[List[str]] = None  # e.g., ["/jobs/*", "/jobs/search/*"]
+    required_context: Optional[List[str]] = None  # Context keys required for skill
+    tags: Optional[List[str]] = None  # e.g., ["job-search", "navigation"]
+    max_context_tokens: Optional[int] = None  # Token limit for this skill's content
+    success_criteria: Optional[str] = None  # How to determine skill execution success
 
     def to_prompt_entry(self) -> str:
         """Generate system prompt entry for this skill."""
@@ -72,8 +87,25 @@ class SkillsManager:
     # Required frontmatter fields
     REQUIRED_FIELDS = {"name", "description"}
 
-    # Allowed frontmatter fields per specification
-    ALLOWED_FIELDS = {"name", "description", "license", "allowed-tools", "metadata"}
+    # Allowed frontmatter fields per specification (supports both kebab-case and snake_case)
+    ALLOWED_FIELDS = {
+        # Original fields
+        "name", "description", "license", "allowed-tools", "allowed_tools", "metadata",
+        # V2 fields for unified skill selection
+        "agent-types", "agent_types",
+        "triggers",
+        "domains",
+        "url-patterns", "url_patterns",
+        "required-context", "required_context",
+        "tags",
+        "max-context-tokens", "max_context_tokens",
+        "success-criteria", "success_criteria",
+    }
+
+    @staticmethod
+    def _normalize_key(key: str) -> str:
+        """Convert kebab-case to snake_case for consistent field access."""
+        return key.replace("-", "_")
 
     # Frontmatter regex pattern
     FRONTMATTER_PATTERN = re.compile(
@@ -174,35 +206,59 @@ class SkillsManager:
         if not isinstance(frontmatter, dict):
             raise SkillValidationError("Frontmatter must be a YAML mapping")
 
-        # Check required fields
-        missing = self.REQUIRED_FIELDS - set(frontmatter.keys())
+        # Normalize keys to snake_case for consistent access
+        normalized = {self._normalize_key(k): v for k, v in frontmatter.items()}
+
+        # Check required fields (using normalized keys)
+        missing = self.REQUIRED_FIELDS - set(normalized.keys())
         if missing:
             raise SkillValidationError(f"Missing required fields: {missing}")
 
-        # Check for unexpected fields
-        unexpected = set(frontmatter.keys()) - self.ALLOWED_FIELDS
+        # Check for unexpected fields (normalize both sides for comparison)
+        normalized_allowed = {self._normalize_key(f) for f in self.ALLOWED_FIELDS}
+        unexpected = set(normalized.keys()) - normalized_allowed
         if unexpected:
             raise SkillValidationError(
                 f"Unexpected fields in frontmatter: {unexpected}. "
                 f"Allowed fields: {self.ALLOWED_FIELDS}"
             )
 
-        # Parse allowed-tools if present
+        # Parse allowed_tools (supports both kebab and snake case)
         allowed_tools = None
-        if "allowed-tools" in frontmatter:
-            tools_value = frontmatter["allowed-tools"]
+        tools_value = normalized.get("allowed_tools")
+        if tools_value:
             if isinstance(tools_value, str):
                 allowed_tools = [t.strip() for t in tools_value.split(",")]
             elif isinstance(tools_value, list):
                 allowed_tools = tools_value
 
+        # Parse list fields (ensure they're lists)
+        def parse_list(key: str) -> Optional[List[str]]:
+            val = normalized.get(key)
+            if val is None:
+                return None
+            if isinstance(val, str):
+                return [v.strip() for v in val.split(",")]
+            if isinstance(val, list):
+                return val
+            return None
+
         return SkillMetadata(
-            name=frontmatter["name"],
-            description=frontmatter["description"],
+            name=normalized["name"],
+            description=normalized["description"],
             path=skill_md_path.parent,
             allowed_tools=allowed_tools,
-            license=frontmatter.get("license"),
-            metadata=frontmatter.get("metadata", {})
+            license=normalized.get("license"),
+            metadata=normalized.get("metadata", {}),
+            # V2 fields
+            agent_types=parse_list("agent_types"),
+            triggers=parse_list("triggers"),
+            domains=parse_list("domains"),
+            url_patterns=parse_list("url_patterns"),
+            required_context=parse_list("required_context"),
+            tags=parse_list("tags"),
+            max_context_tokens=normalized.get("max_context_tokens"),
+            success_criteria=normalized.get("success_criteria"),
         )
 
     def _validate_skill(self, skill_dir: Path, metadata: SkillMetadata) -> None:
@@ -366,10 +422,76 @@ class SkillsManager:
                 "has_scripts": m.has_scripts,
                 "has_references": m.has_references,
                 "allowed_tools": m.allowed_tools,
-                "license": m.license
+                "license": m.license,
+                # V2 fields
+                "agent_types": m.agent_types,
+                "triggers": m.triggers,
+                "domains": m.domains,
+                "url_patterns": m.url_patterns,
+                "tags": m.tags,
+                "max_context_tokens": m.max_context_tokens,
             }
             for m in self.skills.values()
         ]
+
+    def list_skills_for_agent(
+        self,
+        agent_type: str,
+        include_unspecified: bool = True
+    ) -> List[SkillMetadata]:
+        """
+        Get skills available for a specific agent type.
+
+        Args:
+            agent_type: The agent type (e.g., "browser", "coordinator")
+            include_unspecified: If True, include skills with no agent_types specified
+
+        Returns:
+            List of SkillMetadata objects matching the agent type
+        """
+        result = []
+        agent_type_lower = agent_type.lower()
+
+        for metadata in self.skills.values():
+            if metadata.agent_types is None:
+                # No agent_types specified
+                if include_unspecified:
+                    result.append(metadata)
+            elif agent_type_lower in [at.lower() for at in metadata.agent_types]:
+                result.append(metadata)
+
+        return result
+
+    def get_skill_with_content(self, name: str) -> Optional[Dict[str, Any]]:
+        """
+        Get skill metadata and content together.
+
+        Args:
+            name: Skill name
+
+        Returns:
+            Dict with metadata fields and content, or None if not found
+        """
+        if name not in self.skills:
+            return None
+
+        metadata = self.skills[name]
+        loaded = self.load_skill(name, include_resources=False)
+
+        return {
+            "name": metadata.name,
+            "description": metadata.description,
+            "path": str(metadata.path),
+            "content": loaded.content,
+            "allowed_tools": metadata.allowed_tools,
+            "agent_types": metadata.agent_types,
+            "triggers": metadata.triggers,
+            "domains": metadata.domains,
+            "url_patterns": metadata.url_patterns,
+            "tags": metadata.tags,
+            "max_context_tokens": metadata.max_context_tokens,
+            "success_criteria": metadata.success_criteria,
+        }
 
 
 # Singleton instance

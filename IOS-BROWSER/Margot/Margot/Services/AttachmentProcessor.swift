@@ -3,20 +3,27 @@ import UIKit
 import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
+import os
 
 /// Shared service for processing attachments with consistent guardrails
 /// - Slot limit enforcement
 /// - File size validation
-/// - Image compression
+/// - Image compression (performed off main thread)
 /// - Skipped file tracking
 @MainActor
 final class AttachmentProcessor {
     static let shared = AttachmentProcessor()
 
-    struct ProcessingResult {
+    struct ProcessingResult: Sendable {
         var attachments: [PendingAttachment]
         var skippedFiles: [String]
         var slotLimitReached: Bool
+    }
+
+    /// Internal result for single photo processing (Sendable for concurrent use)
+    private struct PhotoProcessingResult: Sendable {
+        let attachment: PendingAttachment?
+        let skippedFilename: String?
     }
 
     private init() {}
@@ -24,80 +31,35 @@ final class AttachmentProcessor {
     // MARK: - Photo Processing
 
     func processPhotos(_ items: [PhotosPickerItem], remainingSlots: Int) async -> ProcessingResult {
-        var attachments: [PendingAttachment] = []
-        var skippedFiles: [String] = []
-
         let itemsToProcess = Array(items.prefix(remainingSlots))
         let slotLimitReached = items.count > remainingSlots
 
-        for item in itemsToProcess {
-            guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
-
-            let mimeType: String
-            let filename: String
-            var thumbnail: UIImage?
-            var finalData = data
-
-            if item.supportedContentTypes.contains(UTType.png) {
-                mimeType = "image/png"
-                filename = "image_\(UUID().uuidString.prefix(8)).png"
-                thumbnail = UIImage(data: data)
-            } else if item.supportedContentTypes.contains(UTType.jpeg) {
-                mimeType = "image/jpeg"
-                filename = "image_\(UUID().uuidString.prefix(8)).jpg"
-                thumbnail = UIImage(data: data)
-            } else if item.supportedContentTypes.contains(UTType.heic) {
-                mimeType = "image/heic"
-                filename = "image_\(UUID().uuidString.prefix(8)).heic"
-                thumbnail = UIImage(data: data)
-            } else if item.supportedContentTypes.contains(UTType.movie) || item.supportedContentTypes.contains(UTType.quickTimeMovie) {
-                mimeType = "video/quicktime"
-                filename = "video_\(UUID().uuidString.prefix(8)).mov"
-                thumbnail = nil
-            } else if item.supportedContentTypes.contains(UTType.mpeg4Movie) {
-                mimeType = "video/mp4"
-                filename = "video_\(UUID().uuidString.prefix(8)).mp4"
-                thumbnail = nil
-            } else {
-                mimeType = "image/jpeg"
-                filename = "image_\(UUID().uuidString.prefix(8)).jpg"
-                thumbnail = UIImage(data: data)
-            }
-
-            // Check file size and compress if needed
-            if finalData.count > Constants.Attachments.maxFileSizeBytes {
-                if mimeType.hasPrefix("image/"), let image = UIImage(data: data) {
-                    if let compressedData = compressImage(image) {
-                        finalData = compressedData
-                        thumbnail = UIImage(data: compressedData)
-                    } else {
-                        skippedFiles.append(filename)
-                        continue
-                    }
-                } else {
-                    // Non-image file too large
-                    skippedFiles.append(filename)
-                    continue
+        // Process items concurrently using TaskGroup
+        let results = await withTaskGroup(of: PhotoProcessingResult.self, returning: [PhotoProcessingResult].self) { group in
+            for item in itemsToProcess {
+                group.addTask {
+                    await self.processPhotoItem(item)
                 }
             }
 
-            // Final size check after compression
-            if finalData.count > Constants.Attachments.maxFileSizeBytes {
-                skippedFiles.append(filename)
-                continue
+            var results: [PhotoProcessingResult] = []
+            for await result in group {
+                results.append(result)
             }
+            return results
+        }
 
-            if thumbnail == nil, let uiImage = UIImage(data: finalData) {
-                thumbnail = uiImage
+        // Collect results
+        var attachments: [PendingAttachment] = []
+        var skippedFiles: [String] = []
+
+        for result in results {
+            if let attachment = result.attachment {
+                attachments.append(attachment)
             }
-
-            let attachment = PendingAttachment(
-                data: finalData,
-                filename: filename,
-                mimeType: mimeType.hasPrefix("image/") ? "image/jpeg" : mimeType,
-                thumbnail: thumbnail
-            )
-            attachments.append(attachment)
+            if let skipped = result.skippedFilename {
+                skippedFiles.append(skipped)
+            }
         }
 
         return ProcessingResult(
@@ -105,6 +67,77 @@ final class AttachmentProcessor {
             skippedFiles: skippedFiles,
             slotLimitReached: slotLimitReached
         )
+    }
+
+    /// Process a single photo item - runs off main thread for compression
+    private nonisolated func processPhotoItem(_ item: PhotosPickerItem) async -> PhotoProcessingResult {
+        guard let data = try? await item.loadTransferable(type: Data.self) else {
+            return PhotoProcessingResult(attachment: nil, skippedFilename: nil)
+        }
+
+        var mimeType: String
+        var filename: String
+        var finalData = data
+        var wasCompressedToJpeg = false
+
+        if item.supportedContentTypes.contains(UTType.png) {
+            mimeType = "image/png"
+            filename = "image_\(UUID().uuidString.prefix(8)).png"
+        } else if item.supportedContentTypes.contains(UTType.jpeg) {
+            mimeType = "image/jpeg"
+            filename = "image_\(UUID().uuidString.prefix(8)).jpg"
+        } else if item.supportedContentTypes.contains(UTType.heic) {
+            mimeType = "image/heic"
+            filename = "image_\(UUID().uuidString.prefix(8)).heic"
+        } else if item.supportedContentTypes.contains(UTType.movie) || item.supportedContentTypes.contains(UTType.quickTimeMovie) {
+            mimeType = "video/quicktime"
+            filename = "video_\(UUID().uuidString.prefix(8)).mov"
+        } else if item.supportedContentTypes.contains(UTType.mpeg4Movie) {
+            mimeType = "video/mp4"
+            filename = "video_\(UUID().uuidString.prefix(8)).mp4"
+        } else {
+            mimeType = "image/jpeg"
+            filename = "image_\(UUID().uuidString.prefix(8)).jpg"
+        }
+
+        // Check file size and compress if needed
+        if finalData.count > Constants.Attachments.maxFileSizeBytes {
+            if mimeType.hasPrefix("image/"), let image = UIImage(data: data) {
+                if let compressedData = Self.compressImageBackground(image) {
+                    finalData = compressedData
+                    wasCompressedToJpeg = true
+                } else {
+                    return PhotoProcessingResult(attachment: nil, skippedFilename: filename)
+                }
+            } else {
+                // Non-image file too large
+                return PhotoProcessingResult(attachment: nil, skippedFilename: filename)
+            }
+        }
+
+        // Final size check after compression
+        if finalData.count > Constants.Attachments.maxFileSizeBytes {
+            return PhotoProcessingResult(attachment: nil, skippedFilename: filename)
+        }
+
+        // Generate thumbnail (UIImage creation is thread-safe)
+        let thumbnail = UIImage(data: finalData)
+
+        // Update filename and MIME type only if actually compressed to JPEG
+        if wasCompressedToJpeg {
+            let baseName = filename.components(separatedBy: ".").dropLast().joined(separator: ".")
+            filename = baseName + ".jpg"
+            mimeType = "image/jpeg"
+        }
+
+        let attachment = PendingAttachment(
+            data: finalData,
+            filename: filename,
+            mimeType: mimeType,
+            thumbnail: thumbnail
+        )
+
+        return PhotoProcessingResult(attachment: attachment, skippedFilename: nil)
     }
 
     // MARK: - File Processing
@@ -133,7 +166,7 @@ final class AttachmentProcessor {
                         // Try to load and compress
                         if let data = try? Data(contentsOf: url),
                            let image = UIImage(data: data),
-                           let compressedData = compressImage(image),
+                           let compressedData = Self.compressImageBackground(image),
                            compressedData.count <= Constants.Attachments.maxFileSizeBytes {
                             let attachment = PendingAttachment(
                                 data: compressedData,
@@ -149,7 +182,7 @@ final class AttachmentProcessor {
                     continue
                 }
             } catch {
-                print("[AttachmentProcessor] Failed to get file attributes: \(error)")
+                Logger.attachments.error("Failed to get file attributes: \(error.localizedDescription)")
             }
 
             do {
@@ -164,7 +197,7 @@ final class AttachmentProcessor {
 
                     // Compress image if too large
                     if data.count > Constants.Attachments.maxFileSizeBytes {
-                        if let compressedData = compressImage(image) {
+                        if let compressedData = Self.compressImageBackground(image) {
                             finalData = compressedData
                             thumbnail = UIImage(data: compressedData)
                         } else {
@@ -193,7 +226,7 @@ final class AttachmentProcessor {
                 )
                 attachments.append(attachment)
             } catch {
-                print("[AttachmentProcessor] Failed to read file: \(error)")
+                Logger.attachments.error("Failed to read file: \(error.localizedDescription)")
             }
         }
 
@@ -204,23 +237,29 @@ final class AttachmentProcessor {
         )
     }
 
-    // MARK: - Image Compression
+    // MARK: - Image Compression (Thread-Safe)
 
-    func compressImage(_ image: UIImage) -> Data? {
+    /// Compress an image - thread-safe, can be called from any thread
+    /// Uses UIGraphicsImageRenderer which is safe for background execution
+    private static nonisolated func compressImageBackground(_ image: UIImage) -> Data? {
         var targetImage = image
         let maxDim = Constants.Attachments.maxImageDimension
 
-        // Resize if exceeds max dimension
+        // Resize if exceeds max dimension using thread-safe renderer
         if image.size.width > maxDim || image.size.height > maxDim {
             let scale = min(maxDim / image.size.width, maxDim / image.size.height)
             let newSize = CGSize(
                 width: image.size.width * scale,
                 height: image.size.height * scale
             )
-            UIGraphicsBeginImageContextWithOptions(newSize, false, 1.0)
-            image.draw(in: CGRect(origin: .zero, size: newSize))
-            targetImage = UIGraphicsGetImageFromCurrentImageContext() ?? image
-            UIGraphicsEndImageContext()
+
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1.0
+            let renderer = UIGraphicsImageRenderer(size: newSize, format: format)
+
+            targetImage = renderer.image { context in
+                image.draw(in: CGRect(origin: .zero, size: newSize))
+            }
         }
 
         // Compress to JPEG
@@ -235,6 +274,11 @@ final class AttachmentProcessor {
 
         // Try more aggressive compression
         return targetImage.jpegData(compressionQuality: 0.5)
+    }
+
+    /// Legacy compression method - delegates to thread-safe version
+    func compressImage(_ image: UIImage) -> Data? {
+        Self.compressImageBackground(image)
     }
 
     // MARK: - Alert Message Formatting

@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Simple content event for backend format without type field
 private struct SimpleContentEvent: Codable {
@@ -7,6 +8,10 @@ private struct SimpleContentEvent: Codable {
 
 /// Parses Server-Sent Events from chunked data
 /// Handles multi-line data segments and keepalive lines
+///
+/// Thread Safety: This class is marked @unchecked Sendable because it maintains
+/// internal mutable state (buffer). Callers must ensure serialized access to
+/// `parse()` and `reset()` methods. In SSEClient, this is handled via `stateLock`.
 final class SSEParser: @unchecked Sendable {
     private var buffer = ""
 
@@ -72,7 +77,7 @@ final class SSEParser: @unchecked Sendable {
 
         // Parse JSON
         guard let data = jsonString.data(using: .utf8) else {
-            print("[SSEParser] Failed to convert to data: \(jsonString)")
+            Logger.sse.warning("Failed to convert to data: \(jsonString)")
             return nil
         }
 
@@ -85,7 +90,7 @@ final class SSEParser: @unchecked Sendable {
                let content = simpleEvent.content {
                 return .content(content)
             }
-            print("[SSEParser] JSON decode error: \(error) for: \(jsonString.prefix(200))")
+            Logger.sse.error("JSON decode error: \(error.localizedDescription) for: \(String(jsonString.prefix(200)))")
             return nil
         }
     }

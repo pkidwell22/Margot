@@ -3,12 +3,18 @@ import os
 
 /// Delegate-based SSE client wrapped in AsyncThrowingStream
 /// Supports cancellation, timeout handling, and automatic cleanup
+///
+/// Thread Safety: This class is marked @unchecked Sendable because it manages
+/// its own synchronization. All shared mutable state is protected by locks:
+/// - `isActiveLock` protects the `isActive` flag
+/// - `stateLock` protects `continuation` and `parser` access
 final class SSEClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private var session: URLSession?
     private var task: URLSessionDataTask?
     private var continuation: AsyncThrowingStream<SSEEvent, Error>.Continuation?
     private let parser = SSEParser()
     private let isActiveLock = OSAllocatedUnfairLock(initialState: false)
+    private let stateLock = NSLock()
 
     private var isActive: Bool {
         get { isActiveLock.withLock { $0 } }
@@ -19,7 +25,9 @@ final class SSEClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     func stream(request: URLRequest) -> AsyncThrowingStream<SSEEvent, Error> {
         // Cancel any existing task
         cancel()
-        parser.reset()
+        stateLock.withLock {
+            parser.reset()
+        }
 
         return AsyncThrowingStream { [weak self] continuation in
             guard let self = self else {
@@ -27,7 +35,9 @@ final class SSEClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
                 return
             }
 
-            self.continuation = continuation
+            self.stateLock.withLock {
+                self.continuation = continuation
+            }
             self.isActive = true
 
             let config = URLSessionConfiguration.default
@@ -58,9 +68,11 @@ final class SSEClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         task = nil
         session?.invalidateAndCancel()
         session = nil
-        continuation?.finish()
-        continuation = nil
-        parser.reset()
+        stateLock.withLock {
+            continuation?.finish()
+            continuation = nil
+            parser.reset()
+        }
     }
 
     // MARK: - URLSessionDataDelegate
@@ -68,20 +80,28 @@ final class SSEClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     nonisolated func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard isActive, let text = String(data: data, encoding: .utf8) else { return }
 
-        let events = parser.parse(text)
+        let events = stateLock.withLock {
+            parser.parse(text)
+        }
         for event in events {
             // Skip keepalive in stream output
             if case .keepalive = event { continue }
 
-            continuation?.yield(event)
+            stateLock.withLock {
+                continuation?.yield(event)
+            }
 
             // Finish stream on done or error
             if case .done = event {
                 isActive = false
-                continuation?.finish()
+                stateLock.withLock {
+                    continuation?.finish()
+                }
             } else if case .error(let message) = event {
                 isActive = false
-                continuation?.finish(throwing: SSEError.serverError(message))
+                stateLock.withLock {
+                    continuation?.finish(throwing: SSEError.serverError(message))
+                }
             }
         }
     }
@@ -90,15 +110,17 @@ final class SSEClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         guard isActive else { return }
         isActive = false
 
-        if let error = error {
-            // Ignore cancellation errors
-            if (error as NSError).code == NSURLErrorCancelled {
+        stateLock.withLock {
+            if let error = error {
+                // Ignore cancellation errors
+                if (error as NSError).code == NSURLErrorCancelled {
+                    continuation?.finish()
+                    return
+                }
+                continuation?.finish(throwing: error)
+            } else {
                 continuation?.finish()
-                return
             }
-            continuation?.finish(throwing: error)
-        } else {
-            continuation?.finish()
         }
     }
 
@@ -110,13 +132,17 @@ final class SSEClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     ) {
         guard let httpResponse = response as? HTTPURLResponse else {
             completionHandler(.cancel)
-            continuation?.finish(throwing: SSEError.invalidResponse)
+            stateLock.withLock {
+                continuation?.finish(throwing: SSEError.invalidResponse)
+            }
             return
         }
 
         if httpResponse.statusCode != 200 {
             completionHandler(.cancel)
-            continuation?.finish(throwing: SSEError.httpError(httpResponse.statusCode))
+            stateLock.withLock {
+                continuation?.finish(throwing: SSEError.httpError(httpResponse.statusCode))
+            }
             return
         }
 

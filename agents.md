@@ -2576,11 +2576,102 @@ def _extract_job_count(self, task: str) -> int:
 - Element blacklist limit: 5 (hard break after too many failures)
 - Default job count: 1 (safe default, extracts from task text)
 
-**Skills Framework** (BROWSER-006):
-- Agent loads skill via `load_browser_skill` tool
-- Skills provide site-specific knowledge (selectors, workflows, gotchas)
-- Available skills: `linkedin_jobs.md`, `linkedin_apply.md`
-- Skills injected into loop prompt as `skill_context`
+**Skills Framework V2** (BROWSER-006, SKILLS-001):
+
+A unified, intelligent skill selection system with weighted scoring, token budget management, and agent-aware filtering. Skills provide site-specific knowledge (selectors, workflows, gotchas) that are automatically selected based on task content and URL context.
+
+**Architecture**:
+- **Types**: `app/services/skills/types.py` - Core dataclasses and enums
+- **Selector**: `app/services/skills_selector.py` - Weighted scoring and selection
+- **Manager**: `app/services/skills_manager.py` - Skill discovery and loading
+- **API**: `app/routers/skills.py` - REST endpoints for management
+
+**Agent Types**:
+```python
+class AgentType(Enum):
+    BROWSER = "browser"      # Browser automation tasks
+    COORDINATOR = "coordinator"  # General orchestration
+    DESKTOP = "desktop"      # Desktop file operations
+    RESEARCH = "research"    # Research tasks
+```
+
+**Scoring Weights**:
+| Match Type | Weight | Description |
+|------------|--------|-------------|
+| trigger_exact | 100 | Full phrase match in task |
+| trigger_partial | 40 | 60%+ words match |
+| domain_match | 80 | URL domain matches skill domain |
+| url_pattern | 60 | URL matches glob pattern |
+| tag_match | 20 | Tag word appears in task |
+
+**Skill Selection Flow**:
+```
+Task + URL → Score all skills → Filter by agent type →
+Sort by score → Apply token budget → Return SelectedSkills
+```
+
+**Skill Frontmatter** (`skills/<name>/SKILL.md`):
+```yaml
+---
+name: linkedin-jobs
+description: LinkedIn job search and Easy Apply automation
+agent_types: [browser]
+triggers:
+  - search for jobs
+  - find jobs on linkedin
+  - apply to jobs
+domains:
+  - linkedin.com
+url_patterns:
+  - /jobs/**
+  - /in/*/jobs
+tags:
+  - employment
+  - job-search
+max_context_tokens: 1500
+allowed_tools:
+  - browser_navigate
+  - browser_click
+  - browser_type
+---
+```
+
+**Token Budget Management**:
+- Default budget: 2000 tokens
+- Max per skill: 1500 tokens (configurable via `max_context_tokens`)
+- Automatic truncation at paragraph/sentence boundaries
+- Skills selected in score order until budget exhausted
+
+**Re-evaluation Policy** (in BrowserAgent):
+```python
+@dataclass
+class SkillReevalPolicy:
+    on_domain_change: bool = True      # Re-eval when URL domain changes
+    on_consecutive_failures: int = 3   # Re-eval after N failures
+    on_tool_not_found: bool = True     # Re-eval when tool not in allowed_tools
+```
+
+**API Endpoints**:
+- `GET /skills` - List all skills (optional `?agent_type=` filter)
+- `GET /skills/{name}` - Get skill details
+- `POST /skills` - Create new skill
+- `PUT /skills/{name}` - Update skill content
+- `DELETE /skills/{name}` - Delete skill
+- `POST /skills/debug-select` - Debug skill selection with scoring details
+- `POST /skills/refresh` - Rediscover skills from disk
+
+**Integration** (Browser Agent):
+```python
+# In BrowserAgent.__init__
+self._current_skill_selection = self._select_skills_for_task(task, url)
+
+# During execution - re-evaluate on domain change
+if self._should_reeval_skills(url):
+    self.reeval_skills(task, url)
+
+# Skill context injected into loop prompt
+skill_context = self._build_skill_context(self._current_skill_selection)
+```
 
 **Reliability Layers** (BROWSER-007/008/016):
 - **ActionVerifier**: Checks if actions worked (returns `{verified, assumed, details}` dict)
@@ -5421,7 +5512,7 @@ xcrun simctl launch "iPhone 17 Pro" com.mountainmeadowsystems.margot
 - `app/main.py` - Removed scout router registration
 - `app/services/coordinator_prompts.py` - Removed Scout system prompt
 
-**Skills System**: The skills infrastructure (`skills_manager.py`, `skill_tools.py`) remains in place for future use, but no active skills are currently deployed.
+**Skills System**: Skills V2 is now active with intelligent skill selection via `skills_selector.py`. Skills in `skills/` are automatically discovered and selected based on task content, URL context, and agent type. See [Skills Framework V2](#skills-framework-v2-browser-006-skills-001) for details.
 
 ---
 

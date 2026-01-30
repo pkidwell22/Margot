@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import UIKit
+import os
 
 @MainActor
 @Observable
@@ -77,12 +78,18 @@ final class ChatViewModel {
         errorMessage = nil
         isUploading = false
         uploadProgress = nil
+
+        // Clear video cache when starting new conversation
+        VideoCacheManager.shared.clearCache()
     }
 
     /// Load an existing conversation
     func loadConversation(_ conversation: Conversation) async {
         // Cancel any existing stream first
         cancelStream()
+
+        // Clear video cache when switching conversations
+        VideoCacheManager.shared.clearCache()
 
         isLoadingHistory = true
         errorMessage = nil
@@ -328,7 +335,7 @@ final class ChatViewModel {
             streamingState?.setStatus(status, detail: detail)
 
         case .searchImages(let images):
-            print("[ChatViewModel] Received \(images.count) search images")
+            Logger.chat.debug("Received \(images.count) search images")
             streamingState?.addSearchImages(images)
 
         case .images(let images):
@@ -348,9 +355,9 @@ final class ChatViewModel {
 
         case .done(let usage):
             if let usage = usage {
-                print("[ChatViewModel] Received usage stats: prompt=\(usage.promptTokens ?? 0), completion=\(usage.completionTokens ?? 0)")
+                Logger.chat.info("Usage stats: prompt=\(usage.promptTokens ?? 0), completion=\(usage.completionTokens ?? 0)")
             } else {
-                print("[ChatViewModel] Done event received with no usage stats")
+                Logger.chat.debug("Done event received with no usage stats")
             }
             lastUsageStats = usage
             streamingState?.complete(with: usage)
@@ -364,7 +371,7 @@ final class ChatViewModel {
             break // Handled by SSEClient, shouldn't reach here
 
         case .unknown(let type, _):
-            print("[ChatViewModel] Unknown SSE event type: \(type)")
+            Logger.chat.warning("Unknown SSE event type: \(type)")
         }
     }
 

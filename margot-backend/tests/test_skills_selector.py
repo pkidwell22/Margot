@@ -1,0 +1,414 @@
+"""
+Tests for the Skills Selector module.
+
+Tests cover:
+- Token estimation and truncation
+- URL matching (domain, patterns)
+- Trigger matching (exact, partial)
+- Tag matching
+- Skill scoring
+- Skill selection with budget management
+"""
+
+import pytest
+from unittest.mock import MagicMock, patch
+
+from app.services.skills import (
+    SCORING_WEIGHTS,
+    DEFAULT_SKILL_TOKEN_BUDGET,
+    DEFAULT_SKILL_MAX_CONTEXT,
+    AgentType,
+    SkillMatch,
+    SkillMatchReason,
+    SelectedSkill,
+    SkillSelectionResult,
+)
+from app.services.skills_selector import (
+    estimate_tokens,
+    truncate_to_tokens,
+    extract_domain,
+    matches_domain,
+    matches_url_pattern,
+    find_trigger_matches,
+    find_tag_matches,
+    score_skill,
+    select_skills,
+)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Token Estimation Tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+class TestTokenEstimation:
+    """Tests for token estimation."""
+
+    def test_empty_string(self):
+        assert estimate_tokens("") == 0
+
+    def test_none_string(self):
+        assert estimate_tokens(None) == 0
+
+    def test_short_text(self):
+        # 12 chars / 4 = 3 tokens
+        assert estimate_tokens("Hello World!") == 3
+
+    def test_longer_text(self):
+        # 100 chars / 4 = 25 tokens
+        text = "a" * 100
+        assert estimate_tokens(text) == 25
+
+
+class TestTokenTruncation:
+    """Tests for token truncation."""
+
+    def test_no_truncation_needed(self):
+        text = "Short text"
+        result, truncated = truncate_to_tokens(text, 1000)
+        assert result == text
+        assert truncated is False
+
+    def test_truncation_at_paragraph(self):
+        text = "Para one with more text here.\n\nPara two with more text.\n\nPara three."
+        # 5 tokens = 20 chars, should trigger truncation
+        result, truncated = truncate_to_tokens(text, 5)
+        assert truncated is True
+        # Result should be shorter than original
+        assert len(result) < len(text)
+
+    def test_empty_text(self):
+        result, truncated = truncate_to_tokens("", 100)
+        assert result == ""
+        assert truncated is False
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# URL Matching Tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+class TestExtractDomain:
+    """Tests for domain extraction."""
+
+    def test_simple_url(self):
+        assert extract_domain("https://example.com/path") == "example.com"
+
+    def test_www_url(self):
+        assert extract_domain("https://www.example.com/path") == "www.example.com"
+
+    def test_subdomain(self):
+        assert extract_domain("https://sub.example.com") == "sub.example.com"
+
+    def test_no_scheme(self):
+        assert extract_domain("example.com/path") == "example.com"
+
+    def test_empty_url(self):
+        assert extract_domain("") is None
+
+    def test_none_url(self):
+        assert extract_domain(None) is None
+
+
+class TestMatchesDomain:
+    """Tests for domain matching."""
+
+    def test_exact_match(self):
+        assert matches_domain("https://linkedin.com/jobs", ["linkedin.com"]) == "linkedin.com"
+
+    def test_www_match(self):
+        assert matches_domain("https://www.linkedin.com/jobs", ["linkedin.com"]) == "linkedin.com"
+
+    def test_subdomain_match(self):
+        assert matches_domain("https://jobs.linkedin.com/search", ["linkedin.com"]) == "linkedin.com"
+
+    def test_no_match(self):
+        assert matches_domain("https://google.com", ["linkedin.com"]) is None
+
+    def test_empty_domains(self):
+        assert matches_domain("https://example.com", []) is None
+
+    def test_empty_url(self):
+        assert matches_domain("", ["example.com"]) is None
+
+
+class TestMatchesUrlPattern:
+    """Tests for URL pattern matching."""
+
+    def test_exact_path(self):
+        assert matches_url_pattern("https://example.com/jobs", ["/jobs"]) == "/jobs"
+
+    def test_wildcard_single(self):
+        # * matches anything except /
+        assert matches_url_pattern("https://example.com/jobs/123", ["/jobs/*"]) == "/jobs/*"
+
+    def test_wildcard_double(self):
+        # ** matches anything including /
+        assert matches_url_pattern("https://example.com/jobs/a/b/c", ["/jobs/**"]) == "/jobs/**"
+
+    def test_no_match(self):
+        assert matches_url_pattern("https://example.com/other", ["/jobs/*"]) is None
+
+    def test_question_mark(self):
+        assert matches_url_pattern("https://example.com/job1", ["/job?"]) == "/job?"
+
+    def test_empty_patterns(self):
+        assert matches_url_pattern("https://example.com/jobs", []) is None
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Trigger Matching Tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+class TestFindTriggerMatches:
+    """Tests for trigger phrase matching."""
+
+    def test_exact_match(self):
+        matches = find_trigger_matches("I want to search for jobs", ["search for jobs"])
+        assert len(matches) == 1
+        assert matches[0] == ("search for jobs", True)
+
+    def test_partial_match(self):
+        # Test partial matching with clear word overlap
+        # Trigger "search for jobs" (3 words: search, for, jobs)
+        # Task "search listings jobs" (3 words: search, listings, jobs)
+        # 2 of 3 trigger words match = 66% > 60% threshold
+        matches = find_trigger_matches("search listings jobs", ["search for jobs"])
+        assert len(matches) == 1
+        assert matches[0][1] is False  # Partial match (not exact)
+
+    def test_no_match(self):
+        matches = find_trigger_matches("buy groceries", ["search for jobs"])
+        assert len(matches) == 0
+
+    def test_case_insensitive(self):
+        matches = find_trigger_matches("SEARCH FOR JOBS", ["search for jobs"])
+        assert len(matches) == 1
+        assert matches[0][1] is True
+
+    def test_empty_task(self):
+        matches = find_trigger_matches("", ["search for jobs"])
+        assert len(matches) == 0
+
+    def test_empty_triggers(self):
+        matches = find_trigger_matches("search for jobs", [])
+        assert len(matches) == 0
+
+    def test_multiple_matches(self):
+        matches = find_trigger_matches(
+            "apply to jobs on linkedin",
+            ["apply to jobs", "linkedin jobs", "job application"]
+        )
+        assert len(matches) >= 1
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Tag Matching Tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+class TestFindTagMatches:
+    """Tests for tag matching."""
+
+    def test_simple_match(self):
+        matches = find_tag_matches("search for jobs", ["job-search"])
+        assert "job-search" in matches
+
+    def test_hyphenated_tag(self):
+        matches = find_tag_matches("apply to linkedin", ["linkedin", "job-search"])
+        assert "linkedin" in matches
+
+    def test_no_match(self):
+        matches = find_tag_matches("buy groceries", ["job-search", "linkedin"])
+        assert len(matches) == 0
+
+    def test_empty_task(self):
+        matches = find_tag_matches("", ["job-search"])
+        assert len(matches) == 0
+
+    def test_empty_tags(self):
+        matches = find_tag_matches("search for jobs", [])
+        assert len(matches) == 0
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Skill Scoring Tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+class TestScoreSkill:
+    """Tests for skill scoring."""
+
+    @pytest.fixture
+    def mock_skill(self):
+        """Create a mock SkillMetadata."""
+        skill = MagicMock()
+        skill.name = "linkedin-jobs"
+        skill.agent_types = ["browser"]
+        skill.triggers = ["search for jobs", "find jobs"]
+        skill.domains = ["linkedin.com"]
+        skill.url_patterns = ["/jobs/*"]
+        skill.tags = ["job-search", "linkedin"]
+        skill.max_context_tokens = 1500
+        skill.allowed_tools = ["browser_click"]
+        return skill
+
+    def test_score_with_trigger_match(self, mock_skill):
+        match = score_skill(
+            mock_skill,
+            task="search for jobs",
+            url=None,
+            agent_type=AgentType.BROWSER
+        )
+        assert match.score >= SCORING_WEIGHTS["trigger_exact"]
+        assert any(r.kind == "trigger_exact" for r in match.reasons)
+
+    def test_score_with_domain_match(self, mock_skill):
+        match = score_skill(
+            mock_skill,
+            task="do something",
+            url="https://linkedin.com/jobs",
+            agent_type=AgentType.BROWSER
+        )
+        assert match.score >= SCORING_WEIGHTS["domain_match"]
+        assert any(r.kind == "domain_match" for r in match.reasons)
+
+    def test_score_with_url_pattern_match(self, mock_skill):
+        match = score_skill(
+            mock_skill,
+            task="do something",
+            url="https://linkedin.com/jobs/123",
+            agent_type=AgentType.BROWSER
+        )
+        assert any(r.kind == "url_pattern" for r in match.reasons)
+
+    def test_score_with_tag_match(self, mock_skill):
+        match = score_skill(
+            mock_skill,
+            task="linkedin task",
+            url=None,
+            agent_type=AgentType.BROWSER
+        )
+        assert any(r.kind == "tag_match" for r in match.reasons)
+
+    def test_agent_type_mismatch(self, mock_skill):
+        match = score_skill(
+            mock_skill,
+            task="search for jobs",
+            url=None,
+            agent_type=AgentType.COORDINATOR  # Skill is for browser only
+        )
+        assert match.score == 0
+        assert any(r.kind == "agent_type_mismatch" for r in match.reasons)
+
+    def test_combined_score(self, mock_skill):
+        match = score_skill(
+            mock_skill,
+            task="search for jobs on linkedin",
+            url="https://linkedin.com/jobs/search",
+            agent_type=AgentType.BROWSER
+        )
+        # Should have multiple matches
+        assert match.score > SCORING_WEIGHTS["trigger_exact"]
+        assert len(match.reasons) > 1
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Skill Selection Tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+class TestSelectSkills:
+    """Tests for skill selection."""
+
+    @pytest.fixture
+    def mock_skills_manager(self):
+        """Create a mock SkillsManager."""
+        manager = MagicMock()
+
+        # Create mock skill metadata
+        skill1 = MagicMock()
+        skill1.name = "linkedin-jobs"
+        skill1.description = "LinkedIn job search"
+        skill1.agent_types = ["browser"]
+        skill1.triggers = ["search for jobs"]
+        skill1.domains = ["linkedin.com"]
+        skill1.url_patterns = ["/jobs/*"]
+        skill1.tags = ["job-search"]
+        skill1.max_context_tokens = 1500
+        skill1.allowed_tools = ["browser_click"]
+
+        skill2 = MagicMock()
+        skill2.name = "generic-skill"
+        skill2.description = "Generic skill"
+        skill2.agent_types = None  # Available to all
+        skill2.triggers = None
+        skill2.domains = None
+        skill2.url_patterns = None
+        skill2.tags = None
+        skill2.max_context_tokens = None
+        skill2.allowed_tools = None
+
+        manager.skills = {
+            "linkedin-jobs": skill1,
+            "generic-skill": skill2,
+        }
+        manager.list_skills_for_agent.return_value = [skill1, skill2]
+        manager.get_skill_with_content.return_value = {
+            "name": "linkedin-jobs",
+            "description": "LinkedIn job search",
+            "content": "# LinkedIn Jobs Skill\n\nInstructions here...",
+        }
+
+        return manager
+
+    def test_select_with_matching_skill(self, mock_skills_manager):
+        with patch("app.services.skills_selector.get_skills_manager", return_value=mock_skills_manager):
+            result = select_skills(
+                task="search for jobs",
+                url="https://linkedin.com/jobs",
+                agent_type=AgentType.BROWSER,
+                budget_tokens=2000,
+                include_content=True,
+            )
+
+        assert result.has_skills
+        assert len(result.selected) >= 1
+        assert result.selected[0].name == "linkedin-jobs"
+
+    def test_select_respects_budget(self, mock_skills_manager):
+        with patch("app.services.skills_selector.get_skills_manager", return_value=mock_skills_manager):
+            result = select_skills(
+                task="search for jobs",
+                url=None,
+                agent_type=AgentType.BROWSER,
+                budget_tokens=10,  # Very small budget
+                include_content=True,
+            )
+
+        # Should still work but may truncate
+        assert result.budget_tokens == 10
+
+    def test_select_returns_candidates(self, mock_skills_manager):
+        with patch("app.services.skills_selector.get_skills_manager", return_value=mock_skills_manager):
+            result = select_skills(
+                task="random task",
+                url=None,
+                agent_type=AgentType.BROWSER,
+                include_zero_score=True,
+            )
+
+        # Should have candidates even if no skills selected
+        assert len(result.candidates) >= 1
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Integration Tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+class TestAgentType:
+    """Tests for AgentType enum."""
+
+    def test_from_string_valid(self):
+        assert AgentType.from_string("browser") == AgentType.BROWSER
+        assert AgentType.from_string("BROWSER") == AgentType.BROWSER
+        assert AgentType.from_string("coordinator") == AgentType.COORDINATOR
+
+    def test_from_string_invalid(self):
+        assert AgentType.from_string("invalid") is None
+        assert AgentType.from_string("") is None
