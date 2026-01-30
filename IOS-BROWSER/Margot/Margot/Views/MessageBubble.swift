@@ -205,7 +205,7 @@ struct TappableImageGrid: View {
 
     var body: some View {
         LazyVGrid(columns: columns, spacing: 8) {
-            ForEach(Array(images.enumerated()), id: \.element.id) { index, image in
+            ForEach(Array(images.enumerated()), id: \.offset) { index, image in
                 AsyncImage(url: URL(string: image.thumbnailUrl ?? image.url)) { phase in
                     switch phase {
                     case .success(let img):
@@ -246,7 +246,7 @@ struct ImageGrid: View {
 
     var body: some View {
         LazyVGrid(columns: columns, spacing: 8) {
-            ForEach(images) { image in
+            ForEach(Array(images.enumerated()), id: \.offset) { _, image in
                 AsyncImage(url: URL(string: image.thumbnailUrl ?? image.url)) { phase in
                     switch phase {
                     case .success(let img):
@@ -507,7 +507,7 @@ struct InlineVideoPlayer: View {
 
     private func prepareVideo() {
         Task { @MainActor in
-            guard let url = video.getPlayableURL() else {
+            guard let url = await video.getPlayableURL() else {
                 isLoading = false
                 return
             }

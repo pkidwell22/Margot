@@ -21,7 +21,7 @@ struct ImageGalleryView: View {
                 get: { selectedIndex ?? 0 },
                 set: { selectedIndex = $0 }
             )) {
-                ForEach(Array(images.enumerated()), id: \.element.id) { index, image in
+                ForEach(Array(images.enumerated()), id: \.offset) { index, image in
                     ZoomableImageView(imageURL: image.thumbnailUrl ?? image.url)
                         .tag(index)
                 }
