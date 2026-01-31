@@ -1,8 +1,11 @@
 """Chat completion endpoints with tool calling support."""
+
+from dataclasses import dataclass, field
+from datetime import datetime
 from fastapi import APIRouter, Response, BackgroundTasks
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from typing import Optional, List, Dict, Any, AsyncGenerator
+from typing import Optional, List, Dict, Any, AsyncGenerator, cast
 from app.services.llm_service import get_llm_service
 from app.services.firecrawl_service import FirecrawlService
 from app.services.memory import MemoryManager
@@ -27,6 +30,17 @@ import time
 import uuid
 from pathlib import Path
 
+# Skills V2 imports
+from app.services.skills import AgentType, PartitionedSkills
+from app.services.skills_selector import score_all_candidates, partition_skills
+from app.services.skills.prompt_builder import (
+    build_skill_context,
+    format_loaded_skill_for_injection,
+    build_skill_summary,
+)
+from app.services.skills_manager import get_skills_manager
+from app.mcp.tool_definitions import get_read_skill_tool
+
 logger = logging.getLogger(__name__)
 
 
@@ -34,6 +48,194 @@ def debug_print(msg: str) -> None:
     """Print only if verbose debug mode is enabled (reduces I/O in production)."""
     if settings.debug_verbose:
         print(msg)
+
+
+def summarize_tool_arguments(arguments: dict) -> str:
+    if not isinstance(arguments, dict):
+        return "args=unknown"
+
+    keys = sorted(arguments.keys())
+    parts = [f"keys={keys}"]
+
+    query = arguments.get("query")
+    if isinstance(query, str):
+        preview = query[:80] + ("..." if len(query) > 80 else "")
+        parts.append(f"query_preview={preview!r}")
+
+    skill_name = arguments.get("skill_name")
+    if isinstance(skill_name, str):
+        parts.append(f"skill_name={skill_name!r}")
+
+    return " | ".join(parts)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Skills V2: Request Context for Skill Management
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+@dataclass
+class ChatRequestContext:
+    """
+    Request-scoped context for Skills V2 integration.
+
+    Tracks available skills and skills read during the request to enable
+    secure read_skill tool validation and skill injection.
+    """
+
+    available_skills: List[str] = field(default_factory=list)
+    skills_read: List[str] = field(default_factory=list)
+    partitioned_skills: Optional[Any] = None  # PartitionedSkills when Skills V2 enabled
+    skill_context: str = ""
+
+
+async def prepare_skills_for_request(
+    task: str,
+    user_id: Optional[str] = None,
+) -> tuple[str, ChatRequestContext]:
+    """
+    Prepare skills for a chat request using Skills V2 partitioning.
+
+    Args:
+        task: The user's current query/task
+        user_id: Optional user ID for logging
+
+    Returns:
+        Tuple of (skill_context string, ChatRequestContext)
+    """
+    if not settings.enable_skills_v2:
+        logger.info("[SKILLS_V2] Skipping skill preparation (disabled)")
+        print("[SKILLS_V2] Skipping skill preparation (disabled)")
+        return "", ChatRequestContext()
+
+    task_preview = (task[:120] + "...") if len(task) > 120 else task
+    logger.info(
+        "[SKILLS_V2] Preparing skills | user_id=%s | task_len=%d | task_preview=%r",
+        user_id,
+        len(task),
+        task_preview,
+    )
+    print(f"[SKILLS_V2] Preparing skills | user_id={user_id} | task_len={len(task)}")
+
+    try:
+        skills_manager = get_skills_manager()
+
+        # Score all skills for this task
+        candidates = score_all_candidates(
+            task=task,
+            url=None,  # Coordinator doesn't have URL context
+            agent_type=AgentType.COORDINATOR,
+            skills_manager=skills_manager,
+            include_zero_score=False,
+        )
+
+        # Partition into inject/available/ignored tiers
+        partitioned = partition_skills(
+            candidates=candidates,
+            agent_type=AgentType.COORDINATOR,
+            budget_tokens=settings.skill_inject_budget_tokens,
+            skills_manager=skills_manager,
+            high_threshold=settings.skill_coordinator_high_threshold,
+            low_threshold=settings.skill_coordinator_low_threshold,
+        )
+
+        # Build context string for injection
+        skill_context = build_skill_context(partitioned)
+
+        # Create request context
+        context = ChatRequestContext(
+            available_skills=partitioned.available_names,
+            skills_read=[],
+            partitioned_skills=partitioned,
+            skill_context=skill_context,
+        )
+
+        # Log skill selection
+        summary = build_skill_summary(partitioned)
+        logger.info(f"[SKILLS_V2] Prepared skills for request: {summary}")
+        print(f"[SKILLS_V2] Prepared skills for request: {summary}")
+
+        return skill_context, context
+
+    except Exception as e:
+        logger.error(f"[SKILLS_V2] Error preparing skills: {e}")
+        return "", ChatRequestContext()
+
+
+async def handle_read_skill(
+    skill_name: str,
+    request_context: ChatRequestContext,
+) -> Dict[str, Any]:
+    """
+    Handle the read_skill tool call.
+
+    Validates that the requested skill is in the available list, loads its
+    full content, and returns it for injection into the conversation.
+
+    Args:
+        skill_name: Name of the skill to load
+        request_context: Current request's ChatRequestContext
+
+    Returns:
+        Dict with success status and skill content or error message
+    """
+    if not settings.enable_skills_v2:
+        return {
+            "success": False,
+            "content": "Skills V2 is not enabled. The read_skill tool is unavailable.",
+        }
+
+    logger.info(f"[TOOL_CALL] read_skill | skill_name={skill_name!r}")
+    print(f"[TOOL_CALL] read_skill | skill_name={skill_name!r}")
+
+    # Validate skill is in available list
+    if skill_name not in request_context.available_skills:
+        available = (
+            ", ".join(request_context.available_skills)
+            if request_context.available_skills
+            else "none"
+        )
+        return {
+            "success": False,
+            "content": f"Skill '{skill_name}' is not available for this request. Available skills: {available}",
+        }
+
+    # Check if already read
+    if skill_name in request_context.skills_read:
+        return {
+            "success": True,
+            "content": f"Skill '{skill_name}' was already loaded earlier in this conversation.",
+        }
+
+    try:
+        skills_manager = get_skills_manager()
+        skill_data = skills_manager.get_skill_with_content(skill_name)
+
+        if not skill_data:
+            return {
+                "success": False,
+                "content": f"Skill '{skill_name}' could not be loaded.",
+            }
+
+        # Format skill for injection
+        content = format_loaded_skill_for_injection(
+            skill_name=skill_name,
+            content=skill_data.get("content", ""),
+            description=skill_data.get("description", ""),
+        )
+
+        # Track that we read this skill
+        request_context.skills_read.append(skill_name)
+
+        logger.info(f"[SKILLS_V2] Loaded skill '{skill_name}' via read_skill tool")
+        print(f"[SKILLS_V2] Loaded skill '{skill_name}' via read_skill tool")
+
+        return {"success": True, "content": content}
+
+    except Exception as e:
+        logger.error(f"[SKILLS_V2] Error loading skill '{skill_name}': {e}")
+        return {"success": False, "content": f"Error loading skill: {str(e)}"}
+
 
 # Global cache for tool schemas (loaded once at startup)
 _TOOLS_CACHE: Optional[List[Dict[str, Any]]] = None
@@ -51,28 +253,40 @@ def get_tool_semaphore() -> asyncio.Semaphore:
         _tool_semaphore = asyncio.Semaphore(MAX_CONCURRENT_TOOLS)
     return _tool_semaphore
 
+
 # Load system prompt from external file
-PROMPTS_DIR = Path(__file__).parent.parent.parent / "prompts"  # Go up to margot-backend/
+PROMPTS_DIR = (
+    Path(__file__).parent.parent.parent / "prompts"
+)  # Go up to margot-backend/
 COORDINATOR_PROMPT_FILE = PROMPTS_DIR / "coordinator.txt"
+
 
 def load_system_prompt(prompt_file: Path) -> str:
     """Load system prompt from file with error handling."""
     try:
         with open(prompt_file, "r", encoding="utf-8") as f:
             prompt = f.read().strip()
-        logger.info(f"Loaded system prompt from {prompt_file.name} ({len(prompt)} chars)")
+        logger.info(
+            f"Loaded system prompt from {prompt_file.name} ({len(prompt)} chars)"
+        )
         return prompt
     except FileNotFoundError:
         logger.error(f"System prompt file not found: {prompt_file}")
         # Fallback to minimal prompt
-        return "You are Margot, an intelligent AI assistant with web search capabilities."
+        return (
+            "You are Margot, an intelligent AI assistant with web search capabilities."
+        )
     except Exception as e:
         logger.error(f"Error loading system prompt: {e}")
-        return "You are Margot, an intelligent AI assistant with web search capabilities."
+        return (
+            "You are Margot, an intelligent AI assistant with web search capabilities."
+        )
+
 
 # Load prompt once at startup
 SYSTEM_PROMPT = load_system_prompt(COORDINATOR_PROMPT_FILE)
 logger.info(f"System prompt ready: {len(SYSTEM_PROMPT)} characters")
+
 
 def get_static_system_prompt() -> str:
     """
@@ -95,6 +309,7 @@ def get_date_context() -> str:
         Current date string for injection into context message.
     """
     from datetime import datetime
+
     current_date = datetime.now().strftime("%A, %B %d, %Y")
     return f"Today's date is {current_date}."
 
@@ -103,6 +318,7 @@ def get_date_context() -> str:
 def get_system_prompt_with_date() -> str:
     """Deprecated: Use get_static_system_prompt() + get_date_context() instead."""
     return get_static_system_prompt()
+
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 llm_service = get_llm_service()
@@ -122,32 +338,45 @@ async def _background_title_update(conversation_id: str):
         async with get_db_session() as db:
             # Get message count
             message_count = await get_conversation_message_count(db, conversation_id)
-            logger.info(f"[TITLE] Conversation {conversation_id} has {message_count} messages")
+            logger.info(
+                f"[TITLE] Conversation {conversation_id} has {message_count} messages"
+            )
 
             # Only trigger at 2 or 10 messages
             if message_count not in [2, 10]:
-                logger.info(f"[TITLE] Skipping - message count {message_count} not in [2, 10]")
+                logger.info(
+                    f"[TITLE] Skipping - message count {message_count} not in [2, 10]"
+                )
                 return
 
             # Get recent messages for context
-            messages = await get_conversation_messages_for_title(db, conversation_id, limit=10)
-            logger.info(f"[TITLE] Retrieved {len(messages)} messages for title generation")
+            messages = await get_conversation_messages_for_title(
+                db, conversation_id, limit=10
+            )
+            logger.info(
+                f"[TITLE] Retrieved {len(messages)} messages for title generation"
+            )
 
             # Generate and update title
             new_title = await maybe_generate_title(
                 conversation_id=conversation_id,
                 message_count=message_count,
-                messages=messages
+                messages=messages,
             )
 
             if new_title:
-                logger.info(f"[TITLE] Updated conversation {conversation_id}: {new_title}")
+                logger.info(
+                    f"[TITLE] Updated conversation {conversation_id}: {new_title}"
+                )
             else:
-                logger.warning(f"[TITLE] Title generation returned None for conversation {conversation_id}")
+                logger.warning(
+                    f"[TITLE] Title generation returned None for conversation {conversation_id}"
+                )
 
     except Exception as e:
         logger.error(f"[TITLE] Background title generation failed: {e}")
         import traceback
+
         traceback.print_exc()
 
 
@@ -155,7 +384,6 @@ async def _background_title_update(conversation_id: str):
 TOOL_DISPLAY_NAMES = {
     # Web search
     "search_web": "Web Search",
-
     # Desktop Commander - File operations
     "read_file": "File Reader",
     "write_file": "File Writer",
@@ -167,7 +395,6 @@ TOOL_DISPLAY_NAMES = {
     "get_file_info": "File Info",
     "read_multiple_files": "Reading Files",
     "list_directory_tree": "Directory Tree",
-
     # Desktop Commander - Terminal
     "execute_command": "Terminal",
     "read_output": "Reading Output",
@@ -175,7 +402,6 @@ TOOL_DISPLAY_NAMES = {
     "list_sessions": "Session List",
     "list_processes": "Process List",
     "kill_process": "Stopping Process",
-
     # GitHub
     "github_search_repositories": "GitHub Search",
     "github_search_code": "Code Search",
@@ -192,11 +418,9 @@ TOOL_DISPLAY_NAMES = {
     "github_add_issue_comment": "Adding Comment",
     "github_fork_repository": "Forking Repository",
     "github_create_branch": "Creating Branch",
-
     # Google Cloud - Analytics
     "gcloud_run_ga4_report": "Analytics Report",
     "gcloud_run_realtime_report": "Realtime Analytics",
-
     # Google Cloud - Gmail
     "gcloud_gmail_search_messages": "Searching Email",
     "gcloud_gmail_get_message": "Reading Email",
@@ -204,7 +428,6 @@ TOOL_DISPLAY_NAMES = {
     "gcloud_gmail_reply_to_message": "Replying to Email",
     "gcloud_gmail_trash_message": "Deleting Email",
     "gcloud_gmail_list_labels": "Email Labels",
-
     # Google Cloud - Drive
     "gcloud_drive_search_files": "Searching Drive",
     "gcloud_drive_get_file": "Getting File",
@@ -212,23 +435,19 @@ TOOL_DISPLAY_NAMES = {
     "gcloud_drive_read_file": "Reading Drive File",
     "gcloud_drive_upload_file": "Uploading to Drive",
     "gcloud_drive_create_folder": "Creating Drive Folder",
-
     # Google Cloud - Sheets
     "gcloud_sheets_get_values": "Reading Spreadsheet",
     "gcloud_sheets_update_values": "Updating Spreadsheet",
     "gcloud_sheets_append_values": "Adding to Spreadsheet",
     "gcloud_sheets_get_spreadsheet": "Getting Spreadsheet",
-
     # Google Cloud - Calendar
     "gcloud_calendar_list_events": "Calendar Events",
     "gcloud_calendar_get_event": "Getting Event",
     "gcloud_calendar_create_event": "Creating Event",
     "gcloud_calendar_update_event": "Updating Event",
     "gcloud_calendar_delete_event": "Deleting Event",
-
     # Google Cloud - Search Console
     "gcloud_search_console_query": "Search Console",
-
     # Google Cloud - Merchant Center
     "gcloud_merchant_get_product": "Getting Product",
     "gcloud_merchant_list_products": "Listing Products",
@@ -260,11 +479,12 @@ def emit_status(status: str, detail: str = "") -> str:
         SSE-formatted status event string
     """
     from datetime import datetime, timezone
+
     event_data = {
         "type": "status",
         "status": status,
         "detail": detail,
-        "timestamp": datetime.now(timezone.utc).isoformat()
+        "timestamp": datetime.now(timezone.utc).isoformat(),
     }
     return f"data: {json.dumps(event_data)}\n\n"
 
@@ -275,11 +495,11 @@ tool_summarizer = get_tool_summarizer(llm_service)
 
 # ReAct loop configuration
 MAX_TOOL_ITERATIONS = 15  # Pattern: N tool calls + 1 text response
-                          # Simple: 1-2 tools + response = 2-3 iterations
-                          # Medium: 3-5 tools + response = 4-6 iterations
-                          # Complex: 6-10 tools + response = 7-11 iterations
-                          # Very Complex: 11-14 tools + response = 12-15 iterations
-                          # Prevents infinite loops while allowing very complex workflows
+# Simple: 1-2 tools + response = 2-3 iterations
+# Medium: 3-5 tools + response = 4-6 iterations
+# Complex: 6-10 tools + response = 7-11 iterations
+# Very Complex: 11-14 tools + response = 12-15 iterations
+# Prevents infinite loops while allowing very complex workflows
 
 
 class ToolExecutionMetrics:
@@ -318,12 +538,15 @@ class ToolExecutionMetrics:
             "total_tools": self.total_tools,
             "parallel_tools": self.parallel_tool_count,
             "sequential_tools": self.sequential_tool_count,
-            "parallel_percentage": (self.parallel_count / max(total_executions, 1)) * 100,
+            "parallel_percentage": (self.parallel_count / max(total_executions, 1))
+            * 100,
             "avg_parallel_time": self.parallel_time / max(self.parallel_count, 1),
             "avg_sequential_time": self.sequential_time / max(self.sequential_count, 1),
             "total_parallel_time": self.parallel_time,
             "total_sequential_time": self.sequential_time,
-            "time_saved_estimate": max(0, (self.parallel_tool_count * 0.5) - self.parallel_time),  # Rough estimate
+            "time_saved_estimate": max(
+                0, (self.parallel_tool_count * 0.5) - self.parallel_time
+            ),  # Rough estimate
         }
 
     def reset(self):
@@ -352,17 +575,17 @@ SEARCH_TOOL = {
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "The search query. Be specific and include relevant keywords."
+                    "description": "The search query. Be specific and include relevant keywords.",
                 },
                 "num_results": {
                     "type": "integer",
                     "description": "Number of results to return (1-20). Default is 10 for comprehensive coverage.",
-                    "default": 10
-                }
+                    "default": 10,
+                },
             },
-            "required": ["query"]
-        }
-    }
+            "required": ["query"],
+        },
+    },
 }
 
 # NOTE: CODING_TASK_TOOL removed - Freya is now user-selected via use_freya flag
@@ -388,6 +611,7 @@ async def get_all_available_tools() -> List[Dict[str, Any]]:
     # Add GitHub tools
     try:
         from app.mcp.github_client import get_github_client
+
         github_client = await get_github_client()
         github_tools = github_client.get_tools_for_llm()
         tools.extend(github_tools)
@@ -435,18 +659,22 @@ async def initialize_tools_cache():
         ]
 
         dc_tools = [
-            tool for tool in all_dc_tools
+            tool
+            for tool in all_dc_tools
             if tool["function"]["name"] not in DC_DEBUG_TOOLS
         ]
 
         tools.extend(dc_tools)
-        logger.info(f"   - Loaded: {len(dc_tools)}/{len(all_dc_tools)} Desktop Commander tools (excluded {len(DC_DEBUG_TOOLS)} debug tools)")
+        logger.info(
+            f"   - Loaded: {len(dc_tools)}/{len(all_dc_tools)} Desktop Commander tools (excluded {len(DC_DEBUG_TOOLS)} debug tools)"
+        )
     except Exception as e:
         logger.warning(f"Could not load Desktop Commander tools: {e}")
 
     # Always load GitHub tools
     try:
         from app.mcp.github_client import get_github_client
+
         github_client = await get_github_client()
         github_tools = github_client.get_tools_for_llm()
         tools.extend(github_tools)
@@ -457,6 +685,7 @@ async def initialize_tools_cache():
     # Always load Google Cloud tools (if authenticated)
     try:
         from app.mcp.google_cloud_client import get_google_cloud_client
+
         gcloud_client = await get_google_cloud_client()
         all_gcloud_tools = gcloud_client.get_tools_for_llm()
 
@@ -482,7 +711,9 @@ async def initialize_tools_cache():
                 filtered_tools.append(tool)
 
         tools.extend(filtered_tools)
-        logger.info(f"   - Loaded: {len(filtered_tools)}/{len(all_gcloud_tools)} Google Cloud tools (banned {len(BANNED_TOOLS)} tools)")
+        logger.info(
+            f"   - Loaded: {len(filtered_tools)}/{len(all_gcloud_tools)} Google Cloud tools (banned {len(BANNED_TOOLS)} tools)"
+        )
 
     except RuntimeError as e:
         logger.warning(f"Google Cloud not authenticated: {e}")
@@ -492,6 +723,7 @@ async def initialize_tools_cache():
     # Load Knowledge Source tools (Wikipedia, arXiv, PubMed, Stack Exchange, NewsAPI)
     try:
         from app.mcp.tool_definitions import get_knowledge_tools
+
         knowledge_tools = get_knowledge_tools()
         tools.extend(knowledge_tools)
         logger.info(f"   - Loaded: {len(knowledge_tools)} Knowledge Source tools")
@@ -501,11 +733,33 @@ async def initialize_tools_cache():
     # Load Browser tools (only browser_control, not direct Playwright tools)
     try:
         from app.mcp.tool_definitions import get_browser_tools
+
         browser_tools = get_browser_tools()
         tools.extend(browser_tools)
         logger.info(f"   - Loaded: {len(browser_tools)} Browser tools (agentic only)")
     except Exception as e:
         logger.warning(f"Could not load Browser tools: {e}")
+
+    # Load AppleScript tools
+    try:
+        from app.mcp.tool_definitions import get_applescript_tools
+
+        applescript_tools = get_applescript_tools()
+        tools.extend(applescript_tools)
+        logger.info(f"   - Loaded: {len(applescript_tools)} AppleScript tools")
+    except Exception as e:
+        logger.warning(f"Could not load AppleScript tools: {e}")
+
+    # Skills V2: Add read_skill tool when enabled
+    if settings.enable_skills_v2:
+        try:
+            from app.mcp.tool_definitions import get_read_skill_tool
+
+            read_skill_tool = get_read_skill_tool()
+            tools.append(read_skill_tool)
+            logger.info("   - Loaded: 1 read_skill tool (Skills V2)")
+        except Exception as e:
+            logger.warning(f"Could not load read_skill tool: {e}")
 
     _TOOLS_CACHE = tools
     _TOOLS_CACHE_LOADED = True
@@ -519,9 +773,8 @@ async def initialize_tools_cache():
 
 
 async def get_tools_for_query(
-    query: str,
-    conversation_history: List[Dict[str, str]]
-) -> tuple[List[Dict], Optional[str]]:
+    query: str, conversation_history: List[Dict[str, Any]]
+) -> tuple[List[Dict[str, Any]], Optional[str]]:
     """
     Get cached tool schemas (loaded once at startup).
 
@@ -538,55 +791,86 @@ async def get_tools_for_query(
     if not tools:
         logger.warning("[CACHE] Tools cache not initialized, loading now...")
         tools = await initialize_tools_cache()
+        tools = tools or []
+
+    tools_list: List[Dict[str, Any]] = list(tools)
 
     # Determine tool_choice based on query intent
     query_lower = query.lower()
-    
+
     # Force tool usage for queries that MUST use actual data
     force_tool_keywords = [
         # GA4/Analytics queries
-        'revenue', 'transactions', 'purchases', 'sales', 'orders',
-        'conversions', 'sessions', 'users', 'pageviews', 'analytics',
-        'gate depot', 'light exports',  # Our property names
+        "revenue",
+        "transactions",
+        "purchases",
+        "sales",
+        "orders",
+        "conversions",
+        "sessions",
+        "users",
+        "pageviews",
+        "analytics",
+        "gate depot",
+        "light exports",  # Our property names
         # GSC queries
-        'search console', 'search queries', 'impressions', 'clicks',
-        'search performance', 'top queries',
+        "search console",
+        "search queries",
+        "impressions",
+        "clicks",
+        "search performance",
+        "top queries",
         # GMC queries
-        'merchant', 'products', 'product feed',
+        "merchant",
+        "products",
+        "product feed",
         # General data queries
-        'how many', 'how much', 'total', 'count',
+        "how many",
+        "how much",
+        "total",
+        "count",
     ]
-    
+
     needs_forced_tool = any(keyword in query_lower for keyword in force_tool_keywords)
-    
-    if needs_forced_tool and tools:
+
+    if needs_forced_tool and tools_list:
         tool_choice = "required"
         logger.info(f"[FORCE] Forcing tool usage for data query")
     else:
-        tool_choice = "auto" if tools else None
+        tool_choice = "auto" if tools_list else None
 
-    logger.info(f"[TOTAL] Loaded {len(tools)} tools total | tool_choice: {tool_choice}")
-    return tools, tool_choice
+    logger.info(
+        f"[TOTAL] Loaded {len(tools_list)} tools total | tool_choice: {tool_choice}"
+    )
+    return tools_list, tool_choice
 
 
 class Message(BaseModel):
     """Chat message model."""
+
     role: str
     content: str
 
 
 class ChatRequest(BaseModel):
     """Chat completion request."""
+
     messages: list[Message]
     model: Optional[str] = None
     temperature: float = 0.3  # Lower for deterministic tool calling
     max_tokens: int = 4096
     stream: bool = True
     user_id: Optional[str] = None  # User ID for memory personalization
-    conversation_id: Optional[str] = None  # Existing conversation ID (creates new if None)
+    conversation_id: Optional[str] = (
+        None  # Existing conversation ID (creates new if None)
+    )
     enable_memory: bool = True  # Enable memory context and extraction
-    connection_id: Optional[str] = None  # Google Cloud connection ID (uses default if None)
-    enable_reasoning: bool = False  # Enable reasoning mode for Grok (shows chain-of-thought)
+    connection_id: Optional[str] = (
+        None  # Google Cloud connection ID (uses default if None)
+    )
+    enable_reasoning: bool = (
+        False  # Enable reasoning mode for Grok (shows chain-of-thought)
+    )
     # Freya coding subagent
     use_freya: bool = False  # When true, route to Freya coding agent instead of Grok
     language: Optional[str] = None  # Target programming language for Freya
@@ -596,16 +880,22 @@ class ChatRequest(BaseModel):
     image_resolution: Optional[str] = "2K"  # 1080p, 2K, or 4K
     image_aspect_ratio: Optional[str] = "16:9"  # 1:1, 16:9, 9:16, 4:3, 3:4
     num_images: int = 1  # Number of images to generate (1-4)
-    attached_images: Optional[List[str]] = None  # Base64-encoded images for editing (Nano Banana)
+    attached_images: Optional[List[str]] = (
+        None  # Base64-encoded images for editing (Nano Banana)
+    )
     # Research modes (mutually exclusive)
     use_light_research: bool = False  # Fast 4-agent research (~45s, ~$0.01)
     use_deep_research: bool = False  # Backward compat: maps to light_research
-    use_deep_research_v2: bool = False  # Premium deep research with 4 agents + cross-pollination
+    use_deep_research_v2: bool = (
+        False  # Premium deep research with 4 agents + cross-pollination
+    )
     include_drive: bool = False  # Include Google Drive in research sources
     include_gmail: bool = False  # Include Gmail in research sources
     # Veo 3.1 video generation
     use_veo: bool = False  # When true, route to VideoService instead of Grok
-    video_resolution: Optional[str] = "1080p"  # 720p or 1080p (1080p is highest quality)
+    video_resolution: Optional[str] = (
+        "1080p"  # 720p or 1080p (1080p is highest quality)
+    )
     video_aspect_ratio: Optional[str] = "16:9"  # 16:9 or 9:16
     video_duration: int = 8  # 4, 6, or 8 seconds
     video_negative_prompt: Optional[str] = None  # What not to include
@@ -626,46 +916,70 @@ def should_force_search(query: str, context: Optional[dict] = None) -> tuple[boo
 
     # Category 1: Temporal indicators (HIGH confidence)
     temporal_patterns = {
-        'explicit_dates': ['2024', '2025', '2026'],
-        'recent': ['latest', 'recent', 'current', 'now', 'today', 'yesterday', 'this week', 'this month', 'this year'],
-        'future': ['upcoming', 'next', 'will be', 'going to'],
+        "explicit_dates": ["2024", "2025", "2026"],
+        "recent": [
+            "latest",
+            "recent",
+            "current",
+            "now",
+            "today",
+            "yesterday",
+            "this week",
+            "this month",
+            "this year",
+        ],
+        "future": ["upcoming", "next", "will be", "going to"],
     }
 
     # Category 2: Event indicators (HIGH confidence)
     event_patterns = {
-        'results': ['who won', 'winner', 'result', 'score', 'outcome'],
-        'elections': ['election', 'vote', 'ballot', 'elected', 'won the'],
-        'sports': ['game', 'match', 'championship', 'playoffs', 'season'],
-        'news': ['news', 'announcement', 'breaking', 'update', 'report'],
+        "results": ["who won", "winner", "result", "score", "outcome"],
+        "elections": ["election", "vote", "ballot", "elected", "won the"],
+        "sports": ["game", "match", "championship", "playoffs", "season"],
+        "news": ["news", "announcement", "breaking", "update", "report"],
     }
 
     # Category 3: Market/Real-time data (HIGH confidence)
     market_patterns = {
-        'prices': ['price', 'cost', 'worth', 'value', 'trading at'],
-        'stocks': ['stock', 'share', 'market', 'ticker', 'nasdaq', 'dow'],
-        'crypto': ['bitcoin', 'crypto', 'ethereum', 'btc', 'eth'],
-        'rates': ['interest rate', 'exchange rate', 'mortgage rate'],
+        "prices": ["price", "cost", "worth", "value", "trading at"],
+        "stocks": ["stock", "share", "market", "ticker", "nasdaq", "dow"],
+        "crypto": ["bitcoin", "crypto", "ethereum", "btc", "eth"],
+        "rates": ["interest rate", "exchange rate", "mortgage rate"],
     }
 
     # Category 4: Comparative queries (MEDIUM confidence)
-    comparative_patterns = ['vs', 'versus', 'compared to', 'difference between', 'better than']
+    comparative_patterns = [
+        "vs",
+        "versus",
+        "compared to",
+        "difference between",
+        "better than",
+    ]
 
     # Category 5: Verification queries (MEDIUM confidence)
-    verification_patterns = ['did', 'has', 'have', 'is it true', 'verify', 'confirm', 'check']
+    verification_patterns = [
+        "did",
+        "has",
+        "have",
+        "is it true",
+        "verify",
+        "confirm",
+        "check",
+    ]
 
     # Category 6: EXPLICIT SEARCH REQUESTS (HIGHEST confidence - user literally asking to search!)
     explicit_search_patterns = [
-        'search for',
-        'search the web',
-        'search online',
-        'look up',
-        'look that up',
-        'find out',
-        'can you search',
-        'please search',
-        'you can search',
-        'go ahead and search',
-        'do a search'
+        "search for",
+        "search the web",
+        "search online",
+        "look up",
+        "look that up",
+        "find out",
+        "can you search",
+        "please search",
+        "you can search",
+        "go ahead and search",
+        "do a search",
     ]
 
     # Check explicit search requests FIRST (highest priority)
@@ -691,37 +1005,57 @@ def should_force_search(query: str, context: Optional[dict] = None) -> tuple[boo
 
     # Comparative queries + any temporal word = force search
     if any(p in query_lower for p in comparative_patterns):
-        if any(p in query_lower for p in temporal_patterns['recent']):
+        if any(p in query_lower for p in temporal_patterns["recent"]):
             return True, "Comparative + temporal indicator"
 
     # Verification queries about recent events = force search
     if any(p in query_lower for p in verification_patterns):
-        if any(p in query_lower for p in event_patterns['elections'] + event_patterns['sports']):
+        if any(
+            p in query_lower
+            for p in event_patterns["elections"] + event_patterns["sports"]
+        ):
             return True, "Verification query about events"
 
     # Category 7: File operation patterns (HIGH confidence - for Desktop Commander)
-    
+
     # Check for file paths FIRST (highest priority)
     import re
+
     file_path_patterns = [
-        r'/[Uu]sers/\w+',  # Mac/Linux home paths
-        r'~/[\w/]+',        # Home directory shorthand
-        r'C:\\',            # Windows paths
-        r'D:\\',            # Windows paths
-        r'/[\w/]+\.[\w]+',  # Any path with file extension
+        r"/[Uu]sers/\w+",  # Mac/Linux home paths
+        r"~/[\w/]+",  # Home directory shorthand
+        r"C:\\",  # Windows paths
+        r"D:\\",  # Windows paths
+        r"/[\w/]+\.[\w]+",  # Any path with file extension
     ]
-    
+
     for pattern in file_path_patterns:
         if re.search(pattern, query):  # Use original query, not lowercased
             return True, f"File path detected: matches {pattern}"
-    
+
     file_patterns = {
-        'file_ops': ['file', 'folder', 'directory', 'read', 'write', 'list'],
-        'locations': ['my desktop', 'my documents', 'my downloads', 'my home', 'my code', 'my project', 'my backend', 'my frontend'],
-        'code_review': ['look at', 'check', 'examine', 'review', 'analyze', 'tell me what you think'],
-        'data_analysis': ['analyze csv', 'analyze data', 'analyze file', 'parse'],
-        'terminal': ['run', 'execute', 'command', 'terminal', 'process'],
-        'search': ['find files', 'search files', 'search for', 'locate file']
+        "file_ops": ["file", "folder", "directory", "read", "write", "list"],
+        "locations": [
+            "my desktop",
+            "my documents",
+            "my downloads",
+            "my home",
+            "my code",
+            "my project",
+            "my backend",
+            "my frontend",
+        ],
+        "code_review": [
+            "look at",
+            "check",
+            "examine",
+            "review",
+            "analyze",
+            "tell me what you think",
+        ],
+        "data_analysis": ["analyze csv", "analyze data", "analyze file", "parse"],
+        "terminal": ["run", "execute", "command", "terminal", "process"],
+        "search": ["find files", "search files", "search for", "locate file"],
     }
 
     for category, patterns in file_patterns.items():
@@ -738,9 +1072,9 @@ def analyze_context(messages: list[dict], current_query: str) -> dict:
     Returns indicators that might influence search decision.
     """
     context = {
-        'previous_was_search': False,
-        'discussing_current_events': False,
-        'follow_up_question': False,
+        "previous_was_search": False,
+        "discussing_current_events": False,
+        "follow_up_question": False,
     }
 
     if not messages or len(messages) < 1:
@@ -749,23 +1083,34 @@ def analyze_context(messages: list[dict], current_query: str) -> dict:
     # Check if previous message (last in history) was a search result
     prev_message = messages[-1] if messages else None
 
-    if prev_message and prev_message.get('role') == 'assistant':
-        content = prev_message.get('content', '') if prev_message.get('content') else ''
+    if prev_message and prev_message.get("role") == "assistant":
+        content = prev_message.get("content", "") if prev_message.get("content") else ""
 
         # Was previous response from search?
-        if 'Search results for' in content or "I'll look that up" in content:
-            context['previous_was_search'] = True
+        if "Search results for" in content or "I'll look that up" in content:
+            context["previous_was_search"] = True
 
         # Is conversation about current events?
-        if any(word in content.lower() for word in ['2024', '2025', 'recent', 'latest', 'election', 'news']):
-            context['discussing_current_events'] = True
+        if any(
+            word in content.lower()
+            for word in ["2024", "2025", "recent", "latest", "election", "news"]
+        ):
+            context["discussing_current_events"] = True
 
     # Check if current query is a follow-up
     current_query_lower = current_query.lower()
-    follow_up_indicators = ['what about', 'how about', 'and', 'also', 'too', 'what were', 'who else']
+    follow_up_indicators = [
+        "what about",
+        "how about",
+        "and",
+        "also",
+        "too",
+        "what were",
+        "who else",
+    ]
 
     if any(indicator in current_query_lower for indicator in follow_up_indicators):
-        context['follow_up_question'] = True
+        context["follow_up_question"] = True
 
     return context
 
@@ -780,24 +1125,26 @@ def calculate_search_confidence(query: str, context: dict) -> float:
     score = 0.0
 
     # Strong temporal indicators (+0.5)
-    if any(year in query.lower() for year in ['2024', '2025', '2026']):
+    if any(year in query.lower() for year in ["2024", "2025", "2026"]):
         score += 0.5
-    elif any(word in query.lower() for word in ['latest', 'recent', 'current', 'today']):
+    elif any(
+        word in query.lower() for word in ["latest", "recent", "current", "today"]
+    ):
         score += 0.4
 
     # Event indicators (+0.3)
-    if any(word in query.lower() for word in ['election', 'vote', 'winner', 'who won']):
+    if any(word in query.lower() for word in ["election", "vote", "winner", "who won"]):
         score += 0.3
 
     # Market indicators (+0.3)
-    if any(word in query.lower() for word in ['price', 'stock', 'cost', 'trading']):
+    if any(word in query.lower() for word in ["price", "stock", "cost", "trading"]):
         score += 0.3
 
     # Context bonuses
-    if context.get('previous_was_search'):
+    if context.get("previous_was_search"):
         score += 0.2  # Likely follow-up
 
-    if context.get('discussing_current_events'):
+    if context.get("discussing_current_events"):
         score += 0.15
 
     return min(score, 1.0)  # Cap at 1.0
@@ -820,12 +1167,22 @@ def analyze_tool_dependencies(tool_calls: list[dict]) -> dict:
     # Check for multiple GitHub tools - they share stdio connection and can't run in parallel
     github_tools = [name for name in tool_names if name.startswith("github_")]
     if len(github_tools) > 1:
-        logger.info(f"[PARALLEL] Detected {len(github_tools)} GitHub tools - sequential execution required (stdio conflict)")
+        logger.info(
+            f"[PARALLEL] Detected {len(github_tools)} GitHub tools - sequential execution required (stdio conflict)"
+        )
         return {"all_independent": False, "parallel_safe": False}
 
     # Check for obvious dependencies - write operations followed by reads
     has_write = any(
-        name in ["write_file", "create_file", "edit_block", "file_write", "gcloud_drive_upload_file", "gcloud_sheets_update_values"]
+        name
+        in [
+            "write_file",
+            "create_file",
+            "edit_block",
+            "file_write",
+            "gcloud_drive_upload_file",
+            "gcloud_sheets_update_values",
+        ]
         for name in tool_names
     )
 
@@ -844,7 +1201,12 @@ def analyze_tool_dependencies(tool_calls: list[dict]) -> dict:
             function_name = call["function"]["name"]
 
             # Collect write paths
-            if function_name in ["write_file", "create_file", "edit_block", "file_write"]:
+            if function_name in [
+                "write_file",
+                "create_file",
+                "edit_block",
+                "file_write",
+            ]:
                 path = args.get("path") or args.get("file_path")
                 if path:
                     write_paths.add(path)
@@ -857,11 +1219,15 @@ def analyze_tool_dependencies(tool_calls: list[dict]) -> dict:
 
         # Check for path conflicts
         if write_paths & read_paths:  # Set intersection
-            logger.info(f"[PARALLEL] Detected write-read dependency on paths: {write_paths & read_paths}")
+            logger.info(
+                f"[PARALLEL] Detected write-read dependency on paths: {write_paths & read_paths}"
+            )
             return {"all_independent": False, "parallel_safe": False}
 
     # All checks passed - tools are independent
-    logger.info(f"[PARALLEL] All {len(tool_calls)} tools are independent - safe for parallel execution")
+    logger.info(
+        f"[PARALLEL] All {len(tool_calls)} tools are independent - safe for parallel execution"
+    )
     return {"all_independent": True, "parallel_safe": True}
 
 
@@ -869,7 +1235,8 @@ async def execute_tools_parallel(
     tool_calls: list[dict],
     user_query: str,
     user_id: Optional[str],
-    connection_id: Optional[str]
+    connection_id: Optional[str],
+    request_context: Optional[ChatRequestContext] = None,
 ) -> list[dict]:
     """
     Execute multiple tool calls in parallel using asyncio.gather() with concurrency limit.
@@ -882,11 +1249,14 @@ async def execute_tools_parallel(
         user_query: Original user query
         user_id: User identifier
         connection_id: Connection identifier
+        request_context: Skills V2 request context for read_skill handling
 
     Returns:
         List of result dicts (same order as input)
     """
-    logger.info(f"[PARALLEL] Executing {len(tool_calls)} tools in parallel (max {MAX_CONCURRENT_TOOLS} concurrent)")
+    logger.info(
+        f"[PARALLEL] Executing {len(tool_calls)} tools in parallel (max {MAX_CONCURRENT_TOOLS} concurrent)"
+    )
 
     semaphore = get_tool_semaphore()
 
@@ -898,16 +1268,21 @@ async def execute_tools_parallel(
         except json.JSONDecodeError:
             return {
                 "success": False,
-                "content": f"Invalid JSON arguments for {function_name}"
+                "content": f"Invalid JSON arguments for {function_name}",
             }
 
         async with semaphore:
+            # Skills V2: Intercept read_skill tool
+            if function_name == "read_skill" and request_context:
+                skill_name = arguments.get("skill_name", "")
+                return await handle_read_skill(skill_name, request_context)
+
             return await execute_tool_call(
                 function_name,
                 arguments,
                 user_query=user_query,
                 user_id=user_id,
-                connection_id=connection_id
+                connection_id=connection_id,
             )
 
     # Create tasks with semaphore wrapping
@@ -920,10 +1295,9 @@ async def execute_tools_parallel(
     processed_results = []
     for i, result in enumerate(results):
         if isinstance(result, Exception):
-            processed_results.append({
-                "success": False,
-                "content": f"Tool execution error: {str(result)}"
-            })
+            processed_results.append(
+                {"success": False, "content": f"Tool execution error: {str(result)}"}
+            )
             logger.error(f"[PARALLEL] Tool {i} failed: {result}")
         else:
             processed_results.append(result)
@@ -936,21 +1310,37 @@ async def execute_tool_call(
     arguments: dict,
     user_query: str = "",
     user_id: Optional[str] = None,
-    connection_id: Optional[str] = None
+    connection_id: Optional[str] = None,
 ) -> dict:
     """Route tool call to appropriate service (Firecrawl, Desktop Commander, Google Cloud, or GitHub)"""
+
+    logger.info(
+        "[TOOL_CALL] %s | %s",
+        function_name,
+        summarize_tool_arguments(arguments),
+    )
+    print(f"[TOOL_CALL] {function_name} | {summarize_tool_arguments(arguments)}")
 
     # NOTE: execute_coding_task removed - Freya is now user-selected via use_freya flag
 
     # Route to Firecrawl for web search
     if function_name == "search_web":
         query = arguments.get("query")
+        if not query:
+            return {
+                "success": False,
+                "content": "Missing required 'query' for search_web tool.",
+            }
         num_results = arguments.get("num_results", 10)
 
-        logger.info(f"[WEB] Firecrawl tool call: search_web(query='{query}', num_results={num_results})")
+        logger.info(
+            f"[WEB] Firecrawl tool call: search_web(query='{query}', num_results={num_results})"
+        )
 
         # Execute search with metadata and images
-        result = await search_service.search_web(query, num_results, include_metadata=True, include_images=True, max_images=3)
+        result = await search_service.search_web(
+            query, num_results, include_metadata=True, include_images=True, max_images=3
+        )
 
         if result["success"]:
             # Use all results directly - Firecrawl returns good results by default
@@ -960,7 +1350,7 @@ async def execute_tool_call(
             # Format results for LLM with STRONG emphasis on using them
             formatted_results = []
             for i, r in enumerate(results_to_use, 1):
-                metadata = r.get('metadata', {})
+                metadata = r.get("metadata", {})
 
                 # Build result text with clear numbering and emphasis
                 result_text = f"[Result {i}]\n"
@@ -969,18 +1359,15 @@ async def execute_tool_call(
                 result_text += f"Content: {r['snippet']}\n"
 
                 # Add metadata if available
-                if metadata.get('published_date'):
+                if metadata.get("published_date"):
                     result_text += f"Published: {metadata['published_date']}\n"
-                if metadata.get('source_domain'):
+                if metadata.get("source_domain"):
                     result_text += f"Source: {metadata['source_domain']}\n"
 
                 formatted_results.append(result_text)
 
             if not formatted_results:
-                return {
-                    "success": False,
-                    "content": f"No results found for '{query}'"
-                }
+                return {"success": False, "content": f"No results found for '{query}'"}
 
             # Add strong reminder to use the results
             content = f"""SEARCH COMPLETED SUCCESSFULLY for '{query}'
@@ -998,21 +1385,20 @@ RESULTS:
 
 """ + "\n\n".join(formatted_results)
 
-            tool_result = {
-                "success": True,
-                "content": content
-            }
+            tool_result = {"success": True, "content": content}
 
             # Include images for frontend display (if 2+ returned)
             if result.get("images") and len(result["images"]) >= 2:
                 tool_result["searchImages"] = result["images"]
-                logger.info(f"[WEB] Including {len(result['images'])} search images for frontend")
+                logger.info(
+                    f"[WEB] Including {len(result['images'])} search images for frontend"
+                )
 
             return tool_result
         else:
             return {
                 "success": False,
-                "content": f"Search failed: {result.get('error', 'Unknown error')}"
+                "content": f"Search failed: {result.get('error', 'Unknown error')}",
             }
 
     # Route to GitHub
@@ -1021,26 +1407,21 @@ RESULTS:
 
         try:
             from app.mcp.github_client import get_github_client
+
             github_client = await get_github_client()
             result = await github_client.call_tool(function_name, arguments)
 
             if result.get("success"):
-                return {
-                    "success": True,
-                    "content": result.get("content", "")
-                }
+                return {"success": True, "content": result.get("content", "")}
             else:
                 return {
                     "success": False,
-                    "content": f"GitHub error: {result.get('error', 'Unknown error')}"
+                    "content": f"GitHub error: {result.get('error', 'Unknown error')}",
                 }
 
         except Exception as e:
             logger.error(f"GitHub execution error: {e}")
-            return {
-                "success": False,
-                "content": f"GitHub error: {str(e)}"
-            }
+            return {"success": False, "content": f"GitHub error: {str(e)}"}
 
     # Route to Google Cloud
     elif function_name.startswith("gcloud_"):
@@ -1050,56 +1431,59 @@ RESULTS:
             enhanced_arguments["user_id"] = user_id
         if connection_id:
             enhanced_arguments["connection_id"] = connection_id
-            logger.info(f"Google Cloud tool call: {function_name} using connection {connection_id}")
+            logger.info(
+                f"Google Cloud tool call: {function_name} using connection {connection_id}"
+            )
         else:
-            logger.info(f"Google Cloud tool call: {function_name} using default connection for user {user_id}")
+            logger.info(
+                f"Google Cloud tool call: {function_name} using default connection for user {user_id}"
+            )
 
         logger.debug(f"Arguments: {enhanced_arguments}")
 
         try:
             from app.mcp.google_cloud_client import get_google_cloud_client
+
             gcloud_client = await get_google_cloud_client()
 
-            result = await gcloud_client.call_tool(
-                function_name,
-                enhanced_arguments
-            )
+            result = await gcloud_client.call_tool(function_name, enhanced_arguments)
 
             tool_output = result.get("content", json.dumps(result))
 
-            return {
-                "success": result.get("success", False),
-                "content": tool_output
-            }
+            return {"success": result.get("success", False), "content": tool_output}
 
         except Exception as e:
             logger.error(f"Google Cloud tool execution failed: {e}")
             return {
                 "success": False,
-                "content": json.dumps({
-                    "error": str(e),
-                    "success": False
-                })
+                "content": json.dumps({"error": str(e), "success": False}),
             }
 
     # Route to Knowledge Sources (Wikipedia, arXiv, PubMed, Stack Exchange, NewsAPI)
-    elif function_name in ("lookup_wikipedia", "search_arxiv", "search_pubmed", "search_stackexchange", "search_news"):
+    elif function_name in (
+        "lookup_wikipedia",
+        "search_arxiv",
+        "search_pubmed",
+        "search_stackexchange",
+        "search_news",
+    ):
         logger.info(f"Knowledge Source tool call: {function_name}({arguments})")
 
         try:
             from app.mcp.tool_router import _execute_knowledge_tool
+
             results = await _execute_knowledge_tool(function_name, arguments)
 
             if isinstance(results, dict) and results.get("error"):
                 return {
                     "success": False,
-                    "content": f"Knowledge source error: {results['error']}"
+                    "content": f"Knowledge source error: {results['error']}",
                 }
 
             if not results:
                 return {
                     "success": True,
-                    "content": f"No results found for query: {arguments.get('query', '')}"
+                    "content": f"No results found for query: {arguments.get('query', '')}",
                 }
 
             # Format results for LLM
@@ -1109,30 +1493,24 @@ RESULTS:
                 result_text += f"Title: {r['title']}\n"
                 result_text += f"Source: {r['source']} (Credibility Tier {r['credibility_tier']})\n"
                 result_text += f"URL: {r['url']}\n"
-                if r.get('published_date'):
+                if r.get("published_date"):
                     result_text += f"Published: {r['published_date']}\n"
-                if r.get('authors'):
+                if r.get("authors"):
                     result_text += f"Authors: {', '.join(r['authors'][:3])}\n"
                 result_text += f"Content: {r['content']}\n"
                 formatted.append(result_text)
 
-            content = f"""KNOWLEDGE SOURCE SEARCH COMPLETED for '{arguments.get('query', '')}'
+            content = f"""KNOWLEDGE SOURCE SEARCH COMPLETED for '{arguments.get("query", "")}'
 
-Found {len(results)} results from {function_name.replace('_', ' ').replace('lookup ', '').replace('search ', '').title()}:
+Found {len(results)} results from {function_name.replace("_", " ").replace("lookup ", "").replace("search ", "").title()}:
 
 """ + "\n\n".join(formatted)
 
-            return {
-                "success": True,
-                "content": content
-            }
+            return {"success": True, "content": content}
 
         except Exception as e:
             logger.error(f"Knowledge source execution error: {e}")
-            return {
-                "success": False,
-                "content": f"Knowledge source error: {str(e)}"
-            }
+            return {"success": False, "content": f"Knowledge source error: {str(e)}"}
 
     # Route to Browser Agent (agentic observe-act loop)
     elif function_name == "browser_control":
@@ -1149,20 +1527,17 @@ Found {len(results)} results from {function_name.replace('_', ' ').replace('look
             if result.get("success"):
                 return {
                     "success": True,
-                    "content": f"Task completed in {result.get('steps', '?')} steps: {result.get('result', '')}"
+                    "content": f"Task completed in {result.get('steps', '?')} steps: {result.get('result', '')}",
                 }
             else:
                 return {
                     "success": False,
-                    "content": f"Browser task failed: {result.get('error', 'Unknown error')}"
+                    "content": f"Browser task failed: {result.get('error', 'Unknown error')}",
                 }
 
         except Exception as e:
             logger.error(f"Browser Agent error: {e}")
-            return {
-                "success": False,
-                "content": f"Browser Agent error: {str(e)}"
-            }
+            return {"success": False, "content": f"Browser Agent error: {str(e)}"}
 
     # Route to direct Browser tools (Playwright)
     elif function_name.startswith("browser_"):
@@ -1178,35 +1553,49 @@ Found {len(results)} results from {function_name.replace('_', ' ').replace('look
                 return {
                     "success": False,
                     "content": "Chrome not connected. Launch Chrome with CDP enabled:\n\n"
-                              "Run: margot-chrome\n\n"
-                              "Or: /Applications/Google\\ Chrome.app/Contents/MacOS/Google\\ Chrome "
-                              "--remote-debugging-port=9222 --user-data-dir=\"$HOME/.margot-chrome\""
+                    "Run: margot-chrome\n\n"
+                    "Or: /Applications/Google\\ Chrome.app/Contents/MacOS/Google\\ Chrome "
+                    '--remote-debugging-port=9222 --user-data-dir="$HOME/.margot-chrome"',
                 }
 
             # Get Playwright client in CDP mode
             client = await get_playwright_client(use_cdp=True)
 
             # Strip 'browser_' prefix for the actual Playwright tool name
-            playwright_tool_name = function_name  # Keep as-is, Playwright expects browser_ prefix
+            playwright_tool_name = (
+                function_name  # Keep as-is, Playwright expects browser_ prefix
+            )
             result = await client.call_tool(playwright_tool_name, arguments)
 
             if result.get("success"):
-                return {
-                    "success": True,
-                    "content": result.get("content", "")
-                }
+                return {"success": True, "content": result.get("content", "")}
             else:
                 return {
                     "success": False,
-                    "content": f"Browser error: {result.get('error', 'Unknown error')}"
+                    "content": f"Browser error: {result.get('error', 'Unknown error')}",
                 }
 
         except Exception as e:
             logger.error(f"Browser execution error: {e}")
-            return {
-                "success": False,
-                "content": f"Browser error: {str(e)}"
-            }
+            return {"success": False, "content": f"Browser error: {str(e)}"}
+
+    # Route to AppleScript execution
+    elif function_name == "run_applescript":
+        logger.info(f"AppleScript tool call: {summarize_tool_arguments(arguments)}")
+
+        try:
+            from app.mcp.tools.applescript import handle_applescript
+
+            result = await handle_applescript(
+                script=arguments.get("script", ""),
+                timeout=arguments.get("timeout", 30)
+            )
+
+            return result
+
+        except Exception as e:
+            logger.error(f"AppleScript execution error: {e}")
+            return {"success": False, "content": f"AppleScript error: {str(e)}"}
 
     # Route all other tools to Desktop Commander
     else:
@@ -1217,22 +1606,16 @@ Found {len(results)} results from {function_name.replace('_', ' ').replace('look
             result = await dc_client.call_tool(function_name, arguments)
 
             if result.get("success"):
-                return {
-                    "success": True,
-                    "content": result.get("content", "")
-                }
+                return {"success": True, "content": result.get("content", "")}
             else:
                 return {
                     "success": False,
-                    "content": f"Desktop Commander error: {result.get('error', 'Unknown error')}"
+                    "content": f"Desktop Commander error: {result.get('error', 'Unknown error')}",
                 }
 
         except Exception as e:
             logger.error(f"Desktop Commander execution error: {e}")
-            return {
-                "success": False,
-                "content": f"Desktop Commander error: {str(e)}"
-            }
+            return {"success": False, "content": f"Desktop Commander error: {str(e)}"}
 
 
 async def stream_with_tool_calling(
@@ -1245,6 +1628,7 @@ async def stream_with_tool_calling(
     user_id: Optional[str] = None,
     connection_id: Optional[str] = None,
     enable_reasoning: bool = False,
+    request_context: Optional[ChatRequestContext] = None,
 ):
     """Stream response with intelligent tool routing via meta-router and ReAct loop."""
     # Track complete assistant response for saving to database
@@ -1254,10 +1638,12 @@ async def stream_with_tool_calling(
     # Track token usage across all iterations
     total_prompt_tokens = 0
     total_completion_tokens = 0
+    iteration = -1
 
     try:
         # PERFORMANCE: Start timing
         request_start = time.time()
+
         def log_timing(step: str):
             elapsed = time.time() - request_start
             msg = f"[TIMER] [{elapsed:.3f}s] {step}"
@@ -1274,34 +1660,36 @@ async def stream_with_tool_calling(
 
         # Use meta-router to intelligently select tools (NOW CACHED!)
         tools_to_use, tool_choice_param = await get_tools_for_query(
-            user_query,
-            conversation_history
+            user_query, conversation_history
         )
 
         log_timing(f"Tools loaded ({len(tools_to_use)} tools) - CACHED")
 
         # Log which tools are available
-        debug_print(f"\n{'='*80}")
+        debug_print(f"\n{'=' * 80}")
         debug_print(f"[TOOLS] AVAILABLE FOR THIS QUERY:")
-        debug_print(f"{'='*80}")
+        debug_print(f"{'=' * 80}")
         if tools_to_use:
             for i, tool in enumerate(tools_to_use, 1):
                 tool_name = tool.get("function", {}).get("name", "Unknown")
                 debug_print(f"   {i}. {tool_name}")
         else:
             debug_print("   [WARNING] NO TOOLS AVAILABLE")
-        debug_print(f"{'='*80}\n")
+        debug_print(f"{'=' * 80}\n")
 
-        logger.info(f"[START] Starting ReAct loop | Tools: {len(tools_to_use)} | tool_choice: {tool_choice_param}")
+        logger.info(
+            f"[START] Starting ReAct loop | Tools: {len(tools_to_use)} | tool_choice: {tool_choice_param}"
+        )
 
         # Emit initial status
         yield emit_status("analyzing", "Understanding your request...")
 
         # ReAct loop: Allow multiple rounds of tool calling
+        iteration = -1
         for iteration in range(MAX_TOOL_ITERATIONS):
-            debug_print(f"\n{'='*80}")
+            debug_print(f"\n{'=' * 80}")
             debug_print(f"[REACT] ITERATION {iteration + 1}/{MAX_TOOL_ITERATIONS}")
-            debug_print(f"{'='*80}")
+            debug_print(f"{'=' * 80}")
             logger.info(f"[REACT] Iteration {iteration + 1}/{MAX_TOOL_ITERATIONS}")
 
             # Track tool calls for this iteration
@@ -1313,16 +1701,22 @@ async def stream_with_tool_calling(
             if iteration == 0:
                 # First iteration: Use meta-router decision
                 current_tool_choice = tool_choice_param
-                debug_print(f"[CONFIG] Using meta-router decision: tool_choice={current_tool_choice}")
+                debug_print(
+                    f"[CONFIG] Using meta-router decision: tool_choice={current_tool_choice}"
+                )
             else:
                 # Subsequent iterations: Let LLM decide
                 current_tool_choice = "auto"
-                debug_print(f"[CONFIG] Letting LLM decide: tool_choice={current_tool_choice}")
+                debug_print(
+                    f"[CONFIG] Letting LLM decide: tool_choice={current_tool_choice}"
+                )
                 # Emit thinking status for subsequent iterations
                 yield emit_status("thinking", "Considering next steps...")
 
             debug_print(f"[CONFIG] Available tools: {len(tools_to_use)}")
-            logger.info(f"[REACT] Streaming with tools={len(tools_to_use)}, tool_choice={current_tool_choice}")
+            logger.info(
+                f"[REACT] Streaming with tools={len(tools_to_use)}, tool_choice={current_tool_choice}"
+            )
 
             log_timing("Starting LLM request to OpenRouter")
 
@@ -1332,14 +1726,18 @@ async def stream_with_tool_calling(
                 messages = context_manager.apply_sliding_window(messages)
                 after_stats = context_manager.get_context_stats(messages)
 
-                tokens_saved_this_prune = before_stats['total_tokens'] - after_stats['total_tokens']
+                tokens_saved_this_prune = (
+                    before_stats["total_tokens"] - after_stats["total_tokens"]
+                )
 
                 logger.info(
                     f"[CONTEXT] Pruned: {before_stats['message_count']} → {after_stats['message_count']} messages, "
                     f"{before_stats['total_tokens']} → {after_stats['total_tokens']} tokens "
                     f"({tokens_saved_this_prune} tokens saved)"
                 )
-                debug_print(f"[CONTEXT] Context pruned: {before_stats['message_count']} → {after_stats['message_count']} messages")
+                debug_print(
+                    f"[CONTEXT] Context pruned: {before_stats['message_count']} → {after_stats['message_count']} messages"
+                )
 
                 # Update conversation metrics in database
                 if conv_id and user_id:
@@ -1353,18 +1751,24 @@ async def stream_with_tool_calling(
                                 update(Conversation)
                                 .where(
                                     Conversation.id == uuid.UUID(conv_id),
-                                    Conversation.user_id == user_id
+                                    Conversation.user_id == user_id,
                                 )
                                 .values(
-                                    tokens_saved=Conversation.tokens_saved + tokens_saved_this_prune,
-                                    context_pruned_count=Conversation.context_pruned_count + 1
+                                    tokens_saved=Conversation.tokens_saved
+                                    + tokens_saved_this_prune,
+                                    context_pruned_count=Conversation.context_pruned_count
+                                    + 1,
                                 )
                             )
                             await db.execute(stmt)
                             await db.commit()
-                            logger.info(f"[CONTEXT] Updated conversation {conv_id}: +{tokens_saved_this_prune} tokens saved")
+                            logger.info(
+                                f"[CONTEXT] Updated conversation {conv_id}: +{tokens_saved_this_prune} tokens saved"
+                            )
                     except Exception as e:
-                        logger.error(f"[CONTEXT] Failed to update conversation metrics: {e}")
+                        logger.error(
+                            f"[CONTEXT] Failed to update conversation metrics: {e}"
+                        )
 
             # Stream LLM completion
             finish_reason = None
@@ -1386,7 +1790,9 @@ async def stream_with_tool_calling(
                     first_chunk_received = True
 
                 if chunk_count <= 3:
-                    logger.info(f"[CHUNK] Chunk #{chunk_count} received from OpenRouter")
+                    logger.info(
+                        f"[CHUNK] Chunk #{chunk_count} received from OpenRouter"
+                    )
 
                 delta = chunk.choices[0].delta
                 finish_reason = chunk.choices[0].finish_reason
@@ -1395,18 +1801,24 @@ async def stream_with_tool_calling(
                 # Debug: Log chunk structure on final chunks
                 if finish_reason:
                     logger.info(f"[CHUNK_DEBUG] Final chunk: {chunk}")
-                    logger.info(f"[CHUNK_DEBUG] Final chunk attrs: {[a for a in dir(chunk) if not a.startswith('_')]}")
-                    logger.info(f"[CHUNK_DEBUG] Has usage attr: {hasattr(chunk, 'usage')}")
-                    if hasattr(chunk, 'usage'):
+                    logger.info(
+                        f"[CHUNK_DEBUG] Final chunk attrs: {[a for a in dir(chunk) if not a.startswith('_')]}"
+                    )
+                    logger.info(
+                        f"[CHUNK_DEBUG] Has usage attr: {hasattr(chunk, 'usage')}"
+                    )
+                    if hasattr(chunk, "usage"):
                         logger.info(f"[CHUNK_DEBUG] Usage value: {chunk.usage}")
                     # Check for x_openrouter field (OpenRouter-specific)
-                    if hasattr(chunk, 'x_openrouter'):
+                    if hasattr(chunk, "x_openrouter"):
                         logger.info(f"[CHUNK_DEBUG] x_openrouter: {chunk.x_openrouter}")
 
-                if hasattr(chunk, 'usage') and chunk.usage:
+                if hasattr(chunk, "usage") and chunk.usage:
                     total_prompt_tokens += chunk.usage.prompt_tokens or 0
                     total_completion_tokens += chunk.usage.completion_tokens or 0
-                    logger.info(f"[USAGE] Captured: prompt={chunk.usage.prompt_tokens}, completion={chunk.usage.completion_tokens}")
+                    logger.info(
+                        f"[USAGE] Captured: prompt={chunk.usage.prompt_tokens}, completion={chunk.usage.completion_tokens}"
+                    )
 
                 # Handle tool calls (accumulate in buffer)
                 if delta.tool_calls:
@@ -1415,7 +1827,7 @@ async def stream_with_tool_calling(
                         if index not in tool_call_buffer:
                             tool_call_buffer[index] = {
                                 "id": "",
-                                "function": {"name": "", "arguments": ""}
+                                "function": {"name": "", "arguments": ""},
                             }
 
                         # Accumulate tool call data
@@ -1423,9 +1835,13 @@ async def stream_with_tool_calling(
                             tool_call_buffer[index]["id"] = tool_call.id
                         if tool_call.function:
                             if tool_call.function.name:
-                                tool_call_buffer[index]["function"]["name"] = tool_call.function.name
+                                tool_call_buffer[index]["function"]["name"] = (
+                                    tool_call.function.name
+                                )
                             if tool_call.function.arguments:
-                                tool_call_buffer[index]["function"]["arguments"] += tool_call.function.arguments
+                                tool_call_buffer[index]["function"]["arguments"] += (
+                                    tool_call.function.arguments
+                                )
 
                 # Handle regular content (stream to user)
                 elif delta.content:
@@ -1435,20 +1851,28 @@ async def stream_with_tool_calling(
                         # Emit generating status on first content chunk
                         yield emit_status("generating", "Writing response...")
                     if content_count <= 5:
-                        logger.info(f"[CONTENT] Content #{content_count}: {delta.content[:30]}...")
+                        logger.info(
+                            f"[CONTENT] Content #{content_count}: {delta.content[:30]}..."
+                        )
                     # Accumulate complete response
                     complete_assistant_response += delta.content
                     yield f"data: {json.dumps({'content': delta.content})}\n\n"
 
                 # Check finish reason
                 if finish_reason == "tool_calls":
-                    debug_print(f"\n{'='*80}")
-                    debug_print(f"[TOOL_CALL] MODEL REQUESTED {len(tool_call_buffer)} TOOL CALL(S)")
-                    debug_print(f"{'='*80}")
-                    logger.info(f"[REACT] Tool calls requested: {len(tool_call_buffer)} tools")
+                    debug_print(f"\n{'=' * 80}")
+                    debug_print(
+                        f"[TOOL_CALL] MODEL REQUESTED {len(tool_call_buffer)} TOOL CALL(S)"
+                    )
+                    debug_print(f"{'=' * 80}")
+                    logger.info(
+                        f"[REACT] Tool calls requested: {len(tool_call_buffer)} tools"
+                    )
 
                     # Convert buffer to list of tool calls (sorted by index)
-                    tool_calls_list = [tool_call_buffer[i] for i in sorted(tool_call_buffer.keys())]
+                    tool_calls_list = [
+                        tool_call_buffer[i] for i in sorted(tool_call_buffer.keys())
+                    ]
 
                     # Log all tool calls first
                     for index, tool_call in enumerate(tool_calls_list):
@@ -1474,40 +1898,61 @@ async def stream_with_tool_calling(
                     # Emit tool_call status with tool names
                     # Special case for coding delegation - show more descriptive message
                     coding_tool_idx = next(
-                        (i for i, tc in enumerate(tool_calls_list)
-                         if tc["function"]["name"] == "execute_coding_task"),
-                        None
+                        (
+                            i
+                            for i, tc in enumerate(tool_calls_list)
+                            if tc["function"]["name"] == "execute_coding_task"
+                        ),
+                        None,
                     )
 
                     if coding_tool_idx is not None:
                         # Coding task delegation - special status
-                        yield emit_status("delegating", "Routing to coding specialist (Freya - MiniMax-M2)...")
+                        yield emit_status(
+                            "delegating",
+                            "Routing to coding specialist (Freya - MiniMax-M2)...",
+                        )
                     elif len(tool_calls_list) == 1:
                         tool_name = tool_calls_list[0]["function"]["name"]
                         display_name = get_tool_display_name(tool_name)
                         yield emit_status("tool_call", f"Using {display_name}...")
                     else:
-                        tool_names = [get_tool_display_name(tc["function"]["name"]) for tc in tool_calls_list]
-                        yield emit_status("tool_call", f"Using {len(tool_names)} tools: {', '.join(tool_names[:3])}{'...' if len(tool_names) > 3 else ''}")
+                        tool_names = [
+                            get_tool_display_name(tc["function"]["name"])
+                            for tc in tool_calls_list
+                        ]
+                        yield emit_status(
+                            "tool_call",
+                            f"Using {len(tool_names)} tools: {', '.join(tool_names[:3])}{'...' if len(tool_names) > 3 else ''}",
+                        )
 
                     # Execute tools (parallel if safe, sequential otherwise)
                     execution_start = time.time()
 
                     if len(tool_calls_list) > 1 and dependencies["parallel_safe"]:
-                        debug_print(f"\n[PARALLEL] Executing {len(tool_calls_list)} tools in PARALLEL")
-                        logger.info(f"[PARALLEL] Parallel execution of {len(tool_calls_list)} tools")
+                        debug_print(
+                            f"\n[PARALLEL] Executing {len(tool_calls_list)} tools in PARALLEL"
+                        )
+                        logger.info(
+                            f"[PARALLEL] Parallel execution of {len(tool_calls_list)} tools"
+                        )
 
                         # Execute all tools in parallel
                         results = await execute_tools_parallel(
                             tool_calls_list,
                             user_query=user_query,
                             user_id=user_id,
-                            connection_id=connection_id
+                            connection_id=connection_id,
+                            request_context=request_context,
                         )
                     else:
                         if len(tool_calls_list) > 1:
-                            debug_print(f"\n[SEQUENTIAL] Executing {len(tool_calls_list)} tools SEQUENTIALLY (dependencies detected)")
-                            logger.info(f"[SEQUENTIAL] Sequential execution due to dependencies")
+                            debug_print(
+                                f"\n[SEQUENTIAL] Executing {len(tool_calls_list)} tools SEQUENTIALLY (dependencies detected)"
+                            )
+                            logger.info(
+                                f"[SEQUENTIAL] Sequential execution due to dependencies"
+                            )
                         else:
                             debug_print(f"\n[SEQUENTIAL] Executing single tool")
 
@@ -1516,103 +1961,165 @@ async def stream_with_tool_calling(
                         for tool_call in tool_calls_list:
                             function_name = tool_call["function"]["name"]
                             try:
-                                arguments = json.loads(tool_call["function"]["arguments"])
-                                result = await execute_tool_call(
-                                    function_name,
-                                    arguments,
-                                    user_query=user_query,
-                                    user_id=user_id,
-                                    connection_id=connection_id
+                                arguments = json.loads(
+                                    tool_call["function"]["arguments"]
                                 )
+
+                                # Skills V2: Intercept read_skill tool
+                                if function_name == "read_skill" and request_context:
+                                    skill_name = arguments.get("skill_name", "")
+                                    result = await handle_read_skill(
+                                        skill_name, request_context
+                                    )
+                                else:
+                                    result = await execute_tool_call(
+                                        function_name,
+                                        arguments,
+                                        user_query=user_query,
+                                        user_id=user_id,
+                                        connection_id=connection_id,
+                                    )
                                 results.append(result)
                             except json.JSONDecodeError as e:
-                                logger.error(f"[REACT] Failed to parse tool arguments: {e}")
-                                results.append({
-                                    "success": False,
-                                    "content": f"JSON parsing error: {str(e)}"
-                                })
+                                logger.error(
+                                    f"[REACT] Failed to parse tool arguments: {e}"
+                                )
+                                results.append(
+                                    {
+                                        "success": False,
+                                        "content": f"JSON parsing error: {str(e)}",
+                                    }
+                                )
                             except Exception as e:
                                 logger.error(f"[REACT] Tool execution error: {e}")
-                                results.append({
-                                    "success": False,
-                                    "content": f"Error executing {function_name}: {str(e)}"
-                                })
+                                results.append(
+                                    {
+                                        "success": False,
+                                        "content": f"Error executing {function_name}: {str(e)}",
+                                    }
+                                )
 
                     execution_duration = time.time() - execution_start
 
                     # Emit appropriate status after tool execution
                     if coding_tool_idx is not None:
                         # Special status for coding task completion
-                        coding_result = results[coding_tool_idx] if coding_tool_idx < len(results) else None
+                        coding_result = (
+                            results[coding_tool_idx]
+                            if coding_tool_idx < len(results)
+                            else None
+                        )
                         if coding_result and coding_result.get("success"):
-                            yield emit_status("completed", "Coding task completed - preparing summary...")
+                            yield emit_status(
+                                "completed",
+                                "Coding task completed - preparing summary...",
+                            )
                         else:
-                            yield emit_status("error", "Coding task encountered an issue...")
+                            yield emit_status(
+                                "error", "Coding task encountered an issue..."
+                            )
                     else:
                         yield emit_status("processing", "Analyzing results...")
 
                     # Log execution metrics
-                    execution_mode = "PARALLEL" if (len(tool_calls_list) > 1 and dependencies["parallel_safe"]) else "SEQUENTIAL"
-                    debug_print(f"\n[METRICS] {execution_mode} execution completed in {execution_duration:.2f}s")
-                    logger.info(f"[METRICS] {execution_mode}: {len(tool_calls_list)} tools in {execution_duration:.2f}s")
+                    execution_mode = (
+                        "PARALLEL"
+                        if (len(tool_calls_list) > 1 and dependencies["parallel_safe"])
+                        else "SEQUENTIAL"
+                    )
+                    debug_print(
+                        f"\n[METRICS] {execution_mode} execution completed in {execution_duration:.2f}s"
+                    )
+                    logger.info(
+                        f"[METRICS] {execution_mode}: {len(tool_calls_list)} tools in {execution_duration:.2f}s"
+                    )
 
                     # Record metrics for monitoring
-                    is_parallel = len(tool_calls_list) > 1 and dependencies["parallel_safe"]
+                    is_parallel = (
+                        len(tool_calls_list) > 1 and dependencies["parallel_safe"]
+                    )
                     tool_metrics.log_execution(
                         tool_count=len(tool_calls_list),
                         is_parallel=is_parallel,
-                        duration=execution_duration
+                        duration=execution_duration,
                     )
 
                     # Add tool calls and results to messages
-                    for index, (tool_call, result) in enumerate(zip(tool_calls_list, results)):
+                    for index, (tool_call, result) in enumerate(
+                        zip(tool_calls_list, results)
+                    ):
                         function_name = tool_call["function"]["name"]
                         arguments_str = tool_call["function"]["arguments"]
 
                         # Log result
-                        result_preview = result["content"][:200] if len(result["content"]) > 200 else result["content"]
+                        result_preview = (
+                            result["content"][:200]
+                            if len(result["content"]) > 200
+                            else result["content"]
+                        )
                         debug_print(f"\n[RESULT] Tool #{index + 1}: {result_preview}")
                         if len(result["content"]) > 200:
-                            debug_print(f"      ... (truncated, total length: {len(result['content'])} chars)")
+                            debug_print(
+                                f"      ... (truncated, total length: {len(result['content'])} chars)"
+                            )
 
                         # Emit search images via SSE if available (for frontend display)
-                        if result.get("searchImages") and len(result["searchImages"]) >= 2:
+                        if (
+                            result.get("searchImages")
+                            and len(result["searchImages"]) >= 2
+                        ):
                             yield f"data: {json.dumps({'type': 'searchImages', 'searchImages': result['searchImages']})}\n\n"
-                            logger.info(f"[SSE] Emitted {len(result['searchImages'])} search images")
+                            logger.info(
+                                f"[SSE] Emitted {len(result['searchImages'])} search images"
+                            )
                             # Collect for saving to database
                             collected_search_images.extend(result["searchImages"])
 
                         # Add assistant message with tool call
-                        messages.append({
-                            "role": "assistant",
-                            "content": "",
-                            "tool_calls": [{
-                                "id": tool_call["id"],
-                                "type": "function",
-                                "function": {
-                                    "name": function_name,
-                                    "arguments": arguments_str
-                                }
-                            }]
-                        })
+                        messages.append(
+                            {
+                                "role": "assistant",
+                                "content": "",
+                                "tool_calls": [
+                                    {
+                                        "id": tool_call["id"],
+                                        "type": "function",
+                                        "function": {
+                                            "name": function_name,
+                                            "arguments": arguments_str,
+                                        },
+                                    }
+                                ],
+                            }
+                        )
 
                         # Summarize large tool results to reduce context bloat
                         tool_content = result["content"]
                         if isinstance(result, dict) and result.get("success"):
                             # Try to parse as JSON and summarize if needed
                             try:
-                                result_data = json.loads(tool_content) if isinstance(tool_content, str) else result
-                                tool_content = await tool_summarizer.summarize_if_needed(function_name, result_data)
+                                result_data = (
+                                    json.loads(tool_content)
+                                    if isinstance(tool_content, str)
+                                    else result
+                                )
+                                tool_content = (
+                                    await tool_summarizer.summarize_if_needed(
+                                        function_name, result_data
+                                    )
+                                )
                             except (json.JSONDecodeError, TypeError):
                                 # Not JSON or already a string - use as-is
                                 pass
 
                         # Add tool result message
-                        messages.append({
-                            "role": "tool",
-                            "tool_call_id": tool_call["id"],
-                            "content": tool_content
-                        })
+                        messages.append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": tool_call["id"],
+                                "content": tool_content,
+                            }
+                        )
 
                         logger.info(f"[REACT] Tool executed: {function_name}")
 
@@ -1631,10 +2138,12 @@ async def stream_with_tool_calling(
 
             # Check if we should exit ReAct loop
             if finish_reason == "stop":
-                debug_print(f"\n{'='*80}")
+                debug_print(f"\n{'=' * 80}")
                 debug_print(f"[SUCCESS] TASK COMPLETED in {iteration + 1} iteration(s)")
-                debug_print(f"{'='*80}\n")
-                logger.info(f"[REACT] Task completed successfully in {iteration + 1} iterations")
+                debug_print(f"{'=' * 80}\n")
+                logger.info(
+                    f"[REACT] Task completed successfully in {iteration + 1} iterations"
+                )
                 break
             elif finish_reason == "length":
                 logger.warning(f"[REACT] Exiting loop: Hit token limit")
@@ -1644,14 +2153,18 @@ async def stream_with_tool_calling(
                 break
 
             # More tools needed, continue to next iteration
-            debug_print(f"\n{'='*80}")
-            debug_print(f"[CONTINUE] ITERATION {iteration + 1} COMPLETE - Continuing to iteration {iteration + 2}")
-            debug_print(f"{'='*80}\n")
+            debug_print(f"\n{'=' * 80}")
+            debug_print(
+                f"[CONTINUE] ITERATION {iteration + 1} COMPLETE - Continuing to iteration {iteration + 2}"
+            )
+            debug_print(f"{'=' * 80}\n")
 
         # Check if we hit max iterations
         if iteration + 1 >= MAX_TOOL_ITERATIONS:
             debug_print(f"\n[WARNING] REACHED MAX ITERATIONS ({MAX_TOOL_ITERATIONS})")
-            logger.warning(f"[REACT] Reached MAX_TOOL_ITERATIONS ({MAX_TOOL_ITERATIONS})")
+            logger.warning(
+                f"[REACT] Reached MAX_TOOL_ITERATIONS ({MAX_TOOL_ITERATIONS})"
+            )
             # Send informative warning to user
             warning_msg = (
                 f"Note: Used all {MAX_TOOL_ITERATIONS} available tool iterations. "
@@ -1670,44 +2183,62 @@ async def stream_with_tool_calling(
                     message_metadata = None
                     if collected_search_images:
                         message_metadata = {"searchImages": collected_search_images}
-                        logger.info(f"[MEMORY] Saving {len(collected_search_images)} search images with response")
+                        logger.info(
+                            f"[MEMORY] Saving {len(collected_search_images)} search images with response"
+                        )
 
                     await memory_manager.add_message(
                         db,
                         conv_id,
                         role="assistant",
                         content=complete_assistant_response,
-                        metadata=message_metadata
+                        metadata=message_metadata,
                     )
-                    logger.info(f"[MEMORY] Stored assistant response ({len(complete_assistant_response)} chars)")
+                    logger.info(
+                        f"[MEMORY] Stored assistant response ({len(complete_assistant_response)} chars)"
+                    )
 
                     # Generate title synchronously (before [DONE]) so we can send SSE event
                     # This adds minimal latency (~200ms) using fast Gemini Flash model
                     try:
-                        message_count = await get_conversation_message_count(db, conv_id)
-                        logger.info(f"[TITLE] Conversation {conv_id} has {message_count} messages")
+                        message_count = await get_conversation_message_count(
+                            db, conv_id
+                        )
+                        logger.info(
+                            f"[TITLE] Conversation {conv_id} has {message_count} messages"
+                        )
 
                         if message_count in [2, 10]:
-                            messages_for_title = await get_conversation_messages_for_title(db, conv_id, limit=10)
-                            logger.info(f"[TITLE] Generating title for {message_count} messages")
+                            messages_for_title = (
+                                await get_conversation_messages_for_title(
+                                    db, conv_id, limit=10
+                                )
+                            )
+                            logger.info(
+                                f"[TITLE] Generating title for {message_count} messages"
+                            )
 
                             new_title = await maybe_generate_title(
                                 conversation_id=conv_id,
                                 message_count=message_count,
-                                messages=messages_for_title
+                                messages=messages_for_title,
                             )
 
                             if new_title:
                                 logger.info(f"[TITLE] Generated title: {new_title}")
                                 # Send title update event to client BEFORE [DONE]
-                                title_event = json.dumps({
-                                    "type": "title_update",
-                                    "conversation_id": conv_id,
-                                    "title": new_title
-                                })
+                                title_event = json.dumps(
+                                    {
+                                        "type": "title_update",
+                                        "conversation_id": conv_id,
+                                        "title": new_title,
+                                    }
+                                )
                                 yield f"data: {title_event}\n\n"
                         else:
-                            logger.debug(f"[TITLE] Skipping - message count {message_count} not in [2, 10]")
+                            logger.debug(
+                                f"[TITLE] Skipping - message count {message_count} not in [2, 10]"
+                            )
                     except Exception as title_error:
                         logger.error(f"[TITLE] Title generation failed: {title_error}")
                         # Don't fail the whole response if title generation fails
@@ -1716,18 +2247,21 @@ async def stream_with_tool_calling(
                 logger.error(f"[MEMORY] Failed to store assistant message: {e}")
 
         # Send completion signal with usage stats
-        done_event = {"type": "done"}
+        done_event: Dict[str, Any] = {"type": "done"}
         if total_prompt_tokens > 0 or total_completion_tokens > 0:
             done_event["usage"] = {
                 "prompt_tokens": total_prompt_tokens,
-                "completion_tokens": total_completion_tokens
+                "completion_tokens": total_completion_tokens,
             }
-            logger.info(f"[DONE] Sending usage: prompt={total_prompt_tokens}, completion={total_completion_tokens}")
+            logger.info(
+                f"[DONE] Sending usage: prompt={total_prompt_tokens}, completion={total_completion_tokens}"
+            )
         yield f"data: {json.dumps(done_event)}\n\n"
 
     except Exception as e:
         logger.error(f"[ERROR] Error in streaming: {e}")
         import traceback
+
         traceback.print_exc()
         error_data = json.dumps({"error": str(e)})
         yield f"data: {error_data}\n\n"
@@ -1764,19 +2298,21 @@ async def inject_memory_context(
     memory_manager: MemoryManager,
     conversation_id: str,
     current_query: str,
-    messages: List[Dict[str, Any]]
+    messages: List[Dict[str, Any]],
+    skill_context: str = "",
 ) -> List[Dict[str, Any]]:
     """
-    Inject memory context into conversation messages.
+    Inject memory context and skill context into conversation messages.
 
     Args:
         memory_manager: MemoryManager instance
         conversation_id: Current conversation ID
         current_query: User's current query
         messages: Existing messages list
+        skill_context: Optional skill context from Skills V2 (active/available skills)
 
     Returns:
-        Updated messages list with memory context in system prompt
+        Updated messages list with memory and skill context in system prompt
     """
     async with get_db_session() as db:
         # Get comprehensive context from all memory layers
@@ -1784,43 +2320,57 @@ async def inject_memory_context(
             db=db,
             conversation_id=conversation_id,
             query=current_query,
-            max_messages=20  # Last 20 messages for context
+            max_messages=20,  # Last 20 messages for context
         )
 
         # Format context for LLM
         memory_context = await memory_manager.format_context_for_llm(
             context,
-            include_metadata=False  # Don't clutter with metadata
+            include_metadata=False,  # Don't clutter with metadata
         )
 
         # OPTIMIZATION: Add memory context as SEPARATE system message for better caching
         # (keeping system prompt static maximizes OpenRouter's automatic cache hits)
-        if memory_context and memory_context.strip() and len(memory_context) > 50:
+        has_memory = (
+            memory_context and memory_context.strip() and len(memory_context) > 50
+        )
+        has_skills = skill_context and skill_context.strip()
+
+        if has_memory or has_skills:
             # Find system prompt message index
             system_idx = next(
-                (i for i, msg in enumerate(messages) if msg["role"] == "system"),
-                None
+                (i for i, msg in enumerate(messages) if msg["role"] == "system"), None
             )
 
             # Build context message with date (date is dynamic, so it goes here not in system prompt)
             date_context = get_date_context()
-            context_content = f"## Session Info\n{date_context}\n\n## User Context\n{memory_context}"
+            context_parts = [f"## Session Info\n{date_context}"]
+
+            if has_memory:
+                context_parts.append(f"## User Context\n{memory_context}")
+
+            if has_skills:
+                context_parts.append(skill_context)
+
+            context_content = "\n\n".join(context_parts)
 
             if system_idx is not None:
                 # Insert memory context as separate system message AFTER main system prompt
-                messages.insert(system_idx + 1, {
-                    "role": "system",
-                    "content": context_content
-                })
-                logger.info(f"[MEMORY] Added separate context message: {context.get('total_items', 0)} items")
+                messages.insert(
+                    system_idx + 1, {"role": "system", "content": context_content}
+                )
+                logger.info(
+                    f"[MEMORY] Added separate context message: {context.get('total_items', 0)} items, skills={has_skills}"
+                )
             else:
                 # No system prompt exists, create both (static prompt for caching + dynamic context)
-                messages.insert(0, {"role": "system", "content": get_static_system_prompt()})
-                messages.insert(1, {
-                    "role": "system",
-                    "content": context_content
-                })
-                logger.info(f"[MEMORY] Created system prompt with separate context: {context.get('total_items', 0)} items")
+                messages.insert(
+                    0, {"role": "system", "content": get_static_system_prompt()}
+                )
+                messages.insert(1, {"role": "system", "content": context_content})
+                logger.info(
+                    f"[MEMORY] Created system prompt with separate context: {context.get('total_items', 0)} items, skills={has_skills}"
+                )
         else:
             logger.info("[MEMORY] No significant memory context to inject")
 
@@ -1828,9 +2378,9 @@ async def inject_memory_context(
 
 
 async def generate_image_stream(
-    request: 'ChatRequest',
+    request: "ChatRequest",
     memory_manager: Optional[MemoryManager] = None,
-    conv_id: Optional[str] = None
+    conv_id: Optional[str] = None,
 ):
     """
     Stream image generation response (Nano Banana route).
@@ -1872,11 +2422,15 @@ async def generate_image_stream(
             return
 
         # Check if this is an edit operation (images attached) or generation
-        has_attached_images = request.attached_images and len(request.attached_images) > 0
+        attached_images = request.attached_images or []
+        has_attached_images = len(attached_images) > 0
+
+        result: Optional[Dict[str, Any]] = None
+        completion_msg = ""
 
         if has_attached_images:
             # EDIT MODE: Use first image as base, prompt as edit instructions
-            num_attached = len(request.attached_images)
+            num_attached = len(attached_images)
             logger.info(f"[NANO_BANANA] EDIT MODE: {num_attached} image(s) attached")
 
             # Send status update for editing
@@ -1884,24 +2438,30 @@ async def generate_image_stream(
 
             if num_attached == 1:
                 # Single image: Edit it
-                logger.info(f"[NANO_BANANA] Editing single image with prompt: {user_prompt[:100]}...")
+                logger.info(
+                    f"[NANO_BANANA] Editing single image with prompt: {user_prompt[:100]}..."
+                )
 
                 result = await image_service.edit_image(
-                    base_image=request.attached_images[0],
+                    base_image=attached_images[0],
                     edit_prompt=user_prompt,
-                    resolution=request.image_resolution or "2K"
+                    resolution=request.image_resolution or "2K",
                 )
                 results = [result]
-                completion_msg = f"Edited image at {request.image_resolution} resolution."
+                completion_msg = (
+                    f"Edited image at {request.image_resolution} resolution."
+                )
 
             else:
                 # Multiple images: Blend them
-                logger.info(f"[NANO_BANANA] Blending {num_attached} images with prompt: {user_prompt[:100]}...")
+                logger.info(
+                    f"[NANO_BANANA] Blending {num_attached} images with prompt: {user_prompt[:100]}..."
+                )
 
                 result = await image_service.blend_images(
-                    images=request.attached_images,
+                    images=attached_images,
                     blend_prompt=user_prompt,
-                    resolution=request.image_resolution or "2K"
+                    resolution=request.image_resolution or "2K",
                 )
                 results = [result]
                 completion_msg = f"Blended {num_attached} images at {request.image_resolution} resolution."
@@ -1911,14 +2471,16 @@ async def generate_image_stream(
             # Send status update for generation
             yield f"data: {json.dumps({'type': 'status', 'status': 'generating', 'detail': 'Creating image with Nano Banana Pro...'})}\n\n"
 
-            logger.info(f"[NANO_BANANA] GENERATE MODE: {request.num_images} image(s) at {request.image_resolution}")
+            logger.info(
+                f"[NANO_BANANA] GENERATE MODE: {request.num_images} image(s) at {request.image_resolution}"
+            )
             logger.info(f"[NANO_BANANA] Prompt: {user_prompt[:100]}...")
 
             results = await image_service.generate_image(
                 prompt=user_prompt,
                 resolution=request.image_resolution or "2K",
                 aspect_ratio=request.image_aspect_ratio or "16:9",
-                num_images=request.num_images
+                num_images=request.num_images,
             )
             completion_msg = f"Generated {len(results)} image(s) at {request.image_resolution} resolution."
 
@@ -1926,8 +2488,9 @@ async def generate_image_stream(
         yield f"data: {json.dumps({'type': 'images', 'images': results})}\n\n"
 
         # Add cost to completion message
+        total_cost = 0.0
         if len(results) > 0:
-            total_cost = sum(r['cost_estimate'] for r in results)
+            total_cost = sum(r["cost_estimate"] for r in results)
             completion_msg += f" Estimated cost: ${total_cost:.3f}"
 
         yield f"data: {json.dumps({'type': 'content', 'content': completion_msg})}\n\n"
@@ -1945,7 +2508,7 @@ async def generate_image_stream(
                         "mode": "edit" if has_attached_images else "generate",
                         "total_cost": total_cost if results else 0,
                         # Store the full image results including base64 data
-                        "images": results
+                        "images": results,
                     }
 
                     await memory_manager.add_message(
@@ -1953,9 +2516,11 @@ async def generate_image_stream(
                         conv_id,
                         role="assistant",
                         content=completion_msg,
-                        metadata=image_metadata
+                        metadata=image_metadata,
                     )
-                    logger.info(f"[NANO_BANANA] Saved assistant response with {len(results)} image(s) to conversation {conv_id}")
+                    logger.info(
+                        f"[NANO_BANANA] Saved assistant response with {len(results)} image(s) to conversation {conv_id}"
+                    )
             except Exception as e:
                 logger.error(f"[NANO_BANANA] Failed to save assistant response: {e}")
 
@@ -1974,9 +2539,9 @@ async def generate_image_stream(
 
 
 async def generate_video_stream(
-    request: 'ChatRequest',
+    request: "ChatRequest",
     memory_manager: Optional[MemoryManager] = None,
-    conv_id: Optional[str] = None
+    conv_id: Optional[str] = None,
 ):
     """
     Stream video generation response (Veo 3.1 route).
@@ -2014,18 +2579,19 @@ async def generate_video_stream(
             return
 
         # Check if this is an image-to-video operation (images attached)
-        has_attached_images = request.attached_images and len(request.attached_images) > 0
+        attached_images = request.attached_images or []
+        has_attached_images = len(attached_images) > 0
 
         if has_attached_images:
             # IMAGE-TO-VIDEO MODE
-            num_attached = len(request.attached_images)
+            num_attached = len(attached_images)
             logger.info(f"[VEO] IMAGE-TO-VIDEO MODE: {num_attached} image(s) attached")
 
             yield f"data: {json.dumps({'type': 'status', 'status': 'generating', 'detail': 'Creating video from image with Veo 3.1... This may take 1-3 minutes.'})}\n\n"
 
             # Use first image as start frame, second (if present) as end frame for interpolation
-            first_image = request.attached_images[0]
-            last_image = request.attached_images[1] if num_attached > 1 else None
+            first_image = attached_images[0]
+            last_image = attached_images[1] if num_attached > 1 else None
 
             result = await video_service.generate_video_from_image(
                 prompt=user_prompt,
@@ -2035,7 +2601,7 @@ async def generate_video_stream(
                 duration_seconds=request.video_duration or 8,
                 last_frame_base64=last_image,
                 negative_prompt=request.video_negative_prompt,
-                use_fast_model=request.use_fast_video_model
+                use_fast_model=request.use_fast_video_model,
             )
 
             mode_desc = "interpolation" if last_image else "image-to-video"
@@ -2045,7 +2611,9 @@ async def generate_video_stream(
             # TEXT-TO-VIDEO MODE
             yield f"data: {json.dumps({'type': 'status', 'status': 'generating', 'detail': 'Creating video with Veo 3.1... This may take 1-3 minutes.'})}\n\n"
 
-            logger.info(f"[VEO] TEXT-TO-VIDEO MODE: {request.video_duration}s at {request.video_resolution}")
+            logger.info(
+                f"[VEO] TEXT-TO-VIDEO MODE: {request.video_duration}s at {request.video_resolution}"
+            )
             logger.info(f"[VEO] Prompt: {user_prompt[:100]}...")
 
             result = await video_service.generate_video(
@@ -2054,10 +2622,13 @@ async def generate_video_stream(
                 aspect_ratio=request.video_aspect_ratio or "16:9",
                 duration_seconds=request.video_duration or 8,
                 negative_prompt=request.video_negative_prompt,
-                use_fast_model=request.use_fast_video_model
+                use_fast_model=request.use_fast_video_model,
             )
 
             completion_msg = f"Generated {result['duration']}s video at {result['resolution']} with audio."
+
+        if not result:
+            raise VideoGenerationError("Video generation returned no result")
 
         # Send video data
         yield f"data: {json.dumps({'type': 'video', 'video': result})}\n\n"
@@ -2073,14 +2644,16 @@ async def generate_video_stream(
                 async with get_db_session() as db:
                     # Build metadata with video info INCLUDING the base64 video data
                     video_metadata = {
-                        "video_duration": result['duration'],
-                        "resolution": result['resolution'],
-                        "aspect_ratio": result['aspect_ratio'],
-                        "has_audio": result['has_audio'],
-                        "mode": "image_to_video" if has_attached_images else "text_to_video",
-                        "cost": result['cost_estimate'],
+                        "video_duration": result["duration"],
+                        "resolution": result["resolution"],
+                        "aspect_ratio": result["aspect_ratio"],
+                        "has_audio": result["has_audio"],
+                        "mode": "image_to_video"
+                        if has_attached_images
+                        else "text_to_video",
+                        "cost": result["cost_estimate"],
                         # Store the full video result including base64 data
-                        "video": result
+                        "video": result,
                     }
 
                     await memory_manager.add_message(
@@ -2088,9 +2661,11 @@ async def generate_video_stream(
                         conv_id,
                         role="assistant",
                         content=completion_msg,
-                        metadata=video_metadata
+                        metadata=video_metadata,
                     )
-                    logger.info(f"[VEO] Saved assistant response with video to conversation {conv_id}")
+                    logger.info(
+                        f"[VEO] Saved assistant response with video to conversation {conv_id}"
+                    )
             except Exception as e:
                 logger.error(f"[VEO] Failed to save assistant response: {e}")
 
@@ -2109,8 +2684,7 @@ async def generate_video_stream(
 
 
 async def generate_sora_stream(
-    request: 'ChatRequest',
-    conv_id: Optional[str] = None
+    request: "ChatRequest", conv_id: Optional[str] = None
 ) -> AsyncGenerator[str, None]:
     """
     Stream handler for Sora 2 video generation.
@@ -2137,19 +2711,22 @@ async def generate_sora_stream(
         yield f"data: {json.dumps({'type': 'status', 'status': 'generating', 'detail': 'Starting Sora 2 video generation...'})}\n\n"
 
         # Check if we have attached images for image-to-video
-        has_attached_images = request.attached_images and len(request.attached_images) > 0
+        attached_images = request.attached_images or []
+        has_attached_images = len(attached_images) > 0
 
         if has_attached_images:
             # Image-to-video mode
-            logger.info(f"[SORA] Image-to-video mode with {len(request.attached_images)} image(s)")
+            logger.info(
+                f"[SORA] Image-to-video mode with {len(attached_images)} image(s)"
+            )
             yield f"data: {json.dumps({'type': 'status', 'status': 'generating', 'detail': 'Creating video from image...'})}\n\n"
 
             result = await sora_service.generate_video_from_image(
                 prompt=user_prompt,
-                image_base64=request.attached_images[0],
+                image_base64=attached_images[0],
                 size=request.sora_size or "1280x720",
                 duration_seconds=request.sora_seconds or 8,
-                use_pro_model=request.sora_use_pro
+                use_pro_model=request.sora_use_pro,
             )
         else:
             # Text-to-video mode
@@ -2160,8 +2737,11 @@ async def generate_sora_stream(
                 prompt=user_prompt,
                 size=request.sora_size or "1280x720",
                 duration_seconds=request.sora_seconds or 8,
-                use_pro_model=request.sora_use_pro
+                use_pro_model=request.sora_use_pro,
             )
+
+        if not result:
+            raise ValueError("Sora returned no result")
 
         # Extract response data (service returns base64 directly)
         video_base64 = result["video_data"]
@@ -2169,11 +2749,14 @@ async def generate_sora_stream(
         resolution = result["size"]
         cost = result["cost_estimate"]
         video_id = result.get("video_id", "")
-        model = result["metadata"]["model"]
-        mode = result["metadata"].get("mode", "text_to_video")
+        metadata = result.get("metadata") or {}
+        model = metadata.get("model", "unknown")
+        mode = metadata.get("mode", "text_to_video")
 
         mode_str = "from your image" if mode == "image_to_video" else "from prompt"
-        completion_msg = f"Generated {duration}s video {mode_str} at {resolution} using {model}."
+        completion_msg = (
+            f"Generated {duration}s video {mode_str} at {resolution} using {model}."
+        )
 
         # Parse resolution for aspect ratio
         width, height = resolution.split("x") if "x" in resolution else ("1280", "720")
@@ -2190,12 +2773,8 @@ async def generate_sora_stream(
                 "aspect_ratio": aspect_ratio,
                 "has_audio": False,  # Sora videos don't have audio
                 "cost_estimate": cost,
-                "metadata": {
-                    "model": model,
-                    "mode": mode,
-                    "video_id": video_id
-                }
-            }
+                "metadata": {"model": model, "mode": mode, "video_id": video_id},
+            },
         }
         yield f"data: {json.dumps(video_response)}\n\n"
 
@@ -2203,7 +2782,7 @@ async def generate_sora_stream(
         yield f"data: {json.dumps({'type': 'content', 'content': completion_msg})}\n\n"
 
         # Save to conversation if enabled
-        if request.enable_memory and conv_id:
+        if request.enable_memory and conv_id and request.user_id:
             try:
                 async with get_db_session() as db:
                     # Save video metadata in format frontend expects for restoration
@@ -2219,8 +2798,8 @@ async def generate_sora_stream(
                             "metadata": {
                                 "model": model,
                                 "mode": mode,
-                                "video_id": video_id
-                            }
+                                "video_id": video_id,
+                            },
                         }
                     }
                     memory_manager = MemoryManager(request.user_id)
@@ -2229,7 +2808,7 @@ async def generate_sora_stream(
                         conv_id,
                         role="assistant",
                         content=completion_msg,
-                        metadata=video_metadata
+                        metadata=video_metadata,
                     )
                     logger.info(f"[SORA] Saved video to conversation {conv_id}")
             except Exception as e:
@@ -2249,17 +2828,20 @@ async def generate_sora_stream(
 
 
 @router.post("/completions")
-async def create_completion(
-    request: ChatRequest,
-    background_tasks: BackgroundTasks
-):
+async def create_completion(request: ChatRequest, background_tasks: BackgroundTasks):
     """Create a chat completion with autonomous tool calling support and memory integration."""
-    logger.info(f"[TARGET] POST handler called in chat.py with {len(request.messages)} messages")
-    logger.info(f"[REASONING] Reasoning mode: {'ENABLED' if request.enable_reasoning else 'DISABLED'}")
+    logger.info(
+        f"[TARGET] POST handler called in chat.py with {len(request.messages)} messages"
+    )
+    logger.info(
+        f"[REASONING] Reasoning mode: {'ENABLED' if request.enable_reasoning else 'DISABLED'}"
+    )
 
     # ROUTE 1: Nano Banana Image Generation (bypass Grok entirely)
     if request.use_nano_banana:
-        logger.info(f"[NANO_BANANA] Routing to image generation (resolution: {request.image_resolution}, aspect: {request.image_aspect_ratio})")
+        logger.info(
+            f"[NANO_BANANA] Routing to image generation (resolution: {request.image_resolution}, aspect: {request.image_aspect_ratio})"
+        )
 
         # Get user prompt for conversation title
         user_prompt = ""
@@ -2275,32 +2857,46 @@ async def create_completion(
         if request.user_id:
             try:
                 nb_memory_manager = MemoryManager(user_id=request.user_id)
-                logger.info(f"[NANO_BANANA] Persistence initialized for user {request.user_id}")
+                logger.info(
+                    f"[NANO_BANANA] Persistence initialized for user {request.user_id}"
+                )
 
                 async with get_db_session() as db:
                     if request.conversation_id:
                         # Use client-provided conversation ID
                         try:
-                            title = f"Image: {user_prompt[:40]}..." if len(user_prompt) > 40 else f"Image: {user_prompt}"
+                            title = (
+                                f"Image: {user_prompt[:40]}..."
+                                if len(user_prompt) > 40
+                                else f"Image: {user_prompt}"
+                            )
                             nb_conv_id = await nb_memory_manager.create_conversation(
                                 db,
                                 title=title,
                                 conversation_type="image",
-                                conversation_id=request.conversation_id
+                                conversation_id=request.conversation_id,
                             )
-                            logger.info(f"[NANO_BANANA] Created conversation with client ID {nb_conv_id}")
+                            logger.info(
+                                f"[NANO_BANANA] Created conversation with client ID {nb_conv_id}"
+                            )
                         except Exception:
                             nb_conv_id = request.conversation_id
-                            logger.info(f"[NANO_BANANA] Using existing conversation {nb_conv_id}")
+                            logger.info(
+                                f"[NANO_BANANA] Using existing conversation {nb_conv_id}"
+                            )
                     else:
                         # Create new image conversation
-                        title = f"Image: {user_prompt[:40]}..." if len(user_prompt) > 40 else f"Image: {user_prompt}"
-                        nb_conv_id = await nb_memory_manager.create_conversation(
-                            db,
-                            title=title,
-                            conversation_type="image"
+                        title = (
+                            f"Image: {user_prompt[:40]}..."
+                            if len(user_prompt) > 40
+                            else f"Image: {user_prompt}"
                         )
-                        logger.info(f"[NANO_BANANA] Created new image conversation {nb_conv_id}")
+                        nb_conv_id = await nb_memory_manager.create_conversation(
+                            db, title=title, conversation_type="image"
+                        )
+                        logger.info(
+                            f"[NANO_BANANA] Created new image conversation {nb_conv_id}"
+                        )
 
                     # Store user message (ALWAYS persist)
                     await nb_memory_manager.add_message(
@@ -2310,8 +2906,10 @@ async def create_completion(
                         content=user_prompt,
                         metadata={
                             "has_attached_images": bool(request.attached_images),
-                            "num_attached_images": len(request.attached_images) if request.attached_images else 0
-                        }
+                            "num_attached_images": len(request.attached_images)
+                            if request.attached_images
+                            else 0,
+                        },
                     )
                     logger.info(f"[NANO_BANANA] Stored user message")
 
@@ -2334,7 +2932,7 @@ async def create_completion(
         return StreamingResponse(
             generate_image_stream(request, nb_memory_manager, nb_conv_id),
             media_type="text/event-stream",
-            headers=response_headers
+            headers=response_headers,
         )
 
     # ROUTE: Sora 2 Video Generation (bypass coordinator)
@@ -2357,26 +2955,40 @@ async def create_completion(
                     if request.conversation_id:
                         # Use client-provided conversation ID
                         try:
-                            title = f"Sora: {user_prompt[:40]}..." if len(user_prompt) > 40 else f"Sora: {user_prompt}"
-                            sora_conv_id = await sora_memory_manager.create_conversation(
-                                db,
-                                title=title,
-                                conversation_type="video",
-                                conversation_id=request.conversation_id
+                            title = (
+                                f"Sora: {user_prompt[:40]}..."
+                                if len(user_prompt) > 40
+                                else f"Sora: {user_prompt}"
                             )
-                            logger.info(f"[SORA] Created conversation with client ID {sora_conv_id}")
+                            sora_conv_id = (
+                                await sora_memory_manager.create_conversation(
+                                    db,
+                                    title=title,
+                                    conversation_type="video",
+                                    conversation_id=request.conversation_id,
+                                )
+                            )
+                            logger.info(
+                                f"[SORA] Created conversation with client ID {sora_conv_id}"
+                            )
                         except Exception:
                             sora_conv_id = request.conversation_id
-                            logger.info(f"[SORA] Using existing conversation {sora_conv_id}")
+                            logger.info(
+                                f"[SORA] Using existing conversation {sora_conv_id}"
+                            )
                     else:
                         # Create new conversation
-                        title = f"Sora: {user_prompt[:40]}..." if len(user_prompt) > 40 else f"Sora: {user_prompt}"
-                        sora_conv_id = await sora_memory_manager.create_conversation(
-                            db,
-                            title=title,
-                            conversation_type="video"
+                        title = (
+                            f"Sora: {user_prompt[:40]}..."
+                            if len(user_prompt) > 40
+                            else f"Sora: {user_prompt}"
                         )
-                        logger.info(f"[SORA] Created new video conversation {sora_conv_id}")
+                        sora_conv_id = await sora_memory_manager.create_conversation(
+                            db, title=title, conversation_type="video"
+                        )
+                        logger.info(
+                            f"[SORA] Created new video conversation {sora_conv_id}"
+                        )
 
                     # Save user message (ALWAYS persist)
                     await sora_memory_manager.add_message(
@@ -2398,12 +3010,14 @@ async def create_completion(
         return StreamingResponse(
             generate_sora_stream(request, sora_conv_id),
             media_type="text/event-stream",
-            headers=sora_response_headers
+            headers=sora_response_headers,
         )
 
     # ROUTE 2: Veo 3.1 Video Generation (bypass Grok entirely)
     if request.use_veo:
-        logger.info(f"[VEO] Routing to video generation (resolution: {request.video_resolution}, duration: {request.video_duration}s)")
+        logger.info(
+            f"[VEO] Routing to video generation (resolution: {request.video_resolution}, duration: {request.video_duration}s)"
+        )
 
         # Get user prompt for conversation title
         user_prompt = ""
@@ -2425,26 +3039,38 @@ async def create_completion(
                     if request.conversation_id:
                         # Use client-provided conversation ID
                         try:
-                            title = f"Video: {user_prompt[:40]}..." if len(user_prompt) > 40 else f"Video: {user_prompt}"
+                            title = (
+                                f"Video: {user_prompt[:40]}..."
+                                if len(user_prompt) > 40
+                                else f"Video: {user_prompt}"
+                            )
                             veo_conv_id = await veo_memory_manager.create_conversation(
                                 db,
                                 title=title,
                                 conversation_type="video",
-                                conversation_id=request.conversation_id
+                                conversation_id=request.conversation_id,
                             )
-                            logger.info(f"[VEO] Created conversation with client ID {veo_conv_id}")
+                            logger.info(
+                                f"[VEO] Created conversation with client ID {veo_conv_id}"
+                            )
                         except Exception:
                             veo_conv_id = request.conversation_id
-                            logger.info(f"[VEO] Using existing conversation {veo_conv_id}")
+                            logger.info(
+                                f"[VEO] Using existing conversation {veo_conv_id}"
+                            )
                     else:
                         # Create new video conversation
-                        title = f"Video: {user_prompt[:40]}..." if len(user_prompt) > 40 else f"Video: {user_prompt}"
-                        veo_conv_id = await veo_memory_manager.create_conversation(
-                            db,
-                            title=title,
-                            conversation_type="video"
+                        title = (
+                            f"Video: {user_prompt[:40]}..."
+                            if len(user_prompt) > 40
+                            else f"Video: {user_prompt}"
                         )
-                        logger.info(f"[VEO] Created new video conversation {veo_conv_id}")
+                        veo_conv_id = await veo_memory_manager.create_conversation(
+                            db, title=title, conversation_type="video"
+                        )
+                        logger.info(
+                            f"[VEO] Created new video conversation {veo_conv_id}"
+                        )
 
                     # Store user message (ALWAYS persist)
                     await veo_memory_manager.add_message(
@@ -2454,10 +3080,12 @@ async def create_completion(
                         content=user_prompt,
                         metadata={
                             "has_attached_images": bool(request.attached_images),
-                            "num_attached_images": len(request.attached_images) if request.attached_images else 0,
+                            "num_attached_images": len(request.attached_images)
+                            if request.attached_images
+                            else 0,
                             "video_resolution": request.video_resolution,
-                            "video_duration": request.video_duration
-                        }
+                            "video_duration": request.video_duration,
+                        },
                     )
                     logger.info(f"[VEO] Stored user message")
 
@@ -2480,12 +3108,14 @@ async def create_completion(
         return StreamingResponse(
             generate_video_stream(request, veo_memory_manager, veo_conv_id),
             media_type="text/event-stream",
-            headers=response_headers
+            headers=response_headers,
         )
 
     # ROUTE 3: Freya Coding Subagent (user-selected)
     if request.use_freya:
-        logger.info(f"[FREYA] Routing to coding subagent (language: {request.language}, framework: {request.framework})")
+        logger.info(
+            f"[FREYA] Routing to coding subagent (language: {request.language}, framework: {request.framework})"
+        )
 
         # Get user message
         user_message = ""
@@ -2496,8 +3126,12 @@ async def create_completion(
 
         if not user_message:
             return StreamingResponse(
-                iter([f"data: {json.dumps({'type': 'error', 'error': 'No user message found'})}\n\n"]),
-                media_type="text/event-stream"
+                iter(
+                    [
+                        f"data: {json.dumps({'type': 'error', 'error': 'No user message found'})}\n\n"
+                    ]
+                ),
+                media_type="text/event-stream",
             )
 
         # Import here to avoid circular imports
@@ -2512,7 +3146,7 @@ async def create_completion(
                     user_id=request.user_id or "anonymous",
                     conversation_id=request.conversation_id,
                     language=request.language,
-                    framework=request.framework
+                    framework=request.framework,
                 ):
                     yield event
 
@@ -2522,8 +3156,8 @@ async def create_completion(
             headers={
                 "Cache-Control": "no-cache",
                 "Connection": "keep-alive",
-                "X-Accel-Buffering": "no"
-            }
+                "X-Accel-Buffering": "no",
+            },
         )
 
     # ROUTE 4: Deep Research V2 (Premium 4-agent research with cross-pollination)
@@ -2539,8 +3173,12 @@ async def create_completion(
 
         if not user_query:
             return StreamingResponse(
-                iter([f"data: {json.dumps({'type': 'error', 'error': 'No research query found'})}\n\n"]),
-                media_type="text/event-stream"
+                iter(
+                    [
+                        f"data: {json.dumps({'type': 'error', 'error': 'No research query found'})}\n\n"
+                    ]
+                ),
+                media_type="text/event-stream",
             )
 
         # Import Deep Research V2 system
@@ -2556,32 +3194,48 @@ async def create_completion(
         if request.user_id:
             try:
                 drv2_memory_manager = MemoryManager(user_id=request.user_id)
-                logger.info(f"[DEEP_RESEARCH_V2] Persistence initialized for user {request.user_id}")
+                logger.info(
+                    f"[DEEP_RESEARCH_V2] Persistence initialized for user {request.user_id}"
+                )
 
                 async with get_db_session() as db:
                     if request.conversation_id:
                         # Use client-provided conversation ID
                         try:
-                            title = f"Deep Research: {user_query[:35]}..." if len(user_query) > 35 else f"Deep Research: {user_query}"
-                            drv2_conv_id = await drv2_memory_manager.create_conversation(
-                                db,
-                                title=title,
-                                conversation_type="deep_research_v2",
-                                conversation_id=request.conversation_id
+                            title = (
+                                f"Deep Research: {user_query[:35]}..."
+                                if len(user_query) > 35
+                                else f"Deep Research: {user_query}"
                             )
-                            logger.info(f"[DEEP_RESEARCH_V2] Created conversation with client ID {drv2_conv_id}")
+                            drv2_conv_id = (
+                                await drv2_memory_manager.create_conversation(
+                                    db,
+                                    title=title,
+                                    conversation_type="deep_research_v2",
+                                    conversation_id=request.conversation_id,
+                                )
+                            )
+                            logger.info(
+                                f"[DEEP_RESEARCH_V2] Created conversation with client ID {drv2_conv_id}"
+                            )
                         except Exception:
                             drv2_conv_id = request.conversation_id
-                            logger.info(f"[DEEP_RESEARCH_V2] Using existing conversation {drv2_conv_id}")
+                            logger.info(
+                                f"[DEEP_RESEARCH_V2] Using existing conversation {drv2_conv_id}"
+                            )
                     else:
                         # Create new research conversation
-                        title = f"Deep Research: {user_query[:35]}..." if len(user_query) > 35 else f"Deep Research: {user_query}"
-                        drv2_conv_id = await drv2_memory_manager.create_conversation(
-                            db,
-                            title=title,
-                            conversation_type="deep_research_v2"
+                        title = (
+                            f"Deep Research: {user_query[:35]}..."
+                            if len(user_query) > 35
+                            else f"Deep Research: {user_query}"
                         )
-                        logger.info(f"[DEEP_RESEARCH_V2] Created new conversation {drv2_conv_id}")
+                        drv2_conv_id = await drv2_memory_manager.create_conversation(
+                            db, title=title, conversation_type="deep_research_v2"
+                        )
+                        logger.info(
+                            f"[DEEP_RESEARCH_V2] Created new conversation {drv2_conv_id}"
+                        )
 
                     # Store user message (ALWAYS persist)
                     await drv2_memory_manager.add_message(
@@ -2589,7 +3243,7 @@ async def create_completion(
                         drv2_conv_id,
                         role="user",
                         content=user_query,
-                        metadata={"research_mode": "deep_research_v2"}
+                        metadata={"research_mode": "deep_research_v2"},
                     )
                     logger.info(f"[DEEP_RESEARCH_V2] Stored user message")
 
@@ -2610,7 +3264,9 @@ async def create_completion(
                 # We need to capture events from the very beginning.
                 orchestrator = get_main_orchestrator()
                 event_queue = asyncio.Queue()
-                research_id_holder = {"id": None}  # Will be set after start_deep_research returns
+                research_id_holder: Dict[str, Optional[str]] = {
+                    "id": None
+                }  # Will be set after start_deep_research returns
 
                 async def event_handler(event: dict):
                     # Accept events that:
@@ -2621,9 +3277,13 @@ async def create_completion(
                     event_rid = event.get("research_id")
                     if rid is None or event_rid is None or event_rid == rid:
                         await event_queue.put(event)
-                        logger.debug(f"[DEEP_V2_STREAM] Event queued: {event.get('type')}")
+                        logger.debug(
+                            f"[DEEP_V2_STREAM] Event queued: {event.get('type')}"
+                        )
                     else:
-                        logger.debug(f"[DEEP_V2_STREAM] Event filtered: {event.get('type')} (rid={event_rid} != {rid})")
+                        logger.debug(
+                            f"[DEEP_V2_STREAM] Event filtered: {event.get('type')} (rid={event_rid} != {rid})"
+                        )
 
                 # Register handler BEFORE starting research
                 original_emit = orchestrator.emit_event
@@ -2643,23 +3303,30 @@ async def create_completion(
                 )
 
                 # Store the research_id for filtering
-                research_id_holder["id"] = result.research_id
+                research_id_holder["id"] = str(result.research_id)
 
                 # Send initial status
-                logger.info(f"[DEEP_RESEARCH_V2] Sending qualifying event for {result.research_id}")
+                logger.info(
+                    f"[DEEP_RESEARCH_V2] Sending qualifying event for {result.research_id}"
+                )
                 yield f"data: {json.dumps({'type': 'deep_v2_qualifying', 'research_id': result.research_id, 'query': user_query})}\n\n"
 
                 # If clarification needed, send questions
                 if result.needs_clarification and result.questions:
-                    logger.info(f"[DEEP_RESEARCH_V2] Sending clarification with {len(result.questions)} questions")
+                    logger.info(
+                        f"[DEEP_RESEARCH_V2] Sending clarification with {len(result.questions)} questions"
+                    )
                     clarification_event = {
-                        'type': 'deep_v2_clarification',
-                        'research_id': result.research_id,
-                        'questions': result.questions,
-                        'message': result.message or "I'd like to understand your research needs better before starting."
+                        "type": "deep_v2_clarification",
+                        "research_id": result.research_id,
+                        "questions": result.questions,
+                        "message": result.message
+                        or "I'd like to understand your research needs better before starting.",
                     }
                     yield f"data: {json.dumps(clarification_event)}\n\n"
-                    logger.info(f"[DEEP_RESEARCH_V2] Clarification event yielded, ending stream")
+                    logger.info(
+                        f"[DEEP_RESEARCH_V2] Clarification event yielded, ending stream"
+                    )
                     # Note: Client should use /api/deep-research-v2/continue to respond
                     # Restore emit before returning
                     orchestrator.emit_event = original_emit
@@ -2682,7 +3349,9 @@ async def create_completion(
                     # Stream events until complete
                     while True:
                         try:
-                            event = await asyncio.wait_for(event_queue.get(), timeout=120.0)
+                            event = await asyncio.wait_for(
+                                event_queue.get(), timeout=120.0
+                            )
                             yield f"data: {json.dumps(event)}\n\n"
 
                             # Capture synthesis and agent reports from complete event
@@ -2709,11 +3378,18 @@ async def create_completion(
                                     drv2_conv_id,
                                     role="assistant",
                                     content=synthesis_content,
-                                    metadata={"research_mode": "deep_research_v2", "type": "synthesis"}
+                                    metadata={
+                                        "research_mode": "deep_research_v2",
+                                        "type": "synthesis",
+                                    },
                                 )
-                                logger.info(f"[DEEP_RESEARCH_V2] Saved synthesis to conversation {drv2_conv_id}")
+                                logger.info(
+                                    f"[DEEP_RESEARCH_V2] Saved synthesis to conversation {drv2_conv_id}"
+                                )
                         except Exception as save_err:
-                            logger.error(f"[DEEP_RESEARCH_V2] Failed to save synthesis: {save_err}")
+                            logger.error(
+                                f"[DEEP_RESEARCH_V2] Failed to save synthesis: {save_err}"
+                            )
 
                 # =========================================================
                 # GENERATE STRUCTURED ESSAY WITH IMAGES
@@ -2721,7 +3397,9 @@ async def create_completion(
                 # After dashboard is complete, stream a comprehensive essay
                 # with headers, structure, and embedded images
                 if complete_event_data and agent_reports:
-                    logger.info(f"[DEEP_RESEARCH_V2] Generating structured essay response")
+                    logger.info(
+                        f"[DEEP_RESEARCH_V2] Generating structured essay response"
+                    )
 
                     # Signal that essay is starting
                     yield f"data: {json.dumps({'type': 'deep_v2_essay_start'})}\n\n"
@@ -2748,11 +3426,15 @@ async def create_completion(
                     collected_images = complete_event_data.get("collected_images", [])
                     image_list = ""
                     if collected_images:
-                        image_list = "\n".join([
-                            f"- {img.get('url')} (alt: {img.get('alt', 'No description')[:50]})"
-                            for img in collected_images[:8]
-                        ])
-                        logger.info(f"[DEEP_RESEARCH_V2] Including {len(collected_images[:8])} images in essay prompt")
+                        image_list = "\n".join(
+                            [
+                                f"- {img.get('url')} (alt: {img.get('alt', 'No description')[:50]})"
+                                for img in collected_images[:8]
+                            ]
+                        )
+                        logger.info(
+                            f"[DEEP_RESEARCH_V2] Including {len(collected_images[:8])} images in essay prompt"
+                        )
 
                     # Build the structured essay prompt
                     essay_prompt = f"""You completed deep research on this query. Write a comprehensive, visually-structured essay as your response.
@@ -2822,7 +3504,9 @@ Write the essay:"""
                         # Signal essay complete
                         yield f"data: {json.dumps({'type': 'deep_v2_essay_complete', 'word_count': len(essay_content.split())})}\n\n"
 
-                        logger.info(f"[DEEP_RESEARCH_V2] Essay complete: {len(essay_content.split())} words")
+                        logger.info(
+                            f"[DEEP_RESEARCH_V2] Essay complete: {len(essay_content.split())} words"
+                        )
 
                         # Save essay to conversation if memory enabled
                         if drv2_memory_manager and drv2_conv_id and essay_content:
@@ -2833,14 +3517,24 @@ Write the essay:"""
                                         drv2_conv_id,
                                         role="assistant",
                                         content=essay_content,
-                                        metadata={"research_mode": "deep_research_v2", "type": "essay"}
+                                        metadata={
+                                            "research_mode": "deep_research_v2",
+                                            "type": "essay",
+                                        },
                                     )
-                                    logger.info(f"[DEEP_RESEARCH_V2] Saved essay to conversation {drv2_conv_id}")
+                                    logger.info(
+                                        f"[DEEP_RESEARCH_V2] Saved essay to conversation {drv2_conv_id}"
+                                    )
                             except Exception as save_err:
-                                logger.error(f"[DEEP_RESEARCH_V2] Failed to save essay: {save_err}")
+                                logger.error(
+                                    f"[DEEP_RESEARCH_V2] Failed to save essay: {save_err}"
+                                )
 
                     except Exception as essay_err:
-                        logger.error(f"[DEEP_RESEARCH_V2] Essay generation error: {essay_err}", exc_info=True)
+                        logger.error(
+                            f"[DEEP_RESEARCH_V2] Essay generation error: {essay_err}",
+                            exc_info=True,
+                        )
                         yield f"data: {json.dumps({'type': 'deep_v2_essay_error', 'error': str(essay_err)})}\n\n"
 
             except Exception as e:
@@ -2851,7 +3545,7 @@ Write the essay:"""
         drv2_headers = {
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
-            "X-Accel-Buffering": "no"
+            "X-Accel-Buffering": "no",
         }
         if drv2_conv_id:
             drv2_headers["X-Conversation-ID"] = drv2_conv_id
@@ -2859,7 +3553,7 @@ Write the essay:"""
         return StreamingResponse(
             deep_research_v2_stream(),
             media_type="text/event-stream",
-            headers=drv2_headers
+            headers=drv2_headers,
         )
 
     # ROUTE 5: Light Research (4 specialized agents - fast, cheap)
@@ -2876,8 +3570,12 @@ Write the essay:"""
 
         if not user_query:
             return StreamingResponse(
-                iter([f"data: {json.dumps({'type': 'error', 'error': 'No research query found'})}\n\n"]),
-                media_type="text/event-stream"
+                iter(
+                    [
+                        f"data: {json.dumps({'type': 'error', 'error': 'No research query found'})}\n\n"
+                    ]
+                ),
+                media_type="text/event-stream",
             )
 
         # Import Light Research V2 system
@@ -2893,32 +3591,46 @@ Write the essay:"""
         if request.user_id:
             try:
                 lr_memory_manager = MemoryManager(user_id=request.user_id)
-                logger.info(f"[LIGHT_RESEARCH] Persistence initialized for user {request.user_id}")
+                logger.info(
+                    f"[LIGHT_RESEARCH] Persistence initialized for user {request.user_id}"
+                )
 
                 async with get_db_session() as db:
                     if request.conversation_id:
                         # Use client-provided conversation ID
                         try:
-                            title = f"Research: {user_query[:40]}..." if len(user_query) > 40 else f"Research: {user_query}"
+                            title = (
+                                f"Research: {user_query[:40]}..."
+                                if len(user_query) > 40
+                                else f"Research: {user_query}"
+                            )
                             lr_conv_id = await lr_memory_manager.create_conversation(
                                 db,
                                 title=title,
                                 conversation_type="research",
-                                conversation_id=request.conversation_id
+                                conversation_id=request.conversation_id,
                             )
-                            logger.info(f"[LIGHT_RESEARCH] Created conversation with client ID {lr_conv_id}")
+                            logger.info(
+                                f"[LIGHT_RESEARCH] Created conversation with client ID {lr_conv_id}"
+                            )
                         except Exception:
                             lr_conv_id = request.conversation_id
-                            logger.info(f"[LIGHT_RESEARCH] Using existing conversation {lr_conv_id}")
+                            logger.info(
+                                f"[LIGHT_RESEARCH] Using existing conversation {lr_conv_id}"
+                            )
                     else:
                         # Create new research conversation
-                        title = f"Research: {user_query[:40]}..." if len(user_query) > 40 else f"Research: {user_query}"
-                        lr_conv_id = await lr_memory_manager.create_conversation(
-                            db,
-                            title=title,
-                            conversation_type="research"
+                        title = (
+                            f"Research: {user_query[:40]}..."
+                            if len(user_query) > 40
+                            else f"Research: {user_query}"
                         )
-                        logger.info(f"[LIGHT_RESEARCH] Created new research conversation {lr_conv_id}")
+                        lr_conv_id = await lr_memory_manager.create_conversation(
+                            db, title=title, conversation_type="research"
+                        )
+                        logger.info(
+                            f"[LIGHT_RESEARCH] Created new research conversation {lr_conv_id}"
+                        )
 
                     # Store user message (ALWAYS persist)
                     await lr_memory_manager.add_message(
@@ -2926,7 +3638,7 @@ Write the essay:"""
                         lr_conv_id,
                         role="user",
                         content=user_query,
-                        metadata={"research_mode": "light_v2"}
+                        metadata={"research_mode": "light_v2"},
                     )
                     logger.info(f"[LIGHT_RESEARCH] Stored user message")
 
@@ -2937,6 +3649,7 @@ Write the essay:"""
         async def light_research_stream():
             """Stream V2 light research with real-time subtopic updates"""
             import asyncio
+
             nonlocal lr_memory_manager, lr_conv_id
 
             # Event queue for SSE streaming
@@ -2968,8 +3681,8 @@ Write the essay:"""
                         data = event.get("data", {})
                         # Forward progress event with correct type for frontend handler
                         progress_event = {
-                            'type': 'research_progress',  # Keep original type for frontend
-                            'data': data,  # Forward the data payload as-is
+                            "type": "research_progress",  # Keep original type for frontend
+                            "data": data,  # Forward the data payload as-is
                         }
                         yield f"data: {json.dumps(progress_event)}\n\n"
                     else:
@@ -2988,7 +3701,11 @@ Write the essay:"""
             if report:
                 report_content = report.to_markdown()
                 # Add timing footer
-                duration = orchestration_result.state.duration_seconds if orchestration_result.state else 0
+                duration = (
+                    orchestration_result.state.duration_seconds
+                    if orchestration_result.state
+                    else 0
+                )
                 report_content += f"---\n*Research completed in {duration:.1f} seconds*"
             else:
                 # Handle case where report generation failed
@@ -2998,7 +3715,11 @@ Write the essay:"""
             if lr_memory_manager and lr_conv_id:
                 try:
                     async with get_db_session() as db:
-                        duration = orchestration_result.state.duration_seconds if orchestration_result.state else 0
+                        duration = (
+                            orchestration_result.state.duration_seconds
+                            if orchestration_result.state
+                            else 0
+                        )
                         await lr_memory_manager.add_message(
                             db,
                             lr_conv_id,
@@ -3009,11 +3730,13 @@ Write the essay:"""
                                 "sources_count": len(orchestration_result.all_sources),
                                 "facts_count": len(orchestration_result.all_facts),
                                 "execution_time": duration,
-                            }
+                            },
                         )
                         logger.info(f"[LIGHT_RESEARCH] Stored assistant response")
                 except Exception as e:
-                    logger.error(f"[LIGHT_RESEARCH] Failed to save assistant message: {e}")
+                    logger.error(
+                        f"[LIGHT_RESEARCH] Failed to save assistant message: {e}"
+                    )
 
             # Send the final report as content
             yield f"data: {json.dumps({'type': 'content', 'content': report_content})}\n\n"
@@ -3032,14 +3755,16 @@ Write the essay:"""
         # Add conversation ID to headers
         if lr_conv_id:
             response_headers["X-Conversation-ID"] = str(lr_conv_id)
-            logger.info(f"[LIGHT_RESEARCH] Adding X-Conversation-ID header: {lr_conv_id}")
+            logger.info(
+                f"[LIGHT_RESEARCH] Adding X-Conversation-ID header: {lr_conv_id}"
+            )
         elif request.conversation_id:
             response_headers["X-Conversation-ID"] = str(request.conversation_id)
 
         return StreamingResponse(
             light_research_stream(),
             media_type="text/event-stream",
-            headers=response_headers
+            headers=response_headers,
         )
 
     # ROUTE 5: Standard Grok 4.1 Chat (existing flow)
@@ -3051,7 +3776,18 @@ Write the essay:"""
     # - Memory context injection only happens when enable_memory is also true
     memory_manager = None
     conv_id = None
-    user_message_content = messages[-1]["content"] if messages and messages[-1]["role"] == "user" else ""
+    user_message_content = (
+        messages[-1]["content"] if messages and messages[-1]["role"] == "user" else ""
+    )
+
+    # Skills V2: Prepare skills context for this request
+    skill_context = ""
+    request_context = ChatRequestContext()
+    if settings.enable_skills_v2 and user_message_content:
+        skill_context, request_context = await prepare_skills_for_request(
+            task=user_message_content,
+            user_id=request.user_id,
+        )
 
     if request.user_id:
         try:
@@ -3068,27 +3804,32 @@ Write the essay:"""
                         # Try to create with client-provided ID
                         conv_id = await memory_manager.create_conversation(
                             db,
-                            title=user_message_content[:50] + "..." if len(user_message_content) > 50 else user_message_content,
-                            conversation_id=request.conversation_id
+                            title=user_message_content[:50] + "..."
+                            if len(user_message_content) > 50
+                            else user_message_content,
+                            conversation_id=request.conversation_id,
                         )
-                        logger.info(f"[PERSISTENCE] Created conversation with client ID {conv_id}")
+                        logger.info(
+                            f"[PERSISTENCE] Created conversation with client ID {conv_id}"
+                        )
                     except Exception:
                         # If creation fails (duplicate), use existing
                         conv_id = request.conversation_id
-                        logger.info(f"[PERSISTENCE] Using existing conversation {conv_id}")
+                        logger.info(
+                            f"[PERSISTENCE] Using existing conversation {conv_id}"
+                        )
                 else:
                     conv_id = await memory_manager.create_conversation(
                         db,
-                        title=user_message_content[:50] + "..." if len(user_message_content) > 50 else user_message_content
+                        title=user_message_content[:50] + "..."
+                        if len(user_message_content) > 50
+                        else user_message_content,
                     )
                     logger.info(f"[PERSISTENCE] Created new conversation {conv_id}")
 
                 # Store user message (ALWAYS persist when user_id provided)
                 await memory_manager.add_message(
-                    db,
-                    conv_id,
-                    role="user",
-                    content=user_message_content
+                    db, conv_id, role="user", content=user_message_content
                 )
                 logger.info(f"[PERSISTENCE] Stored user message")
 
@@ -3098,17 +3839,22 @@ Write the essay:"""
                     memory_manager,
                     conv_id,
                     user_message_content,
-                    messages
+                    messages,
+                    skill_context=skill_context,
                 )
                 logger.info(f"[MEMORY] Injected memory context")
             else:
                 logger.info(f"[MEMORY] Memory disabled, skipping context injection")
 
         except Exception as e:
-            logger.error(f"[PERSISTENCE] Error during persistence/memory integration: {e}")
+            logger.error(
+                f"[PERSISTENCE] Error during persistence/memory integration: {e}"
+            )
             # Continue without memory if it fails
             # BUT: preserve conv_id if it was created (needed for response header)
-            logger.warning(f"[PERSISTENCE] Preserving conversation ID {conv_id} despite error")
+            logger.warning(
+                f"[PERSISTENCE] Preserving conversation ID {conv_id} despite error"
+            )
             memory_manager = None
             # Don't reset conv_id - we need it for the response header!
 
@@ -3116,23 +3862,28 @@ Write the essay:"""
     if not messages or messages[0]["role"] != "system":
         # Use static system prompt for optimal caching, add date as separate message
         messages.insert(0, {"role": "system", "content": get_static_system_prompt()})
-        messages.insert(1, {"role": "system", "content": f"## Session Info\n{get_date_context()}"})
+        # Build context message with date and optional skill context
+        context_parts = [f"## Session Info\n{get_date_context()}"]
+        if skill_context:
+            context_parts.append(skill_context)
+        messages.insert(1, {"role": "system", "content": "\n\n".join(context_parts)})
 
     if request.stream:
         # Schedule background memory extraction (only if memory enabled AND we have persistence)
         # Note: memory_manager is initialized when user_id provided, but extraction only when enable_memory
         if memory_manager and conv_id and request.enable_memory:
+
             async def extract_memories_after_response():
                 """Extract memories from conversation after response completes."""
                 try:
                     # Wait a bit for streaming to complete and messages to be stored
                     import asyncio
+
                     await asyncio.sleep(2)
 
                     async with get_db_session() as db:
                         stats = await memory_manager.extract_and_store_memories(
-                            db,
-                            conv_id
+                            db, conv_id
                         )
                         logger.info(
                             f"[MEMORY] Background extraction complete for {conv_id}: "
@@ -3144,9 +3895,13 @@ Write the essay:"""
                     logger.error(f"[MEMORY] Background extraction failed: {e}")
 
             background_tasks.add_task(extract_memories_after_response)
-            logger.info(f"[MEMORY] Scheduled background extraction for conversation {conv_id}")
+            logger.info(
+                f"[MEMORY] Scheduled background extraction for conversation {conv_id}"
+            )
         elif memory_manager and conv_id:
-            logger.info(f"[PERSISTENCE] Memory extraction skipped (memory disabled), conversation {conv_id} persisted")
+            logger.info(
+                f"[PERSISTENCE] Memory extraction skipped (memory disabled), conversation {conv_id} persisted"
+            )
 
             # Note: Title generation is now triggered inside stream_with_tool_calling
             # after the assistant message is saved, ensuring accurate message count
@@ -3175,9 +3930,10 @@ Write the essay:"""
                 user_id=request.user_id,
                 connection_id=request.connection_id,
                 enable_reasoning=request.enable_reasoning,
+                request_context=request_context,
             ),
             media_type="text/event-stream",
-            headers=response_headers
+            headers=response_headers,
         )
 
         return response
@@ -3185,15 +3941,18 @@ Write the essay:"""
         # Non-streaming path - use meta-router for tool selection
         user_query = messages[-1]["content"] if messages else ""
         conversation_history = messages[:-1]
-        
+
         # Use meta-router to select tools
         tools_to_use, tool_choice_param = await get_tools_for_query(
-            user_query,
-            conversation_history
+            user_query, conversation_history
         )
-        
-        logger.info(f"Available tools: {len(tools_to_use)} tools | tool_choice: {tool_choice_param}")
-        logger.info(f"Available tools: {len(tools_to_use)} tools | tool_choice: {tool_choice_param}")
+
+        logger.info(
+            f"Available tools: {len(tools_to_use)} tools | tool_choice: {tool_choice_param}"
+        )
+        logger.info(
+            f"Available tools: {len(tools_to_use)} tools | tool_choice: {tool_choice_param}"
+        )
 
         # Non-streaming response with tool support
         result = await llm_service.get_completion(
@@ -3211,29 +3970,41 @@ Write the essay:"""
                 function_name = tool_call.function.name
                 arguments = json.loads(tool_call.function.arguments)
 
-                # Execute tool
-                tool_result = await execute_tool_call(function_name, arguments, user_query=user_query)
+                # Skills V2: Intercept read_skill tool
+                if function_name == "read_skill" and request_context:
+                    skill_name = arguments.get("skill_name", "")
+                    tool_result = await handle_read_skill(skill_name, request_context)
+                else:
+                    tool_result = await execute_tool_call(
+                        function_name, arguments, user_query=user_query
+                    )
 
                 # Add assistant message with tool call
-                messages.append({
-                    "role": "assistant",
-                    "content": "",  # Empty string for Kimi API compatibility
-                    "tool_calls": [{
-                        "id": tool_call.id,
-                        "type": "function",
-                        "function": {
-                            "name": function_name,
-                            "arguments": tool_call.function.arguments
-                        }
-                    }]
-                })
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": "",  # Empty string for Kimi API compatibility
+                        "tool_calls": [
+                            {
+                                "id": tool_call.id,
+                                "type": "function",
+                                "function": {
+                                    "name": function_name,
+                                    "arguments": tool_call.function.arguments,
+                                },
+                            }
+                        ],
+                    }
+                )
 
                 # Add tool response
-                messages.append({
-                    "role": "tool",
-                    "tool_call_id": tool_call.id,
-                    "content": tool_result["content"]
-                })
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tool_call.id,
+                        "content": tool_result["content"],
+                    }
+                )
 
             # Get final response with tool results
             # Use "auto" after tool execution - we already have fresh data
@@ -3257,20 +4028,31 @@ Write the essay:"""
                         content=result.get("content", ""),
                         metadata={
                             "model": result.get("model", request.model),
-                            "tokens": result.get("usage", {})
-                        }
+                            "tokens": result.get("usage", {}),
+                        },
                     )
                     logger.info(f"[PERSISTENCE] Stored assistant response")
 
                 # Schedule background memory extraction (only if memory enabled)
                 if request.enable_memory:
-                    background_tasks.add_task(
-                        memory_manager.process_conversation,
-                        conv_id
+
+                    async def process_conversation_background(
+                        conversation_id: str,
+                    ) -> None:
+                        async with get_db_session() as db:
+                            await memory_manager.process_conversation(
+                                db=db,
+                                conversation_id=conversation_id,
+                            )
+
+                    background_tasks.add_task(process_conversation_background, conv_id)
+                    logger.info(
+                        f"[MEMORY] Scheduled background extraction for conversation {conv_id}"
                     )
-                    logger.info(f"[MEMORY] Scheduled background extraction for conversation {conv_id}")
                 else:
-                    logger.info(f"[PERSISTENCE] Memory extraction skipped (memory disabled)")
+                    logger.info(
+                        f"[PERSISTENCE] Memory extraction skipped (memory disabled)"
+                    )
 
             except Exception as e:
                 logger.error(f"[PERSISTENCE] Failed to store assistant response: {e}")
@@ -3283,6 +4065,7 @@ Write the essay:"""
 
 
 # === Conversation Management Endpoints ===
+
 
 @router.get("/conversations")
 async def list_conversations(user_id: str, limit: int = 50):
@@ -3315,18 +4098,27 @@ async def list_conversations(user_id: str, limit: int = 50):
             conversations = result.scalars().all()
 
             # Format response
-            return {
-                "conversations": [
+            conversation_items = []
+            for conv in conversations:
+                created_at = cast(Optional[datetime], getattr(conv, "created_at", None))
+                updated_at = cast(Optional[datetime], getattr(conv, "updated_at", None))
+                conversation_items.append(
                     {
                         "id": str(conv.id),
                         "title": conv.title,
-                        "created_at": conv.created_at.isoformat() if conv.created_at else None,
-                        "updated_at": conv.updated_at.isoformat() if conv.updated_at else None,
-                        "metadata": conv.metadata
+                        "created_at": created_at.isoformat()
+                        if created_at is not None
+                        else None,
+                        "updated_at": updated_at.isoformat()
+                        if updated_at is not None
+                        else None,
+                        "metadata": conv.metadata,
                     }
-                    for conv in conversations
-                ],
-                "total": len(conversations)
+                )
+
+            return {
+                "conversations": conversation_items,
+                "total": len(conversations),
             }
 
     except Exception as e:
@@ -3356,7 +4148,7 @@ async def get_conversation(conversation_id: str, user_id: str):
 
             stmt = select(Conversation).where(
                 Conversation.id == uuid.UUID(conversation_id),
-                Conversation.user_id == user_id
+                Conversation.user_id == user_id,
             )
             result = await db.execute(stmt)
             conversation = result.scalar_one_or_none()
@@ -3366,21 +4158,30 @@ async def get_conversation(conversation_id: str, user_id: str):
 
             # Get messages
             messages = await memory_manager.short_term.get_recent_messages(
-                db,
-                conversation_id,
-                limit=100
+                db, conversation_id, limit=100
+            )
+
+            created_at = cast(
+                Optional[datetime], getattr(conversation, "created_at", None)
+            )
+            updated_at = cast(
+                Optional[datetime], getattr(conversation, "updated_at", None)
             )
 
             return {
                 "conversation": {
                     "id": str(conversation.id),
                     "title": conversation.title,
-                    "created_at": conversation.created_at.isoformat() if conversation.created_at else None,
-                    "updated_at": conversation.updated_at.isoformat() if conversation.updated_at else None,
-                    "metadata": conversation.metadata
+                    "created_at": created_at.isoformat()
+                    if created_at is not None
+                    else None,
+                    "updated_at": updated_at.isoformat()
+                    if updated_at is not None
+                    else None,
+                    "metadata": conversation.metadata,
                 },
                 "messages": messages,
-                "message_count": len(messages)
+                "message_count": len(messages),
             }
 
     except Exception as e:
@@ -3406,23 +4207,22 @@ async def delete_conversation(conversation_id: str, user_id: str):
             from app.models.memory import Conversation, Message
 
             # Delete messages first (foreign key constraint)
-            stmt = delete(Message).where(Message.conversation_id == uuid.UUID(conversation_id))
+            stmt = delete(Message).where(
+                Message.conversation_id == uuid.UUID(conversation_id)
+            )
             await db.execute(stmt)
 
             # Delete conversation
             stmt = delete(Conversation).where(
                 Conversation.id == uuid.UUID(conversation_id),
-                Conversation.user_id == user_id
+                Conversation.user_id == user_id,
             )
             result = await db.execute(stmt)
             await db.commit()
 
             deleted = result.rowcount > 0
 
-            return {
-                "deleted": deleted,
-                "conversation_id": conversation_id
-            }
+            return {"deleted": deleted, "conversation_id": conversation_id}
 
     except Exception as e:
         logger.error(f"Error deleting conversation: {e}")
@@ -3430,6 +4230,7 @@ async def delete_conversation(conversation_id: str, user_id: str):
 
 
 # === Memory Management Endpoints ===
+
 
 @router.get("/memory/stats")
 async def get_memory_stats(user_id: str):
@@ -3456,9 +4257,7 @@ async def get_memory_stats(user_id: str):
 
 @router.get("/memory/semantic")
 async def get_semantic_memories(
-    user_id: str,
-    category: Optional[str] = None,
-    limit: int = 50
+    user_id: str, category: Optional[str] = None, limit: int = 50
 ):
     """
     Get user's semantic memories.
@@ -3497,19 +4296,27 @@ async def get_semantic_memories(
             result = await db.execute(stmt)
             memories = result.scalars().all()
 
-            return {
-                "memories": [
+            memory_items = []
+            for mem in memories:
+                created_at = cast(Optional[datetime], getattr(mem, "created_at", None))
+                memory_items.append(
                     {
                         "id": str(mem.id),
                         "content": mem.content,
-                        "category": mem.category.value if hasattr(mem.category, 'value') else str(mem.category),
+                        "category": mem.category.value
+                        if hasattr(mem.category, "value")
+                        else str(mem.category),
                         "confidence": mem.confidence,
-                        "created_at": mem.created_at.isoformat() if mem.created_at else None,
-                        "metadata": mem.metadata
+                        "created_at": created_at.isoformat()
+                        if created_at is not None
+                        else None,
+                        "metadata": mem.metadata,
                     }
-                    for mem in memories
-                ],
-                "total": len(memories)
+                )
+
+            return {
+                "memories": memory_items,
+                "total": len(memories),
             }
 
     except Exception as e:
@@ -3536,17 +4343,14 @@ async def delete_semantic_memory(memory_id: str, user_id: str):
 
             stmt = delete(SemanticMemoryModel).where(
                 SemanticMemoryModel.id == uuid.UUID(memory_id),
-                SemanticMemoryModel.user_id == user_id
+                SemanticMemoryModel.user_id == user_id,
             )
             result = await db.execute(stmt)
             await db.commit()
 
             deleted = result.rowcount > 0
 
-            return {
-                "deleted": deleted,
-                "memory_id": memory_id
-            }
+            return {"deleted": deleted, "memory_id": memory_id}
 
     except Exception as e:
         logger.error(f"Error deleting semantic memory: {e}")
@@ -3562,6 +4366,7 @@ from app.services.coding_chat_service import get_coding_chat_service
 
 class CodingChatRequest(BaseModel):
     """Request model for coding chat."""
+
     message: str
     user_id: str
     conversation_id: Optional[str] = None
@@ -3584,6 +4389,7 @@ async def coding_chat_endpoint(request: CodingChatRequest):
 
     This endpoint bypasses the Grok coordinator for focused coding tasks.
     """
+
     async def generate():
         async with get_db_session() as db:
             coding_chat = get_coding_chat_service()
@@ -3593,7 +4399,7 @@ async def coding_chat_endpoint(request: CodingChatRequest):
                 user_id=request.user_id,
                 conversation_id=request.conversation_id,
                 language=request.language,
-                framework=request.framework
+                framework=request.framework,
             ):
                 yield event
 
@@ -3603,6 +4409,6 @@ async def coding_chat_endpoint(request: CodingChatRequest):
         headers={
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
-            "X-Accel-Buffering": "no"
-        }
+            "X-Accel-Buffering": "no",
+        },
     )
