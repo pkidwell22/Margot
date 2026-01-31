@@ -21,6 +21,7 @@ def get_all_tool_definitions(
     include_skills: bool = True,
     include_mac_control: bool = True,
     include_browser: bool = True,
+    include_applescript: bool = True,
 ) -> List[Dict[str, Any]]:
     """
     Get all tool definitions for research subagents.
@@ -35,6 +36,7 @@ def get_all_tool_definitions(
         include_skills: Include skill loading tools
         include_mac_control: Include Mac control tools (screen capture, mouse/keyboard)
         include_browser: Include browser automation tools (Playwright)
+        include_applescript: Include AppleScript execution tool
 
     Returns:
         List of OpenAI-compatible tool definitions
@@ -76,6 +78,9 @@ def get_all_tool_definitions(
 
     if include_browser:
         tools.extend(get_browser_tools())
+
+    if include_applescript:
+        tools.extend(get_applescript_tools())
 
     logger.debug(f"Loaded {len(tools)} tool definitions")
     return tools
@@ -702,6 +707,36 @@ def get_skill_tools() -> List[Dict[str, Any]]:
     ]
 
 
+def get_read_skill_tool() -> Dict[str, Any]:
+    """
+    Get the read_skill tool definition for Skills V2.
+
+    This tool is dynamically added to the coordinator when Skills V2 is enabled.
+    It allows loading skills from the available tier on demand.
+    """
+    return {
+        "type": "function",
+        "function": {
+            "name": "read_skill",
+            "description": (
+                "Load the full content of an available skill. Use when you need detailed "
+                "guidelines for a task. Only skills listed in <available_skills> can be loaded. "
+                "The skill content will be injected into the conversation context."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "skill_name": {
+                        "type": "string",
+                        "description": "Name of the skill from <available_skills> section"
+                    }
+                },
+                "required": ["skill_name"]
+            }
+        }
+    }
+
+
 def get_mac_control_tools() -> List[Dict[str, Any]]:
     """
     Get Mac control tool definitions.
@@ -738,6 +773,17 @@ def get_browser_tools() -> List[Dict[str, Any]]:
     return tools
 
 
+def get_applescript_tools() -> List[Dict[str, Any]]:
+    """
+    Get AppleScript execution tool definition.
+
+    Enables executing AppleScript to automate macOS apps and system tasks.
+    """
+    from app.mcp.tools.applescript import get_applescript_tool_definition
+
+    return [get_applescript_tool_definition()]
+
+
 def get_tool_count() -> Dict[str, int]:
     """Get count of tools by category"""
     return {
@@ -750,5 +796,6 @@ def get_tool_count() -> Dict[str, int]:
         "skills": len(get_skill_tools()),
         "mac_control": len(get_mac_control_tools()),
         "browser": len(get_browser_tools()),
+        "applescript": len(get_applescript_tools()),
         "total": len(get_all_tool_definitions()),
     }

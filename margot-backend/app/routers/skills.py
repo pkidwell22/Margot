@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional
 
 import yaml
 from fastapi import APIRouter, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.services.skills_manager import (
     get_skills_manager,
@@ -21,8 +21,9 @@ from app.services.skills_manager import (
     SkillsManager,
     SkillValidationError
 )
-from app.services.skills import AgentType
-from app.services.skills_selector import select_skills
+from app.services.skills import AgentType, get_thresholds, AGENT_THRESHOLDS
+from app.services.skills_selector import select_skills, score_all_candidates, partition_skills
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/skills", tags=["skills"])
@@ -45,6 +46,9 @@ class SkillSummary(BaseModel):
     url_patterns: Optional[List[str]] = None
     tags: Optional[List[str]] = None
     max_context_tokens: Optional[int] = None
+    # Partitioning flags
+    force_inject: bool = False
+    available_only: bool = False
 
 
 class SkillDetail(BaseModel):
@@ -142,6 +146,73 @@ class DebugSelectResponse(BaseModel):
     skills_matching_agent_type: int
 
 
+class PartitionedSkillResponse(BaseModel):
+    """A skill in a partition tier."""
+    name: str
+    score: int
+    tier: str  # "inject", "available", "ignored"
+    reasons: List[MatchReasonResponse]
+    force_inject: bool = False
+    available_only: bool = False
+
+
+class DebugPartitionResponse(BaseModel):
+    """Response from debug partition endpoint."""
+    task: str
+    url: Optional[str]
+    agent_type: str
+    high_threshold: int
+    low_threshold: int
+    inject_budget: int
+    inject_tokens_used: int
+    inject_skills: List[PartitionedSkillResponse]
+    available_skills: List[PartitionedSkillResponse]
+    ignored_skills: List[PartitionedSkillResponse]
+    total_candidates: int
+    context_preview: Optional[str] = None
+
+
+class SkillsConfigResponse(BaseModel):
+    """Current skills configuration."""
+    enable_skills_v2: bool
+    skills_dir: str
+    coordinator_high_threshold: int
+    coordinator_low_threshold: int
+    inject_budget_tokens: int
+    thresholds_by_agent: Dict[str, Dict[str, int]]
+
+
+class SkillsConfigUpdateRequest(BaseModel):
+    """Request to update skills configuration."""
+    coordinator_high_threshold: Optional[int] = None
+    coordinator_low_threshold: Optional[int] = None
+    inject_budget_tokens: Optional[int] = None
+
+    @field_validator('coordinator_high_threshold', 'coordinator_low_threshold')
+    @classmethod
+    def validate_threshold_range(cls, v):
+        """Validate thresholds are in valid range (0-1000)."""
+        if v is not None and (v < 0 or v > 1000):
+            raise ValueError("Threshold must be between 0 and 1000")
+        return v
+
+    @field_validator('inject_budget_tokens')
+    @classmethod
+    def validate_budget_range(cls, v):
+        """Validate budget is in valid range (100-50000 tokens)."""
+        if v is not None and (v < 100 or v > 50000):
+            raise ValueError("Budget must be between 100 and 50000 tokens")
+        return v
+
+    @model_validator(mode='after')
+    def validate_threshold_relationship(self):
+        """Ensure high_threshold > low_threshold when both are provided."""
+        if self.coordinator_high_threshold is not None and self.coordinator_low_threshold is not None:
+            if self.coordinator_high_threshold <= self.coordinator_low_threshold:
+                raise ValueError("high_threshold must be greater than low_threshold")
+        return self
+
+
 # Endpoints
 
 @router.get("", response_model=List[SkillSummary])
@@ -183,6 +254,9 @@ async def list_skills(
             url_patterns=s.get("url_patterns"),
             tags=s.get("tags"),
             max_context_tokens=s.get("max_context_tokens"),
+            # Partitioning flags
+            force_inject=s.get("force_inject", False),
+            available_only=s.get("available_only", False),
         )
         for s in skills_list
     ]
@@ -629,3 +703,162 @@ async def debug_select_skills_get(
         include_content=False,  # GET doesn't include content by default
     )
     return await debug_select_skills(request)
+
+
+@router.post("/debug-partition", response_model=DebugPartitionResponse)
+async def debug_partition_skills(
+    task: str = Query(description="The task description"),
+    url: Optional[str] = Query(default=None, description="Optional current URL"),
+    agent_type: str = Query(default="coordinator", description="Agent type"),
+    include_context_preview: bool = Query(default=False, description="Include context preview"),
+) -> DebugPartitionResponse:
+    """
+    Debug skill partitioning for Skills V2.
+
+    Shows how skills would be partitioned into inject/available/ignored tiers
+    based on the configured thresholds.
+
+    This is the actual partitioning logic used by the coordinator.
+    """
+    logger.info(f"[SKILLS_API] Debug partition: task='{task[:50]}...' agent={agent_type}")
+
+    try:
+        # Parse agent type
+        agent_type_enum = AgentType.from_string(agent_type)
+        if not agent_type_enum:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid agent_type: {agent_type}"
+            )
+
+        skills_manager = get_skills_manager()
+
+        # Score all candidates
+        candidates = score_all_candidates(
+            task=task,
+            url=url,
+            agent_type=agent_type_enum,
+            skills_manager=skills_manager,
+            include_zero_score=True,
+        )
+
+        # Partition skills
+        partitioned = partition_skills(
+            candidates=candidates,
+            agent_type=agent_type_enum,
+            budget_tokens=settings.skill_inject_budget_tokens,
+            skills_manager=skills_manager,
+            high_threshold=settings.skill_coordinator_high_threshold if agent_type == "coordinator" else None,
+            low_threshold=settings.skill_coordinator_low_threshold if agent_type == "coordinator" else None,
+        )
+
+        # Build response
+        def skill_to_response(skill, tier: str) -> PartitionedSkillResponse:
+            return PartitionedSkillResponse(
+                name=skill.name,
+                score=skill.score,
+                tier=tier,
+                reasons=[
+                    MatchReasonResponse(kind=r.kind, weight=r.weight, detail=r.detail)
+                    for r in skill.reasons
+                ],
+                force_inject=getattr(skill, 'force_inject', False) or getattr(skill, '_force_inject', False),
+                available_only=getattr(skill, 'available_only', False) or getattr(skill, '_available_only', False),
+            )
+
+        inject_skills = [skill_to_response(s, "inject") for s in partitioned.inject]
+        available_skills = [skill_to_response(s, "available") for s in partitioned.available]
+        ignored_skills = [skill_to_response(s, "ignored") for s in partitioned.ignored]
+
+        # Generate context preview if requested
+        context_preview = None
+        if include_context_preview:
+            from app.services.skills.prompt_builder import build_skill_context
+            context_preview = build_skill_context(partitioned)
+            if context_preview and len(context_preview) > 2000:
+                context_preview = context_preview[:2000] + "\n... (truncated)"
+
+        return DebugPartitionResponse(
+            task=task,
+            url=url,
+            agent_type=agent_type,
+            high_threshold=partitioned.high_threshold,
+            low_threshold=partitioned.low_threshold,
+            inject_budget=settings.skill_inject_budget_tokens,
+            inject_tokens_used=partitioned.inject_token_total,
+            inject_skills=inject_skills,
+            available_skills=available_skills,
+            ignored_skills=ignored_skills,
+            total_candidates=len(candidates),
+            context_preview=context_preview,
+        )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"[SKILLS_API] Error in debug partition: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(e)
+        )
+
+
+@router.get("/config", response_model=SkillsConfigResponse)
+async def get_skills_config() -> SkillsConfigResponse:
+    """
+    Get current Skills V2 configuration.
+
+    Returns the current threshold settings and feature flag status.
+    """
+    # Build thresholds by agent type
+    thresholds_by_agent = {}
+    for agent_type, thresholds in AGENT_THRESHOLDS.items():
+        thresholds_by_agent[agent_type.value] = {
+            "high": thresholds.high,
+            "low": thresholds.low,
+        }
+
+    return SkillsConfigResponse(
+        enable_skills_v2=settings.enable_skills_v2,
+        skills_dir=settings.skills_dir,
+        coordinator_high_threshold=settings.skill_coordinator_high_threshold,
+        coordinator_low_threshold=settings.skill_coordinator_low_threshold,
+        inject_budget_tokens=settings.skill_inject_budget_tokens,
+        thresholds_by_agent=thresholds_by_agent,
+    )
+
+
+@router.patch("/config", response_model=SkillsConfigResponse)
+async def update_skills_config(request: SkillsConfigUpdateRequest) -> SkillsConfigResponse:
+    """
+    Update Skills V2 configuration at runtime.
+
+    Updates threshold settings. Changes take effect immediately but are not persisted
+    across restarts. To persist, update the environment variables.
+
+    Note: enable_skills_v2 cannot be changed at runtime - restart required.
+    """
+    logger.info(f"[SKILLS_API] Updating config: {request.model_dump(exclude_none=True)}")
+
+    # Cross-validate against current settings when only one threshold is provided
+    new_high = request.coordinator_high_threshold if request.coordinator_high_threshold is not None else settings.skill_coordinator_high_threshold
+    new_low = request.coordinator_low_threshold if request.coordinator_low_threshold is not None else settings.skill_coordinator_low_threshold
+
+    if new_high <= new_low:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"high_threshold ({new_high}) must be greater than low_threshold ({new_low})"
+        )
+
+    # Update settings (these are class variables, changes persist in memory)
+    if request.coordinator_high_threshold is not None:
+        settings.skill_coordinator_high_threshold = request.coordinator_high_threshold
+
+    if request.coordinator_low_threshold is not None:
+        settings.skill_coordinator_low_threshold = request.coordinator_low_threshold
+
+    if request.inject_budget_tokens is not None:
+        settings.skill_inject_budget_tokens = request.inject_budget_tokens
+
+    # Return updated config
+    return await get_skills_config()

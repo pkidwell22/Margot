@@ -19,6 +19,8 @@ from app.services.skills import (
     SkillMatch,
     SelectedSkill,
     SkillSelectionResult,
+    PartitionedSkills,
+    get_thresholds,
 )
 
 logger = logging.getLogger(__name__)
@@ -603,4 +605,237 @@ def log_skill_reeval(
     logger.info(
         f"[SKILLS_TELEMETRY] Reeval: reason={reason} "
         f"old={old_skills} new={new_skills} url={url or 'none'}"
+    )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Skill Partitioning (Skills V2)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def score_all_candidates(
+    task: str,
+    url: Optional[str] = None,
+    agent_type: AgentType = AgentType.COORDINATOR,
+    skills_manager: Optional[SkillsManager] = None,
+    include_zero_score: bool = False,
+) -> List[SkillMatch]:
+    """
+    Score ALL skills for a task without budget constraints.
+
+    Unlike select_skills(), this returns all scored candidates without
+    applying any selection or content loading.
+
+    Args:
+        task: The task description
+        url: Optional current URL for domain/pattern matching
+        agent_type: The agent type requesting skills
+        skills_manager: Optional SkillsManager instance
+        include_zero_score: Whether to include zero-score skills
+
+    Returns:
+        List of SkillMatch objects sorted by score descending
+    """
+    if skills_manager is None:
+        skills_manager = get_skills_manager()
+
+    # Get skills for this agent type
+    all_skills = skills_manager.list_skills_for_agent(agent_type.value, include_unspecified=True)
+
+    # Score all skills
+    candidates: List[SkillMatch] = []
+    for skill in all_skills:
+        match = score_skill(skill, task, url, agent_type)
+
+        # Attach metadata flags to match for partition logic
+        # We'll store these in a way that partition_skills can access
+        match._force_inject = getattr(skill, 'force_inject', False)
+        match._available_only = getattr(skill, 'available_only', False)
+        match._description = skill.description
+
+        candidates.append(match)
+
+    # Sort by score descending
+    candidates.sort(key=lambda m: m.score, reverse=True)
+
+    # Filter out zero scores unless requested
+    if not include_zero_score:
+        candidates = [c for c in candidates if c.score > 0]
+
+    return candidates
+
+
+def partition_skills(
+    candidates: List[SkillMatch],
+    agent_type: AgentType = AgentType.COORDINATOR,
+    budget_tokens: int = DEFAULT_SKILL_TOKEN_BUDGET,
+    skills_manager: Optional[SkillsManager] = None,
+    high_threshold: Optional[int] = None,
+    low_threshold: Optional[int] = None,
+) -> PartitionedSkills:
+    """
+    Partition scored candidates into inject/available/ignored tiers.
+
+    Tiers:
+    - inject: score >= high_threshold (or force_inject=True with score > 0)
+    - available: low_threshold <= score < high_threshold (or available_only=True)
+    - ignored: score < low_threshold
+
+    Args:
+        candidates: List of scored SkillMatch objects (from score_all_candidates)
+        agent_type: The agent type for threshold lookup
+        budget_tokens: Token budget for injected skills
+        skills_manager: Optional SkillsManager for loading content
+        high_threshold: Override high threshold (uses agent default if None)
+        low_threshold: Override low threshold (uses agent default if None)
+
+    Returns:
+        PartitionedSkills with skills split into tiers
+    """
+    if skills_manager is None:
+        skills_manager = get_skills_manager()
+
+    # Get thresholds
+    thresholds = get_thresholds(agent_type)
+    high = high_threshold if high_threshold is not None else thresholds.high
+    low = low_threshold if low_threshold is not None else thresholds.low
+
+    inject: List[SelectedSkill] = []
+    available: List[SkillMatch] = []
+    ignored: List[SkillMatch] = []
+
+    remaining_budget = budget_tokens
+
+    for candidate in candidates:
+        score = candidate.score
+
+        # Get metadata flags (attached by score_all_candidates)
+        force_inject = getattr(candidate, '_force_inject', False)
+        available_only = getattr(candidate, '_available_only', False)
+        description = getattr(candidate, '_description', '')
+
+        # Determine tier
+        if available_only:
+            # Never auto-inject, always goes to available tier if score > 0
+            if score > 0:
+                available.append(candidate)
+            else:
+                ignored.append(candidate)
+
+        elif force_inject and score > 0:
+            # Force inject bypasses high threshold
+            selected = _load_skill_for_injection(
+                candidate, description, skills_manager, remaining_budget
+            )
+            if selected:
+                inject.append(selected)
+                remaining_budget -= selected.token_estimate
+            else:
+                # Demote to available if can't inject (budget exceeded)
+                logger.debug(f"Skill '{candidate.name}' (force_inject) over budget, demoting to available")
+                available.append(candidate)
+
+        elif score >= high:
+            # High confidence - inject tier
+            selected = _load_skill_for_injection(
+                candidate, description, skills_manager, remaining_budget
+            )
+            if selected:
+                inject.append(selected)
+                remaining_budget -= selected.token_estimate
+            else:
+                # Demote to available if can't inject (budget exceeded)
+                logger.debug(f"Skill '{candidate.name}' over budget, demoting to available")
+                available.append(candidate)
+
+        elif score >= low:
+            # Medium confidence - available tier
+            available.append(candidate)
+
+        else:
+            # Low confidence - ignored tier
+            ignored.append(candidate)
+
+    inject_tokens = budget_tokens - remaining_budget
+
+    logger.info(
+        f"[SKILLS_PARTITION] agent={agent_type.value} thresholds=({high}/{low}) "
+        f"inject={len(inject)} available={len(available)} ignored={len(ignored)} "
+        f"tokens={inject_tokens}/{budget_tokens}"
+    )
+
+    return PartitionedSkills(
+        inject=inject,
+        available=available,
+        ignored=ignored,
+        high_threshold=high,
+        low_threshold=low,
+        agent_type=agent_type,
+        inject_token_total=inject_tokens,
+    )
+
+
+def _load_skill_for_injection(
+    candidate: SkillMatch,
+    description: str,
+    skills_manager: SkillsManager,
+    remaining_budget: int,
+) -> Optional[SelectedSkill]:
+    """
+    Load skill content for injection, respecting budget constraints.
+
+    Skills that exceed the remaining budget are NOT truncated to fit.
+    Instead, this returns None so the caller can demote them to the
+    available tier.
+
+    Args:
+        candidate: The SkillMatch to load
+        description: Skill description
+        skills_manager: SkillsManager instance
+        remaining_budget: Remaining token budget
+
+    Returns:
+        SelectedSkill with content loaded, or None if budget exceeded
+    """
+    if remaining_budget <= 100:
+        # Not enough budget for meaningful content
+        return None
+
+    # Load skill content
+    skill_data = skills_manager.get_skill_with_content(candidate.name)
+    if not skill_data:
+        return None
+
+    content = skill_data.get("content", "")
+
+    # Estimate tokens
+    token_estimate = estimate_tokens(content)
+
+    # Apply skill's max_context_tokens limit (this is a per-skill limit, not budget)
+    skill_max = candidate.max_context_tokens
+    truncated = False
+    if token_estimate > skill_max:
+        content, _ = truncate_to_tokens(content, skill_max)
+        token_estimate = estimate_tokens(content)
+        truncated = True
+
+    # Check against remaining budget - if still over, return None to demote
+    if token_estimate > remaining_budget:
+        logger.debug(
+            f"Skill '{candidate.name}' exceeds budget ({token_estimate} > {remaining_budget}), "
+            "will be demoted to available tier"
+        )
+        return None
+
+    return SelectedSkill(
+        name=candidate.name,
+        score=candidate.score,
+        reasons=candidate.reasons,
+        token_estimate=token_estimate,
+        max_context_tokens=candidate.max_context_tokens,
+        allowed_tools=candidate.allowed_tools,
+        truncated=truncated,
+        content=content,
+        description=description,
+        force_inject=getattr(candidate, '_force_inject', False),
+        available_only=getattr(candidate, '_available_only', False),
     )

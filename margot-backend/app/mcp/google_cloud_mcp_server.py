@@ -1397,6 +1397,33 @@ def gmail_send_message(
         return {"success": False, "error": str(e)}
 
 
+def gmail_create_draft(
+    to: List[str],
+    subject: str,
+    body: str,
+    cc: Optional[List[str]] = None,
+    bcc: Optional[List[str]] = None,
+    reply_to: Optional[str] = None,
+    is_html: bool = False,
+) -> Dict:
+    """Create a Gmail draft message without sending"""
+    try:
+        gmail = get_gmail_tools()
+        result = gmail.create_draft(
+            to=to,
+            subject=subject,
+            body=body,
+            cc=cc,
+            bcc=bcc,
+            reply_to=reply_to,
+            is_html=is_html,
+        )
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"gmail_create_draft failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
 def gmail_reply_to_message(
     message_id: str,
     body: str,
@@ -2732,6 +2759,23 @@ See run_ga4_report for full metric list.""",
         }
     },
     {
+        "name": "gmail_create_draft",
+        "description": "Create a Gmail draft message without sending. Use for 'draft for review' workflows.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "to": {"type": "array", "items": {"type": "string"}, "description": "Recipient email addresses"},
+                "subject": {"type": "string", "description": "Email subject"},
+                "body": {"type": "string", "description": "Email body (plain text or HTML)"},
+                "cc": {"type": "array", "items": {"type": "string"}, "description": "CC recipients"},
+                "bcc": {"type": "array", "items": {"type": "string"}, "description": "BCC recipients"},
+                "reply_to": {"type": "string", "description": "Reply-to address"},
+                "is_html": {"type": "boolean", "default": False, "description": "If true, body is HTML"}
+            },
+            "required": ["to", "subject", "body"]
+        }
+    },
+    {
         "name": "gmail_reply_to_message",
         "description": "Reply to an existing Gmail message.",
         "inputSchema": {
@@ -3432,6 +3476,7 @@ TOOL_FUNCTIONS = {
     "gmail_get_thread": gmail_get_thread,
     "gmail_get_attachment": gmail_get_attachment,
     "gmail_send_message": gmail_send_message,
+    "gmail_create_draft": gmail_create_draft,
     "gmail_reply_to_message": gmail_reply_to_message,
     "gmail_list_labels": gmail_list_labels,
     "gmail_modify_labels": gmail_modify_labels,

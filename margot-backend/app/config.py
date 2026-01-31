@@ -121,6 +121,14 @@ class Settings(BaseSettings):
     # Enable unified skills framework with intelligent skill selection
     enable_skills_v2: bool = False  # Set to True to enable V2 skill selector
     skills_dir: str = "skills"      # Directory containing skill folders
+
+    # Skills V2 Threshold Configuration
+    # Skills with score >= high_threshold are auto-injected
+    # Skills with score >= low_threshold (but < high) are advertised for read_skill
+    # Skills with score < low_threshold are ignored
+    skill_coordinator_high_threshold: int = 120
+    skill_coordinator_low_threshold: int = 60
+    skill_inject_budget_tokens: int = 3000  # Token budget for auto-injected skills
     
     @field_validator("openrouter_api_key", "moonshot_api_key", "firecrawl_api_key", "github_token", "elevenlabs_api_key", "openai_api_key")
     @classmethod

@@ -11,6 +11,9 @@ triggers:
   - website traffic
   - page views
   - bounce rate
+  - revenue
+  - sales data
+  - ecommerce
 tags:
   - analytics
   - ga4

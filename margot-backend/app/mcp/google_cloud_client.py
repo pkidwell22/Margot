@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 TOOL_CONNECTION_MAPPING = {
     # Gmail tools → productivity connection
     "gmail_send_message": "productivity",
+    "gmail_create_draft": "productivity",
     "gmail_reply_to_message": "productivity",
     "gmail_list_messages": "productivity",
     "gmail_search_messages": "productivity",

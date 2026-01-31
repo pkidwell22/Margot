@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Any, Union
 from datetime import datetime
 
+from app.config import settings
+
 logger = logging.getLogger(__name__)
 
 # Directories to scan for skills (relative to project root)
@@ -49,6 +51,10 @@ class SkillMetadata:
     tags: Optional[List[str]] = None  # e.g., ["job-search", "navigation"]
     max_context_tokens: Optional[int] = None  # Token limit for this skill's content
     success_criteria: Optional[str] = None  # How to determine skill execution success
+
+    # Partitioning behavior flags
+    force_inject: bool = False  # Always inject when score > 0 (bypass high threshold)
+    available_only: bool = False  # Never auto-inject, only via read_skill tool
 
     def to_prompt_entry(self) -> str:
         """Generate system prompt entry for this skill."""
@@ -100,6 +106,9 @@ class SkillsManager:
         "tags",
         "max-context-tokens", "max_context_tokens",
         "success-criteria", "success_criteria",
+        # Partitioning behavior flags
+        "force-inject", "force_inject",
+        "available-only", "available_only",
     }
 
     @staticmethod
@@ -243,6 +252,25 @@ class SkillsManager:
                 return val
             return None
 
+        # Parse boolean flags
+        def parse_bool(key: str, default: bool = False) -> bool:
+            val = normalized.get(key)
+            if val is None:
+                return default
+            if isinstance(val, bool):
+                return val
+            if isinstance(val, str):
+                return val.lower() in ("true", "yes", "1")
+            return default
+
+        # Validate mutual exclusivity of force_inject and available_only
+        force_inject = parse_bool("force_inject", False)
+        available_only = parse_bool("available_only", False)
+        if force_inject and available_only:
+            raise SkillValidationError(
+                "force_inject and available_only cannot both be true"
+            )
+
         return SkillMetadata(
             name=normalized["name"],
             description=normalized["description"],
@@ -259,6 +287,9 @@ class SkillsManager:
             tags=parse_list("tags"),
             max_context_tokens=normalized.get("max_context_tokens"),
             success_criteria=normalized.get("success_criteria"),
+            # Partitioning behavior flags
+            force_inject=force_inject,
+            available_only=available_only,
         )
 
     def _validate_skill(self, skill_dir: Path, metadata: SkillMetadata) -> None:
@@ -430,6 +461,9 @@ class SkillsManager:
                 "url_patterns": m.url_patterns,
                 "tags": m.tags,
                 "max_context_tokens": m.max_context_tokens,
+                # Partitioning flags
+                "force_inject": m.force_inject,
+                "available_only": m.available_only,
             }
             for m in self.skills.values()
         ]
@@ -491,6 +525,8 @@ class SkillsManager:
             "tags": metadata.tags,
             "max_context_tokens": metadata.max_context_tokens,
             "success_criteria": metadata.success_criteria,
+            "force_inject": metadata.force_inject,
+            "available_only": metadata.available_only,
         }
 
 
@@ -498,19 +534,21 @@ class SkillsManager:
 _skills_manager: Optional[SkillsManager] = None
 
 
-def get_skills_manager(skills_directory: Union[str, Path] = "skills") -> SkillsManager:
+def get_skills_manager(skills_directory: Union[str, Path] = None) -> SkillsManager:
     """
     Get or create the global SkillsManager instance.
 
     Args:
-        skills_directory: Path to skills directory
+        skills_directory: Path to skills directory (defaults to settings.skills_dir)
 
     Returns:
         SkillsManager singleton
     """
     global _skills_manager
     if _skills_manager is None:
-        _skills_manager = SkillsManager(skills_directory)
+        # Use settings.skills_dir if no directory provided
+        skills_dir = skills_directory or settings.skills_dir
+        _skills_manager = SkillsManager(skills_dir)
         _skills_manager.discover_skills()
     return _skills_manager
 

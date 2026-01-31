@@ -484,6 +484,92 @@ class GmailTools:
             logger.error(f"Gmail API error in send_message: {e}")
             raise
 
+    def create_draft(
+        self,
+        to: List[str],
+        subject: str,
+        body: str,
+        cc: Optional[List[str]] = None,
+        bcc: Optional[List[str]] = None,
+        reply_to: Optional[str] = None,
+        is_html: bool = False,
+        auto_format: bool = True,
+    ) -> Dict[str, Any]:
+        """Create a Gmail draft message without sending.
+
+        Args:
+            to: List of recipient email addresses
+            subject: Email subject line
+            body: Email body (plain text or HTML)
+            cc: Optional list of CC recipients
+            bcc: Optional list of BCC recipients
+            reply_to: Optional reply-to address
+            is_html: If True, body is HTML; if False, plain text
+            auto_format: If True, auto-detect and convert markdown to HTML
+
+        Returns:
+            Dict with draft_id, message info
+        """
+        try:
+            # Reuse MIME construction from send_message
+            if auto_format and not is_html and self._looks_like_markdown(body):
+                logger.info("[GMAIL] Detected markdown content, converting to HTML for draft")
+                html_body, charts = self.formatter.markdown_to_html_with_charts(body)
+                plain_body = self.formatter.to_plain_text(body)
+
+                if charts:
+                    logger.info(f"[GMAIL] Found {len(charts)} chart(s) to embed in draft")
+                    message = self._create_message_with_charts(
+                        to=to,
+                        subject=subject,
+                        plain_body=plain_body,
+                        html_body=html_body,
+                        charts=charts,
+                        cc=cc,
+                        bcc=bcc,
+                        reply_to=reply_to
+                    )
+                else:
+                    message = self._create_multipart_message(
+                        to=to,
+                        subject=subject,
+                        plain_body=plain_body,
+                        html_body=html_body,
+                        cc=cc,
+                        bcc=bcc,
+                        reply_to=reply_to
+                    )
+            else:
+                # Original behavior for plain text or pre-formatted HTML
+                message = self._create_message(
+                    to=to,
+                    subject=subject,
+                    body=body,
+                    cc=cc,
+                    bcc=bcc,
+                    reply_to=reply_to,
+                    is_html=is_html
+                )
+
+            # Create draft (not send)
+            draft = self.service.users().drafts().create(
+                userId=self.user_id,
+                body={'message': message}
+            ).execute()
+
+            logger.info(f"Created draft {draft['id']}")
+
+            return {
+                "draft_id": draft['id'],
+                "message_id": draft['message']['id'],
+                "thread_id": draft['message'].get('threadId'),
+                "labels": draft['message'].get('labelIds', [])
+            }
+
+        except HttpError as e:
+            logger.error(f"Gmail API error in create_draft: {e}")
+            raise
+
     def reply_to_message(
         self,
         message_id: str,

@@ -64,7 +64,7 @@ Always confirm with the user before sending:
 
 ## Using Gmail Tools
 
-1. Use `gmail_search_messages` to find relevant context from previous conversations
-2. Use `gmail_create_draft` to create drafts for review
-3. Use `gmail_send_message` only after user confirms the content
-4. Use `gmail_get_message` to check previous emails for context or tone
+1. Use `gcloud_gmail_search_messages` to find relevant context from previous conversations
+2. Use `gcloud_gmail_create_draft` to create drafts for review
+3. Use `gcloud_gmail_send_message` only after user confirms the content
+4. Use `gcloud_gmail_get_message` to check previous emails for context or tone
