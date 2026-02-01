@@ -13,6 +13,7 @@ struct ChatView: View {
     @State private var showReconnectedToast = false
     @State private var showSlashCommands = false
     @State private var showingAttachmentOptions = false
+    @State private var keyboardHeight: CGFloat = 0
 
     var body: some View {
         ZStack {
@@ -25,6 +26,10 @@ struct ChatView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 0) {
+                            Color.clear
+                                .frame(height: 1)
+                                .id("top")
+
                             // Empty state or no connection view
                             if viewModel.messages.isEmpty && viewModel.streamingState == nil {
                                 if !appState.connectionMonitor.isBackendReachable {
@@ -41,12 +46,22 @@ struct ChatView: View {
                             ForEach(viewModel.messages) { message in
                                 MessageBubble(message: message)
                                     .id(message.id)
+                                    .simultaneousGesture(
+                                        TapGesture().onEnded {
+                                            scrollToBottom(animated: false, ensure: false)
+                                        }
+                                    )
                             }
 
                             // Streaming message
                             if let streamingState = viewModel.streamingState {
                                 StreamingMessageBubble(state: streamingState)
                                     .id("streaming")
+                                    .simultaneousGesture(
+                                        TapGesture().onEnded {
+                                            scrollToBottom(animated: false, ensure: false)
+                                        }
+                                    )
                             }
 
                             // Upload progress indicator
@@ -61,7 +76,7 @@ struct ChatView: View {
                                 .id("bottom")
                         }
                         .padding(.top, 60) // Space for header
-                        .padding(.bottom, pendingAttachments.isEmpty ? 130 : 190) // Input bar (60) + status (24) + safe area buffer (46)
+                        .padding(.bottom, bottomPadding)
                     }
                     .scrollIndicators(.hidden) // Native iOS feel - no scroll indicators
                     .scrollDisabled(viewModel.messages.isEmpty && viewModel.streamingState == nil) // Disable scroll on welcome screen
@@ -69,14 +84,18 @@ struct ChatView: View {
                     .onAppear {
                         scrollProxy = proxy
                     }
-                    .onChange(of: viewModel.messages.count) { _, _ in
-                        scrollToBottom()
+                    .onChange(of: viewModel.messages.count) { _, newCount in
+                        if newCount == 0 {
+                            scrollToTop()
+                        } else {
+                            scrollToBottom()
+                        }
                     }
                     .onChange(of: viewModel.streamingState?.content) { _, _ in
-                        scrollToBottom()
+                        scrollToBottom(animated: false, ensure: false)
                     }
                     .onChange(of: viewModel.isUploading) { _, _ in
-                        scrollToBottom()
+                        scrollToBottom(animated: false, ensure: false)
                     }
                 }
             }
@@ -126,7 +145,12 @@ struct ChatView: View {
                     pendingAttachments: $pendingAttachments,
                     isStreaming: viewModel.isStreaming || viewModel.isUploading,
                     onSend: sendMessage,
-                    onStop: { viewModel.cancelStream() }
+                    onStop: { viewModel.cancelStream() },
+                    onFocusChange: { isFocused in
+                        if isFocused {
+                            scrollToBottom(animated: false, ensure: true)
+                        }
+                    }
                 )
             }
 
@@ -185,6 +209,10 @@ struct ChatView: View {
         .animation(Constants.Animation.standard, value: showReconnectedToast)
         .animation(Constants.Animation.standard, value: pendingAttachments.count)
         .onChange(of: inputText) { oldValue, newValue in
+            if oldValue.isEmpty && !newValue.isEmpty {
+                scrollToBottom()
+            }
+
             // Detect "/" typed at start or after space/newline
             if newValue.hasSuffix("/") {
                 let beforeSlash = newValue.dropLast()
@@ -202,6 +230,19 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showingAttachmentOptions) {
             AttachmentOptionsSheet(pendingAttachments: $pendingAttachments)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notification in
+            updateKeyboardHeight(notification)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardHeight = 0
+        }
+        .onChange(of: keyboardHeight) { oldValue, newValue in
+            let showing = oldValue == 0 && newValue > 0
+            let hiding = oldValue > 0 && newValue == 0
+            if showing || hiding {
+                scrollToBottom(animated: false, ensure: true)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .connectionStateChanged)) { notification in
             if let isConnected = notification.userInfo?["isConnected"] as? Bool, isConnected {
@@ -224,14 +265,46 @@ struct ChatView: View {
         // Scroll to bottom after slight delay
         Task {
             try? await Task.sleep(for: .milliseconds(100))
-            scrollToBottom()
+            scrollToBottom(animated: false, ensure: true)
         }
     }
 
-    private func scrollToBottom() {
-        withAnimation(Constants.Animation.standard) {
+    private func scrollToBottom(animated: Bool = true, ensure: Bool = true) {
+        guard hasContent else { return }
+        if animated {
+            withAnimation(Constants.Animation.standard) {
+                scrollProxy?.scrollTo("bottom", anchor: .bottom)
+            }
+        } else {
             scrollProxy?.scrollTo("bottom", anchor: .bottom)
         }
+        guard ensure else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            scrollProxy?.scrollTo("bottom", anchor: .bottom)
+        }
+    }
+
+    private func scrollToTop() {
+        scrollProxy?.scrollTo("top", anchor: .top)
+    }
+
+    private var bottomPadding: CGFloat {
+        let basePadding: CGFloat = pendingAttachments.isEmpty ? 130 : 190
+        return basePadding + (hasContent ? keyboardHeight : 0)
+    }
+
+    private var hasContent: Bool {
+        !viewModel.messages.isEmpty || viewModel.streamingState != nil || viewModel.isUploading
+    }
+
+    private func updateKeyboardHeight(_ notification: Notification) {
+        guard let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else {
+            return
+        }
+
+        let screenHeight = UIScreen.main.bounds.height
+        let overlap = max(0, screenHeight - frame.minY)
+        keyboardHeight = overlap
     }
 }
 

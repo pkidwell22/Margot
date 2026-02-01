@@ -6,9 +6,28 @@ struct ChatInputBar: View {
     let isStreaming: Bool
     let onSend: () -> Void
     let onStop: () -> Void
+    let onFocusChange: (Bool) -> Void
 
     @FocusState private var isFocused: Bool
     @State private var showAttachmentOptions = false
+
+    private let inputCornerRadius: CGFloat = 14
+
+    init(
+        text: Binding<String>,
+        pendingAttachments: Binding<[PendingAttachment]>,
+        isStreaming: Bool,
+        onSend: @escaping () -> Void,
+        onStop: @escaping () -> Void,
+        onFocusChange: @escaping (Bool) -> Void = { _ in }
+    ) {
+        self._text = text
+        self._pendingAttachments = pendingAttachments
+        self.isStreaming = isStreaming
+        self.onSend = onSend
+        self.onStop = onStop
+        self.onFocusChange = onFocusChange
+    }
 
     private var canSend: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty
@@ -86,13 +105,13 @@ struct ChatInputBar: View {
                     // Base dark layer
                     Color(white: 0.12).opacity(0.9)
                     // Subtle blur overlay
-                    Capsule()
+                    RoundedRectangle(cornerRadius: inputCornerRadius, style: .continuous)
                         .fill(.ultraThinMaterial.opacity(0.2))
                 }
             )
-            .clipShape(Capsule())
+            .clipShape(RoundedRectangle(cornerRadius: inputCornerRadius, style: .continuous))
             .overlay(
-                Capsule()
+                RoundedRectangle(cornerRadius: inputCornerRadius, style: .continuous)
                     .strokeBorder(
                         LinearGradient(
                             colors: [
@@ -107,6 +126,9 @@ struct ChatInputBar: View {
             )
             .focused($isFocused)
             .submitLabel(.send)
+            .onChange(of: isFocused) { _, focused in
+                onFocusChange(focused)
+            }
             .onSubmit {
                 if canSend && !isStreaming {
                     Haptics.light()

@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import UIKit
 @preconcurrency import MarkdownUI
 
 // MARK: - Message Content View
@@ -77,7 +78,7 @@ struct MessageBubble: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .background(bubbleBackground)
-            .clipShape(RoundedRectangle(cornerRadius: Constants.UI.cornerRadius))
+            .clipShape(RoundedRectangle(cornerRadius: bubbleCornerRadius, style: .continuous))
 
             if !isUser { Spacer(minLength: 40) }
         }
@@ -111,20 +112,13 @@ struct MessageBubble: View {
         return label
     }
 
+    private var bubbleCornerRadius: CGFloat {
+        isUser ? 8 : Constants.UI.cornerRadius
+    }
+
     @ViewBuilder
     private var bubbleBackground: some View {
-        if isUser {
-            // Glass effect for user messages - subtle frosted appearance
-            RoundedRectangle(cornerRadius: Constants.UI.cornerRadius)
-                .fill(.ultraThinMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: Constants.UI.cornerRadius)
-                        .stroke(Color.white.opacity(0.1), lineWidth: 1)
-                )
-        } else {
-            // Clean/minimal for assistant messages
-            Color.clear
-        }
+        Color.clear
     }
 }
 
@@ -188,6 +182,95 @@ struct StreamingMessageBubble: View {
             return "Margot is responding: \(state.content)"
         } else {
             return "Margot is thinking"
+        }
+    }
+}
+
+// MARK: - Code Block View
+
+struct CodeBlockView<Content: View>: View {
+    let language: String?
+    let code: String
+    let content: Content
+
+    @State private var copied = false
+
+    init(language: String?, code: String, @ViewBuilder content: () -> Content) {
+        self.language = language
+        self.code = code
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: true) {
+                content
+                    .textSelection(.enabled)
+                    .padding(16)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+
+            HStack(spacing: 8) {
+                CodeBlockCopyButton(code: code, copied: $copied)
+
+                Spacer()
+
+                if let language, !language.isEmpty {
+                    Text(language.lowercased())
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundStyle(Color.white.opacity(0.45))
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
+        .background(Color(hex: "171717"))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(Color.white.opacity(0.08), lineWidth: 1)
+        )
+    }
+}
+
+private struct CodeBlockCopyButton: View {
+    let code: String
+    @Binding var copied: Bool
+
+    var body: some View {
+        Button {
+            copyToClipboard()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 11, weight: .semibold))
+
+                if copied {
+                    Text("Copied")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+            }
+            .foregroundStyle(copied ? Color.brandGreen : Color.white.opacity(0.5))
+            .padding(.horizontal, copied ? 8 : 6)
+            .padding(.vertical, 4)
+            .background(Color.white.opacity(copied ? 0.08 : 0.04))
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func copyToClipboard() {
+        UIPasteboard.general.string = code
+        Haptics.light()
+
+        withAnimation(Constants.Animation.standard) {
+            copied = true
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            withAnimation(Constants.Animation.standard) {
+                copied = false
+            }
         }
     }
 }
@@ -546,16 +629,17 @@ extension MarkdownUI.Theme {
                 ForegroundColor(.brandGreen)
             }
             .codeBlock { config in
-                config.label
-                    .relativeLineSpacing(.em(0.2))
-                    .markdownTextStyle {
-                        FontFamilyVariant(.monospaced)
-                        FontSize(13)
-                        ForegroundColor(.white.opacity(Constants.UI.textPrimary))
-                    }
-                    .padding(12)
-                    .background(Color.white.opacity(0.05))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                let code = config.content.trimmingCharacters(in: .newlines)
+
+                CodeBlockView(language: config.language, code: code) {
+                    config.label
+                        .relativeLineSpacing(.em(0.2))
+                        .markdownTextStyle {
+                            FontFamilyVariant(.monospaced)
+                            FontSize(13)
+                            ForegroundColor(.white.opacity(Constants.UI.textPrimary))
+                        }
+                }
             }
             .link {
                 ForegroundColor(.brandGreen)
