@@ -11,6 +11,25 @@ Each skill is a directory containing:
 
 ## Creating a New Skill
 
+Recommended: use the scaffolding script and template.
+
+```bash
+python scripts/init_skill.py my-skill --resources scripts,references,assets
+```
+
+- Template source: `margot-backend/scripts/templates/skill/SKILL.md`
+- Defaults to `settings.skills_dir` when available, otherwise `margot-backend/skills`
+- Fails if the skill directory exists unless `--force` is provided
+- Runs validation by default; use `--no-validate` to skip
+
+Optional: package a skill for sharing/backups.
+
+```bash
+python scripts/package_skill.py skills/my-skill --out dist
+```
+
+Manual option:
+
 1. Create a directory with a lowercase, hyphen-case name (e.g., `my-skill`)
 2. Create `SKILL.md` with the following frontmatter:
 
@@ -18,6 +37,21 @@ Each skill is a directory containing:
 ---
 name: my-skill
 description: Brief description of what this skill does
+homepage: https://docs.example.com
+primary_env: FIRECRAWL_API_KEY
+requires:
+  env:
+    - FIRECRAWL_API_KEY
+  bins:
+    - firecrawl
+  connections:
+    - marketing
+install:
+  - id: firecrawl-cli
+    kind: node
+    package: firecrawl-cli
+    bins:
+      - firecrawl
 agent_types: [browser, coordinator]  # Which agents can use this skill
 triggers:                             # Phrases that activate this skill
   - trigger phrase one
@@ -63,6 +97,18 @@ Step-by-step instructions...
 - `success_criteria` - How to determine successful execution
 - `license` - License identifier
 - `metadata` - Additional key-value pairs
+- `homepage` - Public reference link for the skill
+- `primary_env` - Primary environment variable (single string)
+- `requires` - Prerequisites (bins, any_bins, env, config, os, connections)
+- `install` - Installation hints (list of install steps)
+- `force_inject` - Always inject when score > 0
+- `available_only` - Never auto-inject; only load via read_skill
+
+## Requirements Metadata
+
+- `requires.bins` = all binaries required
+- `requires.any_bins` = at least one binary required
+- `requires.connections` = required connection types (`marketing`, `productivity`, `custom`)
 
 ## Skill Selection
 

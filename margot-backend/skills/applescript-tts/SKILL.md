@@ -1,6 +1,9 @@
 ---
 name: applescript-tts
 description: Text-to-speech using the macOS say command
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:

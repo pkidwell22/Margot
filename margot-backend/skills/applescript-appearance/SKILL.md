@@ -1,6 +1,9 @@
 ---
 name: applescript-appearance
 description: Toggle dark mode, light mode, and system appearance settings
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:

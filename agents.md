@@ -2615,6 +2615,15 @@ Sort by score → Apply token budget → Return SelectedSkills
 ---
 name: linkedin-jobs
 description: LinkedIn job search and Easy Apply automation
+homepage: https://www.linkedin.com/jobs/
+primary_env:
+requires:
+  env: []
+  bins: []
+  any_bins: []
+  os: []
+  connections: []
+install: []
 agent_types: [browser]
 triggers:
   - search for jobs
@@ -2633,8 +2642,24 @@ allowed_tools:
   - browser_navigate
   - browser_click
   - browser_type
+force_inject: false
+available_only: false
 ---
 ```
+
+**Metadata & Validation**:
+- Unknown frontmatter fields are rejected; use `metadata` for vendor-specific data.
+- `homepage` and `primary_env` must be strings.
+- `requires.bins` = all required binaries; `requires.any_bins` = at least one required binary.
+- `requires.connections` values: `marketing`, `productivity`, `custom` (source: `margot-backend/app/mcp/google_cloud_client.py`).
+- Nested lists are strict (no implicit string → list coercion for nested fields).
+
+**Skill Scaffolding**:
+- Init script: `python scripts/init_skill.py my-skill --resources scripts,references,assets`
+- Template: `margot-backend/scripts/templates/skill/SKILL.md`
+- Defaults to `settings.skills_dir` when available; otherwise `margot-backend/skills`
+- Validation runs by default; use `--no-validate` to skip
+- Package for sharing: `python scripts/package_skill.py skills/my-skill --out dist`
 
 **Token Budget Management**:
 - Default budget: 2000 tokens
@@ -5675,5 +5700,21 @@ gcloud_client = await asyncio.wait_for(get_google_cloud_client(), timeout=MCP_IN
   "use_deep_research_v2": false
 }
 ```
+
+---
+
+## Recent Updates (2026-02-02)
+
+### Skills Metadata + Scaffolding
+
+**Status**: ✅ **IMPLEMENTED**
+
+**Highlights**:
+- New frontmatter fields: `homepage`, `primary_env`, `requires`, `install` (unknown keys now error).
+- Strict nested validation (no implicit string → list coercion for nested fields).
+- Connection requirements use `requires.connections`: `marketing`, `productivity`, `custom`.
+- Scaffolding scripts: `margot-backend/scripts/init_skill.py` and `margot-backend/scripts/package_skill.py`.
+- Template location: `margot-backend/scripts/templates/skill/SKILL.md`.
+- Backfilled metadata for high-impact skills (Firecrawl, GA4, email, and all AppleScript skills).
 
 ---

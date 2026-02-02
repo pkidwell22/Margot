@@ -1,6 +1,9 @@
 ---
 name: applescript-search
 description: Search for files by name, extension, or content using Finder and Spotlight
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:

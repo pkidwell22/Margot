@@ -3,7 +3,7 @@
 **Status**: 🟡 Follow-up tickets pending  
 **Priority**: P0 - Critical  
 **Total Effort**: 12-16 hours (implementation) + 1 hour (content fixes)  
-**Updated**: 2026-01-31 (v9 - AppleScript skills tickets added)
+**Updated**: 2026-02-02 (v10 - skill metadata + scaffolding tickets added)
 
 ---
 
@@ -75,6 +75,14 @@ Codex review + Claude verification found skill content issues. All fixed:
 |--------|-------|----------|--------|--------|
 | **27** | Expose run_applescript Tool | P0 Critical | 🟡 Ready | 15-20 min |
 | **28** | Destructive Guardrails | P1 High | 🟡 Ready | 20-30 min |
+
+### 🟡 Skill Metadata + Scaffolding (OpenClaw Adoption)
+
+| Ticket | Title | Priority | Status | Effort |
+|--------|-------|----------|--------|--------|
+| **29** | Skill Frontmatter Metadata | P1 High | 🟡 Ready | 90-120 min |
+| **30** | Skill Scaffolding Scripts | P2 Medium | 🟡 Ready | 60-90 min |
+| **31** | Backfill Skill Metadata | P2 Medium | 🟡 Ready | 45-60 min |
 
 ---
 
@@ -223,6 +231,14 @@ class SelectedSkill(SkillMatch):
 | **17** | Gmail Draft Tool | Add gcloud_gmail_create_draft | 🟡 Ready |
 | **18** | Coordinator Prompt Alignment | Google Cloud tool names + GA4 IDs | 🟡 Ready |
 | **19** | Light Exports GA4 ID Alignment | Resolve 344682311 vs 346108691 | 🟡 Ready |
+
+### Skill Metadata + Scaffolding (Planned)
+
+| Ticket | Title | Issue | Status |
+|--------|-------|-------|--------|
+| **29** | Skill Frontmatter Metadata | Add requires/install/homepage fields + API exposure | 🟡 Ready |
+| **30** | Skill Scaffolding Scripts | Add init/package scripts + template SKILL.md | 🟡 Ready |
+| **31** | Backfill Skill Metadata | Add metadata to top skills (Firecrawl, AppleScript, etc.) | 🟡 Ready |
 
 ---
 

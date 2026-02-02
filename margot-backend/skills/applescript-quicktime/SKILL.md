@@ -1,6 +1,9 @@
 ---
 name: applescript-quicktime
 description: Control QuickTime Player for video playback
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:

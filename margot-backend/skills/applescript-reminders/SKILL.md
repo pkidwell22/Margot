@@ -1,6 +1,9 @@
 ---
 name: applescript-reminders
 description: Create reminders with due dates, priorities, and lists using Reminders.app
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:

@@ -1,6 +1,9 @@
 ---
 name: applescript-file-ops
 description: Create, move, copy, rename, and delete files/folders using Finder AppleScript
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:

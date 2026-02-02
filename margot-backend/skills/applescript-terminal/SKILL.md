@@ -1,6 +1,9 @@
 ---
 name: applescript-terminal
 description: Control Terminal.app and run interactive commands
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:

@@ -1,6 +1,9 @@
 ---
 name: applescript-keystrokes
 description: Simulate keyboard input, keystrokes, and shortcuts
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:

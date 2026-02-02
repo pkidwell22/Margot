@@ -1,6 +1,9 @@
 ---
 name: applescript-volumes
 description: Mount network volumes, eject disks, and list connected drives
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:

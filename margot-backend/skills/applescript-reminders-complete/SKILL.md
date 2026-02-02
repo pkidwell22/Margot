@@ -1,6 +1,9 @@
 ---
 name: applescript-reminders-complete
 description: Mark reminders as complete or delete reminders
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:

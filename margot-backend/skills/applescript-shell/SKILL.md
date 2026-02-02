@@ -1,6 +1,9 @@
 ---
 name: applescript-shell
 description: Run shell commands via AppleScript do shell script
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:

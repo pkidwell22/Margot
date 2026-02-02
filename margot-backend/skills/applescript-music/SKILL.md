@@ -1,6 +1,9 @@
 ---
 name: applescript-music
 description: Control Apple Music - play, pause, skip, playlists, and playback
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:

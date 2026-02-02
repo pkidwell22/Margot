@@ -1,6 +1,9 @@
 ---
 name: applescript-now-playing
 description: Get information about the currently playing track in Music app
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:

@@ -1,6 +1,9 @@
 ---
 name: applescript-power
 description: Sleep, restart, shutdown, and power management commands
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:

@@ -1,6 +1,9 @@
 ---
 name: applescript-app-launch
 description: Open, launch, quit, and manage applications
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:

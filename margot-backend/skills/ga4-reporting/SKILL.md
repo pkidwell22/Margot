@@ -1,6 +1,9 @@
 ---
 name: ga4-reporting
 description: Guidelines for running Google Analytics 4 reports and interpreting traffic data
+requires:
+  connections:
+    - marketing
 agent_types:
   - coordinator
 triggers:

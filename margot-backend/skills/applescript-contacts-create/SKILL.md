@@ -1,6 +1,9 @@
 ---
 name: applescript-contacts-create
 description: Create and add new contacts to the Contacts app
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:

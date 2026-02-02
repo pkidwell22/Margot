@@ -1,6 +1,9 @@
 ---
 name: applescript-dialogs
 description: Display dialog boxes for user input and confirmations
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:

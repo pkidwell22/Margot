@@ -1,6 +1,9 @@
 ---
 name: email-compose
 description: Guidelines for composing professional emails and using Gmail tools
+requires:
+  connections:
+    - productivity
 agent_types:
   - coordinator
 triggers:

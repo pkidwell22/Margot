@@ -1,6 +1,9 @@
 ---
 name: applescript-volume
 description: Control system audio volume, mute/unmute, and audio output
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:

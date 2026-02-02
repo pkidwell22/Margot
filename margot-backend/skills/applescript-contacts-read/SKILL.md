@@ -1,6 +1,9 @@
 ---
 name: applescript-contacts-read
 description: Search and read contact information from the Contacts app
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:

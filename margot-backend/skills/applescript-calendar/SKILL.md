@@ -1,6 +1,9 @@
 ---
 name: applescript-calendar
 description: Create and manage calendar events using Calendar.app
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:

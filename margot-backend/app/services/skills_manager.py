@@ -30,12 +30,17 @@ SKILLS_DIRECTORIES = [
 @dataclass
 class SkillMetadata:
     """Metadata extracted from SKILL.md frontmatter."""
+
     name: str
     description: str
     path: Path
     allowed_tools: Optional[List[str]] = None
     license: Optional[str] = None
     metadata: Dict[str, str] = field(default_factory=dict)
+    homepage: Optional[str] = None
+    primary_env: Optional[str] = None
+    requires: Optional[Dict[str, List[str]]] = None
+    install: Optional[List[Dict[str, Any]]] = None
 
     # Computed fields
     last_modified: Optional[datetime] = None
@@ -68,6 +73,7 @@ class SkillMetadata:
 @dataclass
 class LoadedSkill:
     """A fully loaded skill with content."""
+
     metadata: SkillMetadata
     content: str  # Markdown body (without frontmatter)
     scripts: Dict[str, str] = field(default_factory=dict)  # filename -> content
@@ -76,6 +82,7 @@ class LoadedSkill:
 
 class SkillValidationError(Exception):
     """Raised when skill validation fails."""
+
     pass
 
 
@@ -96,19 +103,36 @@ class SkillsManager:
     # Allowed frontmatter fields per specification (supports both kebab-case and snake_case)
     ALLOWED_FIELDS = {
         # Original fields
-        "name", "description", "license", "allowed-tools", "allowed_tools", "metadata",
+        "name",
+        "description",
+        "license",
+        "allowed-tools",
+        "allowed_tools",
+        "metadata",
+        "homepage",
+        "primary-env",
+        "primary_env",
+        "requires",
+        "install",
         # V2 fields for unified skill selection
-        "agent-types", "agent_types",
+        "agent-types",
+        "agent_types",
         "triggers",
         "domains",
-        "url-patterns", "url_patterns",
-        "required-context", "required_context",
+        "url-patterns",
+        "url_patterns",
+        "required-context",
+        "required_context",
         "tags",
-        "max-context-tokens", "max_context_tokens",
-        "success-criteria", "success_criteria",
+        "max-context-tokens",
+        "max_context_tokens",
+        "success-criteria",
+        "success_criteria",
         # Partitioning behavior flags
-        "force-inject", "force_inject",
-        "available-only", "available_only",
+        "force-inject",
+        "force_inject",
+        "available-only",
+        "available_only",
     }
 
     @staticmethod
@@ -117,10 +141,7 @@ class SkillsManager:
         return key.replace("-", "_")
 
     # Frontmatter regex pattern
-    FRONTMATTER_PATTERN = re.compile(
-        r'^---\s*\n(.*?)\n---\s*\n',
-        re.DOTALL
-    )
+    FRONTMATTER_PATTERN = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 
     def __init__(self, skills_directory: Union[str, Path]):
         """
@@ -146,7 +167,9 @@ class SkillsManager:
         logger.info(f"[SKILLS] Discovering skills in {self.skills_dir}")
 
         if not self.skills_dir.exists():
-            logger.warning(f"[SKILLS] Skills directory does not exist: {self.skills_dir}")
+            logger.warning(
+                f"[SKILLS] Skills directory does not exist: {self.skills_dir}"
+            )
             self.skills_dir.mkdir(parents=True, exist_ok=True)
             return {}
 
@@ -168,7 +191,9 @@ class SkillsManager:
                     self._validate_skill(item, metadata)
 
                 # Add computed fields
-                metadata.last_modified = datetime.fromtimestamp(skill_md.stat().st_mtime)
+                metadata.last_modified = datetime.fromtimestamp(
+                    skill_md.stat().st_mtime
+                )
                 metadata.has_scripts = (item / "scripts").is_dir()
                 metadata.has_references = (item / "references").is_dir()
 
@@ -263,6 +288,132 @@ class SkillsManager:
                 return val.lower() in ("true", "yes", "1")
             return default
 
+        homepage = normalized.get("homepage")
+        if homepage is not None and not isinstance(homepage, str):
+            raise SkillValidationError("homepage must be a string")
+
+        primary_env = normalized.get("primary_env")
+        if primary_env is not None and not isinstance(primary_env, str):
+            raise SkillValidationError("primary_env must be a string")
+
+        def parse_requires() -> Optional[Dict[str, List[str]]]:
+            value = normalized.get("requires")
+            if value is None:
+                return None
+            if not isinstance(value, dict):
+                raise SkillValidationError("requires must be a mapping")
+
+            normalized_requires = {self._normalize_key(k): v for k, v in value.items()}
+            allowed_keys = {"bins", "any_bins", "env", "config", "os", "connections"}
+            unexpected = set(normalized_requires.keys()) - allowed_keys
+            if unexpected:
+                raise SkillValidationError(f"Unexpected keys in requires: {unexpected}")
+
+            def ensure_string_list(key: str) -> Optional[List[str]]:
+                if key not in normalized_requires:
+                    return None
+                val = normalized_requires[key]
+                if isinstance(val, list) and all(isinstance(v, str) for v in val):
+                    return val
+                raise SkillValidationError(f"requires.{key} must be a list of strings")
+
+            result: Dict[str, List[str]] = {}
+            for key in sorted(allowed_keys):
+                parsed = ensure_string_list(key)
+                if parsed:
+                    result[key] = parsed
+
+            return result or None
+
+        def parse_install() -> Optional[List[Dict[str, Any]]]:
+            value = normalized.get("install")
+            if value is None:
+                return None
+            if not isinstance(value, list):
+                raise SkillValidationError("install must be a list of mappings")
+
+            allowed_keys = {
+                "id",
+                "kind",
+                "label",
+                "bins",
+                "os",
+                "formula",
+                "package",
+                "module",
+                "url",
+                "archive",
+                "extract",
+                "strip_components",
+                "target_dir",
+            }
+            allowed_kinds = {"brew", "node", "go", "uv", "download"}
+            parsed_entries: List[Dict[str, Any]] = []
+
+            for index, entry in enumerate(value):
+                if not isinstance(entry, dict):
+                    raise SkillValidationError(f"install[{index}] must be a mapping")
+
+                normalized_entry = {self._normalize_key(k): v for k, v in entry.items()}
+                unexpected = set(normalized_entry.keys()) - allowed_keys
+                if unexpected:
+                    raise SkillValidationError(
+                        f"Unexpected keys in install[{index}]: {unexpected}"
+                    )
+
+                kind = normalized_entry.get("kind")
+                if kind is not None and kind not in allowed_kinds:
+                    raise SkillValidationError(
+                        f"install[{index}].kind must be one of: {sorted(allowed_kinds)}"
+                    )
+
+                for list_key in ("bins", "os"):
+                    if list_key in normalized_entry:
+                        val = normalized_entry[list_key]
+                        if isinstance(val, list) and all(
+                            isinstance(v, str) for v in val
+                        ):
+                            pass
+                        else:
+                            raise SkillValidationError(
+                                f"install[{index}].{list_key} must be a list of strings"
+                            )
+
+                for str_key in (
+                    "id",
+                    "label",
+                    "formula",
+                    "package",
+                    "module",
+                    "url",
+                    "archive",
+                    "target_dir",
+                ):
+                    if str_key in normalized_entry and not isinstance(
+                        normalized_entry[str_key], str
+                    ):
+                        raise SkillValidationError(
+                            f"install[{index}].{str_key} must be a string"
+                        )
+
+                if "extract" in normalized_entry and not isinstance(
+                    normalized_entry["extract"], bool
+                ):
+                    raise SkillValidationError(
+                        f"install[{index}].extract must be a boolean"
+                    )
+
+                if "strip_components" in normalized_entry and not isinstance(
+                    normalized_entry["strip_components"], int
+                ):
+                    raise SkillValidationError(
+                        f"install[{index}].strip_components must be an integer"
+                    )
+
+                parsed_entries.append(normalized_entry)
+
+            return parsed_entries or None
+
         # Validate mutual exclusivity of force_inject and available_only
         force_inject = parse_bool("force_inject", False)
         available_only = parse_bool("available_only", False)
@@ -278,6 +429,10 @@ class SkillsManager:
             allowed_tools=allowed_tools,
             license=normalized.get("license"),
             metadata=normalized.get("metadata", {}),
+            homepage=homepage,
+            primary_env=primary_env,
+            requires=parse_requires(),
+            install=parse_install(),
             # V2 fields
             agent_types=parse_list("agent_types"),
             triggers=parse_list("triggers"),
@@ -311,7 +466,7 @@ class SkillsManager:
             )
 
         # Name must be hyphen-case
-        if not re.match(r'^[a-z][a-z0-9-]*$', metadata.name):
+        if not re.match(r"^[a-z][a-z0-9-]*$", metadata.name):
             raise SkillValidationError(
                 f"Skill name must be lowercase hyphen-case: {metadata.name}"
             )
@@ -357,14 +512,11 @@ class SkillsManager:
         # Strip frontmatter to get just the body
         match = self.FRONTMATTER_PATTERN.match(full_content)
         if match:
-            body = full_content[match.end():]
+            body = full_content[match.end() :]
         else:
             body = full_content
 
-        loaded = LoadedSkill(
-            metadata=metadata,
-            content=body.strip()
-        )
+        loaded = LoadedSkill(metadata=metadata, content=body.strip())
 
         # Optionally load scripts and references
         if include_resources:
@@ -372,13 +524,17 @@ class SkillsManager:
             if scripts_dir.is_dir():
                 for script_file in scripts_dir.iterdir():
                     if script_file.is_file():
-                        loaded.scripts[script_file.name] = script_file.read_text(encoding="utf-8")
+                        loaded.scripts[script_file.name] = script_file.read_text(
+                            encoding="utf-8"
+                        )
 
             references_dir = metadata.path / "references"
             if references_dir.is_dir():
                 for ref_file in references_dir.iterdir():
                     if ref_file.is_file():
-                        loaded.references[ref_file.name] = ref_file.read_text(encoding="utf-8")
+                        loaded.references[ref_file.name] = ref_file.read_text(
+                            encoding="utf-8"
+                        )
 
         # Cache for subsequent loads
         self._loaded_cache[cache_key] = loaded
@@ -427,7 +583,7 @@ class SkillsManager:
             "<available_skills>",
             "Claude has access to the following skills that can be loaded on demand.",
             "To use a skill, call the load_skill tool with the skill name.",
-            ""
+            "",
         ]
 
         for metadata in self.skills.values():
@@ -449,11 +605,19 @@ class SkillsManager:
                 "name": m.name,
                 "description": m.description,
                 "path": str(m.path),
-                "last_modified": m.last_modified.isoformat() if m.last_modified else None,
+                "last_modified": m.last_modified.isoformat()
+                if m.last_modified
+                else None,
                 "has_scripts": m.has_scripts,
                 "has_references": m.has_references,
                 "allowed_tools": m.allowed_tools,
                 "license": m.license,
+                "homepage": m.homepage,
+                "primary_env": m.primary_env,
+                "requires": m.requires,
+                "install": m.install,
+                "required_context": m.required_context,
+                "success_criteria": m.success_criteria,
                 # V2 fields
                 "agent_types": m.agent_types,
                 "triggers": m.triggers,
@@ -469,9 +633,7 @@ class SkillsManager:
         ]
 
     def list_skills_for_agent(
-        self,
-        agent_type: str,
-        include_unspecified: bool = True
+        self, agent_type: str, include_unspecified: bool = True
     ) -> List[SkillMetadata]:
         """
         Get skills available for a specific agent type.
@@ -518,10 +680,17 @@ class SkillsManager:
             "path": str(metadata.path),
             "content": loaded.content,
             "allowed_tools": metadata.allowed_tools,
+            "license": metadata.license,
+            "metadata": metadata.metadata,
+            "homepage": metadata.homepage,
+            "primary_env": metadata.primary_env,
+            "requires": metadata.requires,
+            "install": metadata.install,
             "agent_types": metadata.agent_types,
             "triggers": metadata.triggers,
             "domains": metadata.domains,
             "url_patterns": metadata.url_patterns,
+            "required_context": metadata.required_context,
             "tags": metadata.tags,
             "max_context_tokens": metadata.max_context_tokens,
             "success_criteria": metadata.success_criteria,
@@ -534,7 +703,9 @@ class SkillsManager:
 _skills_manager: Optional[SkillsManager] = None
 
 
-def get_skills_manager(skills_directory: Union[str, Path] = None) -> SkillsManager:
+def get_skills_manager(
+    skills_directory: Optional[Union[str, Path]] = None,
+) -> SkillsManager:
     """
     Get or create the global SkillsManager instance.
 

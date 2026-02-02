@@ -1,6 +1,9 @@
 ---
 name: applescript-file-info
 description: Get file metadata like size, dates, and properties using Finder AppleScript
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:

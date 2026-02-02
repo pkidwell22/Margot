@@ -19,10 +19,14 @@ from app.services.skills_manager import (
     get_skills_manager,
     refresh_skills,
     SkillsManager,
-    SkillValidationError
+    SkillValidationError,
 )
 from app.services.skills import AgentType, get_thresholds, AGENT_THRESHOLDS
-from app.services.skills_selector import select_skills, score_all_candidates, partition_skills
+from app.services.skills_selector import (
+    select_skills,
+    score_all_candidates,
+    partition_skills,
+)
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -31,14 +35,22 @@ router = APIRouter(prefix="/skills", tags=["skills"])
 
 # Request/Response Models
 
+
 class SkillSummary(BaseModel):
     """Summary of a skill for list responses."""
+
     name: str
     description: str
     path: str
     last_modified: Optional[str] = None
     has_scripts: bool = False
     has_references: bool = False
+    homepage: Optional[str] = None
+    primary_env: Optional[str] = None
+    requires: Optional[Dict[str, List[str]]] = None
+    install: Optional[List[Dict[str, Any]]] = None
+    required_context: Optional[List[str]] = None
+    success_criteria: Optional[str] = None
     # V2 fields
     agent_types: Optional[List[str]] = None
     triggers: Optional[List[str]] = None
@@ -53,6 +65,7 @@ class SkillSummary(BaseModel):
 
 class SkillDetail(BaseModel):
     """Full skill details including content."""
+
     name: str
     description: str
     path: str
@@ -62,33 +75,49 @@ class SkillDetail(BaseModel):
     has_references: bool = False
     scripts: Dict[str, str] = Field(default_factory=dict)
     references: Dict[str, str] = Field(default_factory=dict)
+    allowed_tools: Optional[List[str]] = None
+    license: Optional[str] = None
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+    homepage: Optional[str] = None
+    primary_env: Optional[str] = None
+    requires: Optional[Dict[str, List[str]]] = None
+    install: Optional[List[Dict[str, Any]]] = None
+    agent_types: Optional[List[str]] = None
+    triggers: Optional[List[str]] = None
+    domains: Optional[List[str]] = None
+    url_patterns: Optional[List[str]] = None
+    required_context: Optional[List[str]] = None
+    tags: Optional[List[str]] = None
+    max_context_tokens: Optional[int] = None
+    success_criteria: Optional[str] = None
+    force_inject: bool = False
+    available_only: bool = False
 
 
 class SkillUpdateRequest(BaseModel):
     """Request body for updating a skill."""
-    content: str = Field(
-        description="Full SKILL.md content including frontmatter"
-    )
+
+    content: str = Field(description="Full SKILL.md content including frontmatter")
 
 
 class SkillCreateRequest(BaseModel):
     """Request body for creating a new skill."""
+
     name: str = Field(
-        description="Skill name (lowercase, hyphen-case)",
-        pattern=r'^[a-z][a-z0-9-]*$'
+        description="Skill name (lowercase, hyphen-case)", pattern=r"^[a-z][a-z0-9-]*$"
     )
     description: str = Field(
-        description="Skill description (max 1024 chars)",
-        max_length=1024
+        description="Skill description (max 1024 chars)", max_length=1024
     )
     content: str = Field(
         default="",
-        description="Initial markdown content (body only, frontmatter generated)"
+        description="Initial markdown content (body only, frontmatter generated)",
     )
 
 
 class RefreshResponse(BaseModel):
     """Response from refresh endpoint."""
+
     success: bool
     skills_count: int
     skill_names: List[str]
@@ -96,18 +125,28 @@ class RefreshResponse(BaseModel):
 
 # V2 Debug Select Models
 
+
 class DebugSelectRequest(BaseModel):
     """Request body for debug skill selection."""
+
     task: str = Field(description="The task description")
     url: Optional[str] = Field(default=None, description="Optional current URL")
-    agent_type: str = Field(default="coordinator", description="Agent type: browser, coordinator, desktop, research")
-    budget_tokens: int = Field(default=2000, description="Token budget for skill selection")
+    agent_type: str = Field(
+        default="coordinator",
+        description="Agent type: browser, coordinator, desktop, research",
+    )
+    budget_tokens: int = Field(
+        default=2000, description="Token budget for skill selection"
+    )
     max_skills: int = Field(default=3, description="Maximum skills to select")
-    include_content: bool = Field(default=False, description="Whether to include skill content in response")
+    include_content: bool = Field(
+        default=False, description="Whether to include skill content in response"
+    )
 
 
 class MatchReasonResponse(BaseModel):
     """A single match reason in debug output."""
+
     kind: str
     weight: int
     detail: str
@@ -115,6 +154,7 @@ class MatchReasonResponse(BaseModel):
 
 class SkillCandidateResponse(BaseModel):
     """A skill candidate in debug output."""
+
     name: str
     description: Optional[str] = None
     score: int
@@ -125,6 +165,7 @@ class SkillCandidateResponse(BaseModel):
 
 class SelectedSkillResponse(BaseModel):
     """A selected skill in debug output."""
+
     name: str
     score: int
     reasons: List[MatchReasonResponse]
@@ -135,6 +176,7 @@ class SelectedSkillResponse(BaseModel):
 
 class DebugSelectResponse(BaseModel):
     """Response from debug skill selection."""
+
     task: str
     url: Optional[str]
     agent_type: str
@@ -148,6 +190,7 @@ class DebugSelectResponse(BaseModel):
 
 class PartitionedSkillResponse(BaseModel):
     """A skill in a partition tier."""
+
     name: str
     score: int
     tier: str  # "inject", "available", "ignored"
@@ -158,6 +201,7 @@ class PartitionedSkillResponse(BaseModel):
 
 class DebugPartitionResponse(BaseModel):
     """Response from debug partition endpoint."""
+
     task: str
     url: Optional[str]
     agent_type: str
@@ -174,6 +218,7 @@ class DebugPartitionResponse(BaseModel):
 
 class SkillsConfigResponse(BaseModel):
     """Current skills configuration."""
+
     enable_skills_v2: bool
     skills_dir: str
     coordinator_high_threshold: int
@@ -184,11 +229,12 @@ class SkillsConfigResponse(BaseModel):
 
 class SkillsConfigUpdateRequest(BaseModel):
     """Request to update skills configuration."""
+
     coordinator_high_threshold: Optional[int] = None
     coordinator_low_threshold: Optional[int] = None
     inject_budget_tokens: Optional[int] = None
 
-    @field_validator('coordinator_high_threshold', 'coordinator_low_threshold')
+    @field_validator("coordinator_high_threshold", "coordinator_low_threshold")
     @classmethod
     def validate_threshold_range(cls, v):
         """Validate thresholds are in valid range (0-1000)."""
@@ -196,7 +242,7 @@ class SkillsConfigUpdateRequest(BaseModel):
             raise ValueError("Threshold must be between 0 and 1000")
         return v
 
-    @field_validator('inject_budget_tokens')
+    @field_validator("inject_budget_tokens")
     @classmethod
     def validate_budget_range(cls, v):
         """Validate budget is in valid range (100-50000 tokens)."""
@@ -204,10 +250,13 @@ class SkillsConfigUpdateRequest(BaseModel):
             raise ValueError("Budget must be between 100 and 50000 tokens")
         return v
 
-    @model_validator(mode='after')
+    @model_validator(mode="after")
     def validate_threshold_relationship(self):
         """Ensure high_threshold > low_threshold when both are provided."""
-        if self.coordinator_high_threshold is not None and self.coordinator_low_threshold is not None:
+        if (
+            self.coordinator_high_threshold is not None
+            and self.coordinator_low_threshold is not None
+        ):
             if self.coordinator_high_threshold <= self.coordinator_low_threshold:
                 raise ValueError("high_threshold must be greater than low_threshold")
         return self
@@ -215,9 +264,10 @@ class SkillsConfigUpdateRequest(BaseModel):
 
 # Endpoints
 
+
 @router.get("", response_model=List[SkillSummary])
 async def list_skills(
-    agent_type: Optional[str] = Query(default=None, description="Filter by agent type")
+    agent_type: Optional[str] = Query(default=None, description="Filter by agent type"),
 ) -> List[SkillSummary]:
     """
     List all available skills.
@@ -234,7 +284,8 @@ async def list_skills(
     if agent_type:
         agent_type_lower = agent_type.lower()
         skills_list = [
-            s for s in skills_list
+            s
+            for s in skills_list
             if s.get("agent_types") is None  # Include unspecified
             or agent_type_lower in [at.lower() for at in s.get("agent_types", [])]
         ]
@@ -247,6 +298,12 @@ async def list_skills(
             last_modified=s.get("last_modified"),
             has_scripts=s.get("has_scripts", False),
             has_references=s.get("has_references", False),
+            homepage=s.get("homepage"),
+            primary_env=s.get("primary_env"),
+            requires=s.get("requires"),
+            install=s.get("install"),
+            required_context=s.get("required_context"),
+            success_criteria=s.get("success_criteria"),
             # V2 fields
             agent_types=s.get("agent_types"),
             triggers=s.get("triggers"),
@@ -263,10 +320,7 @@ async def list_skills(
 
 
 @router.get("/{skill_name}", response_model=SkillDetail)
-async def get_skill(
-    skill_name: str,
-    include_resources: bool = False
-) -> SkillDetail:
+async def get_skill(skill_name: str, include_resources: bool = False) -> SkillDetail:
     """
     Get full details for a specific skill.
 
@@ -284,11 +338,13 @@ async def get_skill(
     if skill_name not in skills_manager.skills:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Skill '{skill_name}' not found"
+            detail=f"Skill '{skill_name}' not found",
         )
 
     try:
-        loaded = skills_manager.load_skill(skill_name, include_resources=include_resources)
+        loaded = skills_manager.load_skill(
+            skill_name, include_resources=include_resources
+        )
         metadata = loaded.metadata
 
         return SkillDetail(
@@ -296,26 +352,41 @@ async def get_skill(
             description=metadata.description,
             path=str(metadata.path),
             content=loaded.content,
-            last_modified=metadata.last_modified.isoformat() if metadata.last_modified else None,
+            last_modified=metadata.last_modified.isoformat()
+            if metadata.last_modified
+            else None,
             has_scripts=metadata.has_scripts,
             has_references=metadata.has_references,
             scripts=loaded.scripts if include_resources else {},
-            references=loaded.references if include_resources else {}
+            references=loaded.references if include_resources else {},
+            allowed_tools=metadata.allowed_tools,
+            license=metadata.license,
+            metadata=metadata.metadata,
+            homepage=metadata.homepage,
+            primary_env=metadata.primary_env,
+            requires=metadata.requires,
+            install=metadata.install,
+            agent_types=metadata.agent_types,
+            triggers=metadata.triggers,
+            domains=metadata.domains,
+            url_patterns=metadata.url_patterns,
+            required_context=metadata.required_context,
+            tags=metadata.tags,
+            max_context_tokens=metadata.max_context_tokens,
+            success_criteria=metadata.success_criteria,
+            force_inject=metadata.force_inject,
+            available_only=metadata.available_only,
         )
 
     except Exception as e:
         logger.error(f"[SKILLS_API] Error loading skill '{skill_name}': {e}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(e)
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)
         )
 
 
 @router.put("/{skill_name}")
-async def update_skill(
-    skill_name: str,
-    request: SkillUpdateRequest
-) -> Dict[str, Any]:
+async def update_skill(skill_name: str, request: SkillUpdateRequest) -> Dict[str, Any]:
     """
     Update a skill's SKILL.md content.
 
@@ -336,7 +407,7 @@ async def update_skill(
     if skill_name not in skills_manager.skills:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Skill '{skill_name}' not found"
+            detail=f"Skill '{skill_name}' not found",
         )
 
     metadata = skills_manager.skills[skill_name]
@@ -345,15 +416,13 @@ async def update_skill(
     try:
         # Validate the new content before writing
         frontmatter_match = re.match(
-            r'^---\s*\n(.*?)\n---\s*\n',
-            request.content,
-            re.DOTALL
+            r"^---\s*\n(.*?)\n---\s*\n", request.content, re.DOTALL
         )
 
         if not frontmatter_match:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Content must start with YAML frontmatter (--- delimiters)"
+                detail="Content must start with YAML frontmatter (--- delimiters)",
             )
 
         frontmatter = yaml.safe_load(frontmatter_match.group(1))
@@ -361,7 +430,7 @@ async def update_skill(
         if frontmatter.get("name") != skill_name:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Frontmatter name must match skill name: {skill_name}"
+                detail=f"Frontmatter name must match skill name: {skill_name}",
             )
 
         # Write the updated content
@@ -378,7 +447,9 @@ async def update_skill(
             "success": True,
             "skill_name": skill_name,
             "message": "Skill updated successfully",
-            "last_modified": updated.last_modified.isoformat() if updated else None
+            "last_modified": updated.last_modified.isoformat()
+            if updated and updated.last_modified
+            else None,
         }
 
     except HTTPException:
@@ -386,13 +457,12 @@ async def update_skill(
     except yaml.YAMLError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid YAML in frontmatter: {e}"
+            detail=f"Invalid YAML in frontmatter: {e}",
         )
     except Exception as e:
         logger.error(f"[SKILLS_API] Error updating skill '{skill_name}': {e}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(e)
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)
         )
 
 
@@ -418,7 +488,7 @@ async def create_skill(request: SkillCreateRequest) -> Dict[str, Any]:
     if request.name in skills_manager.skills:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Skill '{request.name}' already exists"
+            detail=f"Skill '{request.name}' already exists",
         )
 
     skill_dir = skills_manager.skills_dir / request.name
@@ -433,7 +503,7 @@ name: {request.name}
 description: {request.description}
 ---
 
-# {request.name.replace('-', ' ').title()}
+# {request.name.replace("-", " ").title()}
 
 {request.content if request.content else "Add your skill instructions here."}
 """
@@ -453,13 +523,13 @@ description: {request.description}
             "success": True,
             "skill_name": request.name,
             "path": str(skill_dir),
-            "message": "Skill created successfully"
+            "message": "Skill created successfully",
         }
 
     except FileExistsError:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Directory for skill '{request.name}' already exists"
+            detail=f"Directory for skill '{request.name}' already exists",
         )
     except Exception as e:
         logger.error(f"[SKILLS_API] Error creating skill '{request.name}': {e}")
@@ -467,8 +537,7 @@ description: {request.description}
         if skill_dir.exists():
             shutil.rmtree(skill_dir)
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(e)
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)
         )
 
 
@@ -492,7 +561,7 @@ async def delete_skill(skill_name: str) -> Dict[str, Any]:
     if skill_name not in skills_manager.skills:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Skill '{skill_name}' not found"
+            detail=f"Skill '{skill_name}' not found",
         )
 
     try:
@@ -509,14 +578,13 @@ async def delete_skill(skill_name: str) -> Dict[str, Any]:
         return {
             "success": True,
             "skill_name": skill_name,
-            "message": "Skill deleted successfully"
+            "message": "Skill deleted successfully",
         }
 
     except Exception as e:
         logger.error(f"[SKILLS_API] Error deleting skill '{skill_name}': {e}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(e)
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)
         )
 
 
@@ -537,16 +605,13 @@ async def refresh_all_skills() -> RefreshResponse:
         skills = refresh_skills()
 
         return RefreshResponse(
-            success=True,
-            skills_count=len(skills),
-            skill_names=list(skills.keys())
+            success=True, skills_count=len(skills), skill_names=list(skills.keys())
         )
 
     except Exception as e:
         logger.error(f"[SKILLS_API] Error refreshing skills: {e}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(e)
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)
         )
 
 
@@ -571,7 +636,7 @@ async def get_skill_raw(skill_name: str) -> Dict[str, str]:
     if skill_name not in skills_manager.skills:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Skill '{skill_name}' not found"
+            detail=f"Skill '{skill_name}' not found",
         )
 
     metadata = skills_manager.skills[skill_name]
@@ -582,12 +647,12 @@ async def get_skill_raw(skill_name: str) -> Dict[str, str]:
         return {"content": content}
     except Exception as e:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(e)
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)
         )
 
 
 # V2 Debug Select Endpoints
+
 
 @router.post("/debug-select", response_model=DebugSelectResponse)
 async def debug_select_skills(request: DebugSelectRequest) -> DebugSelectResponse:
@@ -601,7 +666,9 @@ async def debug_select_skills(request: DebugSelectRequest) -> DebugSelectRespons
 
     This endpoint is useful for debugging and tuning skill selection.
     """
-    logger.info(f"[SKILLS_API] Debug select: task='{request.task[:50]}...' agent={request.agent_type}")
+    logger.info(
+        f"[SKILLS_API] Debug select: task='{request.task[:50]}...' agent={request.agent_type}"
+    )
 
     try:
         # Parse agent type
@@ -609,7 +676,7 @@ async def debug_select_skills(request: DebugSelectRequest) -> DebugSelectRespons
         if not agent_type:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Invalid agent_type: {request.agent_type}. Must be one of: browser, coordinator, desktop, research"
+                detail=f"Invalid agent_type: {request.agent_type}. Must be one of: browser, coordinator, desktop, research",
             )
 
         # Run skill selection
@@ -626,7 +693,9 @@ async def debug_select_skills(request: DebugSelectRequest) -> DebugSelectRespons
         # Get total counts
         skills_manager = get_skills_manager()
         total_skills = len(skills_manager.skills)
-        matching_agent_type = len(skills_manager.list_skills_for_agent(request.agent_type))
+        matching_agent_type = len(
+            skills_manager.list_skills_for_agent(request.agent_type)
+        )
 
         # Build response
         selected = [
@@ -638,7 +707,7 @@ async def debug_select_skills(request: DebugSelectRequest) -> DebugSelectRespons
                     for r in s.reasons
                 ],
                 allowed_tools=s.allowed_tools,
-                content_length=len(s.content) if hasattr(s, 'content') else 0,
+                content_length=len(s.content) if hasattr(s, "content") else 0,
                 truncated=s.truncated,
             )
             for s in result.selected
@@ -647,7 +716,9 @@ async def debug_select_skills(request: DebugSelectRequest) -> DebugSelectRespons
         candidates = [
             SkillCandidateResponse(
                 name=c.name,
-                description=skills_manager.skills.get(c.name, {}).description if c.name in skills_manager.skills else None,
+                description=skills_manager.skills[c.name].description
+                if c.name in skills_manager.skills
+                else None,
                 score=c.score,
                 reasons=[
                     MatchReasonResponse(kind=r.kind, weight=r.weight, detail=r.detail)
@@ -676,8 +747,7 @@ async def debug_select_skills(request: DebugSelectRequest) -> DebugSelectRespons
     except Exception as e:
         logger.error(f"[SKILLS_API] Error in debug select: {e}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(e)
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)
         )
 
 
@@ -710,7 +780,9 @@ async def debug_partition_skills(
     task: str = Query(description="The task description"),
     url: Optional[str] = Query(default=None, description="Optional current URL"),
     agent_type: str = Query(default="coordinator", description="Agent type"),
-    include_context_preview: bool = Query(default=False, description="Include context preview"),
+    include_context_preview: bool = Query(
+        default=False, description="Include context preview"
+    ),
 ) -> DebugPartitionResponse:
     """
     Debug skill partitioning for Skills V2.
@@ -720,7 +792,9 @@ async def debug_partition_skills(
 
     This is the actual partitioning logic used by the coordinator.
     """
-    logger.info(f"[SKILLS_API] Debug partition: task='{task[:50]}...' agent={agent_type}")
+    logger.info(
+        f"[SKILLS_API] Debug partition: task='{task[:50]}...' agent={agent_type}"
+    )
 
     try:
         # Parse agent type
@@ -728,7 +802,7 @@ async def debug_partition_skills(
         if not agent_type_enum:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Invalid agent_type: {agent_type}"
+                detail=f"Invalid agent_type: {agent_type}",
             )
 
         skills_manager = get_skills_manager()
@@ -748,8 +822,12 @@ async def debug_partition_skills(
             agent_type=agent_type_enum,
             budget_tokens=settings.skill_inject_budget_tokens,
             skills_manager=skills_manager,
-            high_threshold=settings.skill_coordinator_high_threshold if agent_type == "coordinator" else None,
-            low_threshold=settings.skill_coordinator_low_threshold if agent_type == "coordinator" else None,
+            high_threshold=settings.skill_coordinator_high_threshold
+            if agent_type == "coordinator"
+            else None,
+            low_threshold=settings.skill_coordinator_low_threshold
+            if agent_type == "coordinator"
+            else None,
         )
 
         # Build response
@@ -762,18 +840,23 @@ async def debug_partition_skills(
                     MatchReasonResponse(kind=r.kind, weight=r.weight, detail=r.detail)
                     for r in skill.reasons
                 ],
-                force_inject=getattr(skill, 'force_inject', False) or getattr(skill, '_force_inject', False),
-                available_only=getattr(skill, 'available_only', False) or getattr(skill, '_available_only', False),
+                force_inject=getattr(skill, "force_inject", False)
+                or getattr(skill, "_force_inject", False),
+                available_only=getattr(skill, "available_only", False)
+                or getattr(skill, "_available_only", False),
             )
 
         inject_skills = [skill_to_response(s, "inject") for s in partitioned.inject]
-        available_skills = [skill_to_response(s, "available") for s in partitioned.available]
+        available_skills = [
+            skill_to_response(s, "available") for s in partitioned.available
+        ]
         ignored_skills = [skill_to_response(s, "ignored") for s in partitioned.ignored]
 
         # Generate context preview if requested
         context_preview = None
         if include_context_preview:
             from app.services.skills.prompt_builder import build_skill_context
+
             context_preview = build_skill_context(partitioned)
             if context_preview and len(context_preview) > 2000:
                 context_preview = context_preview[:2000] + "\n... (truncated)"
@@ -798,8 +881,7 @@ async def debug_partition_skills(
     except Exception as e:
         logger.error(f"[SKILLS_API] Error in debug partition: {e}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(e)
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)
         )
 
 
@@ -829,7 +911,9 @@ async def get_skills_config() -> SkillsConfigResponse:
 
 
 @router.patch("/config", response_model=SkillsConfigResponse)
-async def update_skills_config(request: SkillsConfigUpdateRequest) -> SkillsConfigResponse:
+async def update_skills_config(
+    request: SkillsConfigUpdateRequest,
+) -> SkillsConfigResponse:
     """
     Update Skills V2 configuration at runtime.
 
@@ -838,16 +922,26 @@ async def update_skills_config(request: SkillsConfigUpdateRequest) -> SkillsConf
 
     Note: enable_skills_v2 cannot be changed at runtime - restart required.
     """
-    logger.info(f"[SKILLS_API] Updating config: {request.model_dump(exclude_none=True)}")
+    logger.info(
+        f"[SKILLS_API] Updating config: {request.model_dump(exclude_none=True)}"
+    )
 
     # Cross-validate against current settings when only one threshold is provided
-    new_high = request.coordinator_high_threshold if request.coordinator_high_threshold is not None else settings.skill_coordinator_high_threshold
-    new_low = request.coordinator_low_threshold if request.coordinator_low_threshold is not None else settings.skill_coordinator_low_threshold
+    new_high = (
+        request.coordinator_high_threshold
+        if request.coordinator_high_threshold is not None
+        else settings.skill_coordinator_high_threshold
+    )
+    new_low = (
+        request.coordinator_low_threshold
+        if request.coordinator_low_threshold is not None
+        else settings.skill_coordinator_low_threshold
+    )
 
     if new_high <= new_low:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"high_threshold ({new_high}) must be greater than low_threshold ({new_low})"
+            detail=f"high_threshold ({new_high}) must be greater than low_threshold ({new_low})",
         )
 
     # Update settings (these are class variables, changes persist in memory)

@@ -1,6 +1,9 @@
 ---
 name: applescript-notifications
 description: Display macOS system notifications and alerts
+requires:
+  os:
+    - darwin
 agent_types:
   - coordinator
 triggers:
