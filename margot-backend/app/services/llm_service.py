@@ -101,6 +101,7 @@ class LLMService:
         tools: Optional[list] = None,
         tool_choice: Optional[str] = None,
         reasoning_enabled: bool = False,
+        response_format: Optional[dict] = None,
     ):
         """
         Stream completion with tool call support.
@@ -139,6 +140,8 @@ class LLMService:
                 params["tools"] = tools
                 if tool_choice:
                     params["tool_choice"] = tool_choice
+            if response_format:
+                params["response_format"] = response_format
 
             # Control reasoning for Grok models (OpenRouter-specific)
             if "grok" in model.lower():
@@ -171,6 +174,7 @@ class LLMService:
         tools: Optional[list] = None,
         tool_choice: Optional[str] = None,
         reasoning_enabled: bool = False,
+        response_format: Optional[dict] = None,
     ) -> dict:
         """
         Get non-streaming completion from OpenRouter.
@@ -209,6 +213,8 @@ class LLMService:
             params["tools"] = tools
             if tool_choice:
                 params["tool_choice"] = tool_choice
+        if response_format:
+            params["response_format"] = response_format
 
         # Control reasoning for Grok models (OpenRouter-specific)
         if "grok" in model.lower():
@@ -216,7 +222,15 @@ class LLMService:
                 "reasoning": {"enabled": reasoning_enabled}
             }
 
-        response = await self.client.chat.completions.create(**params)
+        try:
+            response = await self.client.chat.completions.create(**params)
+        except Exception as e:
+            if response_format:
+                raise RuntimeError(
+                    "LLM response_format rejected by model or OpenRouter. "
+                    "Retry without response_format."
+                ) from e
+            raise
 
         # Extract usage information (including cached tokens from OpenRouter)
         prompt_tokens = response.usage.prompt_tokens if response.usage else 0

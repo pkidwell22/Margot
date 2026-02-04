@@ -878,3 +878,10 @@ When looking for elements in page snapshot:
 **Skill Version**: 2.0 (BROWSER-011)
 **Last Updated**: 2025-01-09
 **Replaces**: linkedin_jobs.md (for application workflows)
+
+---
+
+## Deterministic Flows (Recorded)
+```json
+{}
+```

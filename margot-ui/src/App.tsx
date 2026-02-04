@@ -135,6 +135,16 @@ function App() {
 
   // Skills panel
   const [skillsPanelOpen, setSkillsPanelOpen] = useState(false);
+  const [teachRecording, setTeachRecording] = useState<{
+    active: boolean;
+    flowName: string | null;
+    conversationId: string | null;
+  }>({
+    active: false,
+    flowName: null,
+    conversationId: null,
+  });
+  const [teachPendingFlow, setTeachPendingFlow] = useState<string | null>(null);
 
   // Digital clock state
   const [currentTime, setCurrentTime] = useState(new Date());
@@ -317,6 +327,45 @@ function App() {
     loadConversation(conversationId);
   }, [setCurrentId, loadConversation]);
 
+  const handleTeachMargotStart = useCallback((skillName: string) => {
+    if (isStreaming) {
+      return;
+    }
+    const flowName = (skillName === 'linkedin-apply' || skillName === 'linkedin_apply')
+      ? 'easy_apply'
+      : skillName;
+    handleNewChat();
+    setTeachPendingFlow(flowName);
+    const message = `[BROWSER CONTROL MODE]\nstart recording ${flowName} --skill ${skillName}`;
+    sendMessage(message);
+  }, [handleNewChat, sendMessage, isStreaming]);
+
+  const handleTeachMargotStop = useCallback(async () => {
+    if (!teachRecording.active || !teachRecording.conversationId) {
+      return;
+    }
+    if (currentId !== teachRecording.conversationId) {
+      setCurrentId(teachRecording.conversationId);
+      await loadConversation(teachRecording.conversationId);
+    }
+    await sendMessage('[BROWSER CONTROL MODE]\nstop recording');
+    setTeachRecording((prev) => ({
+      ...prev,
+      active: false
+    }));
+  }, [teachRecording, currentId, setCurrentId, loadConversation, sendMessage]);
+
+  useEffect(() => {
+    if (conversationId && teachPendingFlow) {
+      setTeachRecording({
+        active: true,
+        flowName: teachPendingFlow,
+        conversationId
+      });
+      setTeachPendingFlow(null);
+    }
+  }, [conversationId, teachPendingFlow]);
+
   const handleEditTitle = useCallback((conversationId: string) => {
     setSelectedConversationId(conversationId);
     setEditModalOpen(true);
@@ -458,6 +507,7 @@ function App() {
             onScheduledTasks={() => alert('Tasks coming soon!')}
             onContacts={() => setContactsPanelOpen(true)}
             onSkills={() => setSkillsPanelOpen(true)}
+            onTeachMargotStart={handleTeachMargotStart}
             adsEnabled={adsEnabled}
             onAdsToggle={handleAdsToggle}
           />
@@ -472,6 +522,7 @@ function App() {
           onPin={handleTogglePin}
           onEdit={handleEditTitle}
           onExport={handleExportClick}
+          recordingConversationId={teachRecording.active ? teachRecording.conversationId : null}
           loading={hasQuery ? isSearchingConversations : conversationsLoading}
           error={conversationsError}
           onRetry={() => loadConversations(true)}
@@ -596,6 +647,18 @@ function App() {
             status={statusInfo.status}
             detail={statusInfo.detail}
           />
+        </div>
+      )}
+
+      {teachRecording.active && (
+        <div className="teach-recording-banner">
+          <span className="teach-recording-dot" />
+          <span className="teach-recording-text">
+            Recording: {teachRecording.flowName}
+          </span>
+          <button className="teach-recording-stop" onClick={handleTeachMargotStop}>
+            Stop
+          </button>
         </div>
       )}
 

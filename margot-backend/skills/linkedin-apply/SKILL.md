@@ -33,6 +33,53 @@ tags:
   - linkedin
   - cover-letter
 success_criteria: Application submitted confirmation visible
+browser:
+  start_url: https://www.linkedin.com/jobs/
+  selectors:
+    job_list_item:
+      role: listitem
+      name_hint: "Job"
+    easy_apply_button:
+      role: button
+      name: "Easy Apply"
+      variants:
+        - "Easy Apply"
+        - "Easy Apply to apply"
+    apply_button_external:
+      role: button
+      name: "Apply"
+    job_title:
+      role: heading
+    search_box:
+      role: textbox
+      name_hint: "Search by title"
+    next_button:
+      role: button
+      variants:
+        - "Next"
+        - "Review"
+        - "Submit application"
+  success_markers:
+    - "Application submitted"
+    - "Applied"
+  failure_markers:
+    - "You've reached the weekly limit"
+    - "No longer accepting applications"
+  anti_bot_markers:
+    - "unusual activity"
+    - "verify it's you"
+    - "captcha"
+  guardrails:
+    - "Do not click Easy Apply badges in job cards"
+    - "Stop if login wall or 2FA prompt appears"
+    - "Skip external Apply-only roles"
+  churn_strategy:
+    - "Prefer role+name selectors when ref is unstable"
+    - "Use visual_click if button not found after 2 attempts"
+    - "If selectors fail, re-open job card and retry"
+  login_handling:
+    required: true
+    action: "Stop and request user login"
 ---
 
 # Skill: LinkedIn Job Application (Full Workflow)

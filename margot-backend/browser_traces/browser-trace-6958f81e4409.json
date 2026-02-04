@@ -1,0 +1,356 @@
+{
+  "run_id": "6958f81e4409",
+  "created_at": 1770095107287,
+  "entries": [
+    {
+      "step_id": "step-1",
+      "action": "navigate",
+      "params": {
+        "url": "https://www.linkedin.com/jobs"
+      },
+      "before_state": {
+        "url": "\\1?<redacted>",
+        "tabs": [],
+        "snapshot_hash": "58732f14bbbc0ddb",
+        "modal": {
+          "active": false,
+          "title": null,
+          "blocking": false
+        },
+        "form_fields": [],
+        "timestamp_ms": null
+      },
+      "after_state": {
+        "url": "https://www.linkedin.com/jobs/",
+        "tabs": [],
+        "snapshot_hash": "87c2c69e942a10e1",
+        "modal": {
+          "active": false,
+          "title": null,
+          "blocking": false
+        },
+        "form_fields": [],
+        "timestamp_ms": null
+      },
+      "verification": {
+        "verified": true,
+        "assumed": false,
+        "changed": true,
+        "details": "URL changed to https://www.linkedin.com/jobs/"
+      },
+      "duration_ms": 3647,
+      "timestamp_ms": 1770095101859
+    },
+    {
+      "step_id": "step-2",
+      "action": "type",
+      "params": {
+        "text": "ai software developer"
+      },
+      "before_state": {
+        "url": "https://www.linkedin.com/jobs/",
+        "tabs": [],
+        "snapshot_hash": "87c2c69e942a10e1",
+        "modal": {
+          "active": false,
+          "title": null,
+          "blocking": false
+        },
+        "form_fields": [],
+        "timestamp_ms": null
+      },
+      "after_state": {
+        "url": "https://www.linkedin.com/jobs/",
+        "tabs": [],
+        "snapshot_hash": "87c2c69e942a10e1",
+        "modal": {
+          "active": false,
+          "title": null,
+          "blocking": false
+        },
+        "form_fields": [],
+        "timestamp_ms": null
+      },
+      "verification": {
+        "verified": true,
+        "assumed": true,
+        "changed": false,
+        "details": "Input action assumed (no visible change)"
+      },
+      "duration_ms": 24,
+      "timestamp_ms": 1770095101917
+    },
+    {
+      "step_id": "step-3",
+      "action": "press_key",
+      "params": {
+        "key": "Enter"
+      },
+      "before_state": {
+        "url": "https://www.linkedin.com/jobs/",
+        "tabs": [],
+        "snapshot_hash": "87c2c69e942a10e1",
+        "modal": {
+          "active": false,
+          "title": null,
+          "blocking": false
+        },
+        "form_fields": [],
+        "timestamp_ms": null
+      },
+      "after_state": {
+        "url": "https://www.linkedin.com/jobs/",
+        "tabs": [],
+        "snapshot_hash": "87c2c69e942a10e1",
+        "modal": {
+          "active": false,
+          "title": null,
+          "blocking": false
+        },
+        "form_fields": [],
+        "timestamp_ms": null
+      },
+      "verification": {
+        "verified": false,
+        "assumed": false,
+        "changed": false,
+        "details": "No observable change after action"
+      },
+      "duration_ms": 2069,
+      "timestamp_ms": 1770095104034
+    },
+    {
+      "step_id": "step-3",
+      "action": "press_key",
+      "params": {
+        "key": "Enter"
+      },
+      "before_state": {
+        "url": "https://www.linkedin.com/jobs/",
+        "tabs": [],
+        "snapshot_hash": "87c2c69e942a10e1",
+        "modal": {
+          "active": false,
+          "title": null,
+          "blocking": false
+        },
+        "form_fields": [],
+        "timestamp_ms": null
+      },
+      "after_state": {
+        "url": "https://www.linkedin.com/jobs/",
+        "tabs": [],
+        "snapshot_hash": "87c2c69e942a10e1",
+        "modal": {
+          "active": false,
+          "title": null,
+          "blocking": false
+        },
+        "form_fields": [],
+        "timestamp_ms": null
+      },
+      "verification": {
+        "verified": false,
+        "assumed": false,
+        "changed": false,
+        "details": "No observable change after action"
+      },
+      "duration_ms": 2070,
+      "timestamp_ms": 1770095106173
+    },
+    {
+      "step_id": "step-3",
+      "action": "press_key",
+      "params": {
+        "key": "Enter"
+      },
+      "before_state": {
+        "url": "https://www.linkedin.com/jobs/",
+        "tabs": [],
+        "snapshot_hash": "87c2c69e942a10e1",
+        "modal": {
+          "active": false,
+          "title": null,
+          "blocking": false
+        },
+        "form_fields": [],
+        "timestamp_ms": null
+      },
+      "after_state": {
+        "url": "https://www.linkedin.com/jobs/",
+        "tabs": [],
+        "snapshot_hash": "87c2c69e942a10e1",
+        "modal": {
+          "active": false,
+          "title": null,
+          "blocking": false
+        },
+        "form_fields": [],
+        "timestamp_ms": null
+      },
+      "verification": {
+        "verified": false,
+        "assumed": false,
+        "changed": false,
+        "details": "No observable change after action"
+      },
+      "duration_ms": 1055,
+      "timestamp_ms": 1770095107287
+    }
+  ],
+  "planner_debug": {
+    "model": "openai/gpt-4o-mini",
+    "temperature": 0.1,
+    "max_tokens": 900,
+    "raw_output": "",
+    "repair_output": "",
+    "parse_error": "",
+    "tool_call_args": {
+      "steps": [
+        {
+          "id": "step-1",
+          "action": "navigate",
+          "params": {
+            "url": "https://www.linkedin.com/jobs"
+          },
+          "selector": {
+            "ref": "e5"
+          },
+          "success_criteria": "User is on LinkedIn Jobs page",
+          "required": true,
+          "retries": 2
+        },
+        {
+          "id": "step-2",
+          "action": "type",
+          "params": {
+            "text": "ai software developer"
+          },
+          "selector": {
+            "ref": "e5"
+          },
+          "success_criteria": "Search bar contains 'ai software developer'",
+          "required": true,
+          "retries": 2
+        },
+        {
+          "id": "step-3",
+          "action": "press_key",
+          "params": {
+            "key": "Enter"
+          },
+          "selector": {
+            "ref": "e5"
+          },
+          "success_criteria": "Job search results are displayed",
+          "required": true,
+          "retries": 2
+        },
+        {
+          "id": "step-4",
+          "action": "click",
+          "params": {},
+          "selector": {
+            "role": "button",
+            "name": "Easy Apply"
+          },
+          "success_criteria": "Easy Apply button is clicked and application form is displayed",
+          "required": true,
+          "retries": 2
+        },
+        {
+          "id": "step-5",
+          "action": "type",
+          "params": {
+            "text": "Patrick Kidwell"
+          },
+          "selector": {
+            "ref": "e5"
+          },
+          "success_criteria": "Name field is filled with 'Patrick Kidwell'",
+          "required": true,
+          "retries": 2
+        },
+        {
+          "id": "step-6",
+          "action": "type",
+          "params": {
+            "text": "<redacted-email>"
+          },
+          "selector": {
+            "ref": "e5"
+          },
+          "success_criteria": "Email field is filled with '<redacted-email>'",
+          "required": true,
+          "retries": 2
+        },
+        {
+          "id": "step-7",
+          "action": "type",
+          "params": {
+            "text": "<redacted-phone>"
+          },
+          "selector": {
+            "ref": "e5"
+          },
+          "success_criteria": "Phone field is filled with '<redacted-phone>'",
+          "required": true,
+          "retries": 2
+        },
+        {
+          "id": "step-8",
+          "action": "upload",
+          "params": {
+            "file_path": "/Users/user/Desktop/AI Docs/Final 2026 Resume copy.docx.pdf"
+          },
+          "selector": {
+            "ref": "e5"
+          },
+          "success_criteria": "Resume is uploaded successfully",
+          "required": true,
+          "retries": 2
+        },
+        {
+          "id": "step-9",
+          "action": "type",
+          "params": {
+            "text": "Tailored cover letter highlighting Margot AI project"
+          },
+          "selector": {
+            "ref": "e5"
+          },
+          "success_criteria": "Cover letter field is filled with tailored content",
+          "required": true,
+          "retries": 2
+        },
+        {
+          "id": "step-10",
+          "action": "click",
+          "params": {},
+          "selector": {
+            "role": "button",
+            "name": "Submit"
+          },
+          "success_criteria": "Application is submitted successfully",
+          "required": true,
+          "retries": 2
+        },
+        {
+          "id": "step-11",
+          "action": "verify",
+          "params": {
+            "text": "Job Title, Company Name, Application Status"
+          },
+          "selector": {
+            "ref": "e5"
+          },
+          "success_criteria": "Confirmation of job title, company, and application status is displayed",
+          "required": true,
+          "retries": 2
+        }
+      ]
+    },
+    "raw_output_length": 0,
+    "raw_output_tail": ""
+  }
+}

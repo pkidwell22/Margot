@@ -36,8 +36,11 @@ async function handleResponse<T>(response: Response): Promise<T> {
 }
 
 export const skillsApi = {
-  async listSkills(): Promise<SkillSummary[]> {
-    const response = await fetch(`${API_BASE_URL}/skills`);
+  async listSkills(agentType?: string): Promise<SkillSummary[]> {
+    const url = agentType
+      ? `${API_BASE_URL}/skills?agent_type=${encodeURIComponent(agentType)}`
+      : `${API_BASE_URL}/skills`;
+    const response = await fetch(url);
     return handleResponse(response);
   },
 

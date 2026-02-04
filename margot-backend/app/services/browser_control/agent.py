@@ -27,6 +27,10 @@ from app.config import settings
 from .prompts import get_task_decomposition_prompt, get_step_execution_prompt
 from .connection import check_chrome_connection
 from .skills.registry import get_skill_registry, SkillRegistry
+from .skills.recorded_flows import (
+    load_recorded_flow_from_text,
+    load_recorded_flow_from_file,
+)
 from .tools import get_internal_tool_names, execute_internal_tool
 from .file_handler import get_file_handler, BrowserFileHandler
 
@@ -155,6 +159,18 @@ class BrowserAgent:
 
         # Load skill if needed (for site knowledge in decomposition)
         skill_content = self._load_skill_for_task(task)
+
+        recorded_flow = None
+        recorded_flow_name = None
+        task_lower = (task or "").lower()
+        if "linkedin" in task_lower and "apply" in task_lower:
+            recorded_flow_name = "easy_apply"
+            if skill_content:
+                recorded_flow = load_recorded_flow_from_text(skill_content, recorded_flow_name)
+            if not recorded_flow:
+                recorded_flow = load_recorded_flow_from_file(recorded_flow_name)
+            if recorded_flow:
+                logger.info(f"[BROWSER] Loaded recorded flow: {recorded_flow_name}")
         
         # Create execution plan
         plan = await self._create_execution_plan(task, context, skill_content)
@@ -166,6 +182,8 @@ class BrowserAgent:
             tool_executor=self._execute_tool
         )
         orchestrator.skill_content = skill_content
+        orchestrator.recorded_flow = recorded_flow
+        orchestrator.recorded_flow_name = recorded_flow_name
         
         # Helper to bridge orchestrator progress to frontend on_step
         def progress_bridge(completed: int, total: int, status: str):

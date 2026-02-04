@@ -28,6 +28,40 @@ tags:
   - navigation
   - linkedin
 success_criteria: Search results visible with job listings
+browser:
+  start_url: https://www.linkedin.com/jobs/
+  selectors:
+    search_box:
+      role: textbox
+      name_hint: "Search by title"
+      variants:
+        - "Search by title, skill, or company"
+        - "Describe the job you want"
+    location_box:
+      role: textbox
+      name_hint: "Location"
+    search_button:
+      role: button
+      variants:
+        - "Search"
+        - "Search jobs"
+    results_list:
+      role: list
+      name_hint: "jobs"
+  success_markers:
+    - "jobs"
+    - "results"
+  failure_markers:
+    - "No results"
+  guardrails:
+    - "Stop if login wall appears"
+    - "Avoid applying filters unless explicitly requested"
+  churn_strategy:
+    - "Press Enter in search box before clicking Search"
+    - "If button not found, try Tab then Enter"
+  login_handling:
+    required: true
+    action: "Stop and request user login"
 ---
 
 # Skill: LinkedIn Job Search

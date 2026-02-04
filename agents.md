@@ -2425,7 +2425,7 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 
 **Purpose**: Intelligent browser automation using the Ralph Loop pattern for reliable multi-step web tasks. Controls the user's Chrome browser via Playwright MCP with fresh context each iteration.
 
-**Status**: ✅ **MAJOR REFACTOR** (2025-01-12) - Ralph Loop Pattern + Modal-Aware Filtering
+**Status**: ✅ **MAJOR REFACTOR** (2025-01-12) + **Deterministic Easy Apply** (2026-02-03) + **Modal-Only DOM Snapshot + Location Autofill** (2026-02-04)
 
 **Model**: `openai/gpt-4o-mini` (via OpenRouter) for loop iterations, `x-ai/grok-4.1-fast` for task decomposition
 
@@ -2501,7 +2501,7 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 - **Playwright Client**: `app/mcp/playwright_client.py` - MCP server communication
 - **Skills Registry**: `app/services/browser_control/skills/registry.py` - Skill discovery & directory
 - **Internal Tools**: `app/services/browser_control/tools.py` - load_browser_skill, read_local_file
-- **Verification**: `app/services/browser_control/verification.py` - Action verification layer (BROWSER-016 click trust)
+- **Verification**: `app/services/browser_control/verification.py` - Action verification layer (BROWSER-016 click trust, with explicit Easy Apply dialog verification)
 - **Loop Detector**: `app/services/browser_control/loop_detector.py` - Detects repetitive patterns
 - **Fallbacks**: `app/services/browser_control/fallbacks.py` - Alternative action strategies
 - **Frontend Toggle**: `ChatInput.tsx` - Browser control mode toggle
@@ -2520,7 +2520,11 @@ class LoopConfig:
     skill_context: Optional[str] = None
 ```
 - Fresh context each iteration (browser IS the memory)
-- Modal-aware snapshot filtering for LinkedIn Easy Apply
+- Modal-only snapshot extraction using live DOM (LinkedIn Easy Apply)
+- Deterministic Easy Apply click path (LLM bypass when button is visible)
+- DOM-first Easy Apply click with iframe + shadow DOM scan + scroll retry
+- Automatic LinkedIn "Location (city)" autofill from `user_config.USER_PROFILE["location"]`
+- LinkedIn tab selection pinning per iteration to avoid wrong-tab actions
 - Element blacklisting after repeated failures (BROWSER-016)
 - Integrates ActionVerifier, LoopDetector, FallbackStrategy
 
@@ -2538,18 +2542,33 @@ class OrchestrationPlan:
 - Tracks `completed_cycles` / `total_cycles` for application counting
 - Pre-built plans: `linkedin_apply_plan()`, `pagespeed_audit_plan()`
 
-**Modal-Aware Filtering** (BROWSER-015 fix):
+**Modal-Only Filtering** (BROWSER-015 fix):
 ```python
 # In _truncate_snapshot():
 # Extracts ONLY modal content when LinkedIn Easy Apply dialog is open
 modal_match = re.search(
-    r'(dialog\s+"[^"]+"\s+\[active\].*?Dialog content end\.)',
+    r'(dialog\s+"[^"]+".*?Dialog content start\..*?Dialog content end\.)',
     text, re.DOTALL | re.IGNORECASE
 )
 ```
 - Prevents LLM confusion from seeing background elements
-- LinkedIn modal markers: `dialog [active]` → `Dialog content end.`
+- Primary extraction uses live DOM dialog scraping; snapshot regex is a fallback
+- LinkedIn modal markers: `Dialog content start.` → `Dialog content end.`
 - Filters 60K+ chars of background, passes ~5-10K of modal content
+
+**Deterministic Easy Apply Click** (2026-02-03):
+- When LinkedIn job pages show "Easy Apply" and no dialog is open, the loop bypasses the LLM and forces an Easy Apply click.
+- DOM-first click path searches top-level DOM, same-origin iframes, shadow DOM, and right-panel candidates (score-based selection).
+- If no candidates found, a built-in scroll + rescan is attempted.
+- Verification requires an Easy Apply dialog marker; failure triggers visual fallback.
+
+**LinkedIn Modal Autofill** (2026-02-04):
+- If the Easy Apply modal is open and "Location (city)" is empty, the loop auto-fills from `user_config.USER_PROFILE["location"]` (default: "Bradenton, Florida").
+- Autofill occurs before LLM action selection to reduce form stalls.
+
+**LinkedIn Tab Pinning** (2026-02-04):
+- Orchestrator re-selects the LinkedIn Jobs tab each loop iteration (if present).
+- Prevents actions on background tabs after OAuth/login popups or new tabs.
 
 **Job Count Extraction** (`agent.py`):
 ```python
@@ -2565,7 +2584,7 @@ def _extract_job_count(self, task: str) -> int:
 - `browser_press_key`: Press keyboard key (Enter, Tab, Escape, etc.)
 - `browser_select_option`: Select from dropdown
 - `browser_snapshot`: Get page accessibility tree
-- `browser_screenshot`: Take visual screenshot
+- `browser_take_screenshot`: Take visual screenshot (used by visual fallback)
 - `browser_wait_for`: Wait for text/element to appear
 - `browser_tab_*`: Tab management (new, close, list, select)
 
@@ -2704,6 +2723,7 @@ skill_context = self._build_skill_context(self._current_skill_selection)
 - **FallbackStrategy**: Tries alternatives when actions fail (Enter key, different selector)
 - **Element Blacklisting** (BROWSER-016): Tracks failed element refs, tells LLM to avoid them
 - **Modal Filtering**: Extracts only dialog content when LinkedIn Easy Apply modal is open
+- **Deterministic Easy Apply**: LLM bypass + DOM-first click for Easy Apply when visible
 
 **Application Tracking**:
 

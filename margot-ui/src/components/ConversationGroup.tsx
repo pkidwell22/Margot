@@ -5,6 +5,7 @@ export interface ConversationGroupProps {
   title: string;
   conversations: Conversation[];
   currentId: string | null;
+  recordingConversationId?: string | null;
   onSelect: (id: string) => void;
   onDelete: (id: string) => void;
   onPin: (id: string) => void;
@@ -16,6 +17,7 @@ export function ConversationGroup({
   title,
   conversations,
   currentId,
+  recordingConversationId,
   onSelect,
   onDelete,
   onPin,
@@ -40,6 +42,7 @@ export function ConversationGroup({
             key={conversation.id}
             conversation={conversation}
             isSelected={conversation.id === currentId}
+            isRecording={conversation.id === recordingConversationId}
             onSelect={() => onSelect(conversation.id)}
             onDelete={() => onDelete(conversation.id)}
             onPin={() => onPin(conversation.id)}

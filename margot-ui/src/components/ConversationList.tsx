@@ -6,6 +6,7 @@ import { ConversationEmptyState } from './ConversationEmptyState';
 export interface ConversationListProps {
   conversations: Conversation[];
   currentId: string | null;
+  recordingConversationId?: string | null;
   onSelect: (id: string) => void;
   onDelete: (id: string) => void;
   onPin: (id: string) => void;
@@ -20,6 +21,7 @@ export interface ConversationListProps {
 export function ConversationList({
   conversations,
   currentId,
+  recordingConversationId,
   onSelect,
   onDelete,
   onPin,
@@ -81,6 +83,7 @@ export function ConversationList({
         title="Today"
         conversations={grouped.today}
         currentId={currentId}
+        recordingConversationId={recordingConversationId}
         onSelect={onSelect}
         onDelete={onDelete}
         onPin={onPin}
@@ -91,6 +94,7 @@ export function ConversationList({
         title="Pinned"
         conversations={grouped.pinned}
         currentId={currentId}
+        recordingConversationId={recordingConversationId}
         onSelect={onSelect}
         onDelete={onDelete}
         onPin={onPin}
@@ -101,6 +105,7 @@ export function ConversationList({
         title="Yesterday"
         conversations={grouped.yesterday}
         currentId={currentId}
+        recordingConversationId={recordingConversationId}
         onSelect={onSelect}
         onDelete={onDelete}
         onPin={onPin}
@@ -111,6 +116,7 @@ export function ConversationList({
         title="Last 7 days"
         conversations={grouped.lastWeek}
         currentId={currentId}
+        recordingConversationId={recordingConversationId}
         onSelect={onSelect}
         onDelete={onDelete}
         onPin={onPin}
@@ -121,6 +127,7 @@ export function ConversationList({
         title="Last 30 days"
         conversations={grouped.lastMonth}
         currentId={currentId}
+        recordingConversationId={recordingConversationId}
         onSelect={onSelect}
         onDelete={onDelete}
         onPin={onPin}
@@ -131,6 +138,7 @@ export function ConversationList({
         title="Older"
         conversations={grouped.older}
         currentId={currentId}
+        recordingConversationId={recordingConversationId}
         onSelect={onSelect}
         onDelete={onDelete}
         onPin={onPin}

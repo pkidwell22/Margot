@@ -88,10 +88,15 @@ class ActionVerifier:
         """
         logger.info(f"[VERIFY] verify_action called with action_type={action_type}")
 
+        element_desc = params.get("element", params.get("ref", "unknown"))
+        is_linkedin = "linkedin.com" in (state_before.get("url", "") or "")
+        is_easy_apply = "easy apply" in str(element_desc).lower()
+
         # HOTFIX BROWSER-016: Trust click actions without verification
         # Click verification is too strict for LinkedIn's subtle UI changes.
         # Ralph Loop will naturally retry via success criteria if click didn't work.
-        if action_type == "browser_click":
+        # EXCEPTION: LinkedIn Easy Apply clicks must be verified.
+        if action_type == "browser_click" and not (is_linkedin and is_easy_apply):
             logger.info("[VERIFY] BROWSER-016 hotfix triggered - trusting click")
             return {
                 "verified": True,
@@ -131,9 +136,35 @@ class ActionVerifier:
             )
 
         elif action_type == "browser_click":
-            return await self._verify_click(
+            result = await self._verify_click(
                 params, state_before, state_after, url_changed, content_changed, tab_opened
             )
+
+            if is_linkedin and is_easy_apply:
+                dialog_present = self._detect_easy_apply_dialog(state_after.get("snapshot", ""))
+                if not dialog_present:
+                    logger.warning(
+                        "[VERIFY] Easy Apply click failed: no apply dialog detected"
+                    )
+                    return {
+                        "verified": False,
+                        "assumed": False,
+                        "changed": False,
+                        "details": "Easy Apply click had no effect (no apply dialog detected)",
+                        "new_url": state_after.get("url", "unknown"),
+                        "recommendation": "Use visual_click fallback"
+                    }
+                if not result.get("verified"):
+                    result["verified"] = True
+                    result["changed"] = True
+                    result["details"] = "Easy Apply dialog detected after click"
+                logger.info(
+                    "[VERIFY] Easy Apply dialog detected after click "
+                    f"url={state_after.get('url', 'unknown')}"
+                )
+                return result
+
+            return result
 
         elif action_type == "browser_type":
             return await self._verify_type(
@@ -152,6 +183,21 @@ class ActionVerifier:
             "details": "Action completed (no specific verification)",
             "new_url": state_after["url"]
         }
+
+    @staticmethod
+    def _detect_easy_apply_dialog(snapshot: str) -> bool:
+        if not snapshot:
+            return False
+        lower = snapshot.lower()
+        if "dialog" in lower and (
+            "apply to" in lower
+            or "application progress" in lower
+            or "review your application" in lower
+            or "your job application progress" in lower
+            or "easy apply" in lower
+        ):
+            return True
+        return False
 
     async def _verify_navigation(
         self,

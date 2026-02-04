@@ -6,6 +6,7 @@ Holds the task plan and progress. Individual loops are stateless.
 
 import asyncio
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Optional, List, Callable, Any
 from enum import Enum
@@ -86,6 +87,8 @@ class BrowserOrchestrator:
         self.model = model
         self.tool_executor = tool_executor
         self.skill_content: Optional[str] = None
+        self.recorded_flow: Optional[dict] = None
+        self.recorded_flow_name: Optional[str] = None
     
     async def load_skill(self, skill_name: str) -> bool:
         """Load a skill for use in loops."""
@@ -128,6 +131,7 @@ class BrowserOrchestrator:
                     completed_cycles, plan.repeat_count,
                     f"Starting cycle {cycle + 1}/{plan.repeat_count}"
                 )
+            logger.info(f"[ORCHESTRATOR] Starting cycle {cycle + 1}/{plan.repeat_count}")
             
             cycle_success = True
             
@@ -138,18 +142,28 @@ class BrowserOrchestrator:
                         completed_cycles, plan.repeat_count,
                         f"Cycle {cycle + 1}: {loop_task.name}"
                     )
-                
+                logger.info(f"[ORCHESTRATOR] Entering loop: {loop_task.name}")
+                # Ensure we are operating on a LinkedIn tab when applicable
+                await self._ensure_linkedin_tab_selected()
+
                 config = LoopConfig(
                     task=loop_task.task,
                     success_criteria=loop_task.success_criteria,
                     max_iterations=loop_task.max_iterations,
                     timeout_seconds=loop_task.timeout_seconds,
                     model=self.model,
-                    skill_context=self.skill_content
+                    skill_context=self.skill_content,
+                    recorded_flow=self.recorded_flow,
+                    recorded_flow_name=self.recorded_flow_name
                 )
                 
                 ralph = RalphLoop(config, self.playwright, self.tool_executor)
                 result = await ralph.run()
+                logger.info(
+                    "[ORCHESTRATOR] Loop result: "
+                    f"name={loop_task.name} success={result.success} "
+                    f"exit={result.exit_reason.value} iterations={result.iterations}"
+                )
                 
                 iterations_used += result.iterations
                 details.append({
@@ -225,6 +239,38 @@ class BrowserOrchestrator:
             details=details,
             failure_reason=failure_reason if not success else None
         )
+
+    async def _ensure_linkedin_tab_selected(self) -> None:
+        """Select a LinkedIn jobs tab if one exists; log current tab URLs."""
+        try:
+            result = await self.playwright.call_tool("browser_tabs", {"action": "list"})
+        except Exception as exc:
+            logger.warning(f"[ORCHESTRATOR] Could not list tabs: {exc}")
+            return
+
+        if not (isinstance(result, dict) and result.get("success")):
+            logger.warning(f"[ORCHESTRATOR] Could not list tabs: {result}")
+            return
+
+        content = result.get("content", "") or ""
+        urls = re.findall(r'https?://[^\s\'"\]>]+', content)
+        if urls:
+            logger.info(f"[ORCHESTRATOR] Tabs: {urls}")
+
+        linkedin_urls = [u for u in urls if "linkedin.com/jobs" in u]
+        if not linkedin_urls:
+            return
+
+        target = linkedin_urls[0]
+        target_index = urls.index(target)
+        try:
+            select_result = await self.playwright.call_tool("browser_tabs", {"action": "select", "index": target_index})
+            if isinstance(select_result, dict) and select_result.get("success"):
+                logger.info(f"[ORCHESTRATOR] Selected LinkedIn tab: {target}")
+            else:
+                logger.warning(f"[ORCHESTRATOR] Failed to select LinkedIn tab: {select_result}")
+        except Exception as exc:
+            logger.warning(f"[ORCHESTRATOR] Error selecting LinkedIn tab: {exc}")
     
     def _generate_summary(
         self,

@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { skillsApi, SkillSummary } from '../services/skillsApi';
 
 export interface ChatLibraryHeaderProps {
   query: string;
@@ -9,6 +10,7 @@ export interface ChatLibraryHeaderProps {
   onScheduledTasks: () => void;
   onContacts: () => void;
   onSkills: () => void;
+  onTeachMargotStart: (skillName: string) => void;
   adsEnabled: boolean;
   onAdsToggle: () => void;
 }
@@ -22,11 +24,16 @@ export function ChatLibraryHeader({
   onScheduledTasks,
   onContacts,
   onSkills,
+  onTeachMargotStart,
   adsEnabled,
   onAdsToggle
 }: ChatLibraryHeaderProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isTeachOpen, setIsTeachOpen] = useState(false);
+  const [teachSkills, setTeachSkills] = useState<SkillSummary[]>([]);
+  const [teachLoading, setTeachLoading] = useState(false);
+  const [teachError, setTeachError] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchBubbleRef = useRef<HTMLDivElement>(null);
@@ -43,6 +50,7 @@ export function ChatLibraryHeader({
     const handleClickOutside = (event: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
         setIsMenuOpen(false);
+        setIsTeachOpen(false);
       }
     };
 
@@ -82,6 +90,9 @@ export function ChatLibraryHeader({
         if (isMenuOpen) {
           setIsMenuOpen(false);
         }
+        if (isTeachOpen) {
+          setIsTeachOpen(false);
+        }
       }
     };
 
@@ -97,6 +108,41 @@ export function ChatLibraryHeader({
   const handleSearchClick = () => {
     setIsMenuOpen(false);
     setIsSearchOpen(true);
+  };
+
+  const handleTeachClick = () => {
+    setIsTeachOpen((prev) => !prev);
+    setIsMenuOpen(true);
+  };
+
+  useEffect(() => {
+    if (!isTeachOpen || teachSkills.length > 0 || teachLoading) {
+      return;
+    }
+    setTeachLoading(true);
+    setTeachError(null);
+    skillsApi.listSkills('browser')
+      .then((skills) => {
+        setTeachSkills(skills);
+      })
+      .catch((err: Error) => {
+        setTeachError(err.message || 'Failed to load skills');
+      })
+      .finally(() => {
+        setTeachLoading(false);
+      });
+  }, [isTeachOpen, teachSkills.length, teachLoading]);
+
+  useEffect(() => {
+    if (!isMenuOpen && isTeachOpen) {
+      setIsTeachOpen(false);
+    }
+  }, [isMenuOpen, isTeachOpen]);
+
+  const handleTeachStart = (skillName: string) => {
+    onTeachMargotStart(skillName);
+    setIsTeachOpen(false);
+    setIsMenuOpen(false);
   };
 
   const handlePinnedClick = () => {
@@ -284,6 +330,58 @@ export function ChatLibraryHeader({
               </svg>
               <span>Skills</span>
             </button>
+
+            <button
+              className="chat-library-menu-item"
+              onClick={handleTeachClick}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M2 3h12v8H2z"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                />
+                <path
+                  d="M4 12h8"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+              </svg>
+              <span>Teach Margot</span>
+            </button>
+
+            {isTeachOpen && (
+              <div className="chat-library-teach-menu">
+                {teachLoading && (
+                  <div className="chat-library-teach-item">Loading…</div>
+                )}
+                {!teachLoading && teachError && (
+                  <div className="chat-library-teach-item">Error: {teachError}</div>
+                )}
+                {!teachLoading && !teachError && teachSkills.length === 0 && (
+                  <div className="chat-library-teach-item">No browser skills found</div>
+                )}
+                {!teachLoading && !teachError && teachSkills.map((skill) => (
+                  <button
+                    key={skill.name}
+                    className="chat-library-teach-button"
+                    onClick={() => handleTeachStart(skill.name)}
+                  >
+                    <span className="chat-library-teach-name">{skill.name}</span>
+                    {skill.description && (
+                      <span className="chat-library-teach-desc">{skill.description}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
 
             <div className="chat-library-menu-divider" />
 

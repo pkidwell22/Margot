@@ -56,6 +56,7 @@ class SkillMetadata:
     tags: Optional[List[str]] = None  # e.g., ["job-search", "navigation"]
     max_context_tokens: Optional[int] = None  # Token limit for this skill's content
     success_criteria: Optional[str] = None  # How to determine skill execution success
+    browser: Optional[Dict[str, Any]] = None  # Browser-specific fields
 
     # Partitioning behavior flags
     force_inject: bool = False  # Always inject when score > 0 (bypass high threshold)
@@ -128,6 +129,7 @@ class SkillsManager:
         "max_context_tokens",
         "success-criteria",
         "success_criteria",
+        "browser",
         # Partitioning behavior flags
         "force-inject",
         "force_inject",
@@ -422,6 +424,10 @@ class SkillsManager:
                 "force_inject and available_only cannot both be true"
             )
 
+        browser_section = normalized.get("browser")
+        if browser_section is not None and not isinstance(browser_section, dict):
+            raise SkillValidationError("browser field must be a mapping")
+
         return SkillMetadata(
             name=normalized["name"],
             description=normalized["description"],
@@ -442,6 +448,7 @@ class SkillsManager:
             tags=parse_list("tags"),
             max_context_tokens=normalized.get("max_context_tokens"),
             success_criteria=normalized.get("success_criteria"),
+            browser=browser_section,
             # Partitioning behavior flags
             force_inject=force_inject,
             available_only=available_only,
@@ -625,6 +632,7 @@ class SkillsManager:
                 "url_patterns": m.url_patterns,
                 "tags": m.tags,
                 "max_context_tokens": m.max_context_tokens,
+                "browser": m.browser,
                 # Partitioning flags
                 "force_inject": m.force_inject,
                 "available_only": m.available_only,
@@ -694,6 +702,7 @@ class SkillsManager:
             "tags": metadata.tags,
             "max_context_tokens": metadata.max_context_tokens,
             "success_criteria": metadata.success_criteria,
+            "browser": metadata.browser,
             "force_inject": metadata.force_inject,
             "available_only": metadata.available_only,
         }

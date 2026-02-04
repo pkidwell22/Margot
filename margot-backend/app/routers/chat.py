@@ -26,6 +26,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 import uuid
 from pathlib import Path
@@ -3857,6 +3858,59 @@ Write the essay:"""
             )
             memory_manager = None
             # Don't reset conv_id - we need it for the response header!
+
+    # Fast-path: Teach Margot recording commands (bypass coordinator/tool routing)
+    recording_match = re.match(
+        r"^\s*(?:\[BROWSER CONTROL MODE\]\s*)?(start recording(?:\s+.*)?|stop recording)\s*$",
+        user_message_content.strip(),
+        flags=re.IGNORECASE,
+    )
+    if recording_match:
+        from app.mcp.tools.browser_control import handle_browser_control
+
+        async def recording_stream():
+            result = await handle_browser_control(task=user_message_content)
+            response_text = result.get("message") or result.get("error") or "Recording command completed."
+            if memory_manager and conv_id:
+                try:
+                    async with get_db_session() as db:
+                        await memory_manager.add_message(
+                            db, conv_id, role="assistant", content=response_text
+                        )
+                except Exception as e:
+                    logger.error(f"[PERSISTENCE] Failed to store recording response: {e}")
+            yield f"data: {json.dumps({'content': response_text})}\n\n"
+            yield f"data: {json.dumps({'type': 'done'})}\n\n"
+            yield "data: [DONE]\n\n"
+
+        if request.stream:
+            response_headers = {
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            }
+            if conv_id:
+                response_headers["X-Conversation-ID"] = str(conv_id)
+            return StreamingResponse(
+                recording_stream(),
+                media_type="text/event-stream",
+                headers=response_headers,
+            )
+
+        result = await handle_browser_control(task=user_message_content)
+        response_text = result.get("message") or result.get("error") or "Recording command completed."
+        if memory_manager and conv_id:
+            try:
+                async with get_db_session() as db:
+                    await memory_manager.add_message(
+                        db, conv_id, role="assistant", content=response_text
+                    )
+            except Exception as e:
+                logger.error(f"[PERSISTENCE] Failed to store recording response: {e}")
+        response_payload = {"content": response_text}
+        if conv_id:
+            response_payload["conversation_id"] = str(conv_id)
+        return response_payload
 
     # Add system prompt if not present (and memory didn't add it)
     if not messages or messages[0]["role"] != "system":

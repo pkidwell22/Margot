@@ -59,6 +59,8 @@ class LoopConfig:
     skill_context: Optional[str] = None
     use_fallbacks: bool = True  # Use existing fallback strategies
     verify_actions: bool = True  # Use existing ActionVerifier
+    recorded_flow: Optional[dict] = None
+    recorded_flow_name: Optional[str] = None
 
 
 class RalphLoop:
@@ -103,6 +105,13 @@ class RalphLoop:
         # BROWSER-018: Visual fallback tracking
         self.visual_assist_used_this_iteration = False
         self.failed_click_attempts: list[str] = []
+        self.location_auto_filled = False
+
+        # Deterministic recorded flow state
+        self.recorded_flow = config.recorded_flow
+        self.recorded_flow_name = config.recorded_flow_name
+        self.recorded_flow_index = 0
+        self.recorded_flow_disabled = False
     
     async def run(
         self,
@@ -182,7 +191,9 @@ class RalphLoop:
 
         # 1. OBSERVE: Fresh page state (NO HISTORY)
         page_state = await self._get_fresh_state()
-        
+        if page_state.get("url"):
+            logger.info(f"[RALPH] Current URL: {page_state.get('url')}")
+
         # 2. VERIFY: Check if already successful
         if await self._check_success(page_state):
             return RalphResult(
@@ -203,6 +214,52 @@ class RalphLoop:
                 elapsed_seconds=0,
                 final_message=f"Too many failed elements ({len(self.blacklisted_refs)}): {', '.join(self.blacklisted_refs)}"
             )
+
+        modal_open = ActionVerifier._detect_easy_apply_dialog(page_state.get("content", "") or "")
+        if not modal_open and self.recorded_flow:
+            if self.recorded_flow_index > 0 or self.recorded_flow_disabled:
+                logger.info("[RALPH] Modal closed, resetting recorded flow state")
+                self._reset_recorded_flow()
+
+        if self._should_run_recorded_flow(page_state, modal_open):
+            step = self._get_current_recorded_step()
+            if step:
+                logger.info(
+                    f"[RALPH] Recorded flow step {self.recorded_flow_index + 1}/"
+                    f"{len(self.recorded_flow.get('steps', []))}"
+                )
+                step_result = await self._execute_recorded_step(step)
+                if step_result.get("success"):
+                    self.recorded_flow_index += 1
+                    return None
+                self.recorded_flow_disabled = True
+                logger.warning(
+                    f"[RALPH] Recorded flow step failed, falling back to LLM: "
+                    f"{step_result.get('reason')}"
+                )
+            else:
+                self.recorded_flow_disabled = True
+                logger.info("[RALPH] Recorded flow complete or empty, falling back to LLM")
+
+        # Deterministic auto-fill for LinkedIn Easy Apply location field
+        if self._should_force_location_fill(page_state) and not self.location_auto_filled:
+            location = self._get_default_location()
+            if location:
+                logger.info(f"[RALPH] Auto-filling location (city): {location}")
+                filled = await self._try_fill_location_city(location)
+                if filled:
+                    self.location_auto_filled = True
+                    return None
+
+        # Deterministic Easy Apply click for LinkedIn job pages (LLM bypass)
+        if self._should_force_easy_apply(page_state):
+            logger.info("[RALPH] Force Easy Apply action (LLM bypass)")
+            await self._execute_with_verification(
+                "browser_click",
+                {"element": "Easy Apply"},
+                page_state.get("content", "")
+            )
+            return None
 
         # 3. DECIDE: What action to take (fresh reasoning, no history)
         decision = await self._decide_action(page_state)
@@ -244,6 +301,283 @@ class RalphLoop:
             await self._execute_with_verification(action, params, page_state.get("content", ""))
         
         return None  # Continue loop
+
+    def _should_force_easy_apply(self, page_state: dict) -> bool:
+        """Decide whether to bypass LLM and force Easy Apply click."""
+        try:
+            url = page_state.get("url", "") or ""
+            if "linkedin.com/jobs" not in url:
+                return False
+
+            task_lower = (self.config.task or "").lower()
+            if "apply" not in task_lower:
+                return False
+
+            snapshot = page_state.get("content", "") or ""
+            if "easy apply" not in snapshot.lower():
+                return False
+
+            # If dialog already open, let LLM handle modal steps
+            if ActionVerifier._detect_easy_apply_dialog(snapshot):
+                return False
+        except Exception:
+            return False
+
+        return True
+
+    def _should_force_location_fill(self, page_state: dict) -> bool:
+        """Detect if LinkedIn Easy Apply location field needs a deterministic fill."""
+        url = page_state.get("url", "") or ""
+        if "linkedin.com/jobs" not in url:
+            return False
+        content = (page_state.get("content", "") or "").lower()
+        if "location (city)" not in content and "location city" not in content:
+            return False
+        if "apply to" not in content and "contact info" not in content and "resume" not in content:
+            return False
+        # If LinkedIn shows a validation error, prioritize auto-fill
+        if "please enter a valid answer" in content:
+            return True
+        return True
+
+    def _reset_recorded_flow(self) -> None:
+        self.recorded_flow_index = 0
+        self.recorded_flow_disabled = False
+
+    def _should_run_recorded_flow(self, page_state: dict, modal_open: bool) -> bool:
+        if not self.recorded_flow or self.recorded_flow_disabled:
+            return False
+        if not modal_open:
+            return False
+        anchors = self.recorded_flow.get("anchors") or []
+        if not anchors:
+            return False
+        content = (page_state.get("content", "") or "").lower()
+        return any(anchor.lower() in content for anchor in anchors)
+
+    def _get_current_recorded_step(self) -> Optional[dict]:
+        if not self.recorded_flow:
+            return None
+        steps = self.recorded_flow.get("steps") or []
+        if self.recorded_flow_index >= len(steps):
+            return None
+        return steps[self.recorded_flow_index]
+
+    @staticmethod
+    def _resolve_placeholders(value: str) -> str:
+        if not isinstance(value, str) or not value:
+            return value
+        try:
+            from .user_config import USER_PROFILE
+            replacements = {
+                "{{full_name}}": USER_PROFILE.get("name", ""),
+                "{{email}}": USER_PROFILE.get("email", ""),
+                "{{phone}}": USER_PROFILE.get("phone", ""),
+                "{{location_city}}": USER_PROFILE.get("location", ""),
+                "{{resume_path}}": USER_PROFILE.get("resume_path", ""),
+            }
+        except Exception:
+            replacements = {}
+        for placeholder, actual in replacements.items():
+            if placeholder in value and actual:
+                value = value.replace(placeholder, actual)
+        return value
+
+    async def _execute_recorded_step(self, step: dict) -> dict:
+        """Execute a deterministic recorded step via DOM evaluation."""
+        if not step:
+            return {"success": False, "reason": "empty_step"}
+
+        resolved = dict(step)
+        if isinstance(step.get("value"), str):
+            resolved["value"] = self._resolve_placeholders(step.get("value"))
+
+        js_template = """
+() => {
+  const step = __STEP__;
+  const action = step.action;
+  const selector = step.selector || {};
+
+  const isVisible = (el) => {
+    if (!el) return false;
+    const style = window.getComputedStyle(el);
+    if (!style || style.visibility === "hidden" || style.display === "none") return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  };
+
+  const textOf = (el) => (el && (el.innerText || el.textContent) || "").trim();
+
+  const scoreMatch = (el) => {
+    let score = 0;
+    const role = (el.getAttribute("role") || "").toLowerCase();
+    const tag = (el.tagName || "").toLowerCase();
+    const text = textOf(el).toLowerCase();
+    const aria = (el.getAttribute("aria-label") || "").toLowerCase();
+    const title = (el.getAttribute("title") || "").toLowerCase();
+    const dataControl = (el.getAttribute("data-control-name") || "").toLowerCase();
+    const dataTest = (el.getAttribute("data-live-test-job-apply-button") || "").toLowerCase();
+
+    if (selector.role && (role === selector.role.toLowerCase() || tag === selector.role.toLowerCase())) score += 2;
+    if (selector.text && text.includes(selector.text.toLowerCase())) score += 5;
+    if (selector.ariaLabel && aria.includes(selector.ariaLabel.toLowerCase())) score += 4;
+    if (selector.title && title.includes(selector.title.toLowerCase())) score += 3;
+    if (selector.dataControlName && dataControl.includes(selector.dataControlName.toLowerCase())) score += 3;
+    if (selector.dataTest && dataTest.includes(selector.dataTest.toLowerCase())) score += 3;
+
+    const rect = el.getBoundingClientRect();
+    if (rect && rect.left + rect.width / 2 > window.innerWidth * 0.45) score += 1;
+    return score;
+  };
+
+  const disabled = (el) => {
+    if (!el) return true;
+    if (el.hasAttribute("disabled")) return true;
+    const aria = (el.getAttribute("aria-disabled") || "").toLowerCase();
+    return aria === "true";
+  };
+
+  const getLabel = (el) => {
+    if (!el) return "";
+    const aria = el.getAttribute("aria-label") || "";
+    const name = el.getAttribute("name") || "";
+    const placeholder = el.getAttribute("placeholder") || "";
+    const id = el.getAttribute("id") || "";
+    if (aria) return aria;
+    if (placeholder) return placeholder;
+    if (name) return name;
+    if (id) return id;
+    const label = id ? document.querySelector(`label[for="${id}"]`) : null;
+    if (label && label.innerText) return label.innerText.trim();
+    return "";
+  };
+
+  if (action === "click") {
+    const elements = Array.from(document.querySelectorAll('button, a, [role="button"]'));
+    let best = null;
+    let bestScore = 0;
+    for (const el of elements) {
+      if (!isVisible(el) || disabled(el)) continue;
+      const score = scoreMatch(el);
+      if (score > bestScore) {
+        bestScore = score;
+        best = el;
+      }
+    }
+    if (!best || bestScore === 0) {
+      return {success: false, reason: "no_match"};
+    }
+    best.scrollIntoView({block: "center", inline: "center"});
+    best.click();
+    return {
+      success: true,
+      reason: "clicked",
+      matchedText: textOf(best)
+    };
+  }
+
+  if (action === "type" || action === "select") {
+    const inputs = Array.from(document.querySelectorAll("input, textarea, select"));
+    let best = null;
+    let bestScore = 0;
+    for (const el of inputs) {
+      if (!isVisible(el) || disabled(el)) continue;
+      const label = getLabel(el).toLowerCase();
+      const aria = (el.getAttribute("aria-label") || "").toLowerCase();
+      const name = (el.getAttribute("name") || "").toLowerCase();
+      const placeholder = (el.getAttribute("placeholder") || "").toLowerCase();
+
+      let score = 0;
+      if (selector.label && label.includes(selector.label.toLowerCase())) score += 5;
+      if (selector.ariaLabel && aria.includes(selector.ariaLabel.toLowerCase())) score += 4;
+      if (selector.name && name.includes(selector.name.toLowerCase())) score += 3;
+      if (selector.placeholder && placeholder.includes(selector.placeholder.toLowerCase())) score += 3;
+
+      if (score > bestScore) {
+        bestScore = score;
+        best = el;
+      }
+    }
+    if (!best || bestScore === 0) {
+      return {success: false, reason: "no_match"};
+    }
+    best.scrollIntoView({block: "center", inline: "center"});
+
+    if (action === "select" && best.tagName === "SELECT") {
+      const value = step.value || "";
+      const options = Array.from(best.options || []);
+      let matched = null;
+      for (const opt of options) {
+        if (opt.value === value || (opt.text || "").includes(value)) {
+          matched = opt.value;
+          break;
+        }
+      }
+      if (matched === null) {
+        return {success: false, reason: "option_not_found"};
+      }
+      best.value = matched;
+      best.dispatchEvent(new Event("change", {bubbles: true}));
+      return {success: true, reason: "selected", matchedValue: matched};
+    }
+
+    best.focus();
+    best.value = step.value || "";
+    best.dispatchEvent(new Event("input", {bubbles: true}));
+    best.dispatchEvent(new Event("change", {bubbles: true}));
+    return {success: true, reason: "typed"};
+  }
+
+  return {success: false, reason: "unsupported_action"};
+}
+"""
+        js = js_template.replace("__STEP__", json.dumps(resolved))
+        try:
+            result = await self.playwright.call_tool("browser_evaluate", {"function": js})
+        except Exception as exc:
+            return {"success": False, "reason": str(exc)}
+
+        if not isinstance(result, dict) or not result.get("success"):
+            return {"success": False, "reason": "browser_evaluate_failed"}
+
+        content = result.get("content", "")
+        try:
+            parsed = json.loads(content) if isinstance(content, str) else content
+        except json.JSONDecodeError:
+            parsed = None
+        if isinstance(parsed, dict) and parsed.get("success"):
+            return {"success": True, "reason": parsed.get("reason", "ok")}
+        return {"success": False, "reason": (parsed or {}).get("reason", "no_match")}
+
+    @staticmethod
+    def _get_default_location() -> Optional[str]:
+        try:
+            from .user_config import USER_PROFILE
+            return USER_PROFILE.get("location")
+        except Exception:
+            return None
+
+    def _extract_ref_from_snapshot(self, snapshot: str, needle: str) -> Optional[str]:
+        """Best-effort extraction of a ref ID for a given label from snapshot text."""
+        if not snapshot or not needle:
+            return None
+
+        lower_needle = needle.lower()
+        lines = snapshot.splitlines()
+        patterns = [
+            r'ref="([^"]+)"',
+            r'\[ref=([^\]]+)\]',
+            r'ref=([A-Za-z0-9_-]+)'
+        ]
+
+        for line in lines:
+            if lower_needle not in line.lower():
+                continue
+            for pattern in patterns:
+                match = re.search(pattern, line)
+                if match:
+                    return match.group(1)
+        return None
     
     async def _execute_with_verification(self, action: str, params: dict, snapshot: str = ""):
         """
@@ -262,11 +596,55 @@ class RalphLoop:
         action_dict = {"tool": action, "params": params}
         
         # Execute the action
+        dom_click_succeeded = False
         try:
-            if self.tool_executor:
-                await self.tool_executor(action, params, snapshot)
-            else:
-                await self.playwright.call_tool(action, params)
+            if (
+                action == "browser_click"
+                and "linkedin.com" in (current_url or "")
+                and "easy apply" in str(params.get("element", "")).lower()
+            ):
+                logger.info("[RALPH] Attempting DOM-based Easy Apply click")
+                dom_result = await self._try_dom_easy_apply_click()
+                if dom_result.get("clicked"):
+                    dom_click_succeeded = True
+                    logger.info(
+                        f"[RALPH] DOM Easy Apply click success: "
+                        f"text={dom_result.get('elementText')} rect={dom_result.get('rect')}"
+                    )
+                else:
+                    logger.warning(
+                        f"[RALPH] DOM Easy Apply click failed; "
+                        f"candidates={dom_result.get('candidates', 0)}"
+                    )
+                debug_msg = (
+                    "[RALPH] Easy Apply DOM debug: "
+                    f"source={dom_result.get('source')} "
+                    f"score={dom_result.get('bestScore')} "
+                    f"frames={dom_result.get('scannedFrames')} "
+                    f"shadows={dom_result.get('scannedShadowRoots')} "
+                    f"scrolled={dom_result.get('scrolled')} "
+                    f"scrollTarget={dom_result.get('scrollTarget')}"
+                )
+                if dom_result.get("candidates", 0) == 0:
+                    logger.warning(debug_msg)
+                else:
+                    logger.info(debug_msg)
+
+            if not dom_click_succeeded:
+                if action == "browser_click" and not params.get("ref"):
+                    resolved_ref = self._extract_ref_from_snapshot(snapshot, "Easy Apply")
+                    if resolved_ref:
+                        logger.info(f"[RALPH] Resolved Easy Apply ref from snapshot: {resolved_ref}")
+                        params = {**params, "ref": resolved_ref}
+                    else:
+                        logger.warning("[RALPH] No ref found for Easy Apply; skipping ref click")
+                        # Skip ref-based click if we can't resolve a ref
+                        raise RuntimeError("Missing ref for browser_click")
+
+                if self.tool_executor:
+                    await self.tool_executor(action, params, snapshot)
+                else:
+                    await self.playwright.call_tool(action, params)
         except Exception as e:
             logger.warning(f"[RALPH] Action {action} failed: {e}")
             
@@ -358,6 +736,15 @@ class RalphLoop:
                     if fallback_type:
                         fallback = self.fallback_strategy.get_fallback(fallback_type, params)
                         if fallback:
+                            element_desc = params.get("element", params.get("ref", ""))
+                            if (
+                                action == "browser_click"
+                                and "easy apply" in str(element_desc).lower()
+                                and fallback.get("name") == "visual_click"
+                            ):
+                                logger.warning(
+                                    "[RALPH] Easy Apply verification failed; attempting visual_click fallback"
+                                )
                             logger.info(f"[RALPH] Trying fallback after verification failure")
                             try:
                                 fb_action = fallback["action"]
@@ -374,6 +761,232 @@ class RalphLoop:
                                         await self.playwright.call_tool(fb_action["tool"], fb_action["params"])
                             except:
                                 pass  # Next iteration will handle it
+
+    async def _try_dom_easy_apply_click(self) -> dict:
+        """
+        Attempt to click LinkedIn's Easy Apply button using DOM queries.
+
+        Returns:
+            {
+                "clicked": bool,
+                "candidates": int,
+                "elementText": str,
+                "rect": {x, y, width, height},
+                "error": str (optional)
+            }
+        """
+        js = """
+() => {
+  try {
+    const normalize = (s) => (s || "").toLowerCase();
+    const matchesEasyApply = (text) => normalize(text).includes("easy apply");
+    const isDisabled = (el) => el.disabled || el.getAttribute("aria-disabled") === "true";
+
+    let scannedFrames = 0;
+    let scannedShadowRoots = 0;
+
+    const isVisible = (el) => {
+      const rect = el.getBoundingClientRect();
+      if (!rect || rect.width === 0 || rect.height === 0) return false;
+      const style = window.getComputedStyle(el);
+      if (!style) return false;
+      return style.visibility !== "hidden" && style.display !== "none" && style.opacity !== "0";
+    };
+
+    const collectCandidates = (root, sourceLabel) => {
+      const elements = Array.from(root.querySelectorAll('button, a, div, span, [role="button"]'));
+      const out = [];
+      for (const el of elements) {
+        if (!isVisible(el) || isDisabled(el)) continue;
+        const text = (el.innerText || el.textContent || "").trim();
+        const aria = (el.getAttribute("aria-label") || "").trim();
+        const title = (el.getAttribute("title") || "").trim();
+        const dataControl = (el.getAttribute("data-control-name") || "").trim();
+        const dataApply = (el.getAttribute("data-apply-on-linkedin") || "").trim();
+        const dataTest = (el.getAttribute("data-live-test-job-apply-button") || "").trim();
+        const meta = [aria, title, dataControl, dataApply, dataTest].join(" ").trim();
+        const haystack = normalize([text, meta].join(" "));
+        if (!matchesEasyApply(haystack)) continue;
+        const rect = el.getBoundingClientRect();
+        const centerX = rect.left + rect.width / 2;
+        const score =
+          (matchesEasyApply(text) ? 5 : 0) +
+          ((matchesEasyApply(aria) || matchesEasyApply(title)) ? 4 : 0) +
+          ((matchesEasyApply(dataControl) || matchesEasyApply(dataApply) || matchesEasyApply(dataTest)) ? 3 : 0) +
+          ((el.tagName === "BUTTON" || el.getAttribute("role") === "button") ? 2 : 0) +
+          (centerX > (0.5 * (window.innerWidth || 1)) ? 1 : 0);
+        out.push({
+          el,
+          text,
+          aria,
+          rect,
+          centerX,
+          score,
+          source: sourceLabel
+        });
+      }
+      return out;
+    };
+
+    const collectFromShadow = (root, sourceLabel) => {
+      let candidates = [];
+      const nodes = root.querySelectorAll("*");
+      for (const node of nodes) {
+        if (node.shadowRoot) {
+          scannedShadowRoots += 1;
+          candidates = candidates.concat(collectCandidates(node.shadowRoot, sourceLabel));
+        }
+      }
+      return candidates;
+    };
+
+    const collectFromFrames = () => {
+      let candidates = [];
+      const frames = Array.from(document.querySelectorAll("iframe"));
+      for (const frame of frames) {
+        try {
+          const doc = frame.contentDocument;
+          if (!doc) continue;
+          scannedFrames += 1;
+          candidates = candidates.concat(collectCandidates(doc, "iframe"));
+          candidates = candidates.concat(collectFromShadow(doc, "iframe-shadow"));
+        } catch (e) {
+          // Cross-origin: ignore
+        }
+      }
+      return candidates;
+    };
+
+    const pickCandidate = (candidates) => {
+      if (!candidates.length) return null;
+      let best = candidates[0];
+      for (const c of candidates.slice(1)) {
+        if (c.score > best.score) {
+          best = c;
+        } else if (c.score === best.score && c.centerX > best.centerX) {
+          best = c;
+        }
+      }
+      return best;
+    };
+
+    const clickCandidate = (candidate) => {
+      if (!candidate) return {clicked: false};
+      const target = candidate.el.closest("button, a, [role=\\"button\\"]") || candidate.el;
+      target.scrollIntoView({block: "center", inline: "center"});
+      target.click();
+      return {
+        clicked: true,
+        source: candidate.source,
+        bestScore: candidate.score,
+        elementText: candidate.text || candidate.aria || "",
+        rect: {
+          x: candidate.rect.x,
+          y: candidate.rect.y,
+          width: candidate.rect.width,
+          height: candidate.rect.height
+        }
+      };
+    };
+
+    let candidates = [];
+    candidates = candidates.concat(collectCandidates(document, "top"));
+    candidates = candidates.concat(collectFromShadow(document, "shadow"));
+    candidates = candidates.concat(collectFromFrames());
+
+    let best = pickCandidate(candidates);
+    if (!best) {
+      // Scroll and retry
+      let scrolled = false;
+      let scrollTarget = "window";
+      const detail = document.querySelector('[aria-label*="Job details"], [data-job-details], main');
+      if (detail && detail.scrollBy) {
+        detail.scrollBy(0, 400);
+        scrolled = true;
+        scrollTarget = "job-details";
+      } else {
+        window.scrollBy(0, 400);
+        scrolled = true;
+      }
+
+      candidates = [];
+      candidates = candidates.concat(collectCandidates(document, "top"));
+      candidates = candidates.concat(collectFromShadow(document, "shadow"));
+      candidates = candidates.concat(collectFromFrames());
+      best = pickCandidate(candidates);
+
+      if (!best) {
+        return JSON.stringify({
+          clicked: false,
+          candidates: 0,
+          scannedFrames,
+          scannedShadowRoots,
+          scrolled,
+          scrollTarget
+        });
+      }
+
+      const clickResult = clickCandidate(best);
+      return JSON.stringify({
+        ...clickResult,
+        candidates: candidates.length,
+        scannedFrames,
+        scannedShadowRoots,
+        scrolled,
+        scrollTarget
+      });
+    }
+
+    const clickResult = clickCandidate(best);
+    return JSON.stringify({
+      ...clickResult,
+      candidates: candidates.length,
+      scannedFrames,
+      scannedShadowRoots,
+      scrolled: false,
+      scrollTarget: null
+    });
+  } catch (e) {
+    return JSON.stringify({clicked: false, error: String(e)});
+  }
+}
+"""
+        try:
+            result = await self.playwright.call_tool("browser_evaluate", {"function": js})
+        except Exception as e:
+            return {"clicked": False, "error": str(e)}
+
+        if not (isinstance(result, dict) and result.get("success")):
+            return {"clicked": False, "error": "browser_evaluate failed"}
+
+        content = result.get("content", "")
+        if not isinstance(content, str) or not content.strip():
+            return {"clicked": False, "error": "Empty evaluate result"}
+
+        parsed: Optional[dict] = None
+        try:
+            parsed = json.loads(content)
+        except json.JSONDecodeError:
+            match = re.search(r"\{.*\}", content, re.DOTALL)
+            if match:
+                try:
+                    parsed = json.loads(match.group())
+                except json.JSONDecodeError:
+                    parsed = None
+
+        if isinstance(parsed, str):
+            try:
+                parsed = json.loads(parsed)
+            except json.JSONDecodeError:
+                parsed = None
+
+        if not isinstance(parsed, dict):
+            return {"clicked": False, "error": "Could not parse evaluate result"}
+
+        if "clicked" not in parsed:
+            parsed["clicked"] = False
+
+        return parsed
 
     async def _try_visual_assist(
         self,
@@ -508,6 +1121,19 @@ class RalphLoop:
                     snapshot_content = snapshot_result.get("content", "")
             elif isinstance(snapshot_result, str):
                 snapshot_content = snapshot_result
+
+            # If LinkedIn modal is open, try to extract modal-only DOM content for LLM
+            modal_only = None
+            if "linkedin.com/jobs" in (url or ""):
+                modal_only = await self._get_modal_only_content()
+            if modal_only:
+                logger.info(f"[RALPH] Using modal-only DOM snapshot ({len(modal_only)} chars)")
+                snapshot_content = modal_only
+            elif self._detect_modal_in_snapshot(snapshot_content):
+                modal_only = await self._get_modal_only_content()
+                if modal_only:
+                    logger.info(f"[RALPH] Using modal-only DOM snapshot ({len(modal_only)} chars)")
+                    snapshot_content = modal_only
 
             # DEBUG: Save raw snapshot to file for modal analysis
             if snapshot_content and "dialog" in snapshot_content.lower():
@@ -654,6 +1280,11 @@ If task cannot be completed:
 
 Respond with JSON only. Take ONE action.
 """
+
+        prompt += (
+            "\nIMPORTANT: If 'Easy Apply' is visible on the page, your next action MUST be clicking it. "
+            "Do not click anything else.\n"
+        )
         
         try:
             response = await self.llm.get_completion(
@@ -718,6 +1349,164 @@ Respond with JSON only. Take ONE action.
         except:
             pass
         return "unknown"
+
+    @staticmethod
+    def _detect_modal_in_snapshot(snapshot: str) -> bool:
+        if not snapshot:
+            return False
+        lower = snapshot.lower()
+        if "dialog content start." in lower and "dialog content end." in lower:
+            return True
+        if "dialog" in lower and "[active]" in lower:
+            return True
+        if "apply to" in lower and "contact info" in lower:
+            return True
+        return False
+
+    async def _get_modal_only_content(self) -> Optional[str]:
+        """Extract modal-only content via DOM to avoid background noise."""
+        js = """
+() => {
+  try {
+    const candidates = Array.from(document.querySelectorAll('[role="dialog"], .artdeco-modal, .jobs-easy-apply-modal, .artdeco-modal__content'));
+    let modal = candidates.find(el => el && el.offsetParent !== null);
+    if (!modal && candidates.length) {
+      modal = candidates[0];
+    }
+    if (!modal) {
+      return "";
+    }
+    const text = modal.innerText || modal.textContent || "";
+    const title = (modal.querySelector('h1, h2, h3') || {}).innerText || "";
+    const footer = (modal.querySelector('.artdeco-modal__footer') || {}).innerText || "";
+    const header = (modal.querySelector('.artdeco-modal__header') || {}).innerText || "";
+    return JSON.stringify({
+      title,
+      header,
+      footer,
+      text
+    });
+  } catch (e) {
+    return "";
+  }
+}
+"""
+        try:
+            result = await self.playwright.call_tool("browser_evaluate", {"function": js})
+        except Exception as exc:
+            logger.warning(f"[RALPH] Modal DOM extract failed: {exc}")
+            return None
+
+        if not (isinstance(result, dict) and result.get("success")):
+            return None
+
+        content = result.get("content", "")
+        if not isinstance(content, str) or not content.strip():
+            return None
+
+        try:
+            parsed = json.loads(content)
+        except json.JSONDecodeError:
+            match = re.search(r"\{.*\}", content, re.DOTALL)
+            if match:
+                try:
+                    parsed = json.loads(match.group())
+                except json.JSONDecodeError:
+                    parsed = None
+            else:
+                parsed = None
+
+        if not isinstance(parsed, dict):
+            return None
+
+        text = parsed.get("text", "")
+        header = parsed.get("header", "")
+        footer = parsed.get("footer", "")
+        title = parsed.get("title", "")
+        combined = "\n".join(
+            part for part in [title, header, text, footer] if isinstance(part, str) and part.strip()
+        )
+        combined = combined.strip() if combined else None
+        if not combined:
+            return None
+        lower = combined.lower()
+        # Only treat as modal if it looks like Easy Apply content
+        if any(token in lower for token in ("apply to", "contact info", "resume", "review your application")):
+            return combined
+        return None
+
+    async def _try_fill_location_city(self, location: str) -> bool:
+        """Fill LinkedIn Easy Apply Location (city) field via DOM when empty."""
+        if not location:
+            return False
+        js = f"""
+() => {{
+  try {{
+    const labelMatch = (el) => {{
+      const text = (el.innerText || el.textContent || "").toLowerCase();
+      return text.includes("location (city)") || text.includes("location city");
+    }};
+    const candidates = Array.from(document.querySelectorAll('input, textarea'));
+    let target = null;
+    for (const input of candidates) {{
+      const aria = (input.getAttribute("aria-label") || "").toLowerCase();
+      const name = (input.getAttribute("name") || "").toLowerCase();
+      if (aria.includes("location") || name.includes("location")) {{
+        target = input;
+        break;
+      }}
+    }}
+    if (!target) {{
+      // Try matching label -> input association
+      const labels = Array.from(document.querySelectorAll('label'));
+      for (const label of labels) {{
+        if (!labelMatch(label)) continue;
+        const forId = label.getAttribute("for");
+        if (forId) {{
+          const input = document.getElementById(forId);
+          if (input) {{ target = input; break; }}
+        }}
+        const nested = label.querySelector('input, textarea');
+        if (nested) {{ target = nested; break; }}
+      }}
+    }}
+    if (!target) {{
+      return JSON.stringify({{success: false, reason: "no_target"}});
+    }}
+    const current = (target.value || "").trim();
+    if (current && current.toLowerCase() === {json.dumps(location.lower())}) {{
+      return JSON.stringify({{success: true, reason: "already_set"}});
+    }}
+    if (current.length > 0 && current.toLowerCase() !== {json.dumps(location.lower())}) {{
+      target.value = "";
+    }}
+    target.focus();
+    target.value = {json.dumps(location)};
+    target.dispatchEvent(new Event("input", {{ bubbles: true }}));
+    target.dispatchEvent(new Event("change", {{ bubbles: true }}));
+    return JSON.stringify({{success: true, reason: "set"}}); 
+  }} catch (e) {{
+    return JSON.stringify({{success: false, reason: String(e)}}); 
+  }}
+}}
+"""
+        try:
+            result = await self.playwright.call_tool("browser_evaluate", {"function": js})
+        except Exception as exc:
+            logger.warning(f"[RALPH] Location fill failed: {exc}")
+            return False
+
+        if not (isinstance(result, dict) and result.get("success")):
+            return False
+        content = result.get("content", "")
+        try:
+            parsed = json.loads(content) if isinstance(content, str) else None
+        except json.JSONDecodeError:
+            parsed = None
+        if isinstance(parsed, dict) and parsed.get("success"):
+            logger.info(f"[RALPH] Location fill result: {parsed.get('reason')}")
+            return True
+        return False
     
     def _truncate_snapshot(self, snapshot: Any, max_chars: int = 40000) -> str:
         """Truncate snapshot to prevent context overflow.
@@ -745,10 +1534,9 @@ Respond with JSON only. Take ONE action.
                 text = text[:console_start]
 
         # MODAL/DIALOG FOCUS: Extract ONLY modal content if LinkedIn dialog present
-        # LinkedIn Easy Apply uses: dialog "Job Title" ... Dialog content start. ... Dialog content end.
-        # The [active] attribute may be on the dialog OR on an inner element (like a region)
-        # We rely on the "Dialog content start/end" markers which are LinkedIn-specific
-        # This prevents the LLM from seeing (and being confused by) background elements
+        # LinkedIn Easy Apply uses: dialog "Job Title" ... Dialog content start/end.
+        # We also support heuristics when those markers are missing.
+        modal_content = None
         modal_match = re.search(
             r'(dialog\s+"[^"]+".*?Dialog content start\..*?Dialog content end\.)',
             text,
@@ -756,10 +1544,43 @@ Respond with JSON only. Take ONE action.
         )
         if modal_match:
             modal_content = modal_match.group(1)
-            # Sanity check: actual modal has significant content (not just the markers)
-            if len(modal_content) > 500:
-                logger.info(f"[RALPH] Modal detected, focusing on {len(modal_content)} chars of modal content (filtered {len(text) - len(modal_content)} chars of background)")
-                text = f"[MODAL ACTIVE - Only showing modal content, background elements filtered]\n\n{modal_content}"
+        else:
+            # Heuristic fallback: find a dialog line near Easy Apply or Apply to
+            lines = text.splitlines()
+            start_idx = None
+            for i, line in enumerate(lines):
+                lower = line.lower()
+                if "dialog" in lower and any(
+                    token in lower for token in ("apply to", "easy apply", "review your application", "contact info", "resume")
+                ):
+                    start_idx = i
+                    break
+            if start_idx is None:
+                for i, line in enumerate(lines):
+                    lower = line.lower()
+                    if "dialog" in lower and "[active]" in lower:
+                        start_idx = i
+                        break
+            if start_idx is not None:
+                end_idx = None
+                for j in range(start_idx + 1, min(len(lines), start_idx + 800)):
+                    lower = lines[j].lower()
+                    if "dialog content end." in lower:
+                        end_idx = j + 1
+                        break
+                    if "dialog" in lower and j > start_idx + 5 and "[active]" in lower:
+                        end_idx = j
+                        break
+                if end_idx is None:
+                    end_idx = min(len(lines), start_idx + 800)
+                modal_content = "\n".join(lines[start_idx:end_idx])
+
+        if modal_content and len(modal_content) > 300:
+            logger.info(
+                f"[RALPH] Modal detected, focusing on {len(modal_content)} chars of modal content "
+                f"(filtered {len(text) - len(modal_content)} chars of background)"
+            )
+            text = f"[MODAL ACTIVE - Only showing modal content, background elements filtered]\n\n{modal_content}"
 
         # Now truncate if still too long
         if len(text) > max_chars:

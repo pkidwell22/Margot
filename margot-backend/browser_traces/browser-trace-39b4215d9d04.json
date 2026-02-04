@@ -1,0 +1,165 @@
+{
+  "run_id": "39b4215d9d04",
+  "created_at": 1770095080004,
+  "entries": [],
+  "planner_debug": {
+    "model": "openai/gpt-4o-mini",
+    "temperature": 0.1,
+    "max_tokens": 900,
+    "raw_output": "",
+    "repair_output": "",
+    "parse_error": "",
+    "tool_call_args": {
+      "steps": [
+        {
+          "id": "step-1",
+          "action": "navigate",
+          "params": {},
+          "selector": {
+            "ref": "e1"
+          },
+          "success_criteria": "User is on the LinkedIn Jobs page",
+          "required": true,
+          "retries": 2
+        },
+        {
+          "id": "step-2",
+          "action": "type",
+          "params": {
+            "text": "ai software developer"
+          },
+          "selector": {
+            "ref": "e2"
+          },
+          "success_criteria": "Search bar contains 'ai software developer'",
+          "required": true,
+          "retries": 2
+        },
+        {
+          "id": "step-3",
+          "action": "press_key",
+          "params": {
+            "key": "Enter"
+          },
+          "selector": null,
+          "success_criteria": "Job search results are displayed",
+          "required": true,
+          "retries": 2
+        },
+        {
+          "id": "step-4",
+          "action": "click",
+          "params": {},
+          "selector": {
+            "ref": "e3"
+          },
+          "success_criteria": "Clicked on a job posting with 'Easy Apply' button",
+          "required": true,
+          "retries": 2
+        },
+        {
+          "id": "step-5",
+          "action": "click",
+          "params": {},
+          "selector": {
+            "ref": "e4"
+          },
+          "success_criteria": "'Easy Apply' button is clicked and application form is opened",
+          "required": true,
+          "retries": 2
+        },
+        {
+          "id": "step-6",
+          "action": "type",
+          "params": {
+            "text": "Patrick Kidwell"
+          },
+          "selector": {
+            "ref": "e5"
+          },
+          "success_criteria": "Name field is filled with 'Patrick Kidwell'",
+          "required": true,
+          "retries": 2
+        },
+        {
+          "id": "step-7",
+          "action": "type",
+          "params": {
+            "text": "<redacted-email>"
+          },
+          "selector": {
+            "ref": "e6"
+          },
+          "success_criteria": "Email field is filled with '<redacted-email>'",
+          "required": true,
+          "retries": 2
+        },
+        {
+          "id": "step-8",
+          "action": "type",
+          "params": {
+            "text": "<redacted-phone>"
+          },
+          "selector": {
+            "ref": "e7"
+          },
+          "success_criteria": "Phone field is filled with '<redacted-phone>'",
+          "required": true,
+          "retries": 2
+        },
+        {
+          "id": "step-9",
+          "action": "upload",
+          "params": {
+            "file_path": "/Users/user/Desktop/AI Docs/Final 2026 Resume copy.docx.pdf"
+          },
+          "selector": {
+            "ref": "e8"
+          },
+          "success_criteria": "Resume is uploaded successfully",
+          "required": true,
+          "retries": 2
+        },
+        {
+          "id": "step-10",
+          "action": "type",
+          "params": {
+            "text": "Dear Hiring Manager, I am excited to apply for the AI Software Developer position. My experience with the Margot AI agent project, including multi-agent orchestration, ReAct loops, Google Cloud tools, FastAPI/pgvector, and QLoRA fine-tuning Mistral-7B, makes me a strong candidate. I look forward to the opportunity to contribute to your team."
+          },
+          "selector": {
+            "ref": "e9"
+          },
+          "success_criteria": "Cover letter is filled out correctly",
+          "required": true,
+          "retries": 2
+        },
+        {
+          "id": "step-11",
+          "action": "click",
+          "params": {},
+          "selector": {
+            "ref": "e10"
+          },
+          "success_criteria": "Application is submitted successfully",
+          "required": true,
+          "retries": 2
+        },
+        {
+          "id": "step-12",
+          "action": "verify",
+          "params": {
+            "text": "Application submitted"
+          },
+          "selector": {
+            "ref": "e11"
+          },
+          "success_criteria": "Confirmation of application status is displayed",
+          "required": true,
+          "retries": 2
+        }
+      ]
+    },
+    "raw_output_length": 0,
+    "raw_output_tail": ""
+  }
+}

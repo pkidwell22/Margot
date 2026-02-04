@@ -5,6 +5,7 @@ import { ConversationMenu } from './ConversationMenu';
 export interface ConversationItemProps {
   conversation: Conversation;
   isSelected: boolean;
+  isRecording?: boolean;
   onSelect: () => void;
   onDelete: () => void;
   onPin: () => void;
@@ -15,6 +16,7 @@ export interface ConversationItemProps {
 export function ConversationItem({
   conversation,
   isSelected,
+  isRecording,
   onSelect,
   onDelete,
   onPin,
@@ -50,6 +52,7 @@ export function ConversationItem({
         {/* Title */}
         <div className="conversation-item-title">
           {conversation.title || 'New Conversation'}
+          {isRecording && <span className="conversation-recording-dot" />}
         </div>
 
         {/* Preview text */}

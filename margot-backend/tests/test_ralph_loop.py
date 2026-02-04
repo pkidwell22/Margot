@@ -6,6 +6,7 @@ BROWSER-015: Tests for Ralph Loop and Orchestrator.
 
 import pytest
 import asyncio
+import json
 from unittest.mock import AsyncMock, MagicMock, patch
 from app.services.browser_control.ralph_loop import RalphLoop, LoopConfig, LoopExitReason
 from app.services.browser_control.orchestrator import BrowserOrchestrator, OrchestrationPlan, LoopTask, FailureMode
@@ -210,6 +211,356 @@ async def test_tool_executor_delegation(mock_playwright, mock_llm):
     call_args = mock_executor.call_args
     assert call_args[0][0] == "internal_tool"
     assert call_args[0][1] == {"key": "value"}
+
+
+@pytest.mark.asyncio
+async def test_dom_easy_apply_click_success(mock_llm):
+    config = LoopConfig(
+        task="Click Easy Apply",
+        success_criteria="Easy Apply dialog open"
+    )
+
+    mock_playwright = AsyncMock()
+    payload = {
+        "clicked": True,
+        "candidates": 2,
+        "elementText": "Easy Apply",
+        "rect": {"x": 10, "y": 20, "width": 100, "height": 40}
+    }
+    mock_playwright.call_tool = AsyncMock(return_value={
+        "success": True,
+        "content": json.dumps(payload)
+    })
+
+    ralph = RalphLoop(config, mock_playwright)
+    result = await ralph._try_dom_easy_apply_click()
+
+    assert result["clicked"] is True
+    assert result["elementText"] == "Easy Apply"
+    assert result["candidates"] == 2
+
+
+@pytest.mark.asyncio
+async def test_dom_easy_apply_click_invalid_json(mock_llm):
+    config = LoopConfig(
+        task="Click Easy Apply",
+        success_criteria="Easy Apply dialog open"
+    )
+
+    mock_playwright = AsyncMock()
+    mock_playwright.call_tool = AsyncMock(return_value={
+        "success": True,
+        "content": "not-json"
+    })
+
+    ralph = RalphLoop(config, mock_playwright)
+    result = await ralph._try_dom_easy_apply_click()
+
+    assert result["clicked"] is False
+    assert "parse" in result.get("error", "").lower()
+
+
+@pytest.mark.asyncio
+async def test_easy_apply_uses_dom_click_before_ref(mock_llm):
+    config = LoopConfig(
+        task="Apply to job",
+        success_criteria="Easy Apply dialog open",
+        use_fallbacks=False
+    )
+
+    async def call_tool(tool, params):
+        if tool == "browser_snapshot":
+            return {"success": True, "content": "dialog Apply to"}
+        if tool == "browser_tabs":
+            return {"success": True, "content": "Tab 1: https://www.linkedin.com/jobs/view/123"}
+        return {"success": True, "content": ""}
+
+    mock_playwright = AsyncMock()
+    mock_playwright.call_tool = AsyncMock(side_effect=call_tool)
+
+    mock_executor = AsyncMock()
+    ralph = RalphLoop(config, mock_playwright, tool_executor=mock_executor)
+    ralph._try_dom_easy_apply_click = AsyncMock(return_value={"clicked": True, "candidates": 1})
+
+    await ralph._execute_with_verification(
+        "browser_click",
+        {"element": "Easy Apply"},
+        "<html></html>"
+    )
+
+    ralph._try_dom_easy_apply_click.assert_awaited()
+    assert not any(
+        call.args[0] == "browser_click" for call in mock_executor.await_args_list
+    )
+
+
+@pytest.mark.asyncio
+async def test_dom_easy_apply_click_debug_fields(mock_llm):
+    config = LoopConfig(
+        task="Click Easy Apply",
+        success_criteria="Easy Apply dialog open"
+    )
+
+    mock_playwright = AsyncMock()
+    payload = {
+        "clicked": False,
+        "candidates": 0,
+        "scannedFrames": 2,
+        "scannedShadowRoots": 5,
+        "source": "iframe",
+        "scrolled": True,
+        "scrollTarget": "job-details",
+        "bestScore": 4
+    }
+    mock_playwright.call_tool = AsyncMock(return_value={
+        "success": True,
+        "content": json.dumps(payload)
+    })
+
+    ralph = RalphLoop(config, mock_playwright)
+    result = await ralph._try_dom_easy_apply_click()
+
+    assert result["scannedFrames"] == 2
+    assert result["scannedShadowRoots"] == 5
+    assert result["scrolled"] is True
+    assert result["scrollTarget"] == "job-details"
+
+
+@pytest.mark.asyncio
+async def test_dom_easy_apply_click_scroll_metadata(mock_llm):
+    config = LoopConfig(
+        task="Click Easy Apply",
+        success_criteria="Easy Apply dialog open"
+    )
+
+    mock_playwright = AsyncMock()
+    payload = {
+        "clicked": True,
+        "candidates": 1,
+        "scannedFrames": 0,
+        "scannedShadowRoots": 0,
+        "source": "top",
+        "scrolled": False,
+        "scrollTarget": None,
+        "bestScore": 8,
+        "elementText": "Easy Apply"
+    }
+    mock_playwright.call_tool = AsyncMock(return_value={
+        "success": True,
+        "content": json.dumps(payload)
+    })
+
+    ralph = RalphLoop(config, mock_playwright)
+    result = await ralph._try_dom_easy_apply_click()
+
+    assert result["scrolled"] is False
+    assert result["scrollTarget"] is None
+
+
+def test_truncate_snapshot_modal_heuristic(mock_llm):
+    config = LoopConfig(
+        task="Apply",
+        success_criteria="Easy Apply dialog open"
+    )
+    ralph = RalphLoop(config, AsyncMock())
+
+    snapshot = "\n".join([
+        "root",
+        "main",
+        "dialog \"Apply to Raft\" [active]",
+        "Contact info",
+        "First name",
+        "Last name",
+        "Field details: " + ("x" * 400),
+        "Dialog content end.",
+        "footer"
+    ])
+
+    truncated = ralph._truncate_snapshot(snapshot, max_chars=10000)
+    assert "MODAL ACTIVE" in truncated
+    assert "Contact info" in truncated
+
+
+@pytest.mark.asyncio
+async def test_get_modal_only_content_parsing(mock_llm):
+    config = LoopConfig(
+        task="Apply",
+        success_criteria="Easy Apply dialog open"
+    )
+    mock_playwright = AsyncMock()
+    payload = {
+        "title": "Apply to Raft",
+        "header": "Contact info",
+        "text": "First name\nLast name\nLocation",
+        "footer": "Next"
+    }
+    mock_playwright.call_tool = AsyncMock(return_value={
+        "success": True,
+        "content": json.dumps(payload)
+    })
+
+    ralph = RalphLoop(config, mock_playwright)
+    content = await ralph._get_modal_only_content()
+
+    assert "Apply to Raft" in content
+    assert "Contact info" in content
+    assert "Next" in content
+
+
+@pytest.mark.asyncio
+async def test_force_easy_apply_bypass_llm(mock_llm):
+    config = LoopConfig(
+        task="Apply to the job on LinkedIn",
+        success_criteria="Easy Apply dialog open",
+        max_iterations=1,
+        use_fallbacks=False
+    )
+
+    mock_playwright = AsyncMock()
+    ralph = RalphLoop(config, mock_playwright)
+
+    ralph._get_fresh_state = AsyncMock(return_value={
+        "url": "https://www.linkedin.com/jobs/view/123",
+        "content": "Easy Apply button is visible"
+    })
+    ralph._check_success = AsyncMock(return_value=False)
+    ralph._execute_with_verification = AsyncMock()
+    ralph._decide_action = AsyncMock(side_effect=AssertionError("LLM should not be called"))
+
+    result = await ralph._execute_iteration(None)
+
+    assert result is None
+    ralph._execute_with_verification.assert_awaited_with(
+        "browser_click",
+        {"element": "Easy Apply"},
+        "Easy Apply button is visible"
+    )
+
+
+@pytest.mark.asyncio
+async def test_force_easy_apply_skips_when_dialog_present(mock_llm):
+    config = LoopConfig(
+        task="Apply to the job on LinkedIn",
+        success_criteria="Easy Apply dialog open",
+        max_iterations=1,
+        use_fallbacks=False
+    )
+
+    mock_playwright = AsyncMock()
+    ralph = RalphLoop(config, mock_playwright)
+
+    ralph._get_fresh_state = AsyncMock(return_value={
+        "url": "https://www.linkedin.com/jobs/view/123",
+        "content": "dialog Apply to"
+    })
+    ralph._check_success = AsyncMock(return_value=False)
+    ralph._execute_with_verification = AsyncMock()
+    ralph._decide_action = AsyncMock(return_value={"action": "browser_press_key", "params": {"key": "Escape"}})
+
+    result = await ralph._execute_iteration(None)
+
+    assert result is None
+    ralph._decide_action.assert_awaited()
+    ralph._execute_with_verification.assert_awaited_with(
+        "browser_press_key",
+        {"key": "Escape"},
+        "dialog Apply to"
+    )
+
+
+@pytest.mark.asyncio
+async def test_force_easy_apply_skips_when_not_visible(mock_llm):
+    config = LoopConfig(
+        task="Apply to the job on LinkedIn",
+        success_criteria="Easy Apply dialog open",
+        max_iterations=1,
+        use_fallbacks=False
+    )
+
+    mock_playwright = AsyncMock()
+    ralph = RalphLoop(config, mock_playwright)
+
+    ralph._get_fresh_state = AsyncMock(return_value={
+        "url": "https://www.linkedin.com/jobs/view/123",
+        "content": "No apply button here"
+    })
+    ralph._check_success = AsyncMock(return_value=False)
+    ralph._execute_with_verification = AsyncMock()
+    ralph._decide_action = AsyncMock(return_value={"action": "browser_press_key", "params": {"key": "Escape"}})
+
+    result = await ralph._execute_iteration(None)
+
+    assert result is None
+    ralph._decide_action.assert_awaited()
+    ralph._execute_with_verification.assert_awaited_with(
+        "browser_press_key",
+        {"key": "Escape"},
+        "No apply button here"
+    )
+
+
+@pytest.mark.asyncio
+async def test_recorded_flow_runs_before_llm(mock_llm):
+    config = LoopConfig(
+        task="Apply to the job on LinkedIn",
+        success_criteria="Easy Apply dialog open",
+        recorded_flow={
+            "anchors": ["Apply to"],
+            "steps": [{"action": "click", "selector": {"text": "Next"}}]
+        },
+        recorded_flow_name="easy_apply",
+        max_iterations=1,
+        use_fallbacks=False
+    )
+
+    mock_playwright = AsyncMock()
+    ralph = RalphLoop(config, mock_playwright)
+
+    ralph._get_fresh_state = AsyncMock(return_value={
+        "url": "https://www.linkedin.com/jobs/view/123",
+        "content": "dialog Apply to\nContact info"
+    })
+    ralph._check_success = AsyncMock(return_value=False)
+    ralph._execute_recorded_step = AsyncMock(return_value={"success": True})
+    ralph._decide_action = AsyncMock(side_effect=AssertionError("LLM should not be called"))
+
+    result = await ralph._execute_iteration(None)
+
+    assert result is None
+    ralph._execute_recorded_step.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_recorded_flow_failure_falls_back_to_llm(mock_llm):
+    config = LoopConfig(
+        task="Apply to the job on LinkedIn",
+        success_criteria="Easy Apply dialog open",
+        recorded_flow={
+            "anchors": ["Apply to"],
+            "steps": [{"action": "click", "selector": {"text": "Next"}}]
+        },
+        recorded_flow_name="easy_apply",
+        max_iterations=1,
+        use_fallbacks=False
+    )
+
+    mock_playwright = AsyncMock()
+    ralph = RalphLoop(config, mock_playwright)
+
+    ralph._get_fresh_state = AsyncMock(return_value={
+        "url": "https://www.linkedin.com/jobs/view/123",
+        "content": "dialog Apply to\nContact info"
+    })
+    ralph._check_success = AsyncMock(return_value=False)
+    ralph._execute_recorded_step = AsyncMock(return_value={"success": False, "reason": "no_match"})
+    ralph._decide_action = AsyncMock(return_value={"action": "browser_press_key", "params": {"key": "Escape"}})
+    ralph._execute_with_verification = AsyncMock()
+
+    result = await ralph._execute_iteration(None)
+
+    assert result is None
+    assert ralph.recorded_flow_disabled is True
+    ralph._decide_action.assert_awaited()
 
 
 @pytest.mark.asyncio

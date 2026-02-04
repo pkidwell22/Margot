@@ -16,7 +16,7 @@ USER_PROFILE = {
     "name": "Patrick Kidwell",
     "email": "[REDACTED_EMAIL]",
     "phone": "[REDACTED_PHONE]",
-    "location": "[REDACTED_LOCATION]",
+    "location": "Bradenton, Florida",
 
     # Resume
     "resume_path": "/Users/user/Desktop/Margot/margot/Final 2026 Resume copy.docx.pdf",

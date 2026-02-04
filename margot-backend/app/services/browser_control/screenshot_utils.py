@@ -12,6 +12,7 @@ from typing import Any, Optional
 logger = logging.getLogger(__name__)
 
 _SCREENSHOT_PATH_PATTERN = re.compile(r"save it as\s+(\/\S+\.png)")
+_SCREENSHOT_MARKDOWN_PATTERN = re.compile(r"\(([^)]+\.png)\)")
 
 
 def _read_file_base64(path: str) -> Optional[str]:
@@ -31,9 +32,22 @@ def _extract_from_text(text: str) -> Optional[str]:
     match = _SCREENSHOT_PATH_PATTERN.search(text)
     if match:
         path = match.group(1)
+        if not path.startswith("/"):
+            path = os.path.abspath(path)
         if os.path.exists(path):
             return _read_file_base64(path)
         logger.warning(f"[SCREENSHOT] Screenshot path not found: {path}")
+
+    match = _SCREENSHOT_MARKDOWN_PATTERN.search(text)
+    if match:
+        path = match.group(1)
+        if path.startswith("file://"):
+            path = path[len("file://") :]
+        if not path.startswith("/"):
+            path = os.path.abspath(path)
+        if os.path.exists(path):
+            return _read_file_base64(path)
+        logger.warning(f"[SCREENSHOT] Screenshot markdown path not found: {path}")
 
     stripped = text.strip()
     if "base64," in stripped:
