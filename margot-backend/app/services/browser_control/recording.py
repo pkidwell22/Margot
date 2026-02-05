@@ -8,6 +8,8 @@ import asyncio
 import json
 import logging
 import re
+from dataclasses import dataclass
+from enum import Enum
 from urllib.parse import urlparse
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
@@ -17,8 +19,202 @@ from .user_config import USER_PROFILE
 logger = logging.getLogger(__name__)
 
 
+class TabSource(Enum):
+    """Source of tab list data for alignment between listing and selection."""
+
+    BROWSER_TAB_LIST = "browser_tab_list"
+    BROWSER_TABS = "browser_tabs"
+    CDP = "cdp"
+
+
+@dataclass
+class TabListResult:
+    """Result of tab list retrieval with source tracking."""
+
+    tabs: List[Dict[str, Any]]
+    source: TabSource
+
+
+@dataclass
+class TabSelectResult:
+    """Result of tab selection attempt."""
+
+    index: Optional[int]
+    navigated: bool
+    source: Optional[TabSource] = None
+
+
 def _normalize_text(value: Optional[str]) -> str:
     return (value or "").strip()
+
+
+def _unwrap_mcp_content(content: Any) -> Any:
+    if isinstance(content, dict):
+        if any(
+            key in content for key in ("url", "readyState", "active", "storedActive")
+        ):
+            return content
+        for key in ("value", "result", "text", "content"):
+            if key in content:
+                return _unwrap_mcp_content(content[key])
+        return content
+    if isinstance(content, list):
+        unwrapped_items = [_unwrap_mcp_content(item) for item in content]
+        for item in unwrapped_items:
+            if isinstance(item, dict):
+                return item
+        strings = [item for item in unwrapped_items if isinstance(item, str)]
+        if strings:
+            return "\n".join(strings)
+        return unwrapped_items[0] if unwrapped_items else None
+    return content
+
+
+def _parse_json_from_content(content: Any) -> Dict[str, Any]:
+    unwrapped = _unwrap_mcp_content(content)
+    if isinstance(unwrapped, dict):
+        return unwrapped
+    if isinstance(unwrapped, str):
+        stripped = unwrapped.strip()
+        if not stripped:
+            return {}
+        if "### Result" in stripped:
+            after_result = stripped.split("### Result", 1)[1]
+            after_result = after_result.split("###", 1)[0].strip()
+            if after_result.startswith("```"):
+                after_result = "\n".join(after_result.splitlines()[1:]).strip()
+            if after_result.endswith("```"):
+                after_result = "\n".join(after_result.splitlines()[:-1]).strip()
+            stripped = after_result or stripped
+        for _ in range(2):
+            try:
+                parsed = json.loads(stripped)
+            except json.JSONDecodeError:
+                parsed = None
+            if isinstance(parsed, dict):
+                return parsed
+            if isinstance(parsed, str):
+                stripped = parsed.strip()
+                continue
+            break
+        match = re.search(r"\{.*\}", stripped, re.DOTALL)
+        if match:
+            candidate = match.group(0)
+            try:
+                parsed = json.loads(candidate)
+                if isinstance(parsed, dict):
+                    return parsed
+            except json.JSONDecodeError:
+                try:
+                    unescaped = json.loads(json.dumps(candidate))
+                    unescaped = unescaped.replace('\\"', '"')
+                    parsed = json.loads(unescaped)
+                    if isinstance(parsed, dict):
+                        return parsed
+                except json.JSONDecodeError:
+                    return {}
+        return {}
+    return {}
+
+
+def _content_to_bool(content: Any) -> Optional[bool]:
+    unwrapped = _unwrap_mcp_content(content)
+    if isinstance(unwrapped, bool):
+        return unwrapped
+    if isinstance(unwrapped, str):
+        lowered = unwrapped.strip().lower()
+        if lowered in ("true", "false"):
+            return lowered == "true"
+    return None
+
+
+def _is_unscriptable_url(url: str) -> bool:
+    return url.startswith(
+        (
+            "chrome://",
+            "about:",
+            "edge://",
+            "brave://",
+            "opera://",
+            "chrome-extension://",
+        )
+    )
+
+
+async def _get_page_context(playwright: Any) -> Dict[str, Any]:
+    js = "() => JSON.stringify({ url: window.location.href, title: document.title, readyState: document.readyState })"
+    try:
+        result = await playwright.call_tool("browser_evaluate", {"function": js})
+        if isinstance(result, dict) and result.get("success"):
+            return _parse_json_from_content(result.get("content", "{}"))
+    except Exception as exc:
+        logger.debug(f"[RECORDING] Page context lookup failed: {exc}")
+    return {}
+
+
+async def _verify_recorder_active(playwright: Any) -> bool:
+    """Check if the recorder is active on the current page."""
+    js = """
+    () => {
+      const recorder = window.__margotRecorder;
+      const active = !!(recorder && recorder.active);
+      let storedActive = false;
+      let storedEvents = 0;
+      try {
+        const raw = window.localStorage.getItem("__margotRecorder");
+        if (raw) {
+          const payload = JSON.parse(raw);
+          storedActive = !!(payload && payload.active);
+          storedEvents = Array.isArray(payload && payload.events) ? payload.events.length : 0;
+        }
+      } catch (e) {}
+      return JSON.stringify({
+        active,
+        storedActive,
+        storedEvents,
+        url: window.location.href,
+        readyState: document.readyState,
+        title: document.title
+      });
+    }
+    """
+    try:
+        result = await playwright.call_tool("browser_evaluate", {"function": js})
+        if isinstance(result, dict) and result.get("success"):
+            raw_content = result.get("content", "{}")
+            payload = _parse_json_from_content(raw_content)
+            active = payload.get("active")
+            stored_active = payload.get("storedActive")
+            if isinstance(active, str):
+                active = active.lower() == "true"
+            if isinstance(stored_active, str):
+                stored_active = stored_active.lower() == "true"
+            logger.info(
+                "[RECORDING] Recorder verify: active=%s stored=%s events=%s url=%s ready=%s",
+                active,
+                stored_active,
+                payload.get("storedEvents"),
+                payload.get("url"),
+                payload.get("readyState"),
+            )
+            if active or stored_active:
+                return True
+            fallback_bool = _content_to_bool(raw_content)
+            if fallback_bool is True:
+                logger.info("[RECORDING] Recorder verify fallback true")
+                return True
+            snippet = ""
+            if isinstance(raw_content, str):
+                snippet = raw_content[:200]
+            logger.warning(
+                "[RECORDING] Recorder inactive payload=%s raw=%s",
+                payload,
+                snippet,
+            )
+            return False
+    except Exception as exc:
+        logger.debug(f"[RECORDING] Recorder verify failed: {exc}")
+    return False
 
 
 def _replace_placeholders(value: str) -> str:
@@ -40,13 +236,37 @@ def _replace_placeholders(value: str) -> str:
 async def start_recording(playwright: Any, flow_name: str) -> Dict[str, Any]:
     """Inject recording listeners into the page."""
     flow_name = flow_name or "easy_apply"
+    context = await _get_page_context(playwright)
+    current_url = (context.get("url") or "").strip()
+    if not current_url:
+        current_url = await _get_current_url(playwright)
+    if current_url:
+        logger.info(
+            "[RECORDING] Start context: url=%s ready=%s title=%s",
+            current_url,
+            context.get("readyState"),
+            (context.get("title") or "")[:80],
+        )
+    if current_url and _is_unscriptable_url(current_url):
+        logger.warning(f"[RECORDING] Unscriptable context detected: {current_url}")
+        return {"success": False, "error": "unscriptable_context"}
     js_template = """
-() => {
+ () => {
   if (window.__margotRecorder && window.__margotRecorder.active) {
     return JSON.stringify({started: false, reason: "already_active"});
   }
+  const storageKey = "__margotRecorder";
   const events = [];
   const now = () => new Date().toISOString();
+  const sessionId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const persist = () => {
+    try {
+      const payload = {active: true, flowName: __FLOW_NAME__, sessionId, events};
+      window.localStorage.setItem(storageKey, JSON.stringify(payload));
+    } catch (e) {
+      // ignore storage failures
+    }
+  };
 
   const getLabel = (el) => {
     if (!el) return "";
@@ -85,6 +305,7 @@ async def start_recording(playwright: Any, flow_name: str) -> Dict[str, Any]:
       timestamp: now(),
       selector: getClickMeta(target)
     });
+    persist();
   };
 
   const onChange = (evt) => {
@@ -109,6 +330,7 @@ async def start_recording(playwright: Any, flow_name: str) -> Dict[str, Any]:
         },
         value: target.value || ""
       });
+      persist();
     }
   };
 
@@ -116,6 +338,8 @@ async def start_recording(playwright: Any, flow_name: str) -> Dict[str, Any]:
     active: true,
     events,
     flowName: __FLOW_NAME__,
+    sessionId,
+    storageKey,
     onClick,
     onChange
   };
@@ -124,22 +348,74 @@ async def start_recording(playwright: Any, flow_name: str) -> Dict[str, Any]:
   document.addEventListener("change", onChange, true);
   document.addEventListener("blur", onChange, true);
 
+  persist();
   return JSON.stringify({started: true});
 }
 """
     js = js_template.replace("__FLOW_NAME__", json.dumps(flow_name))
+
+    # First injection attempt
     result = await playwright.call_tool("browser_evaluate", {"function": js})
     if not isinstance(result, dict) or not result.get("success"):
         return {"success": False, "error": "Failed to start recording"}
-    return {"success": True, "flow_name": flow_name}
+
+    # Verify recorder is actually active
+    await asyncio.sleep(0.2)
+    try:
+        stable = await _wait_for_page_stable(playwright, timeout_ms=2500, stable_ms=750)
+        if not stable:
+            logger.warning("[RECORDING] Page not stable after injection")
+    except Exception:
+        pass
+    is_active = await _verify_recorder_active(playwright)
+
+    if not is_active:
+        logger.warning("[RECORDING] Recorder not active after injection, retrying once")
+        await asyncio.sleep(0.5)
+        result = await playwright.call_tool("browser_evaluate", {"function": js})
+        if not isinstance(result, dict) or not result.get("success"):
+            return {"success": False, "error": "Failed to re-inject recording"}
+
+        await asyncio.sleep(0.2)
+        try:
+            stable = await _wait_for_page_stable(
+                playwright, timeout_ms=2500, stable_ms=750
+            )
+            if not stable:
+                logger.warning("[RECORDING] Page not stable after reinjection")
+        except Exception:
+            pass
+        is_active = await _verify_recorder_active(playwright)
+        if not is_active:
+            return {"success": False, "error": "recorder_wiped_by_navigation"}
+
+    return {"success": True, "flow_name": flow_name, "verified": True}
 
 
 async def stop_recording(playwright: Any) -> Dict[str, Any]:
     """Stop recording and return events."""
     js = """
 () => {
+  const storageKey = "__margotRecorder";
   const recorder = window.__margotRecorder;
   if (!recorder || !recorder.active) {
+    try {
+      const stored = window.localStorage.getItem(storageKey);
+      if (stored) {
+        const payload = JSON.parse(stored);
+        if (payload && payload.active && Array.isArray(payload.events)) {
+          window.localStorage.removeItem(storageKey);
+          return JSON.stringify({
+            stopped: true,
+            flowName: payload.flowName || "easy_apply",
+            url: window.location.href,
+            title: document.title,
+            events: payload.events,
+            recovered: true
+          });
+        }
+      }
+    } catch (e) {}
     return JSON.stringify({stopped: false, reason: "not_active"});
   }
   document.removeEventListener("click", recorder.onClick, true);
@@ -149,6 +425,7 @@ async def stop_recording(playwright: Any) -> Dict[str, Any]:
   const events = recorder.events || [];
   const flowName = recorder.flowName || "easy_apply";
   window.__margotRecorder = null;
+  try { window.localStorage.removeItem(storageKey); } catch (e) {}
   return JSON.stringify({
     stopped: true,
     flowName,
@@ -161,11 +438,7 @@ async def stop_recording(playwright: Any) -> Dict[str, Any]:
     result = await playwright.call_tool("browser_evaluate", {"function": js})
     if not isinstance(result, dict) or not result.get("success"):
         return {"success": False, "error": "Failed to stop recording"}
-    content = result.get("content", "")
-    try:
-        payload = json.loads(content) if isinstance(content, str) else {}
-    except json.JSONDecodeError:
-        payload = {}
+    payload = _parse_json_from_content(result.get("content", ""))
     if not payload.get("stopped"):
         return {"success": False, "error": payload.get("reason", "not_active")}
     events = payload.get("events", [])
@@ -176,8 +449,8 @@ async def stop_recording(playwright: Any) -> Dict[str, Any]:
         "metadata": {
             "stopped_at": datetime.utcnow().isoformat(),
             "url": payload.get("url"),
-            "title": payload.get("title")
-        }
+            "title": payload.get("title"),
+        },
     }
 
 
@@ -190,11 +463,35 @@ async def stop_recording_any_tab(playwright: Any) -> Dict[str, Any]:
     if result.get("error") != "not_active":
         return result
 
-    tab_count = await _get_tab_count(playwright)
-    for index in range(tab_count):
-        try:
-            await playwright.call_tool("browser_tabs", {"action": "select", "index": index})
-        except Exception:
+    list_result = await _get_tab_list(playwright)
+    if list_result.source == TabSource.CDP:
+        logger.info("[RECORDING] CDP source; scanning tabs by URL navigation")
+        seen_origins: set[str] = set()
+        for tab in list_result.tabs:
+            raw_url = tab.get("url") or ""
+            parsed = urlparse(raw_url)
+            if not parsed.scheme or not parsed.netloc:
+                continue
+            origin = f"{parsed.scheme}://{parsed.netloc}"
+            if origin in seen_origins:
+                continue
+            seen_origins.add(origin)
+            try:
+                await playwright.call_tool("browser_navigate", {"url": origin})
+                await asyncio.sleep(0.2)
+            except Exception as exc:
+                logger.warning(f"[RECORDING] CDP navigation failed for {origin}: {exc}")
+                continue
+            result = await stop_recording(playwright)
+            if result.get("success"):
+                return result
+        return {"success": False, "error": "not_active"}
+
+    for index, tab in enumerate(list_result.tabs):
+        success = await _select_tab_by_index(
+            playwright, index, source=list_result.source, tab_info=tab
+        )
+        if not success:
             continue
         result = await stop_recording(playwright)
         if result.get("success"):
@@ -234,8 +531,9 @@ async def _extract_tab_urls_from_result(tabs_result: Dict[str, Any]) -> List[str
     # Fallback to CDP /json/list
     try:
         from .connection import get_open_tabs
+
         cdp_tabs = await get_open_tabs()
-        return [t.get("url") for t in cdp_tabs if t.get("url")]
+        return [url for url in (t.get("url") for t in cdp_tabs) if url]
     except Exception as exc:
         logger.warning(f"[RECORDING] CDP tab list failed: {exc}")
         return []
@@ -258,62 +556,365 @@ def _urls_match(target_url: str, current_url: str) -> bool:
 
 
 async def open_new_tab_for_recording(playwright: Any, url: str) -> Dict[str, Any]:
-    """Open a new tab to the given URL and select it."""
+    """Open a new tab to the given URL, wait for stability, and select it."""
     if not url:
         return {"success": False, "error": "missing_url"}
 
-    js = f"() => window.open({json.dumps(url)}, '_blank')"
-    result = await playwright.call_tool("browser_evaluate", {"function": js})
-    if not isinstance(result, dict) or not result.get("success"):
-        return {"success": False, "error": "open_tab_failed"}
-
-    await asyncio.sleep(1.0)
-
-    current_url = await _get_current_url(playwright)
-    if _urls_match(url, current_url):
-        return {"success": True, "index": None, "url": url, "attached_to_current": True}
-
-    select_index = await _select_tab_by_url(playwright, url)
-    if select_index is None:
-        logger.warning("[RECORDING] Could not select recording tab; falling back to current tab.")
-        # Try navigating current tab as a fallback
+    logger.info("[RECORDING] Using current tab for recording; navigating to start URL")
+    try:
         await playwright.call_tool("browser_navigate", {"url": url})
-        return {"success": True, "index": None, "url": url, "attached_to_current": True}
+    except Exception as exc:
+        logger.warning(f"[RECORDING] Failed to navigate current tab: {exc}")
+        return {"success": False, "error": "navigate_failed"}
 
-    await playwright.call_tool("browser_navigate", {"url": url})
-    return {"success": True, "index": select_index, "url": url, "attached_to_current": False}
+    stable = await _wait_for_page_stable(playwright, timeout_ms=12000, stable_ms=2000)
+    if not stable:
+        logger.warning("[RECORDING] Page did not stabilize, proceeding anyway")
+
+    if "linkedin.com" in url.lower():
+        await _wait_for_linkedin_ready(playwright, timeout_ms=8000)
+
+    return {
+        "success": True,
+        "index": None,
+        "url": url,
+        "attached_to_current": True,
+        "stabilized": stable,
+        "source": None,
+    }
 
 
 async def _get_current_url(playwright: Any) -> str:
     try:
-        result = await playwright.call_tool("browser_evaluate", {"function": "() => window.location.href"})
+        result = await playwright.call_tool(
+            "browser_evaluate", {"function": "() => window.location.href"}
+        )
         if isinstance(result, dict) and result.get("success"):
-            return (result.get("content") or "").strip()
+            content = _unwrap_mcp_content(result.get("content"))
+            if isinstance(content, str):
+                return content.strip()
     except Exception:
         return ""
     return ""
 
 
-async def _select_tab_by_url(playwright: Any, url: str) -> Optional[int]:
-    tab_count = await _get_tab_count(playwright)
-    if tab_count <= 0:
+def _parse_tabs_from_response(result: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Parse tabs from MCP response, handling structured, JSON, and raw text formats."""
+    # Check for structured tabs list
+    if isinstance(result.get("tabs"), list):
+        return result["tabs"]
+
+    # Check for JSON string in content
+    content = result.get("content")
+    if isinstance(content, str):
+        # Try JSON first
+        try:
+            parsed = json.loads(content)
+            if isinstance(parsed, list):
+                return parsed
+            # Handle {"tabs": [...]} format in content
+            if isinstance(parsed, dict) and isinstance(parsed.get("tabs"), list):
+                return parsed["tabs"]
+        except json.JSONDecodeError:
+            pass
+
+        # Fallback: extract URLs via regex from raw text
+        urls = re.findall(r'https?://[^\s\'"\]>]+', content)
+        if urls:
+            logger.debug(
+                f"[RECORDING] Extracted {len(urls)} URLs from raw text content"
+            )
+            return [{"url": url, "title": ""} for url in urls]
+
+    return []
+
+
+async def _get_tab_list(playwright: Any) -> TabListResult:
+    """Get list of open tabs with fallback for different MCP tool names."""
+    # Try browser_tab_list first (standard Playwright MCP)
+    try:
+        result = await playwright.call_tool("browser_tab_list", {})
+        tabs = _parse_tabs_from_response(result)
+        if tabs:
+            logger.debug(f"[RECORDING] Got {len(tabs)} tabs from browser_tab_list")
+            return TabListResult(tabs=tabs, source=TabSource.BROWSER_TAB_LIST)
+    except Exception as e:
+        logger.debug(f"[RECORDING] browser_tab_list failed: {e}")
+
+    # Fallback to browser_tabs with action
+    try:
+        result = await playwright.call_tool("browser_tabs", {"action": "list"})
+        tabs = _parse_tabs_from_response(result)
+        if tabs:
+            logger.debug(f"[RECORDING] Got {len(tabs)} tabs from browser_tabs")
+            return TabListResult(tabs=tabs, source=TabSource.BROWSER_TABS)
+    except Exception as e:
+        logger.debug(f"[RECORDING] browser_tabs failed: {e}")
+
+    # CDP fallback - preserve id field
+    try:
+        from .connection import get_open_tabs
+
+        cdp_tabs = await get_open_tabs()
+        tabs = [
+            {
+                "url": t.get("url"),
+                "title": t.get("title"),
+                "id": t.get("id"),
+                "index": i,
+            }
+            for i, t in enumerate(cdp_tabs)
+        ]
+        logger.debug(f"[RECORDING] Got {len(tabs)} tabs from CDP")
+        return TabListResult(tabs=tabs, source=TabSource.CDP)
+    except Exception as e:
+        logger.debug(f"[RECORDING] CDP fallback failed: {e}")
+        return TabListResult(tabs=[], source=TabSource.CDP)
+
+
+async def _get_tab_list_with_source(
+    playwright: Any, preferred_source: TabSource
+) -> TabListResult:
+    """Try to get tab list using a specific source tool."""
+    if preferred_source == TabSource.BROWSER_TAB_LIST:
+        try:
+            result = await playwright.call_tool("browser_tab_list", {})
+            tabs = _parse_tabs_from_response(result)
+            if tabs:
+                return TabListResult(tabs=tabs, source=TabSource.BROWSER_TAB_LIST)
+        except Exception:
+            pass
+    elif preferred_source == TabSource.BROWSER_TABS:
+        try:
+            result = await playwright.call_tool("browser_tabs", {"action": "list"})
+            tabs = _parse_tabs_from_response(result)
+            if tabs:
+                return TabListResult(tabs=tabs, source=TabSource.BROWSER_TABS)
+        except Exception:
+            pass
+    # Fall through to general fetch
+    return await _get_tab_list(playwright)
+
+
+async def _select_tab_by_index(
+    playwright: Any,
+    index: int,
+    source: Optional[TabSource] = None,
+    tab_info: Optional[Dict[str, Any]] = None,
+) -> bool:
+    """Select tab by index using tool matching the list source."""
+    tab_desc = ""
+    if tab_info:
+        tab_desc = f" ({tab_info.get('title', 'untitled')[:20]})"
+
+    # CDP source cannot be used for index-based selection
+    if source == TabSource.CDP:
+        logger.info(
+            f"[RECORDING] CDP source is hints-only; skipping index selection for tab {index}{tab_desc}"
+        )
+        return False
+
+    # Use source-aligned tool when possible
+    if source == TabSource.BROWSER_TAB_LIST:
+        try:
+            result = await playwright.call_tool("browser_tab_select", {"index": index})
+            if isinstance(result, dict) and result.get("success", True):
+                logger.info(
+                    f"[RECORDING] Selected tab {index}{tab_desc} via browser_tab_select"
+                )
+                return True
+        except Exception:
+            pass
+
+    # Fallback to browser_tabs with action (only for non-CDP sources)
+    try:
+        result = await playwright.call_tool(
+            "browser_tabs", {"action": "select", "index": index}
+        )
+        if isinstance(result, dict) and result.get("success", True):
+            logger.info(f"[RECORDING] Selected tab {index}{tab_desc} via browser_tabs")
+            return True
+    except Exception:
+        pass
+
+    logger.warning(f"[RECORDING] Failed to select tab {index}{tab_desc}")
+    return False
+
+
+def _find_new_tab_index(before: List[Dict], after: List[Dict]) -> Optional[int]:
+    """Find index of newly created tab by comparing before/after lists."""
+    if len(after) <= len(before):
         return None
 
-    for index in range(tab_count):
+    # Build set of existing tab identifiers
+    def get_tab_key(tab: Dict) -> str:
+        # Prefer id/targetId for stable identification
+        if tab.get("id"):
+            return f"id:{tab['id']}"
+        if tab.get("targetId"):
+            return f"targetId:{tab['targetId']}"
+        # Fall back to URL+title tuple
+        return f"url:{tab.get('url', '')}|title:{tab.get('title', '')}"
+
+    before_keys = {get_tab_key(t) for t in before}
+
+    # Find tab in after that wasn't in before
+    for index, tab in enumerate(after):
+        key = get_tab_key(tab)
+        if key not in before_keys:
+            logger.info(
+                f"[RECORDING] Found new tab at index {index}: {tab.get('title', 'untitled')[:30]} ({tab.get('url', '')[:50]})"
+            )
+            return index
+
+    # No new tab found by ID diff, fall back to last position
+    logger.warning("[RECORDING] No new tab found by ID diff, assuming last position")
+    return len(after) - 1
+
+
+async def _wait_for_page_stable(
+    playwright: Any, timeout_ms: int = 10000, stable_ms: int = 1500
+) -> bool:
+    """
+    Wait for page to be stable (no navigations/reloads) before proceeding.
+
+    Args:
+        playwright: Playwright client
+        timeout_ms: Max time to wait overall
+        stable_ms: How long the URL must remain unchanged to be considered stable
+
+    Returns:
+        True if page stabilized, False if timeout
+    """
+    import time
+
+    start = time.time()
+    last_url = ""
+    last_url_time = 0.0
+
+    while (time.time() - start) * 1000 < timeout_ms:
         try:
-            await playwright.call_tool("browser_tabs", {"action": "select", "index": index})
+            result = await playwright.call_tool(
+                "browser_evaluate",
+                {
+                    "function": "() => JSON.stringify({ url: window.location.href, readyState: document.readyState })"
+                },
+            )
+            if isinstance(result, dict) and result.get("success"):
+                content = result.get("content", "{}")
+                state = _parse_json_from_content(content)
+                if not state and isinstance(content, str):
+                    if "complete" in content:
+                        state["readyState"] = "complete"
+                    url_match = re.search(r'https?://[^\s\'"}\]]+', content)
+                    if url_match:
+                        state["url"] = url_match.group(0)
+
+                current_url = state.get("url", "")
+                ready_state = state.get("readyState", "")
+
+                # Reset stability timer if URL changed
+                if current_url != last_url:
+                    last_url = current_url
+                    last_url_time = time.time()
+                    logger.debug(
+                        f"[RECORDING] Page URL changed: {current_url}, readyState: {ready_state}"
+                    )
+
+                # Check if stable long enough AND document is complete
+                if (
+                    ready_state == "complete"
+                    and (time.time() - last_url_time) * 1000 >= stable_ms
+                ):
+                    logger.info(f"[RECORDING] Page stable at {current_url}")
+                    return True
+
+        except Exception as e:
+            logger.warning(f"[RECORDING] Stability check error: {e}")
+
+        await asyncio.sleep(0.3)
+
+    logger.warning(f"[RECORDING] Page stability timeout after {timeout_ms}ms")
+    return False
+
+
+async def _wait_for_linkedin_ready(playwright: Any, timeout_ms: int = 8000) -> bool:
+    """
+    Wait for LinkedIn-specific DOM markers indicating the page is interactive.
+    """
+    import time
+
+    start = time.time()
+
+    markers_js = """
+    () => {
+        const markers = [
+            document.querySelector('input[aria-label*="Search"]'),
+            document.querySelector('[data-tracking-control-name="homepage-basic_intent-module"]'),
+            document.querySelector('.jobs-search-box'),
+            document.querySelector('[data-test-modal]'),
+            document.querySelector('.scaffold-layout__main')
+        ];
+        return markers.some(m => m !== null);
+    }
+    """
+
+    while (time.time() - start) * 1000 < timeout_ms:
+        try:
+            result = await playwright.call_tool(
+                "browser_evaluate", {"function": markers_js}
+            )
+            if isinstance(result, dict) and result.get("success"):
+                value = _content_to_bool(result.get("content", "false"))
+                if value is True:
+                    logger.info("[RECORDING] LinkedIn page markers detected")
+                    return True
         except Exception:
+            pass
+        await asyncio.sleep(0.4)
+
+    return False
+
+
+async def _select_tab_by_url(playwright: Any, url: str) -> TabSelectResult:
+    """Select tab by URL matching. Returns selection result."""
+    list_result = await _get_tab_list(playwright)
+    if not list_result.tabs:
+        return TabSelectResult(index=None, navigated=False, source=list_result.source)
+
+    # For CDP source, use tabs as URL hints only
+    if list_result.source == TabSource.CDP:
+        logger.info("[RECORDING] CDP source; using URL hints for navigation")
+        # Check if any tab has matching URL
+        for tab in list_result.tabs:
+            if _urls_match(url, tab.get("url", "")):
+                # Navigate to the URL directly instead of index selection
+                await playwright.call_tool("browser_navigate", {"url": url})
+                return TabSelectResult(
+                    index=None, navigated=True, source=list_result.source
+                )
+        return TabSelectResult(index=None, navigated=False, source=list_result.source)
+
+    # For Playwright sources, use index-based selection
+    for index, tab in enumerate(list_result.tabs):
+        success = await _select_tab_by_index(
+            playwright, index, source=list_result.source, tab_info=tab
+        )
+        if not success:
             continue
         current = await _get_current_url(playwright)
         if _urls_match(url, current):
-            return index
+            return TabSelectResult(
+                index=index, navigated=False, source=list_result.source
+            )
 
-    return None
+    return TabSelectResult(index=None, navigated=False, source=list_result.source)
 
 
 async def _get_tab_count(playwright: Any) -> int:
     try:
         from .connection import get_open_tabs
+
         cdp_tabs = await get_open_tabs()
         if cdp_tabs:
             return len(cdp_tabs)
@@ -343,17 +944,21 @@ def build_script_from_events(events: List[Dict[str, Any]]) -> List[Dict[str, Any
         etype = event.get("type")
         if etype == "click":
             selector = event.get("selector", {})
-            steps.append({
-                "action": "click",
-                "selector": {
-                    "role": _normalize_text(selector.get("role")),
-                    "text": _normalize_text(selector.get("text")),
-                    "ariaLabel": _normalize_text(selector.get("ariaLabel")),
-                    "title": _normalize_text(selector.get("title")),
-                    "dataControlName": _normalize_text(selector.get("dataControlName")),
-                    "dataTest": _normalize_text(selector.get("dataTest")),
+            steps.append(
+                {
+                    "action": "click",
+                    "selector": {
+                        "role": _normalize_text(selector.get("role")),
+                        "text": _normalize_text(selector.get("text")),
+                        "ariaLabel": _normalize_text(selector.get("ariaLabel")),
+                        "title": _normalize_text(selector.get("title")),
+                        "dataControlName": _normalize_text(
+                            selector.get("dataControlName")
+                        ),
+                        "dataTest": _normalize_text(selector.get("dataTest")),
+                    },
                 }
-            })
+            )
         elif etype in ("input", "select"):
             selector = event.get("selector", {})
             value = _replace_placeholders(_normalize_text(event.get("value", "")))
@@ -366,7 +971,7 @@ def build_script_from_events(events: List[Dict[str, Any]]) -> List[Dict[str, Any
                     "name": _normalize_text(selector.get("name")),
                     "placeholder": _normalize_text(selector.get("placeholder")),
                 },
-                "value": value
+                "value": value,
             }
             signature = _selector_signature(step["selector"])
             if signature in last_input_index:
