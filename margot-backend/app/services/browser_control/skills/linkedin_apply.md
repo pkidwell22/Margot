@@ -52,6 +52,7 @@ user_context = {
 ```
 1. Locate search input:
    - Primary: textbox with placeholder "Search by title, skill, or company"
+   - Alternate label: "Describe the job you want" (same field, different UI copy)
    - Fallback: input[aria-label*="Search"]
 
 2. Clear existing text: Ctrl+A (or Cmd+A on Mac), then Delete
@@ -226,6 +227,7 @@ LinkedIn pages are large and may be truncated. If you can't see job cards:
 
 6. FINAL OPTION - Use visual_click (BROWSER-014):
    - If all above methods fail, use the visual_click tool
+   - Requires Browser Control mode and visual_click availability
    - Takes a screenshot and uses Claude Vision to identify the button
    - Call: visual_click target="Easy Apply button" context="LinkedIn job details panel"
    - This handles cases where accessibility tree doesn't capture the element
@@ -242,6 +244,7 @@ When to use visual_click:
 - browser_click keeps failing to find the element
 - The button isn't in the accessibility snapshot
 - Multiple similar elements exist (Apply vs Easy Apply)
+- Only if Browser Control mode provides visual_click
 
 How to use:
 visual_click target="Easy Apply button" context="LinkedIn job listing"
@@ -882,6 +885,39 @@ When looking for elements in page snapshot:
 ---
 
 ## Deterministic Flows (Recorded)
+Note: The LinkedIn search field label can vary. Treat "Describe the job you want" and
+"Search by title, skill, or company" as the same input, and always scope any click
+to the anchored label to avoid generic input selection.
 ```json
-{}
+{
+  "easy_apply": {
+    "anchors": [
+      "Describe the job you want",
+      "Search by title, skill, or company"
+    ],
+    "steps": [
+      {
+        "action": "click",
+        "selector": {
+          "role": "input",
+          "text": "",
+          "ariaLabel": "",
+          "title": "",
+          "dataControlName": "",
+          "dataTest": ""
+        }
+      },
+      {
+        "action": "type",
+        "selector": {
+          "label": "Describe the job you want",
+          "ariaLabel": "",
+          "name": "",
+          "placeholder": "Describe the job you want"
+        },
+        "value": "ai software developer"
+      }
+    ]
+  }
+}
 ```

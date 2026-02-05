@@ -73,30 +73,30 @@ Requires Chrome with CDP enabled (user launches with margot-chrome alias).""",
             "properties": {
                 "task": {
                     "type": "string",
-                    "description": "What to accomplish in the browser. Be specific about the goal."
+                    "description": "What to accomplish in the browser. Be specific about the goal.",
                 },
                 "resume_path": {
                     "type": "string",
-                    "description": "Path to resume file for job applications (e.g., ~/Desktop/AI Docs/resume.pdf)"
+                    "description": "Path to resume file for job applications (e.g., ~/Desktop/AI Docs/resume.pdf)",
                 },
                 "target_count": {
                     "type": "integer",
                     "description": "Number of jobs to apply to (for job application tasks)",
-                    "default": 1
+                    "default": 1,
                 },
                 "user_name": {
                     "type": "string",
-                    "description": "User's name for cover letter signatures"
+                    "description": "User's name for cover letter signatures",
                 },
                 "max_steps": {
                     "type": "integer",
                     "description": "Maximum number of actions to take (default 75 for long tasks)",
-                    "default": 75
-                }
+                    "default": 75,
+                },
             },
-            "required": ["task"]
-        }
-    }
+            "required": ["task"],
+        },
+    },
 }
 
 
@@ -106,7 +106,7 @@ async def handle_browser_control(
     resume_path: Optional[str] = None,
     target_count: int = 1,
     user_name: Optional[str] = None,
-    on_step: Optional[Callable] = None
+    on_step: Optional[Callable] = None,
 ) -> dict:
     """
     Handle browser control tool call from Coordinator.
@@ -124,10 +124,7 @@ async def handle_browser_control(
     """
     raw_task = (task or "").strip()
     stripped_task = re.sub(
-        r"^\[BROWSER CONTROL MODE\]\s*",
-        "",
-        raw_task,
-        flags=re.IGNORECASE
+        r"^\[BROWSER CONTROL MODE\]\s*", "", raw_task, flags=re.IGNORECASE
     ).strip()
 
     start_match = re.match(r"^start recording\b", stripped_task, flags=re.IGNORECASE)
@@ -150,9 +147,18 @@ async def handle_browser_control(
                     }
             result = await start_recording(client, flow_name)
         except Exception as exc:
-            return {"success": False, "error": str(exc), "message": "Failed to start recording"}
+            return {
+                "success": False,
+                "error": str(exc),
+                "message": "Failed to start recording",
+            }
         if not result.get("success"):
-            return {"success": False, "error": result.get("error", "unknown"), "message": "Failed to start recording"}
+            error = result.get("error", "unknown")
+            return {
+                "success": False,
+                "error": error,
+                "message": f"Failed to start recording ({error})",
+            }
         message = f"Recording started: {flow_name}"
         if start_url:
             message += f" (opened {start_url})"
@@ -165,15 +171,27 @@ async def handle_browser_control(
             client = await get_playwright_client(use_cdp=True)
             result = await stop_recording_any_tab(client)
         except Exception as exc:
-            return {"success": False, "error": str(exc), "message": "Failed to stop recording"}
+            return {
+                "success": False,
+                "error": str(exc),
+                "message": "Failed to stop recording",
+            }
         if not result.get("success"):
             error = result.get("error", "unknown")
-            return {"success": False, "error": error, "message": f"Failed to stop recording ({error})"}
+            return {
+                "success": False,
+                "error": error,
+                "message": f"Failed to stop recording ({error})",
+            }
 
         events = result.get("events", [])
         steps = build_script_from_events(events)
         if not steps:
-            return {"success": False, "error": "No steps recorded", "message": "No actions were captured"}
+            return {
+                "success": False,
+                "error": "No steps recorded",
+                "message": "No actions were captured",
+            }
 
         anchors = infer_anchors(steps)
         flow_name = result.get("flow_name") or "easy_apply"
@@ -184,7 +202,7 @@ async def handle_browser_control(
             "message": f"Recording saved: {flow_name} ({len(steps)} steps)",
             "flow_name": flow_name,
             "steps": len(steps),
-            "path": str(path)
+            "path": str(path),
         }
 
     logger.info(f"[BROWSER] Executing task: {task}")
@@ -220,7 +238,7 @@ async def handle_browser_control(
         return {
             "success": False,
             "error": str(e),
-            "message": "Browser agent configuration error"
+            "message": "Browser agent configuration error",
         }
 
     result = await agent.run(
@@ -229,7 +247,9 @@ async def handle_browser_control(
         context=context if context else None,
     )
 
-    logger.info(f"[BROWSER] Task result: success={result.get('success')}, completed={result.get('completed')}/{result.get('total')}")
+    logger.info(
+        f"[BROWSER] Task result: success={result.get('success')}, completed={result.get('completed')}/{result.get('total')}"
+    )
     return result
 
 
@@ -266,8 +286,13 @@ def _get_skill_start_url(skill_name: str) -> Optional[str]:
         return None
     try:
         from app.services.skills_manager import get_skills_manager
+
         manager = get_skills_manager()
-        for name_variant in [skill_name, skill_name.replace("_", "-"), skill_name.replace("-", "_")]:
+        for name_variant in [
+            skill_name,
+            skill_name.replace("_", "-"),
+            skill_name.replace("-", "_"),
+        ]:
             metadata = manager.get_skill(name_variant)
             if not metadata:
                 continue

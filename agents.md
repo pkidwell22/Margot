@@ -5738,3 +5738,21 @@ gcloud_client = await asyncio.wait_for(get_google_cloud_client(), timeout=MCP_IN
 - Backfilled metadata for high-impact skills (Firecrawl, GA4, email, and all AppleScript skills).
 
 ---
+
+## Recent Updates (2026-02-05)
+
+### LinkedIn Recording Reliability (Browser Control)
+
+**Status**: ✅ **IMPLEMENTED**
+
+**Overview**: Fixed recorder start/stop reliability for LinkedIn by hardening Playwright MCP result parsing, verifying recorder activation, and keeping recording attached to the current tab.
+
+**Key Fixes**:
+- MCP `browser_evaluate` results can arrive wrapped in markdown (`### Result`) and/or double-encoded JSON. Parsing now unwraps and extracts JSON reliably.
+- Recorder verification now parses wrapped payloads, logs raw snippets on failure, and checks localStorage for active state.
+- `stop_recording` uses the same hardened parser, preventing false `not_active` when recording exists.
+- Recording now stays on the current tab (no `window.open`) to avoid tab-selection ambiguity.
+
+**Files Updated**:
+- `margot-backend/app/services/browser_control/recording.py`
+- `margot-backend/app/mcp/tools/browser_control.py`
