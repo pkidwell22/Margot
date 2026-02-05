@@ -75,3 +75,7 @@ src-tauri/target/
 *\ copy*
 openclaw-main.zip
 openclaw-main/
+
+# Backup archives
+*-backup-*.tar.gz
+*.tar.gz
