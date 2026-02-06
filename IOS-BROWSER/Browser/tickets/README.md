@@ -45,6 +45,15 @@ This keeps the LLM in the loop without allowing it to free-run in a brittle obse
 ### Phase 5: Testing and Benchmarks
 - BROWSER-013 Test harness and reliability metrics
 
+### Phase 6: Deterministic Recording Expansion
+- BROWSER-014 Recording stability and tab attachment
+- BROWSER-015 Tab list index alignment
+- BROWSER-016 Tab source consistency fixes
+- BROWSER-017 Google Sheets Teach Margot skill
+- BROWSER-018 Generalized recorded flow selection
+- BROWSER-019 Google Sheets placeholders
+- BROWSER-020 Recorded flow chaining and regression matrix
+
 ## Dependency Graph
 
 ```
@@ -67,6 +76,14 @@ BROWSER-011 -> BROWSER-012
 
 BROWSER-006 -> BROWSER-013
 BROWSER-012 -> BROWSER-013
+
+BROWSER-014 -> BROWSER-015 -> BROWSER-016
+
+BROWSER-018 -> BROWSER-017
+BROWSER-019 -> BROWSER-017
+BROWSER-020 -> BROWSER-017
+
+BROWSER-018 -> BROWSER-020
 ```
 
 ## Tickets Summary
@@ -86,6 +103,13 @@ BROWSER-012 -> BROWSER-013
 | BROWSER-011 | Google Drive/Sheets Skill Pack | P1 | 3-4h | BROWSER-009 |
 | BROWSER-012 | API-first Audits + Spreadsheet Updates | P1 | 3-4h | BROWSER-010, BROWSER-011 |
 | BROWSER-013 | Test Harness and Metrics | P2 | 3h | BROWSER-006, BROWSER-012 |
+| BROWSER-014 | Recording Stability and Tab Attachment | P1 | 2-3h | - |
+| BROWSER-015 | Tab List Index Alignment | P1 | 1-2h | BROWSER-014 |
+| BROWSER-016 | Tab Source Consistency Fixes | P1 | 1-2h | BROWSER-015 |
+| BROWSER-018 | Generalized Recorded Flow Selection | P1 | 3-4h | - |
+| BROWSER-019 | Google Sheets Placeholder Resolution | P1 | 2-3h | - |
+| BROWSER-020 | Recorded Flow Chaining and Regression Matrix | P1 | 3-4h | BROWSER-018 |
+| BROWSER-017 | Google Sheets Teach Margot Skill | P1 | 2-3h | BROWSER-018, BROWSER-019, BROWSER-020 |
 
 ## Success Criteria
 1. Browser tasks complete with deterministic step budgets and verifiable success checks.

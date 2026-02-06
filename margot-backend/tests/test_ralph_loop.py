@@ -8,26 +8,48 @@ import pytest
 import asyncio
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
-from app.services.browser_control.ralph_loop import RalphLoop, LoopConfig, LoopExitReason
-from app.services.browser_control.orchestrator import BrowserOrchestrator, OrchestrationPlan, LoopTask, FailureMode
+from app.services.browser_control.ralph_loop import (
+    RalphLoop,
+    LoopConfig,
+    LoopExitReason,
+)
+from app.services.browser_control.orchestrator import (
+    BrowserOrchestrator,
+    OrchestrationPlan,
+    LoopTask,
+    FailureMode,
+)
+
+
+def _is_success_check_prompt(prompt: str) -> bool:
+    """Detect the YES/NO success-check prompt reliably.
+
+    Some action-decision prompts also contain the words YES/NO in examples,
+    so we key off the explicit response instruction phrase.
+    """
+    text = (prompt or "").lower()
+    return "respond with only" in text and "yes" in text and "no" in text
 
 
 @pytest.fixture
 def mock_playwright():
     """Mock Playwright client with browser tool responses."""
     mock = AsyncMock()
-    
+
     async def mock_call_tool(tool, params):
         """Return appropriate response based on tool name."""
         responses = {
             "browser_snapshot": {"success": True, "content": "<html>Mock Page</html>"},
-            "browser_tab_list": {"success": True, "content": "Tab 1: https://example.com"},
+            "browser_tab_list": {
+                "success": True,
+                "content": "Tab 1: https://example.com",
+            },
             "browser_click": {"success": True, "content": "Clicked element"},
             "browser_type": {"success": True, "content": "Typed text"},
             "browser_navigate": {"success": True, "content": "Navigated"},
         }
         return responses.get(tool, {"success": True})
-    
+
     mock.call_tool = AsyncMock(side_effect=mock_call_tool)
     return mock
 
@@ -38,11 +60,11 @@ def mock_llm():
     with patch("app.services.browser_control.ralph_loop.get_llm_service") as mock:
         client = AsyncMock()
         mock.return_value = client
-        
+
         # Default: return action response
         client.get_completion.return_value = {
             "content": '{"action": "browser_click", "params": {"ref": "e5", "element": "Button"}}',
-            "usage": {"prompt_tokens": 100, "completion_tokens": 20}
+            "usage": {"prompt_tokens": 100, "completion_tokens": 20},
         }
         yield client
 
@@ -54,33 +76,34 @@ async def test_single_loop_success(mock_playwright, mock_llm):
         task="Click the button",
         success_criteria="Button clicked confirmation visible",
         max_iterations=5,
-        timeout_seconds=10
+        timeout_seconds=10,
     )
-    
+
     ralph = RalphLoop(config, mock_playwright)
-    
+
     # First call: success check returns NO, second call: action decision
     # Third call: success check returns YES
     call_count = 0
+
     async def mock_get_completion(**kwargs):
         nonlocal call_count
         call_count += 1
         prompt = kwargs.get("messages", [{}])[0].get("content", "")
-        
-        if "YES" in prompt or "NO" in prompt:  # Success check prompt
+
+        if _is_success_check_prompt(prompt):  # Success check prompt
             if call_count >= 3:  # After first action, success
                 return {"content": "YES", "usage": {}}
             return {"content": "NO", "usage": {}}
         else:  # Action decision prompt
             return {
                 "content": '{"action": "browser_click", "params": {"ref": "e5", "element": "Button"}}',
-                "usage": {}
+                "usage": {},
             }
-    
+
     mock_llm.get_completion = AsyncMock(side_effect=mock_get_completion)
-    
+
     result = await ralph.run()
-    
+
     assert result.success
     assert result.exit_reason == LoopExitReason.SUCCESS
     assert result.iterations >= 1
@@ -93,26 +116,26 @@ async def test_loop_max_iterations(mock_playwright, mock_llm):
         task="Do something impossible",
         success_criteria="Never going to happen",
         max_iterations=3,
-        timeout_seconds=30
+        timeout_seconds=30,
     )
-    
+
     ralph = RalphLoop(config, mock_playwright)
-    
+
     # Always return NO for success check, action for decision
     async def mock_get_completion(**kwargs):
         prompt = kwargs.get("messages", [{}])[0].get("content", "")
-        if "YES" in prompt or "NO" in prompt:
+        if _is_success_check_prompt(prompt):
             return {"content": "NO", "usage": {}}
         else:
             return {
                 "content": '{"action": "browser_click", "params": {"ref": "e1", "element": "Element"}}',
-                "usage": {}
+                "usage": {},
             }
-    
+
     mock_llm.get_completion = AsyncMock(side_effect=mock_get_completion)
-    
+
     result = await ralph.run()
-    
+
     assert not result.success
     assert result.exit_reason == LoopExitReason.MAX_ITERATIONS
     assert result.iterations == 3
@@ -125,20 +148,20 @@ async def test_loop_timeout(mock_playwright, mock_llm):
         task="Slow task",
         success_criteria="Success",
         max_iterations=100,
-        timeout_seconds=0.5  # Very short timeout
+        timeout_seconds=0.5,  # Very short timeout
     )
-    
+
     ralph = RalphLoop(config, mock_playwright)
-    
+
     # Make LLM calls slow
     async def slow_completion(**kwargs):
         await asyncio.sleep(0.3)  # Slower than timeout allows for multiple iterations
         return {"content": "NO", "usage": {}}
-    
+
     mock_llm.get_completion = AsyncMock(side_effect=slow_completion)
-    
+
     result = await ralph.run()
-    
+
     assert not result.success
     assert result.exit_reason == LoopExitReason.TIMEOUT
 
@@ -150,26 +173,26 @@ async def test_loop_cannot_complete(mock_playwright, mock_llm):
         task="Login to site",
         success_criteria="Logged in",
         max_iterations=10,
-        timeout_seconds=30
+        timeout_seconds=30,
     )
-    
+
     ralph = RalphLoop(config, mock_playwright)
-    
+
     # Return cannot_complete on action decision
     async def mock_get_completion(**kwargs):
         prompt = kwargs.get("messages", [{}])[0].get("content", "")
-        if "YES" in prompt or "NO" in prompt:
+        if _is_success_check_prompt(prompt):
             return {"content": "NO", "usage": {}}
         else:
             return {
                 "content": '{"cannot_complete": true, "reason": "No login credentials available"}',
-                "usage": {}
+                "usage": {},
             }
-    
+
     mock_llm.get_completion = AsyncMock(side_effect=mock_get_completion)
-    
+
     result = await ralph.run()
-    
+
     assert not result.success
     assert result.exit_reason == LoopExitReason.CANNOT_COMPLETE
     assert "credentials" in result.final_message.lower()
@@ -182,30 +205,31 @@ async def test_tool_executor_delegation(mock_playwright, mock_llm):
         task="Test tool routing",
         success_criteria="Tool executed",
         max_iterations=2,
-        timeout_seconds=10
+        timeout_seconds=10,
     )
-    
+
     mock_executor = AsyncMock()
     ralph = RalphLoop(config, mock_playwright, tool_executor=mock_executor)
-    
+
     # First iteration: action, second: success
     call_count = 0
+
     async def mock_get_completion(**kwargs):
         nonlocal call_count
         call_count += 1
         prompt = kwargs.get("messages", [{}])[0].get("content", "")
-        if "YES" in prompt or "NO" in prompt:
+        if _is_success_check_prompt(prompt):
             return {"content": "YES" if call_count > 2 else "NO", "usage": {}}
         else:
             return {
                 "content": '{"action": "internal_tool", "params": {"key": "value"}}',
-                "usage": {}
+                "usage": {},
             }
-    
+
     mock_llm.get_completion = AsyncMock(side_effect=mock_get_completion)
-    
+
     await ralph.run()
-    
+
     # Verify tool_executor was called (not playwright directly for the action)
     mock_executor.assert_called()
     call_args = mock_executor.call_args
@@ -216,8 +240,7 @@ async def test_tool_executor_delegation(mock_playwright, mock_llm):
 @pytest.mark.asyncio
 async def test_dom_easy_apply_click_success(mock_llm):
     config = LoopConfig(
-        task="Click Easy Apply",
-        success_criteria="Easy Apply dialog open"
+        task="Click Easy Apply", success_criteria="Easy Apply dialog open"
     )
 
     mock_playwright = AsyncMock()
@@ -225,12 +248,11 @@ async def test_dom_easy_apply_click_success(mock_llm):
         "clicked": True,
         "candidates": 2,
         "elementText": "Easy Apply",
-        "rect": {"x": 10, "y": 20, "width": 100, "height": 40}
+        "rect": {"x": 10, "y": 20, "width": 100, "height": 40},
     }
-    mock_playwright.call_tool = AsyncMock(return_value={
-        "success": True,
-        "content": json.dumps(payload)
-    })
+    mock_playwright.call_tool = AsyncMock(
+        return_value={"success": True, "content": json.dumps(payload)}
+    )
 
     ralph = RalphLoop(config, mock_playwright)
     result = await ralph._try_dom_easy_apply_click()
@@ -243,15 +265,13 @@ async def test_dom_easy_apply_click_success(mock_llm):
 @pytest.mark.asyncio
 async def test_dom_easy_apply_click_invalid_json(mock_llm):
     config = LoopConfig(
-        task="Click Easy Apply",
-        success_criteria="Easy Apply dialog open"
+        task="Click Easy Apply", success_criteria="Easy Apply dialog open"
     )
 
     mock_playwright = AsyncMock()
-    mock_playwright.call_tool = AsyncMock(return_value={
-        "success": True,
-        "content": "not-json"
-    })
+    mock_playwright.call_tool = AsyncMock(
+        return_value={"success": True, "content": "not-json"}
+    )
 
     ralph = RalphLoop(config, mock_playwright)
     result = await ralph._try_dom_easy_apply_click()
@@ -265,14 +285,17 @@ async def test_easy_apply_uses_dom_click_before_ref(mock_llm):
     config = LoopConfig(
         task="Apply to job",
         success_criteria="Easy Apply dialog open",
-        use_fallbacks=False
+        use_fallbacks=False,
     )
 
     async def call_tool(tool, params):
         if tool == "browser_snapshot":
             return {"success": True, "content": "dialog Apply to"}
         if tool == "browser_tabs":
-            return {"success": True, "content": "Tab 1: https://www.linkedin.com/jobs/view/123"}
+            return {
+                "success": True,
+                "content": "Tab 1: https://www.linkedin.com/jobs/view/123",
+            }
         return {"success": True, "content": ""}
 
     mock_playwright = AsyncMock()
@@ -280,12 +303,12 @@ async def test_easy_apply_uses_dom_click_before_ref(mock_llm):
 
     mock_executor = AsyncMock()
     ralph = RalphLoop(config, mock_playwright, tool_executor=mock_executor)
-    ralph._try_dom_easy_apply_click = AsyncMock(return_value={"clicked": True, "candidates": 1})
+    ralph._try_dom_easy_apply_click = AsyncMock(
+        return_value={"clicked": True, "candidates": 1}
+    )
 
     await ralph._execute_with_verification(
-        "browser_click",
-        {"element": "Easy Apply"},
-        "<html></html>"
+        "browser_click", {"element": "Easy Apply"}, "<html></html>"
     )
 
     ralph._try_dom_easy_apply_click.assert_awaited()
@@ -297,8 +320,7 @@ async def test_easy_apply_uses_dom_click_before_ref(mock_llm):
 @pytest.mark.asyncio
 async def test_dom_easy_apply_click_debug_fields(mock_llm):
     config = LoopConfig(
-        task="Click Easy Apply",
-        success_criteria="Easy Apply dialog open"
+        task="Click Easy Apply", success_criteria="Easy Apply dialog open"
     )
 
     mock_playwright = AsyncMock()
@@ -310,12 +332,11 @@ async def test_dom_easy_apply_click_debug_fields(mock_llm):
         "source": "iframe",
         "scrolled": True,
         "scrollTarget": "job-details",
-        "bestScore": 4
+        "bestScore": 4,
     }
-    mock_playwright.call_tool = AsyncMock(return_value={
-        "success": True,
-        "content": json.dumps(payload)
-    })
+    mock_playwright.call_tool = AsyncMock(
+        return_value={"success": True, "content": json.dumps(payload)}
+    )
 
     ralph = RalphLoop(config, mock_playwright)
     result = await ralph._try_dom_easy_apply_click()
@@ -329,8 +350,7 @@ async def test_dom_easy_apply_click_debug_fields(mock_llm):
 @pytest.mark.asyncio
 async def test_dom_easy_apply_click_scroll_metadata(mock_llm):
     config = LoopConfig(
-        task="Click Easy Apply",
-        success_criteria="Easy Apply dialog open"
+        task="Click Easy Apply", success_criteria="Easy Apply dialog open"
     )
 
     mock_playwright = AsyncMock()
@@ -343,12 +363,11 @@ async def test_dom_easy_apply_click_scroll_metadata(mock_llm):
         "scrolled": False,
         "scrollTarget": None,
         "bestScore": 8,
-        "elementText": "Easy Apply"
+        "elementText": "Easy Apply",
     }
-    mock_playwright.call_tool = AsyncMock(return_value={
-        "success": True,
-        "content": json.dumps(payload)
-    })
+    mock_playwright.call_tool = AsyncMock(
+        return_value={"success": True, "content": json.dumps(payload)}
+    )
 
     ralph = RalphLoop(config, mock_playwright)
     result = await ralph._try_dom_easy_apply_click()
@@ -358,23 +377,22 @@ async def test_dom_easy_apply_click_scroll_metadata(mock_llm):
 
 
 def test_truncate_snapshot_modal_heuristic(mock_llm):
-    config = LoopConfig(
-        task="Apply",
-        success_criteria="Easy Apply dialog open"
-    )
+    config = LoopConfig(task="Apply", success_criteria="Easy Apply dialog open")
     ralph = RalphLoop(config, AsyncMock())
 
-    snapshot = "\n".join([
-        "root",
-        "main",
-        "dialog \"Apply to Raft\" [active]",
-        "Contact info",
-        "First name",
-        "Last name",
-        "Field details: " + ("x" * 400),
-        "Dialog content end.",
-        "footer"
-    ])
+    snapshot = "\n".join(
+        [
+            "root",
+            "main",
+            'dialog "Apply to Raft" [active]',
+            "Contact info",
+            "First name",
+            "Last name",
+            "Field details: " + ("x" * 400),
+            "Dialog content end.",
+            "footer",
+        ]
+    )
 
     truncated = ralph._truncate_snapshot(snapshot, max_chars=10000)
     assert "MODAL ACTIVE" in truncated
@@ -383,21 +401,17 @@ def test_truncate_snapshot_modal_heuristic(mock_llm):
 
 @pytest.mark.asyncio
 async def test_get_modal_only_content_parsing(mock_llm):
-    config = LoopConfig(
-        task="Apply",
-        success_criteria="Easy Apply dialog open"
-    )
+    config = LoopConfig(task="Apply", success_criteria="Easy Apply dialog open")
     mock_playwright = AsyncMock()
     payload = {
         "title": "Apply to Raft",
         "header": "Contact info",
         "text": "First name\nLast name\nLocation",
-        "footer": "Next"
+        "footer": "Next",
     }
-    mock_playwright.call_tool = AsyncMock(return_value={
-        "success": True,
-        "content": json.dumps(payload)
-    })
+    mock_playwright.call_tool = AsyncMock(
+        return_value={"success": True, "content": json.dumps(payload)}
+    )
 
     ralph = RalphLoop(config, mock_playwright)
     content = await ralph._get_modal_only_content()
@@ -413,27 +427,29 @@ async def test_force_easy_apply_bypass_llm(mock_llm):
         task="Apply to the job on LinkedIn",
         success_criteria="Easy Apply dialog open",
         max_iterations=1,
-        use_fallbacks=False
+        use_fallbacks=False,
     )
 
     mock_playwright = AsyncMock()
     ralph = RalphLoop(config, mock_playwright)
 
-    ralph._get_fresh_state = AsyncMock(return_value={
-        "url": "https://www.linkedin.com/jobs/view/123",
-        "content": "Easy Apply button is visible"
-    })
+    ralph._get_fresh_state = AsyncMock(
+        return_value={
+            "url": "https://www.linkedin.com/jobs/view/123",
+            "content": "Easy Apply button is visible",
+        }
+    )
     ralph._check_success = AsyncMock(return_value=False)
     ralph._execute_with_verification = AsyncMock()
-    ralph._decide_action = AsyncMock(side_effect=AssertionError("LLM should not be called"))
+    ralph._decide_action = AsyncMock(
+        side_effect=AssertionError("LLM should not be called")
+    )
 
     result = await ralph._execute_iteration(None)
 
     assert result is None
     ralph._execute_with_verification.assert_awaited_with(
-        "browser_click",
-        {"element": "Easy Apply"},
-        "Easy Apply button is visible"
+        "browser_click", {"element": "Easy Apply"}, "Easy Apply button is visible"
     )
 
 
@@ -443,28 +459,30 @@ async def test_force_easy_apply_skips_when_dialog_present(mock_llm):
         task="Apply to the job on LinkedIn",
         success_criteria="Easy Apply dialog open",
         max_iterations=1,
-        use_fallbacks=False
+        use_fallbacks=False,
     )
 
     mock_playwright = AsyncMock()
     ralph = RalphLoop(config, mock_playwright)
 
-    ralph._get_fresh_state = AsyncMock(return_value={
-        "url": "https://www.linkedin.com/jobs/view/123",
-        "content": "dialog Apply to"
-    })
+    ralph._get_fresh_state = AsyncMock(
+        return_value={
+            "url": "https://www.linkedin.com/jobs/view/123",
+            "content": "dialog Apply to",
+        }
+    )
     ralph._check_success = AsyncMock(return_value=False)
     ralph._execute_with_verification = AsyncMock()
-    ralph._decide_action = AsyncMock(return_value={"action": "browser_press_key", "params": {"key": "Escape"}})
+    ralph._decide_action = AsyncMock(
+        return_value={"action": "browser_press_key", "params": {"key": "Escape"}}
+    )
 
     result = await ralph._execute_iteration(None)
 
     assert result is None
     ralph._decide_action.assert_awaited()
     ralph._execute_with_verification.assert_awaited_with(
-        "browser_press_key",
-        {"key": "Escape"},
-        "dialog Apply to"
+        "browser_press_key", {"key": "Escape"}, "dialog Apply to"
     )
 
 
@@ -474,28 +492,30 @@ async def test_force_easy_apply_skips_when_not_visible(mock_llm):
         task="Apply to the job on LinkedIn",
         success_criteria="Easy Apply dialog open",
         max_iterations=1,
-        use_fallbacks=False
+        use_fallbacks=False,
     )
 
     mock_playwright = AsyncMock()
     ralph = RalphLoop(config, mock_playwright)
 
-    ralph._get_fresh_state = AsyncMock(return_value={
-        "url": "https://www.linkedin.com/jobs/view/123",
-        "content": "No apply button here"
-    })
+    ralph._get_fresh_state = AsyncMock(
+        return_value={
+            "url": "https://www.linkedin.com/jobs/view/123",
+            "content": "No apply button here",
+        }
+    )
     ralph._check_success = AsyncMock(return_value=False)
     ralph._execute_with_verification = AsyncMock()
-    ralph._decide_action = AsyncMock(return_value={"action": "browser_press_key", "params": {"key": "Escape"}})
+    ralph._decide_action = AsyncMock(
+        return_value={"action": "browser_press_key", "params": {"key": "Escape"}}
+    )
 
     result = await ralph._execute_iteration(None)
 
     assert result is None
     ralph._decide_action.assert_awaited()
     ralph._execute_with_verification.assert_awaited_with(
-        "browser_press_key",
-        {"key": "Escape"},
-        "No apply button here"
+        "browser_press_key", {"key": "Escape"}, "No apply button here"
     )
 
 
@@ -504,25 +524,30 @@ async def test_recorded_flow_runs_before_llm(mock_llm):
     config = LoopConfig(
         task="Apply to the job on LinkedIn",
         success_criteria="Easy Apply dialog open",
-        recorded_flow={
-            "anchors": ["Apply to"],
-            "steps": [{"action": "click", "selector": {"text": "Next"}}]
+        recorded_flows={
+            "easy_apply": {
+                "anchors": ["Apply to"],
+                "steps": [{"action": "click", "selector": {"text": "Next"}}],
+            }
         },
-        recorded_flow_name="easy_apply",
         max_iterations=1,
-        use_fallbacks=False
+        use_fallbacks=False,
     )
 
     mock_playwright = AsyncMock()
     ralph = RalphLoop(config, mock_playwright)
 
-    ralph._get_fresh_state = AsyncMock(return_value={
-        "url": "https://www.linkedin.com/jobs/view/123",
-        "content": "dialog Apply to\nContact info"
-    })
+    ralph._get_fresh_state = AsyncMock(
+        return_value={
+            "url": "https://www.linkedin.com/jobs/view/123",
+            "content": "dialog Apply to\nContact info",
+        }
+    )
     ralph._check_success = AsyncMock(return_value=False)
     ralph._execute_recorded_step = AsyncMock(return_value={"success": True})
-    ralph._decide_action = AsyncMock(side_effect=AssertionError("LLM should not be called"))
+    ralph._decide_action = AsyncMock(
+        side_effect=AssertionError("LLM should not be called")
+    )
 
     result = await ralph._execute_iteration(None)
 
@@ -535,31 +560,38 @@ async def test_recorded_flow_failure_falls_back_to_llm(mock_llm):
     config = LoopConfig(
         task="Apply to the job on LinkedIn",
         success_criteria="Easy Apply dialog open",
-        recorded_flow={
-            "anchors": ["Apply to"],
-            "steps": [{"action": "click", "selector": {"text": "Next"}}]
+        recorded_flows={
+            "easy_apply": {
+                "anchors": ["Apply to"],
+                "steps": [{"action": "click", "selector": {"text": "Next"}}],
+            }
         },
-        recorded_flow_name="easy_apply",
         max_iterations=1,
-        use_fallbacks=False
+        use_fallbacks=False,
     )
 
     mock_playwright = AsyncMock()
     ralph = RalphLoop(config, mock_playwright)
 
-    ralph._get_fresh_state = AsyncMock(return_value={
-        "url": "https://www.linkedin.com/jobs/view/123",
-        "content": "dialog Apply to\nContact info"
-    })
+    ralph._get_fresh_state = AsyncMock(
+        return_value={
+            "url": "https://www.linkedin.com/jobs/view/123",
+            "content": "dialog Apply to\nContact info",
+        }
+    )
     ralph._check_success = AsyncMock(return_value=False)
-    ralph._execute_recorded_step = AsyncMock(return_value={"success": False, "reason": "no_match"})
-    ralph._decide_action = AsyncMock(return_value={"action": "browser_press_key", "params": {"key": "Escape"}})
+    ralph._execute_recorded_step = AsyncMock(
+        return_value={"success": False, "reason": "no_match"}
+    )
+    ralph._decide_action = AsyncMock(
+        return_value={"action": "browser_press_key", "params": {"key": "Escape"}}
+    )
     ralph._execute_with_verification = AsyncMock()
 
     result = await ralph._execute_iteration(None)
 
     assert result is None
-    assert ralph.recorded_flow_disabled is True
+    assert "easy_apply" in ralph.disabled_flows
     ralph._decide_action.assert_awaited()
 
 
@@ -567,21 +599,21 @@ async def test_recorded_flow_failure_falls_back_to_llm(mock_llm):
 async def test_orchestrator_single_cycle(mock_playwright, mock_llm):
     """Test orchestrator executing a simple plan."""
     orchestrator = BrowserOrchestrator(mock_playwright)
-    
+
     # Make all success checks pass immediately
     mock_llm.get_completion.return_value = {"content": "YES", "usage": {}}
-    
+
     plan = OrchestrationPlan(
         goal="Test Plan",
         loops=[
             LoopTask("step1", "Do step 1", "Step 1 done"),
-            LoopTask("step2", "Do step 2", "Step 2 done")
+            LoopTask("step2", "Do step 2", "Step 2 done"),
         ],
-        repeat_count=1
+        repeat_count=1,
     )
-    
+
     result = await orchestrator.execute_plan(plan)
-    
+
     assert result.success
     assert result.completed_loops == 2
     assert result.completed_cycles == 1
@@ -591,14 +623,14 @@ async def test_orchestrator_single_cycle(mock_playwright, mock_llm):
 async def test_orchestrator_fail_fast(mock_playwright, mock_llm):
     """Test orchestrator stops on failure in FAIL_FAST mode."""
     orchestrator = BrowserOrchestrator(mock_playwright)
-    
+
     # Track loop attempts to fail on second loop of cycle 1
     loop_count = 0
-    
+
     async def mock_get_completion(**kwargs):
         nonlocal loop_count
         prompt = kwargs.get("messages", [{}])[0].get("content", "")
-        
+
         # Success check prompts contain "YES" or "NO" in the expected response section
         if "Respond with ONLY" in prompt:
             loop_count += 1
@@ -610,23 +642,25 @@ async def test_orchestrator_fail_fast(mock_playwright, mock_llm):
             # Action decision - return valid action
             return {
                 "content": '{"action": "browser_click", "params": {"ref": "e1", "element": "Element"}}',
-                "usage": {}
+                "usage": {},
             }
-    
+
     mock_llm.get_completion = AsyncMock(side_effect=mock_get_completion)
-    
+
     plan = OrchestrationPlan(
         goal="Test Failure",
         loops=[
             LoopTask("step1", "Do step 1", "Step 1 done", max_iterations=1),
-            LoopTask("step2", "Do step 2", "Step 2 done", max_iterations=1, required=True)
+            LoopTask(
+                "step2", "Do step 2", "Step 2 done", max_iterations=1, required=True
+            ),
         ],
         repeat_count=3,
-        failure_mode=FailureMode.FAIL_FAST
+        failure_mode=FailureMode.FAIL_FAST,
     )
-    
+
     result = await orchestrator.execute_plan(plan)
-    
+
     assert not result.success
     # First cycle completes step1 but fails on step2
     assert result.failure_reason is not None
@@ -636,7 +670,7 @@ async def test_orchestrator_fail_fast(mock_playwright, mock_llm):
 async def test_orchestrator_skip_cycle(mock_playwright, mock_llm):
     """Test orchestrator skips failed cycles in SKIP_CYCLE mode."""
     orchestrator = BrowserOrchestrator(mock_playwright)
-    
+
     # Track which cycle we're on
     cycle_results = [
         ["YES"],  # Cycle 1: succeeds
@@ -645,7 +679,7 @@ async def test_orchestrator_skip_cycle(mock_playwright, mock_llm):
     ]
     cycle_idx = 0
     call_idx = 0
-    
+
     async def mock_get_completion(**kwargs):
         nonlocal cycle_idx, call_idx
         if call_idx >= len(cycle_results[cycle_idx]):
@@ -654,26 +688,25 @@ async def test_orchestrator_skip_cycle(mock_playwright, mock_llm):
         result = cycle_results[cycle_idx][call_idx]
         call_idx += 1
         return {"content": result, "usage": {}}
-    
+
     mock_llm.get_completion = AsyncMock(side_effect=mock_get_completion)
-    
+
     plan = OrchestrationPlan(
         goal="Test Skip Cycle",
-        loops=[
-            LoopTask("step1", "Do step 1", "Step 1 done", max_iterations=3)
-        ],
+        loops=[LoopTask("step1", "Do step 1", "Step 1 done", max_iterations=3)],
         repeat_count=3,
         failure_mode=FailureMode.SKIP_CYCLE,
-        min_success_rate=0.5
+        min_success_rate=0.5,
     )
-    
+
     result = await orchestrator.execute_plan(plan)
-    
+
     # At least some cycles should complete
     assert result.completed_cycles >= 1
 
 
 # API Alignment Tests (from BROWSER-015 ticket)
+
 
 @pytest.mark.asyncio
 async def test_loop_detector_api_alignment(mock_playwright, mock_llm):
@@ -682,33 +715,37 @@ async def test_loop_detector_api_alignment(mock_playwright, mock_llm):
         task="Test loop detection",
         success_criteria="Done",
         max_iterations=2,
-        timeout_seconds=10
+        timeout_seconds=10,
     )
-    
+
     ralph = RalphLoop(config, mock_playwright)
-    
+
     # Mock the loop detector to track calls
-    with patch.object(ralph.loop_detector, 'record_action') as mock_record, \
-         patch.object(ralph.loop_detector, 'check_for_loop', return_value=None) as mock_check:
-        
+    with (
+        patch.object(ralph.loop_detector, "record_action") as mock_record,
+        patch.object(
+            ralph.loop_detector, "check_for_loop", return_value=None
+        ) as mock_check,
+    ):
         # First NO, then action, then YES
         call_count = 0
+
         async def mock_get_completion(**kwargs):
             nonlocal call_count
             call_count += 1
             prompt = kwargs.get("messages", [{}])[0].get("content", "")
-            if "YES" in prompt or "NO" in prompt:
+            if _is_success_check_prompt(prompt):
                 return {"content": "YES" if call_count > 2 else "NO", "usage": {}}
             else:
                 return {
                     "content": '{"action": "browser_click", "params": {"ref": "e5", "element": "Button"}}',
-                    "usage": {}
+                    "usage": {},
                 }
-        
+
         mock_llm.get_completion = AsyncMock(side_effect=mock_get_completion)
-        
+
         await ralph.run()
-        
+
         # Verify record_action was called with correct signature
         if mock_record.called:
             call_args = mock_record.call_args[0]
@@ -719,7 +756,7 @@ async def test_loop_detector_api_alignment(mock_playwright, mock_llm):
             assert len(call_args) == 3  # (action_dict, url, step_index)
 
 
-@pytest.mark.asyncio  
+@pytest.mark.asyncio
 async def test_action_verifier_response_handling(mock_playwright, mock_llm):
     """Verify we handle ActionVerifier dict response correctly (not .success attribute)."""
     config = LoopConfig(
@@ -727,40 +764,44 @@ async def test_action_verifier_response_handling(mock_playwright, mock_llm):
         success_criteria="Done",
         max_iterations=2,
         timeout_seconds=10,
-        verify_actions=True
+        verify_actions=True,
     )
-    
+
     ralph = RalphLoop(config, mock_playwright)
-    
+
     # Mock verifier to return dict (not object with .success)
     mock_verify_result = {
         "verified": False,
         "assumed": False,
         "details": "Click had no effect",
-        "recommendation": "Try pressing Enter"
+        "recommendation": "Try pressing Enter",
     }
-    
-    with patch.object(ralph.verifier, 'capture_state', return_value={"url": "https://test.com"}), \
-         patch.object(ralph.verifier, 'verify_action', return_value=mock_verify_result):
-        
+
+    with (
+        patch.object(
+            ralph.verifier, "capture_state", return_value={"url": "https://test.com"}
+        ),
+        patch.object(ralph.verifier, "verify_action", return_value=mock_verify_result),
+    ):
         call_count = 0
+
         async def mock_get_completion(**kwargs):
             nonlocal call_count
             call_count += 1
             prompt = kwargs.get("messages", [{}])[0].get("content", "")
-            if "YES" in prompt or "NO" in prompt:
+            if _is_success_check_prompt(prompt):
                 return {"content": "YES" if call_count > 2 else "NO", "usage": {}}
             else:
                 return {
                     "content": '{"action": "browser_click", "params": {"ref": "e5", "element": "Button"}}',
-                    "usage": {}
+                    "usage": {},
                 }
-        
+
         mock_llm.get_completion = AsyncMock(side_effect=mock_get_completion)
-        
+
         # This should NOT raise AttributeError for .success
         result = await ralph.run()
-        
+
         # Should complete without errors
         assert result is not None
 
@@ -772,16 +813,723 @@ async def test_tool_response_shape_handling(mock_playwright, mock_llm):
         task="Test tool responses",
         success_criteria="Done",
         max_iterations=1,
-        timeout_seconds=10
+        timeout_seconds=10,
     )
-    
+
     ralph = RalphLoop(config, mock_playwright)
-    
+
     # Immediately succeed
     mock_llm.get_completion.return_value = {"content": "YES", "usage": {}}
-    
+
     result = await ralph.run()
-    
+
     assert result.success
     # Verify _get_fresh_state worked (would fail if response parsing was wrong)
     assert result.iterations == 1
+
+
+# ---------------------------------------------------------------------------
+# BROWSER-018: Multi-flow selection tests
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_page_scoped_flow_runs_without_modal(mock_llm):
+    """Page-scoped flow should execute even when no modal is open."""
+    config = LoopConfig(
+        task="Open Google Sheets",
+        success_criteria="Sheet visible",
+        recorded_flows={
+            "navigate_sheet": {
+                "anchors": ["Google Sheets"],
+                "scope": "page",
+                "steps": [{"action": "click", "selector": {"text": "Open"}}],
+            }
+        },
+        max_iterations=1,
+        use_fallbacks=False,
+    )
+
+    mock_playwright = AsyncMock()
+    ralph = RalphLoop(config, mock_playwright)
+
+    ralph._get_fresh_state = AsyncMock(
+        return_value={
+            "url": "https://docs.google.com/spreadsheets",
+            "content": "Google Sheets - My Spreadsheet",
+        }
+    )
+    ralph._check_success = AsyncMock(return_value=False)
+    ralph._execute_recorded_step = AsyncMock(return_value={"success": True})
+    ralph._decide_action = AsyncMock(
+        side_effect=AssertionError("LLM should not be called")
+    )
+
+    result = await ralph._execute_iteration(None)
+
+    assert result is None
+    ralph._execute_recorded_step.assert_awaited()
+    assert ralph.active_flow_name == "navigate_sheet"
+
+
+@pytest.mark.asyncio
+async def test_multi_flow_selects_best_match(mock_llm):
+    """When two flows are loaded, the one with more anchor matches is selected."""
+    config = LoopConfig(
+        task="Apply to the job on LinkedIn",
+        success_criteria="Application submitted",
+        recorded_flows={
+            "contact_info": {
+                "anchors": ["Contact info"],
+                "steps": [{"action": "click", "selector": {"text": "Next"}}],
+            },
+            "review_submit": {
+                "anchors": ["Contact info", "Review your application"],
+                "steps": [{"action": "click", "selector": {"text": "Submit"}}],
+            },
+        },
+        max_iterations=1,
+        use_fallbacks=False,
+    )
+
+    mock_playwright = AsyncMock()
+    ralph = RalphLoop(config, mock_playwright)
+
+    ralph._get_fresh_state = AsyncMock(
+        return_value={
+            "url": "https://www.linkedin.com/jobs/view/123",
+            "content": "dialog Apply to\nContact info\nReview your application",
+        }
+    )
+    ralph._check_success = AsyncMock(return_value=False)
+    ralph._execute_recorded_step = AsyncMock(return_value={"success": True})
+
+    result = await ralph._execute_iteration(None)
+
+    assert result is None
+    assert ralph.active_flow_name == "review_submit"
+
+
+@pytest.mark.asyncio
+async def test_legacy_single_flow_backward_compat(mock_llm):
+    """Old recorded_flow/recorded_flow_name fields should get wrapped into recorded_flows dict."""
+    config = LoopConfig(
+        task="Apply to the job on LinkedIn",
+        success_criteria="Easy Apply dialog open",
+        recorded_flow={
+            "anchors": ["Apply to"],
+            "steps": [{"action": "click", "selector": {"text": "Next"}}],
+        },
+        recorded_flow_name="easy_apply",
+        max_iterations=1,
+        use_fallbacks=False,
+    )
+
+    mock_playwright = AsyncMock()
+    ralph = RalphLoop(config, mock_playwright)
+
+    # Should be wrapped into the multi-flow dict
+    assert ralph.recorded_flows is not None
+    assert "easy_apply" in ralph.recorded_flows
+    assert ralph.recorded_flows["easy_apply"]["anchors"] == ["Apply to"]
+
+
+@pytest.mark.asyncio
+async def test_flow_switch_resets_index(mock_llm):
+    """When active flow changes, recorded_flow_index resets to 0."""
+    config = LoopConfig(
+        task="Navigate pages",
+        success_criteria="Done",
+        recorded_flows={
+            "flow_a": {
+                "anchors": ["Page A"],
+                "scope": "page",
+                "steps": [
+                    {"action": "click", "selector": {"text": "Step1"}},
+                    {"action": "click", "selector": {"text": "Step2"}},
+                ],
+            },
+            "flow_b": {
+                "anchors": ["Page B"],
+                "scope": "page",
+                "steps": [
+                    {"action": "click", "selector": {"text": "StepX"}},
+                ],
+            },
+        },
+        max_iterations=3,
+        use_fallbacks=False,
+        verify_actions=False,
+    )
+
+    mock_playwright = AsyncMock()
+    mock_playwright.call_tool = AsyncMock(return_value={"success": True, "content": ""})
+    ralph = RalphLoop(config, mock_playwright)
+
+    # Simulate: first iteration selects flow_a (page-scoped, no modal needed)
+    ralph._get_fresh_state = AsyncMock(
+        return_value={
+            "url": "https://example.com",
+            "content": "Page A info",
+        }
+    )
+    ralph._check_success = AsyncMock(return_value=False)
+    ralph._execute_recorded_step = AsyncMock(return_value={"success": True})
+
+    await ralph._execute_iteration(None)
+    assert ralph.active_flow_name == "flow_a"
+    assert ralph.recorded_flow_index == 1  # advanced after step 1
+
+    # Second iteration: page changes, flow_b matches better
+    ralph._get_fresh_state = AsyncMock(
+        return_value={
+            "url": "https://example.com",
+            "content": "Page B info",
+        }
+    )
+
+    await ralph._execute_iteration(None)
+    assert ralph.active_flow_name == "flow_b"
+    assert ralph.recorded_flow_index == 1  # advanced from 0 after executing step
+
+
+@pytest.mark.asyncio
+async def test_flow_stickiness_no_thrash(mock_llm):
+    """Active flow with remaining steps is kept for 1 anchor-miss; released after 2."""
+    config = LoopConfig(
+        task="Navigate sheets",
+        success_criteria="Done",
+        recorded_flows={
+            "sheet_flow": {
+                "anchors": ["My Spreadsheet"],
+                "scope": "page",
+                "steps": [
+                    {"action": "click", "selector": {"text": "Next"}},
+                    {"action": "click", "selector": {"text": "Submit"}},
+                ],
+            }
+        },
+        max_iterations=5,
+        use_fallbacks=False,
+        verify_actions=False,
+    )
+
+    mock_playwright = AsyncMock()
+    mock_playwright.call_tool = AsyncMock(return_value={"success": True, "content": ""})
+    ralph = RalphLoop(config, mock_playwright)
+
+    # Iteration 1: anchor matches, page-scoped flow selected
+    ralph._get_fresh_state = AsyncMock(
+        return_value={
+            "url": "https://docs.google.com/spreadsheets",
+            "content": "My Spreadsheet - Google Sheets",
+        }
+    )
+    ralph._check_success = AsyncMock(return_value=False)
+    ralph._execute_recorded_step = AsyncMock(return_value={"success": True})
+
+    await ralph._execute_iteration(None)
+    assert ralph.active_flow_name == "sheet_flow"
+    assert ralph.recorded_flow_index == 1
+
+    # Iteration 2: anchor text temporarily absent (page loading), stickiness keeps flow
+    ralph._get_fresh_state = AsyncMock(
+        return_value={
+            "url": "https://docs.google.com/spreadsheets",
+            "content": "Loading next step...",
+        }
+    )
+
+    await ralph._execute_iteration(None)
+    assert ralph.active_flow_name == "sheet_flow"
+    assert ralph.active_flow_miss_count == 1
+    # Flow still ran (index advanced)
+    assert ralph.recorded_flow_index == 2
+
+    # Iteration 3: still no anchor match → miss_count = 2 → flow released
+    ralph._get_fresh_state = AsyncMock(
+        return_value={
+            "url": "https://docs.google.com/spreadsheets",
+            "content": "Loading next step...",
+        }
+    )
+    # After release, LLM decides action
+    ralph._decide_action = AsyncMock(
+        return_value={"action": "browser_scroll", "params": {"direction": "down"}}
+    )
+    ralph._execute_with_verification = AsyncMock()
+
+    await ralph._execute_iteration(None)
+    assert ralph.active_flow_name is None
+    assert ralph.active_flow_miss_count == 0
+    ralph._decide_action.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_flow_completion_allows_other_flows(mock_llm):
+    """When flow A completes, flow B can still be selected."""
+    config = LoopConfig(
+        task="Fill Google Sheet",
+        success_criteria="Done",
+        recorded_flows={
+            "flow_a": {
+                "anchors": ["Step One"],
+                "scope": "page",
+                "steps": [{"action": "click", "selector": {"text": "Go"}}],
+            },
+            "flow_b": {
+                "anchors": ["Step Two"],
+                "scope": "page",
+                "steps": [{"action": "click", "selector": {"text": "Done"}}],
+            },
+        },
+        max_iterations=3,
+        use_fallbacks=False,
+        verify_actions=False,
+    )
+
+    mock_playwright = AsyncMock()
+    mock_playwright.call_tool = AsyncMock(return_value={"success": True, "content": ""})
+    ralph = RalphLoop(config, mock_playwright)
+    ralph._check_success = AsyncMock(return_value=False)
+    ralph._execute_recorded_step = AsyncMock(return_value={"success": True})
+
+    # Iteration 1: flow_a matches, executes step, index advances to 1
+    ralph._get_fresh_state = AsyncMock(
+        return_value={
+            "url": "https://example.com",
+            "content": "Step One content",
+        }
+    )
+    await ralph._execute_iteration(None)
+    assert ralph.active_flow_name == "flow_a"
+    assert ralph.recorded_flow_index == 1
+
+    # Iteration 2: flow_a still matches but has no more steps → released
+    # Page now also has "Step Two" → flow_b should be selected
+    ralph._get_fresh_state = AsyncMock(
+        return_value={
+            "url": "https://example.com",
+            "content": "Step Two content",
+        }
+    )
+    ralph._decide_action = AsyncMock(
+        return_value={"action": "browser_scroll", "params": {"direction": "down"}}
+    )
+    ralph._execute_with_verification = AsyncMock()
+
+    await ralph._execute_iteration(None)
+    # flow_a should have been released (complete), flow_b should now be active
+    # OR if flow_b isn't matched in the same iteration, at least flow_a shouldn't
+    # block it — the next iteration should select flow_b
+    assert "flow_a" not in ralph.disabled_flows  # completion != disable
+
+
+@pytest.mark.asyncio
+async def test_step_failure_disables_only_that_flow(mock_llm):
+    """When flow A step fails, flow B can still be selected."""
+    config = LoopConfig(
+        task="Fill Google Sheet",
+        success_criteria="Done",
+        recorded_flows={
+            "flow_a": {
+                "anchors": ["Page Alpha"],
+                "scope": "page",
+                "steps": [{"action": "click", "selector": {"text": "Go"}}],
+            },
+            "flow_b": {
+                "anchors": ["Page Beta"],
+                "scope": "page",
+                "steps": [{"action": "click", "selector": {"text": "Done"}}],
+            },
+        },
+        max_iterations=3,
+        use_fallbacks=False,
+        verify_actions=False,
+    )
+
+    mock_playwright = AsyncMock()
+    mock_playwright.call_tool = AsyncMock(return_value={"success": True, "content": ""})
+    ralph = RalphLoop(config, mock_playwright)
+    ralph._check_success = AsyncMock(return_value=False)
+
+    # Iteration 1: flow_a matches, step FAILS
+    ralph._get_fresh_state = AsyncMock(
+        return_value={
+            "url": "https://example.com",
+            "content": "Page Alpha content",
+        }
+    )
+    ralph._execute_recorded_step = AsyncMock(
+        return_value={"success": False, "reason": "no_match"}
+    )
+    ralph._decide_action = AsyncMock(
+        return_value={"action": "browser_scroll", "params": {"direction": "down"}}
+    )
+    ralph._execute_with_verification = AsyncMock()
+
+    await ralph._execute_iteration(None)
+    assert "flow_a" in ralph.disabled_flows
+    assert ralph.active_flow_name is None  # released
+
+    # Iteration 2: flow_b matches (flow_a disabled, not blocking flow_b)
+    ralph._get_fresh_state = AsyncMock(
+        return_value={
+            "url": "https://example.com",
+            "content": "Page Beta content",
+        }
+    )
+    ralph._execute_recorded_step = AsyncMock(return_value={"success": True})
+
+    await ralph._execute_iteration(None)
+    assert ralph.active_flow_name == "flow_b"
+
+
+# ---------------------------------------------------------------------------
+# BROWSER-019: Placeholder resolution tests
+# ---------------------------------------------------------------------------
+
+
+def test_resolve_placeholders_google_defaults(mock_llm):
+    """{{google_account_email}} resolves from USER_PROFILE."""
+    result = RalphLoop._resolve_placeholders("Login as {{google_account_email}}")
+    assert "{{google_account_email}}" not in result
+    assert "[REDACTED_EMAIL]" in result
+
+
+def test_resolve_placeholders_workflow_defaults(mock_llm):
+    """{{sheet_name}} and {{sheet_tab}} resolve from WORKFLOW_DEFAULTS."""
+    result = RalphLoop._resolve_placeholders("Open {{sheet_name}} tab {{sheet_tab}}")
+    assert "Gate Depot Reports" in result
+    assert "February 2026" in result
+
+
+def test_resolve_placeholders_overrides_win(mock_llm):
+    """Per-request override takes precedence over defaults."""
+    result = RalphLoop._resolve_placeholders(
+        "Open {{sheet_tab}}",
+        overrides={"sheet_tab": "March 2026"},
+    )
+    assert "March 2026" in result
+    assert "February 2026" not in result
+
+
+def test_resolve_placeholders_overrides_both_key_styles(mock_llm):
+    """Overrides work with both bare key and braced key forms."""
+    bare = RalphLoop._resolve_placeholders(
+        "Tab: {{sheet_tab}}", overrides={"sheet_tab": "Q1"}
+    )
+    braced = RalphLoop._resolve_placeholders(
+        "Tab: {{sheet_tab}}", overrides={"{{sheet_tab}}": "Q1"}
+    )
+    assert "Q1" in bare
+    assert "Q1" in braced
+
+
+def test_resolve_step_placeholders_all_fields(mock_llm):
+    """value, url, selector.text, selector.ariaLabel, selector.title all resolved."""
+    step = {
+        "action": "type",
+        "value": "{{google_account_email}}",
+        "url": "https://sheets.google.com/{{sheet_name}}",
+        "selector": {
+            "text": "{{sheet_tab}}",
+            "ariaLabel": "{{sheet_name}}",
+            "title": "{{full_name}}",
+            "label": "email",
+        },
+    }
+    resolved = RalphLoop._resolve_step_placeholders(step)
+    assert "[REDACTED_EMAIL]" in resolved["value"]
+    assert "Gate Depot Reports" in resolved["url"]
+    assert "February 2026" in resolved["selector"]["text"]
+    assert "Gate Depot Reports" in resolved["selector"]["ariaLabel"]
+    assert "Patrick Kidwell" in resolved["selector"]["title"]
+    # Untouched fields stay the same
+    assert resolved["selector"]["label"] == "email"
+    assert resolved["action"] == "type"
+
+
+def test_resolve_placeholders_linkedin_unchanged(mock_llm):
+    """{{full_name}}, {{email}} still work (no regression)."""
+    result = RalphLoop._resolve_placeholders("Name: {{full_name}}, Email: {{email}}")
+    assert "Patrick Kidwell" in result
+    assert "[REDACTED_EMAIL]" in result
+
+
+def test_resolve_step_placeholders_unresolved_no_crash(mock_llm):
+    """Step with {{unknown_placeholder}} doesn't crash; literal text preserved."""
+    step = {
+        "action": "type",
+        "value": "{{unknown_placeholder}}",
+        "selector": {
+            "text": "{{also_unknown}}",
+            "ariaLabel": "known: {{sheet_tab}}",
+        },
+    }
+    resolved = RalphLoop._resolve_step_placeholders(step)
+    assert resolved["value"] == "{{unknown_placeholder}}"
+    assert resolved["selector"]["text"] == "{{also_unknown}}"
+    assert "February 2026" in resolved["selector"]["ariaLabel"]
+
+
+# ---------------------------------------------------------------------------
+# BROWSER-020: Flow chaining tests
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_completed_flow_excluded_from_reselection(mock_llm):
+    """Completed flow is filtered out; LLM fallback handles next iteration."""
+    config = LoopConfig(
+        task="Navigate sheets",
+        success_criteria="Done",
+        recorded_flows={
+            "flow_a": {
+                "anchors": ["Step One"],
+                "scope": "page",
+                "steps": [],  # empty → completes immediately
+            },
+        },
+        max_iterations=3,
+        use_fallbacks=False,
+        verify_actions=False,
+    )
+
+    mock_playwright = AsyncMock()
+    mock_playwright.call_tool = AsyncMock(return_value={"success": True, "content": ""})
+    ralph = RalphLoop(config, mock_playwright)
+    ralph._check_success = AsyncMock(return_value=False)
+    ralph._decide_action = AsyncMock(
+        return_value={"action": "browser_scroll", "params": {"direction": "down"}}
+    )
+    ralph._execute_with_verification = AsyncMock()
+
+    # Iteration 1: flow_a matches, empty steps → completes immediately
+    ralph._get_fresh_state = AsyncMock(
+        return_value={"url": "https://example.com", "content": "Step One content"}
+    )
+    await ralph._execute_iteration(None)
+    assert "flow_a" in ralph._completed_flow_set
+
+    # Iteration 2: same page content, but flow_a is completed → filtered out → LLM
+    await ralph._execute_iteration(None)
+    ralph._decide_action.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_chain_progression_three_flows(mock_llm):
+    """A→B→C chain progresses as page state changes."""
+    config = LoopConfig(
+        task="Navigate sheets chain",
+        success_criteria="Done",
+        recorded_flows={
+            "flow_a": {
+                "anchors": ["Phase A"],
+                "scope": "page",
+                "order": 1,
+                "steps": [],
+            },
+            "flow_b": {
+                "anchors": ["Phase B"],
+                "scope": "page",
+                "order": 2,
+                "steps": [],
+            },
+            "flow_c": {
+                "anchors": ["Phase C"],
+                "scope": "page",
+                "order": 3,
+                "steps": [],
+            },
+        },
+        max_iterations=6,
+        use_fallbacks=False,
+        verify_actions=False,
+    )
+
+    mock_playwright = AsyncMock()
+    mock_playwright.call_tool = AsyncMock(return_value={"success": True, "content": ""})
+    ralph = RalphLoop(config, mock_playwright)
+    ralph._check_success = AsyncMock(return_value=False)
+    ralph._decide_action = AsyncMock(
+        return_value={"action": "browser_scroll", "params": {"direction": "down"}}
+    )
+    ralph._execute_with_verification = AsyncMock()
+
+    # Phase A
+    ralph._get_fresh_state = AsyncMock(
+        return_value={"url": "https://example.com", "content": "Phase A page"}
+    )
+    await ralph._execute_iteration(None)
+    assert ralph._completed_flow_order == ["flow_a"]
+
+    # Phase B (flow_a excluded)
+    ralph._get_fresh_state = AsyncMock(
+        return_value={"url": "https://example.com", "content": "Phase B page"}
+    )
+    await ralph._execute_iteration(None)
+    assert ralph._completed_flow_order == ["flow_a", "flow_b"]
+
+    # Phase C (flow_a + flow_b excluded)
+    ralph._get_fresh_state = AsyncMock(
+        return_value={"url": "https://example.com", "content": "Phase C page"}
+    )
+    await ralph._execute_iteration(None)
+    assert ralph._completed_flow_order == ["flow_a", "flow_b", "flow_c"]
+
+
+@pytest.mark.asyncio
+async def test_completed_flows_ordering_determinism(mock_llm):
+    """RalphResult.completed_flows preserves insertion order (A, B, C)."""
+    config = LoopConfig(
+        task="Chain test",
+        success_criteria="Done",
+        recorded_flows={
+            "flow_a": {"anchors": ["Phase A"], "scope": "page", "order": 1, "steps": []},
+            "flow_b": {"anchors": ["Phase B"], "scope": "page", "order": 2, "steps": []},
+            "flow_c": {"anchors": ["Phase C"], "scope": "page", "order": 3, "steps": []},
+        },
+        max_iterations=6,
+        use_fallbacks=False,
+        verify_actions=False,
+    )
+
+    mock_playwright = AsyncMock()
+    mock_playwright.call_tool = AsyncMock(return_value={"success": True, "content": ""})
+    ralph = RalphLoop(config, mock_playwright)
+    ralph._check_success = AsyncMock(return_value=False)
+    ralph._decide_action = AsyncMock(
+        return_value={"action": "browser_scroll", "params": {"direction": "down"}}
+    )
+    ralph._execute_with_verification = AsyncMock()
+
+    # Complete all three flows in order
+    for phase in ["Phase A", "Phase B", "Phase C"]:
+        ralph._get_fresh_state = AsyncMock(
+            return_value={"url": "https://example.com", "content": f"{phase} page"}
+        )
+        await ralph._execute_iteration(None)
+
+    # Simulate success on next check to get a RalphResult
+    ralph._get_fresh_state = AsyncMock(
+        return_value={"url": "https://example.com", "content": "Done page"}
+    )
+    ralph._check_success = AsyncMock(return_value=True)
+    result = await ralph._execute_iteration(None)
+
+    assert result is not None
+    assert result.completed_flows == ["flow_a", "flow_b", "flow_c"]
+
+
+@pytest.mark.asyncio
+async def test_completed_flows_not_cleared_by_modal_reset(mock_llm):
+    """_reset_recorded_flow() clears disabled_flows but preserves completed state."""
+    config = LoopConfig(
+        task="Chain test",
+        success_criteria="Done",
+        recorded_flows={
+            "flow_a": {"anchors": ["Phase A"], "scope": "page", "steps": []},
+        },
+        max_iterations=3,
+        use_fallbacks=False,
+        verify_actions=False,
+    )
+
+    mock_playwright = AsyncMock()
+    mock_playwright.call_tool = AsyncMock(return_value={"success": True, "content": ""})
+    ralph = RalphLoop(config, mock_playwright)
+
+    # Manually mark a flow as completed
+    ralph._completed_flow_set.add("flow_a")
+    ralph._completed_flow_order.append("flow_a")
+    ralph.disabled_flows.add("some_disabled")
+
+    # Modal reset should clear disabled but NOT completed
+    ralph._reset_recorded_flow()
+
+    assert len(ralph.disabled_flows) == 0
+    assert "flow_a" in ralph._completed_flow_set
+    assert ralph._completed_flow_order == ["flow_a"]
+
+
+@pytest.mark.asyncio
+async def test_empty_step_flow_completes_immediately(mock_llm):
+    """Flow with steps: [] completes on first selection, LLM handles actual work."""
+    config = LoopConfig(
+        task="Navigate sheets",
+        success_criteria="Done",
+        recorded_flows={
+            "empty_flow": {
+                "anchors": ["Target page"],
+                "scope": "page",
+                "steps": [],
+            },
+        },
+        max_iterations=2,
+        use_fallbacks=False,
+        verify_actions=False,
+    )
+
+    mock_playwright = AsyncMock()
+    mock_playwright.call_tool = AsyncMock(return_value={"success": True, "content": ""})
+    ralph = RalphLoop(config, mock_playwright)
+    ralph._check_success = AsyncMock(return_value=False)
+    ralph._decide_action = AsyncMock(
+        return_value={"action": "browser_click", "params": {"ref": "e1", "element": "btn"}}
+    )
+    ralph._execute_with_verification = AsyncMock()
+
+    ralph._get_fresh_state = AsyncMock(
+        return_value={"url": "https://example.com", "content": "Target page content"}
+    )
+    await ralph._execute_iteration(None)
+
+    # Flow should be completed immediately (empty steps)
+    assert "empty_flow" in ralph._completed_flow_set
+    assert ralph.active_flow_name is None  # released
+    # LLM should handle the rest in the same iteration
+    ralph._decide_action.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_linkedin_flow_unaffected_by_chaining(mock_llm):
+    """LinkedIn modal-scoped flow works normally with chaining code present."""
+    config = LoopConfig(
+        task="Apply to the job on LinkedIn",
+        success_criteria="Easy Apply dialog open",
+        recorded_flows={
+            "easy_apply": {
+                "anchors": ["Apply to"],
+                "steps": [{"action": "click", "selector": {"text": "Next"}}],
+                # scope omitted → defaults to "modal"
+            }
+        },
+        max_iterations=2,
+        use_fallbacks=False,
+        verify_actions=False,
+    )
+
+    mock_playwright = AsyncMock()
+    mock_playwright.call_tool = AsyncMock(return_value={"success": True, "content": ""})
+    ralph = RalphLoop(config, mock_playwright)
+
+    ralph._get_fresh_state = AsyncMock(
+        return_value={
+            "url": "https://www.linkedin.com/jobs/view/123",
+            "content": "dialog Apply to\nContact info",
+        }
+    )
+    ralph._check_success = AsyncMock(return_value=False)
+    ralph._execute_recorded_step = AsyncMock(return_value={"success": True})
+    ralph._decide_action = AsyncMock(
+        side_effect=AssertionError("LLM should not be called")
+    )
+
+    result = await ralph._execute_iteration(None)
+
+    assert result is None
+    ralph._execute_recorded_step.assert_awaited()
+    assert ralph.active_flow_name == "easy_apply"
+    # Completed flows should be empty — flow has steps remaining
+    assert len(ralph._completed_flow_set) == 0

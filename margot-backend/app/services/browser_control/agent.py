@@ -30,6 +30,7 @@ from .skills.registry import get_skill_registry, SkillRegistry
 from .skills.recorded_flows import (
     load_recorded_flow_from_text,
     load_recorded_flow_from_file,
+    parse_recorded_flows_from_text,
 )
 from .tools import get_internal_tool_names, execute_internal_tool
 from .file_handler import get_file_handler, BrowserFileHandler
@@ -160,17 +161,30 @@ class BrowserAgent:
         # Load skill if needed (for site knowledge in decomposition)
         skill_content = self._load_skill_for_task(task)
 
-        recorded_flow = None
-        recorded_flow_name = None
-        task_lower = (task or "").lower()
-        if "linkedin" in task_lower and "apply" in task_lower:
-            recorded_flow_name = "easy_apply"
-            if skill_content:
-                recorded_flow = load_recorded_flow_from_text(skill_content, recorded_flow_name)
-            if not recorded_flow:
-                recorded_flow = load_recorded_flow_from_file(recorded_flow_name)
-            if recorded_flow:
-                logger.info(f"[BROWSER] Loaded recorded flow: {recorded_flow_name}")
+        # BROWSER-018: Load ALL recorded flows from whatever skill was selected
+        recorded_flows = None
+        if skill_content:
+            recorded_flows = parse_recorded_flows_from_text(skill_content)
+            if recorded_flows:
+                logger.info(
+                    f"[BROWSER] Loaded {len(recorded_flows)} recorded flow(s) "
+                    f"from skill: {list(recorded_flows.keys())}"
+                )
+
+        # Legacy fallback: only if no skill was loaded AND task is explicitly LinkedIn apply
+        if not recorded_flows:
+            task_lower = (task or "").lower()
+            if "linkedin" in task_lower and "apply" in task_lower:
+                from .skills.recorded_flows import LINKEDIN_SKILL_PATH
+                if LINKEDIN_SKILL_PATH.exists():
+                    recorded_flows = parse_recorded_flows_from_text(
+                        LINKEDIN_SKILL_PATH.read_text()
+                    )
+                    if recorded_flows:
+                        logger.info(
+                            f"[BROWSER] Loaded recorded flows from LinkedIn fallback: "
+                            f"{list(recorded_flows.keys())}"
+                        )
         
         # Create execution plan
         plan = await self._create_execution_plan(task, context, skill_content)
@@ -182,8 +196,15 @@ class BrowserAgent:
             tool_executor=self._execute_tool
         )
         orchestrator.skill_content = skill_content
-        orchestrator.recorded_flow = recorded_flow
-        orchestrator.recorded_flow_name = recorded_flow_name
+        orchestrator.recorded_flows = recorded_flows
+
+        # BROWSER-019: Extract placeholder overrides from task context
+        if context:
+            override_keys = {"google_account_email", "sheet_name", "sheet_tab"}
+            overrides = {k: v for k, v in context.items() if k in override_keys and v}
+            if overrides:
+                orchestrator.placeholder_overrides = overrides
+                logger.info(f"[BROWSER] Placeholder overrides from context: {list(overrides.keys())}")
         
         # Helper to bridge orchestrator progress to frontend on_step
         def progress_bridge(completed: int, total: int, status: str):
@@ -228,8 +249,11 @@ class BrowserAgent:
             return self.initialize_for_task(task, initial_url=None)
 
         # Legacy: Simple keyword matching
-        if "linkedin" in task.lower():
+        task_lower = task.lower()
+        if "linkedin" in task_lower:
             return self.skill_registry.load_skill("linkedin_jobs")
+        if "google sheets" in task_lower or "spreadsheet" in task_lower:
+            return self.skill_registry.load_skill("google_sheets")
         return None
 
     # ─────────────────────────────────────────────────────────────────────────

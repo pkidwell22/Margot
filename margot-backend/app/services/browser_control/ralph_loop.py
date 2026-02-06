@@ -46,6 +46,7 @@ class RalphResult:
     elapsed_seconds: float
     final_message: str
     extracted_data: Optional[dict] = None
+    completed_flows: Optional[list] = None  # BROWSER-020: ordered list of completed flow names
 
 
 @dataclass
@@ -61,6 +62,8 @@ class LoopConfig:
     verify_actions: bool = True  # Use existing ActionVerifier
     recorded_flow: Optional[dict] = None
     recorded_flow_name: Optional[str] = None
+    recorded_flows: Optional[Dict[str, Any]] = None  # All flows from skill
+    placeholder_overrides: Optional[Dict[str, str]] = None  # Per-request placeholder overrides
 
 
 class RalphLoop:
@@ -107,12 +110,24 @@ class RalphLoop:
         self.failed_click_attempts: list[str] = []
         self.location_auto_filled = False
 
-        # Deterministic recorded flow state
-        self.recorded_flow = config.recorded_flow
-        self.recorded_flow_name = config.recorded_flow_name
+        # BROWSER-018: Multi-flow support
+        if config.recorded_flows:
+            self.recorded_flows = config.recorded_flows
+        elif config.recorded_flow and config.recorded_flow_name:
+            # Legacy single-flow backward compat: wrap into dict
+            self.recorded_flows = {config.recorded_flow_name: config.recorded_flow}
+        else:
+            self.recorded_flows = None
+
+        self.active_flow: Optional[dict] = None
+        self.active_flow_name: Optional[str] = None
+        self.active_flow_miss_count: int = 0
         self.recorded_flow_index = 0
-        self.recorded_flow_disabled = False
-    
+        self.disabled_flows: set = set()  # Per-flow disable tracking
+        self._completed_flow_set: set = set()       # BROWSER-020: Fast lookup for filtering
+        self._completed_flow_order: list = []       # BROWSER-020: Stable insertion order for logs/results
+        self.placeholder_overrides = config.placeholder_overrides
+
     async def run(
         self,
         on_iteration: Optional[Callable[[int, str], None]] = None
@@ -137,7 +152,8 @@ class RalphLoop:
                 exit_reason=LoopExitReason.TIMEOUT,
                 iterations=self.iteration,
                 elapsed_seconds=elapsed,
-                final_message=f"Timeout after {self.config.timeout_seconds}s"
+                final_message=f"Timeout after {self.config.timeout_seconds}s",
+                completed_flows=list(self._completed_flow_order) if self._completed_flow_order else None
             )
     
     async def _run_loop(
@@ -165,7 +181,8 @@ class RalphLoop:
                         exit_reason=LoopExitReason.ERROR,
                         iterations=self.iteration,
                         elapsed_seconds=time() - start,
-                        final_message=f"Connection error: {e}"
+                        final_message=f"Connection error: {e}",
+                        completed_flows=list(self._completed_flow_order) if self._completed_flow_order else None
                     )
             
             # Brief pause between iterations
@@ -177,7 +194,8 @@ class RalphLoop:
             exit_reason=LoopExitReason.MAX_ITERATIONS,
             iterations=self.iteration,
             elapsed_seconds=time() - start,
-            final_message=f"Max iterations ({self.config.max_iterations}) reached"
+            final_message=f"Max iterations ({self.config.max_iterations}) reached",
+            completed_flows=list(self._completed_flow_order) if self._completed_flow_order else None
         )
     
     async def _execute_iteration(
@@ -201,7 +219,8 @@ class RalphLoop:
                 exit_reason=LoopExitReason.SUCCESS,
                 iterations=self.iteration,
                 elapsed_seconds=0,  # Will be set by caller
-                final_message="Success criteria met"
+                final_message="Success criteria met",
+                completed_flows=list(self._completed_flow_order) if self._completed_flow_order else None
             )
 
         # BROWSER-016: Hard break if too many elements blacklisted
@@ -212,34 +231,52 @@ class RalphLoop:
                 exit_reason=LoopExitReason.CANNOT_COMPLETE,
                 iterations=self.iteration,
                 elapsed_seconds=0,
-                final_message=f"Too many failed elements ({len(self.blacklisted_refs)}): {', '.join(self.blacklisted_refs)}"
+                final_message=f"Too many failed elements ({len(self.blacklisted_refs)}): {', '.join(self.blacklisted_refs)}",
+                completed_flows=list(self._completed_flow_order) if self._completed_flow_order else None
             )
 
         modal_open = ActionVerifier._detect_easy_apply_dialog(page_state.get("content", "") or "")
-        if not modal_open and self.recorded_flow:
-            if self.recorded_flow_index > 0 or self.recorded_flow_disabled:
-                logger.info("[RALPH] Modal closed, resetting recorded flow state")
+        # Only reset when active flow has scope="modal" AND modal closed
+        if not modal_open and self.active_flow:
+            active_scope = (self.active_flow.get("scope") or "modal").lower()
+            if active_scope == "modal" and (
+                self.recorded_flow_index > 0
+                or self.active_flow_name in self.disabled_flows
+            ):
+                logger.info("[RALPH] Modal closed, resetting modal-scoped recorded flow state")
                 self._reset_recorded_flow()
 
-        if self._should_run_recorded_flow(page_state, modal_open):
+        if self._select_and_gate_recorded_flow(page_state, modal_open):
             step = self._get_current_recorded_step()
             if step:
                 logger.info(
                     f"[RALPH] Recorded flow step {self.recorded_flow_index + 1}/"
-                    f"{len(self.recorded_flow.get('steps', []))}"
+                    f"{len(self.active_flow.get('steps', []))}"
                 )
                 step_result = await self._execute_recorded_step(step)
                 if step_result.get("success"):
                     self.recorded_flow_index += 1
                     return None
-                self.recorded_flow_disabled = True
+                # Step hard-failed: disable THIS flow only
+                if self.active_flow_name:
+                    self.disabled_flows.add(self.active_flow_name)
                 logger.warning(
-                    f"[RALPH] Recorded flow step failed, falling back to LLM: "
-                    f"{step_result.get('reason')}"
+                    f"[RALPH] Recorded flow '{self.active_flow_name}' step failed, "
+                    f"disabling it: {step_result.get('reason')}"
                 )
+                self._release_active_flow()
             else:
-                self.recorded_flow_disabled = True
-                logger.info("[RALPH] Recorded flow complete or empty, falling back to LLM")
+                # Flow complete (all steps done) or empty: mark completed and release
+                completed_name = self.active_flow_name
+                if completed_name and completed_name not in self._completed_flow_set:
+                    self._completed_flow_set.add(completed_name)
+                    self._completed_flow_order.append(completed_name)
+                logger.info(
+                    f"[RALPH] Flow '{completed_name}' completed "
+                    f"({len(self._completed_flow_order)} total in chain: "
+                    f"{' -> '.join(self._completed_flow_order)})"
+                )
+                self._release_active_flow()
 
         # Deterministic auto-fill for LinkedIn Easy Apply location field
         if self._should_force_location_fill(page_state) and not self.location_auto_filled:
@@ -277,7 +314,8 @@ class RalphLoop:
                     iterations=self.iteration,
                     elapsed_seconds=0,
                     final_message=decision.get("message", "Task complete"),
-                    extracted_data=decision.get("data")
+                    extracted_data=decision.get("data"),
+                    completed_flows=list(self._completed_flow_order) if self._completed_flow_order else None
                 )
             else:
                 # LLM claimed complete but verification failed - continue
@@ -290,7 +328,8 @@ class RalphLoop:
                 exit_reason=LoopExitReason.CANNOT_COMPLETE,
                 iterations=self.iteration,
                 elapsed_seconds=0,
-                final_message=decision.get("reason", "Cannot complete task")
+                final_message=decision.get("reason", "Cannot complete task"),
+                completed_flows=list(self._completed_flow_order) if self._completed_flow_order else None
             )
         
         # 6. EXECUTE: Perform the action with verification
@@ -340,57 +379,176 @@ class RalphLoop:
             return True
         return True
 
-    def _reset_recorded_flow(self) -> None:
+    def _release_active_flow(self) -> None:
+        """Release the current active flow without clearing the disabled set."""
+        self.active_flow = None
+        self.active_flow_name = None
+        self.active_flow_miss_count = 0
         self.recorded_flow_index = 0
-        self.recorded_flow_disabled = False
 
-    def _should_run_recorded_flow(self, page_state: dict, modal_open: bool) -> bool:
-        if not self.recorded_flow or self.recorded_flow_disabled:
+    def _reset_recorded_flow(self) -> None:
+        """Full reset: clear active flow AND re-enable all disabled flows.
+
+        Note (BROWSER-020): ``_completed_flow_set`` and ``_completed_flow_order``
+        are intentionally NOT cleared here.  Modal reset is for LinkedIn modal
+        cycling; completed page-scoped chain flows should not be re-run.  Each
+        LoopTask gets a fresh ``RalphLoop.__init__`` anyway, so both structures
+        reset per-loop naturally.
+        """
+        self._release_active_flow()
+        self.disabled_flows.clear()
+
+    def _select_and_gate_recorded_flow(self, page_state: dict, modal_open: bool) -> bool:
+        """Select the best matching recorded flow and decide whether to run it.
+
+        Implements flow stickiness: once a flow is active with remaining steps,
+        it stays active unless anchors miss for 2 consecutive iterations or the
+        flow is explicitly disabled.
+        """
+        from .skills.recorded_flows import select_best_flow
+
+        if not self.recorded_flows:
             return False
-        if not modal_open:
+
+        # Filter out disabled flows before selection
+        eligible = {
+            k: v for k, v in self.recorded_flows.items()
+            if k not in self.disabled_flows and k not in self._completed_flow_set
+        }
+        if not eligible:
             return False
-        anchors = self.recorded_flow.get("anchors") or []
-        if not anchors:
+
+        content = page_state.get("content", "") or ""
+
+        def _resolver(text: str) -> str:
+            return self._resolve_placeholders(text, self.placeholder_overrides)
+
+        result, info = select_best_flow(eligible, content, modal_open, resolve_placeholder=_resolver)
+
+        logger.debug(f"[RALPH] Flow selection: {info}")
+
+        if result is None:
+            # No flow matched. If we have a sticky active flow, increment miss counter.
+            if self.active_flow_name:
+                self.active_flow_miss_count += 1
+                if self.active_flow_miss_count < 2:
+                    logger.info(
+                        f"[RALPH] Flow '{self.active_flow_name}' anchors missed "
+                        f"({self.active_flow_miss_count}/2), keeping sticky"
+                    )
+                    return True  # still run the active flow's next step
+                else:
+                    logger.info(f"[RALPH] Flow '{self.active_flow_name}' lost anchor match, releasing")
+                    self._release_active_flow()
             return False
-        content = (page_state.get("content", "") or "").lower()
-        return any(anchor.lower() in content for anchor in anchors)
+
+        flow_name, flow_dict = result
+        self.active_flow_miss_count = 0  # Reset on successful match
+
+        if flow_name != self.active_flow_name:
+            logger.info(f"[RALPH] Recorded flow selected: {flow_name} (was: {self.active_flow_name})")
+            if self._completed_flow_order:
+                logger.info(
+                    f"[RALPH] Chain progress: {' -> '.join(self._completed_flow_order)} -> {flow_name}"
+                )
+            self.active_flow = flow_dict
+            self.active_flow_name = flow_name
+            self.recorded_flow_index = 0
+
+        return True
 
     def _get_current_recorded_step(self) -> Optional[dict]:
-        if not self.recorded_flow:
+        if not self.active_flow:
             return None
-        steps = self.recorded_flow.get("steps") or []
+        steps = self.active_flow.get("steps") or []
         if self.recorded_flow_index >= len(steps):
             return None
         return steps[self.recorded_flow_index]
 
     @staticmethod
-    def _resolve_placeholders(value: str) -> str:
+    def _resolve_placeholders(value: str, overrides: Optional[Dict[str, str]] = None) -> str:
+        """Resolve {{placeholder}} tokens in a string using 3-tier priority.
+
+        Resolution order (lowest → highest priority):
+        1. WORKFLOW_DEFAULTS — sheet_name, sheet_tab, etc.
+        2. USER_PROFILE identity map — full_name, email, google_account_email, etc.
+        3. Per-request *overrides* dict (accepts both bare and braced key forms).
+
+        All tiers are merged into a single map so that higher-priority values
+        overwrite lower-priority ones before any substitution occurs.
+        """
         if not isinstance(value, str) or not value:
             return value
+
+        replacements: Dict[str, str] = {}
+
+        # Tier 1 (lowest): workflow defaults
+        try:
+            from .user_config import WORKFLOW_DEFAULTS
+            for key, val in WORKFLOW_DEFAULTS.items():
+                if val:
+                    replacements["{{" + key + "}}"] = val
+        except Exception:
+            pass
+
+        # Tier 2: identity from USER_PROFILE
         try:
             from .user_config import USER_PROFILE
-            replacements = {
+            identity_map = {
                 "{{full_name}}": USER_PROFILE.get("name", ""),
                 "{{email}}": USER_PROFILE.get("email", ""),
+                "{{google_account_email}}": USER_PROFILE.get("google_account_email", ""),
                 "{{phone}}": USER_PROFILE.get("phone", ""),
                 "{{location_city}}": USER_PROFILE.get("location", ""),
                 "{{resume_path}}": USER_PROFILE.get("resume_path", ""),
             }
+            for placeholder, actual in identity_map.items():
+                if actual:
+                    replacements[placeholder] = actual
         except Exception:
-            replacements = {}
+            pass
+
+        # Tier 3 (highest): per-request overrides
+        if overrides:
+            for key, val in overrides.items():
+                if val:
+                    bare = key.strip("{} ")
+                    replacements["{{" + bare + "}}"] = str(val)
+
+        # Single pass replacement
         for placeholder, actual in replacements.items():
-            if placeholder in value and actual:
+            if placeholder in value:
                 value = value.replace(placeholder, actual)
+
         return value
+
+    @staticmethod
+    def _resolve_step_placeholders(step: dict, overrides: Optional[Dict[str, str]] = None) -> dict:
+        """Resolve placeholders in all relevant string fields of a step dict."""
+        resolved = dict(step)
+
+        # Top-level string fields
+        for field in ("value", "url"):
+            if isinstance(resolved.get(field), str):
+                resolved[field] = RalphLoop._resolve_placeholders(resolved[field], overrides)
+
+        # Nested selector fields
+        if isinstance(resolved.get("selector"), dict):
+            resolved["selector"] = dict(resolved["selector"])
+            for sel_field in ("text", "ariaLabel", "title", "label", "name", "placeholder"):
+                if isinstance(resolved["selector"].get(sel_field), str):
+                    resolved["selector"][sel_field] = RalphLoop._resolve_placeholders(
+                        resolved["selector"][sel_field], overrides
+                    )
+
+        return resolved
 
     async def _execute_recorded_step(self, step: dict) -> dict:
         """Execute a deterministic recorded step via DOM evaluation."""
         if not step:
             return {"success": False, "reason": "empty_step"}
 
-        resolved = dict(step)
-        if isinstance(step.get("value"), str):
-            resolved["value"] = self._resolve_placeholders(step.get("value"))
+        resolved = self._resolve_step_placeholders(step, self.placeholder_overrides)
 
         js_template = """
 () => {

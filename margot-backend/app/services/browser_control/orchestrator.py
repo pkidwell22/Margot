@@ -8,7 +8,7 @@ import asyncio
 import logging
 import re
 from dataclasses import dataclass, field
-from typing import Optional, List, Callable, Any
+from typing import Optional, List, Dict, Callable, Any
 from enum import Enum
 from time import time
 
@@ -87,6 +87,9 @@ class BrowserOrchestrator:
         self.model = model
         self.tool_executor = tool_executor
         self.skill_content: Optional[str] = None
+        self.recorded_flows: Optional[Dict[str, Any]] = None
+        self.placeholder_overrides: Optional[Dict[str, str]] = None
+        # Legacy single-flow fields (backward compat)
         self.recorded_flow: Optional[dict] = None
         self.recorded_flow_name: Optional[str] = None
     
@@ -153,8 +156,11 @@ class BrowserOrchestrator:
                     timeout_seconds=loop_task.timeout_seconds,
                     model=self.model,
                     skill_context=self.skill_content,
+                    recorded_flows=self.recorded_flows,
+                    placeholder_overrides=self.placeholder_overrides,
+                    # Legacy fields for backward compat
                     recorded_flow=self.recorded_flow,
-                    recorded_flow_name=self.recorded_flow_name
+                    recorded_flow_name=self.recorded_flow_name,
                 )
                 
                 ralph = RalphLoop(config, self.playwright, self.tool_executor)

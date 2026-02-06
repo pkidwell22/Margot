@@ -12,6 +12,7 @@ P1 - High
 ## Dependencies
 - BROWSER-018
 - BROWSER-019
+- BROWSER-020
 
 ---
 
@@ -30,6 +31,10 @@ P1 - High
    - Google Sheets landing/search UI
    - Sheets tab bar for tab selection
 5. The recorded steps should avoid generic selectors and prefer label/aria/visible text where possible.
+6. Confirm skill discovery path for BrowserAgent:
+   - Skills V2 path: ensure skill frontmatter/triggers/domains make it discoverable.
+   - Legacy fallback path: either add Google Sheets matching or explicitly document "Skills V2 required".
+7. Confirm recorded flow JSON parses via `parse_recorded_flows_from_text()`.
 
 ## Implementation Plan
 1. Add `google_sheets.md` with skill overview, anchors, and the deterministic flow JSON block.
@@ -39,12 +44,16 @@ P1 - High
    - Tab selection for "February 2026"
 3. Insert the recorded steps into the deterministic block.
 4. Add short notes on placeholder usage and flow intent.
+5. Verify the agent can actually load this skill during BrowserAgent task setup.
+6. Add/confirm frontmatter fields needed for Skills V2 selection (`domains`, `url_patterns`, `triggers`, `agent_types`).
 
 ## Testing
 1. Start Teach Margot recording on Google Sheets.
 2. Verify the correct account is selected ([REDACTED_EMAIL]).
 3. Open "Gate Depot Reports" and select "February 2026".
 4. Replay via Browser Control and confirm the deterministic flows execute without LLM fallback.
+5. Validate `google_sheets.md` recorded section parses with `parse_recorded_flows_from_text()`.
+6. Validate the skill is discovered by skill registry/selector for a Google Sheets task.
 
 ## Success Criteria
 1. Google Sheets flows load and run deterministically via anchors.

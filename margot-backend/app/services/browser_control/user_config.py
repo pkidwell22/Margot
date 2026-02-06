@@ -15,6 +15,7 @@ USER_PROFILE = {
     # Identity
     "name": "Patrick Kidwell",
     "email": "[REDACTED_EMAIL]",
+    "google_account_email": "[REDACTED_EMAIL]",
     "phone": "[REDACTED_PHONE]",
     "location": "Bradenton, Florida",
 
@@ -57,6 +58,18 @@ LLM optimization, and automation systems.
         "ML Engineer",
         "AI Developer",
     ],
+}
+
+
+# =============================================================================
+# WORKFLOW DEFAULTS
+# =============================================================================
+# Short-term home for workflow context placeholders.
+# Long-term these should move to skill metadata or per-task context.
+
+WORKFLOW_DEFAULTS = {
+    "sheet_name": "Gate Depot Reports",
+    "sheet_tab": "February 2026",
 }
 
 

@@ -11,12 +11,17 @@ triggers:
   - update google sheets
   - edit sheet
   - edit spreadsheet
+  - open spreadsheet
+  - select sheet tab
+  - google sheets
 domains:
   - drive.google.com
   - docs.google.com
+  - accounts.google.com
 url_patterns:
   - /drive/*
   - /spreadsheets/*
+  - /spreadsheets/d/*
 allowed_tools:
   - browser_click
   - browser_type
@@ -99,3 +104,27 @@ Navigate Google Drive to open a spreadsheet, then update one or more cells with 
 ## Common Failures
 - **Login required:** stop and request user login.
 - **Virtualized grid:** use name box + formula bar instead of clicking grid cells.
+
+## Deterministic Flows (Recorded)
+```json
+{
+  "google_choose_account": {
+    "scope": "page",
+    "order": 1,
+    "anchors": ["Choose an account", "{{google_account_email}}"],
+    "steps": []
+  },
+  "sheets_open_file": {
+    "scope": "page",
+    "order": 2,
+    "anchors": ["Google Sheets", "Recent spreadsheets", "{{sheet_name}}"],
+    "steps": []
+  },
+  "sheets_select_tab": {
+    "scope": "page",
+    "order": 3,
+    "anchors": ["{{sheet_tab}}"],
+    "steps": []
+  }
+}
+```
