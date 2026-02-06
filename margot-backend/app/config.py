@@ -1,4 +1,5 @@
 """Configuration management for Margot backend."""
+
 from pydantic_settings import BaseSettings
 from pydantic import field_validator, ValidationInfo
 from typing import Literal
@@ -7,10 +8,10 @@ import logging
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
-    
+
     # Environment
     environment: Literal["development", "production", "test"] = "development"
-    
+
     # OpenRouter Configuration
     openrouter_api_key: str = ""
     openrouter_site_url: str = "https://margot.app"
@@ -26,7 +27,9 @@ class Settings(BaseSettings):
     github_token: str = ""
 
     # Google Cloud Configuration - Marketing (GA4, GSC, GMC) - default path
-    google_client_secret_path: str = "/Users/user/Desktop/Margot/margot/secrets/marketing/marketing.json"
+    google_client_secret_path: str = (
+        "/Users/user/Desktop/Margot/margot/secrets/marketing/marketing.json"
+    )
 
     # Google Programmable Search Engine (for Deep Research)
     programmable_search_engine: str = ""  # Google Custom Search Engine ID
@@ -58,7 +61,14 @@ class Settings(BaseSettings):
     coordinator_model: str = "x-ai/grok-4.1-fast"  # Main orchestrator via OpenRouter - Grok 4.1 Fast (2M context, reasoning-enabled)
     writer_model: str = "gpt-oss-120b"  # Writing model via OpenRouter
     fast_model: str = "gpt-4o-mini"  # Fast queries via OpenRouter
-    
+    browser_model: str = "google/gemini-3-flash-preview"  # Browser loop/planner default (BYOK via OpenRouter)
+    browser_model_fallback: str = (
+        "google/gemini-2.5-flash"  # Browser fallback if primary model errors
+    )
+    browser_vision_model: str = (
+        "anthropic/claude-sonnet-4-20250514"  # Vision assist model for browser flows
+    )
+
     # Google AI Studio Configuration (for image generation)
     google_ai_studio_api_key: str = ""
     google_api_key: str = ""  # General Google API key
@@ -82,7 +92,9 @@ class Settings(BaseSettings):
 
     # Server Configuration
     debug: bool = False
-    debug_verbose: bool = False  # Enable verbose print() to console (disable in production)
+    debug_verbose: bool = (
+        False  # Enable verbose print() to console (disable in production)
+    )
     api_host: str = "127.0.0.1"
     api_port: int = 8000
 
@@ -108,7 +120,7 @@ class Settings(BaseSettings):
         "tauri://localhost",
         "https://tauri.localhost",
     ]
-    
+
     # Allow all localhost origins in development
     allow_all_localhost: bool = True  # Set to False in production
 
@@ -120,7 +132,7 @@ class Settings(BaseSettings):
     # Skills V2 Configuration
     # Enable unified skills framework with intelligent skill selection
     enable_skills_v2: bool = False  # Set to True to enable V2 skill selector
-    skills_dir: str = "skills"      # Directory containing skill folders
+    skills_dir: str = "skills"  # Directory containing skill folders
 
     # Skills V2 Threshold Configuration
     # Skills with score >= high_threshold are auto-injected
@@ -129,8 +141,15 @@ class Settings(BaseSettings):
     skill_coordinator_high_threshold: int = 120
     skill_coordinator_low_threshold: int = 60
     skill_inject_budget_tokens: int = 3000  # Token budget for auto-injected skills
-    
-    @field_validator("openrouter_api_key", "moonshot_api_key", "firecrawl_api_key", "github_token", "elevenlabs_api_key", "openai_api_key")
+
+    @field_validator(
+        "openrouter_api_key",
+        "moonshot_api_key",
+        "firecrawl_api_key",
+        "github_token",
+        "elevenlabs_api_key",
+        "openai_api_key",
+    )
     @classmethod
     def validate_api_keys(cls, v: str, info: ValidationInfo) -> str:
         """Validate that API keys are present and warn if missing."""
@@ -142,7 +161,7 @@ class Settings(BaseSettings):
             )
             # Allow empty in development, but warn
         return v
-    
+
     @field_validator("default_max_tokens")
     @classmethod
     def validate_max_tokens(cls, v: int) -> int:
@@ -155,7 +174,7 @@ class Settings(BaseSettings):
                 "This may cause errors with some models."
             )
         return v
-    
+
     class Config:
         env_file = ".env"
         case_sensitive = False

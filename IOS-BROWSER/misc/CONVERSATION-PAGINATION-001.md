@@ -4,306 +4,387 @@
 **Priority**: Medium  
 **Estimated Time**: 2-3 hours  
 **Assignee**: TBD  
-**Depends On**: CONVERSATION-LIMIT-001 (optional - can implement independently)
+**Depends On**: CONVERSATION-LIMIT-001 (optional — can implement independently)
 
 ---
 
 ## Problem
 
-The current conversation list is limited to 50 conversations (or 100 after quick fix). Users with extensive conversation history cannot access older conversations. The backend API supports pagination, but the frontend does not utilize it.
+The current conversation list is limited to 50 conversations (or 100 after quick fix). Users with extensive conversation history cannot access older conversations. The backend API already supports pagination, but the frontend does not utilize it.
 
 ## Root Cause
 
-- Frontend only fetches page 1 with a fixed limit
+- Frontend only fetches page 1 with a fixed limit (see `conversationStore.ts` line ~133)
 - No mechanism to load additional pages
-- `has_more` flag from API response is ignored
+- `has_more` field from `ConversationListResponse` is returned by the backend but completely ignored by the frontend
+- No pagination state exists in the Zustand store (no `currentPage`, `hasMore`, `isLoadingMore`)
 
 ## Solution
 
-Implement proper pagination with "Load More" button or infinite scroll in the conversation sidebar.
+Implement proper pagination with a "Load More" button at the bottom of the conversation sidebar.
+
+---
+
+## Codebase Audit Findings
+
+### What already exists (no changes needed)
+
+**Backend pagination is fully implemented:**
+- `routers/conversations.py` accepts `page` (1-indexed) and `limit` (1-100) query params
+- `conversation_service.py` implements offset-based pagination: `offset = (page - 1) * limit`
+- Response model `ConversationListResponse` returns: `conversations`, `total`, `page`, `limit`, `has_more`
+- No backend changes required
+
+**Frontend API client supports pagination:**
+- `conversationsApi.ts` → `fetchConversations(page, limit, sort, pinnedOnly)` already accepts page/limit params
+- `ConversationListResponse` type already includes `has_more: boolean` and `total: number`
+
+### What needs to change
+
+**conversationStore.ts** — Zustand store needs:
+- New state: `hasMore`, `currentPage`, `isLoadingMore`
+- New action: `loadMoreConversations()`
+- Modified `loadConversations()` to track `hasMore` and reset page to 1
+- Cache behavior: `loadMoreConversations` should append (not replace) and NOT reset the 5-minute cache TTL
+- Persist config: currently only persists `currentId` — no changes needed for pagination state
+
+**ConversationList.tsx** — needs Load More button:
+- Currently receives conversations as props from App.tsx
+- Currently renders 6 hardcoded groups via `dateGrouping.ts`: Today, Pinned, Yesterday, Last 7 days, Last 30 days, Older
+- Load More button should appear after the last group ("Older")
+- Must handle: loading state, disabled during fetch, hidden when `hasMore=false`
+
+**App.tsx** — may need to pass new props:
+- Currently passes: `conversations`, `currentId`, `onSelect`, `onDelete`, `onPin`, `onEdit`, `onExport`, `recordingConversationId`, `loading`, `error`, `onRetry`, `isSearching`
+- Either add `hasMore`/`isLoadingMore`/`onLoadMore` props, or have ConversationList read directly from store
+
+### Architectural decision: Props vs Direct Store Access
+
+**Current pattern**: App.tsx destructures store and passes props to ConversationList  
+**Recommendation**: Add pagination props from App.tsx for consistency with existing pattern. ConversationList already receives `loading` and `error` as props rather than reading store directly.
 
 ---
 
 ## Implementation
 
-### Phase 1: Update Types
-
-**File**: `margot-ui/src/types.ts`
-
-Add pagination state to types:
-```typescript
-export interface ConversationListState {
-  conversations: Conversation[];
-  isLoading: boolean;
-  error: string | null;
-  hasMore: boolean;        // NEW
-  currentPage: number;     // NEW
-  totalCount: number;      // NEW (optional)
-}
-```
-
-### Phase 2: Update API Service
-
-**File**: `margot-ui/src/services/conversationsApi.ts`
-
-Add `loadMore` parameter support:
-```typescript
-export interface FetchConversationsOptions {
-  page?: number;
-  limit?: number;
-  sort?: 'recent' | 'created' | 'pinned';
-  pinnedOnly?: boolean;
-  append?: boolean;  // NEW - whether to append or replace results
-}
-
-export async function fetchConversations(
-  options: FetchConversationsOptions = {}
-): Promise<ConversationListResponse> {
-  const { 
-    page = 1, 
-    limit = 50,  // Keep at 50 for pagination chunks
-    sort = 'recent', 
-    pinnedOnly = false 
-  } = options;
-  
-  // ... existing implementation
-}
-```
-
-### Phase 3: Update Store
+### Phase 1: Update Store State and Actions
 
 **File**: `margot-ui/src/store/conversationStore.ts`
 
-Add pagination state and actions:
+Add to state interface:
 ```typescript
-interface ConversationState {
-  conversations: Conversation[];
-  isLoading: boolean;
-  error: string | null;
-  hasMore: boolean;
-  currentPage: number;
-  isLoadingMore: boolean;  // Separate from initial load
-}
+// Add these fields to the existing state
+hasMore: boolean;        // from API response
+currentPage: number;     // tracks which page we're on
+isLoadingMore: boolean;  // separate from initial `loading` state
+```
 
-interface ConversationActions {
-  loadConversations: (force?: boolean) => Promise<void>;
-  loadMoreConversations: () => Promise<void>;  // NEW
-  // ... existing actions
-}
+Add to initial state:
+```typescript
+hasMore: false,
+currentPage: 1,
+isLoadingMore: false,
+```
 
-// Implementation
+Modify existing `loadConversations`:
+```typescript
+loadConversations: async (force = false) => {
+  // ... existing cache check logic ...
+  
+  set({ loading: true, error: null });
+  try {
+    const response = await fetchConversations(1, 100, 'recent', false);
+    set({
+      conversations: response.conversations,
+      loading: false,
+      lastFetchedAt: Date.now(),
+      hasMore: response.has_more,    // NEW: track pagination
+      currentPage: 1,                // NEW: reset to page 1
+      isLoadingMore: false,          // NEW: reset load more state
+    });
+  } catch (error) {
+    set({ error: error instanceof Error ? error.message : 'Failed to load', loading: false });
+  }
+},
+```
+
+Add new action:
+```typescript
 loadMoreConversations: async () => {
   const { currentPage, hasMore, isLoadingMore } = get();
   
+  // Guard: don't fetch if nothing more or already loading
   if (!hasMore || isLoadingMore) return;
   
   set({ isLoadingMore: true });
   
   try {
     const nextPage = currentPage + 1;
-    const response = await fetchConversations({
-      page: nextPage,
-      limit: 50,
-      sort: 'recent',
-      pinnedOnly: false
-    });
+    const response = await fetchConversations(nextPage, 100, 'recent', false);
+    
+    // Deduplicate: filter out any conversations already in the list
+    const existingIds = new Set(get().conversations.map(c => c.id));
+    const newConversations = response.conversations.filter(c => !existingIds.has(c.id));
     
     set((state) => ({
-      conversations: [...state.conversations, ...response.conversations],
+      conversations: [...state.conversations, ...newConversations],
       hasMore: response.has_more,
       currentPage: nextPage,
       isLoadingMore: false,
+      // NOTE: Do NOT update lastFetchedAt — this is not a fresh load
     }));
   } catch (error) {
     set({ 
-      error: error instanceof Error ? error.message : 'Failed to load more', 
+      error: error instanceof Error ? error.message : 'Failed to load more conversations', 
       isLoadingMore: false 
     });
   }
-}
+},
 ```
 
-### Phase 4: Update ConversationList Component
+**Important**: Do NOT persist pagination state. The `persist` middleware's `partialize` should continue to only persist `currentId`. Pagination state is transient — on next app load, we start fresh from page 1.
+
+### Phase 2: Update App.tsx Props
+
+**File**: `margot-ui/src/App.tsx`
+
+Add to store destructuring (~line 37):
+```typescript
+const {
+  conversations,
+  currentId,
+  loading: conversationsLoading,
+  error: conversationsError,
+  loadConversations,
+  togglePin,
+  deleteConversation,
+  editTitle,
+  setCurrentId,
+  hasMore,              // NEW
+  isLoadingMore,        // NEW
+  loadMoreConversations // NEW
+} = useConversationStore();
+```
+
+Add props to ConversationList (~line 517):
+```typescript
+<ConversationList
+  conversations={hasQuery ? searchResults : conversations.filter(c => !pinnedOnly || c.is_pinned)}
+  currentId={currentId}
+  onSelect={handleSelectConversation}
+  onDelete={handleDeleteClick}
+  onPin={handleTogglePin}
+  onEdit={handleEditTitle}
+  onExport={handleExportClick}
+  recordingConversationId={teachRecording.active ? teachRecording.conversationId : null}
+  loading={hasQuery ? isSearchingConversations : conversationsLoading}
+  error={conversationsError}
+  onRetry={() => loadConversations(true)}
+  isSearching={hasQuery}
+  hasMore={hasQuery ? false : hasMore}           // NEW: hide during search
+  isLoadingMore={isLoadingMore}                   // NEW
+  onLoadMore={loadMoreConversations}              // NEW
+/>
+```
+
+### Phase 3: Update ConversationList Component
 
 **File**: `margot-ui/src/components/ConversationList.tsx`
 
-Add "Load More" button at bottom of list:
+Add to props interface:
 ```typescript
-// Add to component props or use from store
-const { 
-  conversations, 
-  isLoading, 
-  hasMore, 
-  isLoadingMore, 
-  loadMoreConversations 
-} = useConversationStore();
+interface ConversationListProps {
+  // ... existing props ...
+  hasMore?: boolean;
+  isLoadingMore?: boolean;
+  onLoadMore?: () => void;
+}
+```
 
-// In render, at bottom of conversation list:
-{hasMore && (
-  <button
-    onClick={loadMoreConversations}
-    disabled={isLoadingMore}
-    className="load-more-button"
-    aria-label="Load older conversations"
-  >
-    {isLoadingMore ? (
-      <>
-        <span className="spinner" />
-        Loading...
-      </>
-    ) : (
-      'Load More Conversations'
-    )}
-  </button>
+Add Load More button after the last conversation group (after the "Older" section, ~line 120):
+```typescript
+{/* Load More Button - appears after all groups */}
+{hasMore && onLoadMore && (
+  <div className="load-more-container">
+    <button
+      onClick={onLoadMore}
+      disabled={isLoadingMore}
+      className="load-more-button"
+      aria-label="Load older conversations"
+    >
+      {isLoadingMore ? (
+        <>
+          <span className="load-more-spinner" />
+          Loading...
+        </>
+      ) : (
+        'Load More Conversations'
+      )}
+    </button>
+  </div>
 )}
 ```
 
-Add CSS styling:
+### Phase 4: Add Styles
+
+Add to existing conversation list CSS (likely in ConversationList.tsx's associated styles or a global CSS file):
+
 ```css
+.load-more-container {
+  padding: 8px 12px 16px;
+}
+
 .load-more-button {
   width: 100%;
-  padding: 12px;
+  padding: 10px 16px;
   background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 8px;
-  color: rgba(255, 255, 255, 0.7);
+  color: rgba(255, 255, 255, 0.6);
   cursor: pointer;
-  margin-top: 8px;
+  font-size: 13px;
   transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
 }
 
 .load-more-button:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.1);
-  color: white;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.85);
+  border-color: rgba(255, 255, 255, 0.25);
 }
 
 .load-more-button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+.load-more-spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-top-color: rgba(255, 255, 255, 0.7);
+  border-radius: 50%;
+  animation: load-more-spin 0.7s linear infinite;
+}
+
+@keyframes load-more-spin {
+  to { transform: rotate(360deg); }
+}
 ```
 
-### Phase 5: Alternative - Infinite Scroll (Optional)
+---
 
-If preferred over "Load More" button, implement intersection observer:
+## Edge Cases & Error Handling
 
-```typescript
-// Add to ConversationList.tsx
-import { useEffect, useRef } from 'react';
+### Deduplication
+Conversations may appear in multiple pages if new messages arrive between page fetches (a conversation moves to page 1 while we're loading page 2). The `loadMoreConversations` implementation above handles this by filtering out existing IDs before appending.
 
-const observerRef = useRef<IntersectionObserver | null>(null);
-const loadMoreRef = useRef<HTMLDivElement>(null);
+### Search interaction
+When `hasQuery` is true (user is searching), we hide the Load More button (`hasMore={hasQuery ? false : hasMore}`). Search uses a separate `useConversationSearch` hook and endpoint (`/conversations/search`), which is independent of pagination.
 
-useEffect(() => {
-  if (!loadMoreRef.current || !hasMore) return;
-  
-  observerRef.current = new IntersectionObserver(
-    (entries) => {
-      if (entries[0].isIntersecting && !isLoadingMore) {
-        loadMoreConversations();
-      }
-    },
-    { threshold: 0.5 }
-  );
-  
-  observerRef.current.observe(loadMoreRef.current);
-  
-  return () => observerRef.current?.disconnect();
-}, [hasMore, isLoadingMore]);
+### Cache TTL interaction
+The 5-minute cache in `conversationStore.ts` (via `lastFetchedAt`) only applies to the initial `loadConversations()` call. `loadMoreConversations()` should NOT update `lastFetchedAt` — it's an append operation, not a refresh. If the cache expires and `loadConversations(true)` is called, it resets to page 1 and replaces all conversations (fresh load).
 
-// In render, at bottom:
-{hasMore && <div ref={loadMoreRef} style={{ height: '20px' }} />}
-```
+### Error recovery on load more failure
+If `loadMoreConversations` fails, it sets `isLoadingMore: false` and puts the error in state, but does NOT modify `currentPage` or `conversations`. The user can retry by clicking Load More again (same page will be fetched).
+
+### Optimistic updates after loading more
+Existing optimistic updates for pin/delete/edit operate on the `conversations` array by ID. These will continue to work correctly after loading more pages since they use `state.conversations.filter()` or `.map()` patterns.
+
+### New conversation while paginated
+When a new conversation is created, `handleConversationUpdate` in App.tsx calls `loadConversations(true)` which resets to page 1 with fresh data. This is correct behavior — the new conversation will appear at the top.
 
 ---
 
 ## Testing Checklist
 
 ### Basic Pagination
-- [ ] Load app with user having >50 conversations
-- [ ] Verify only first 50 load initially
-- [ ] Click "Load More" - verify next 50 load
-- [ ] Verify conversations append to list (not replace)
-- [ ] Continue until no more available
-- [ ] Verify "Load More" button disappears when `hasMore: false`
+- [ ] Load app with user having >100 conversations
+- [ ] Verify first 100 load initially (after LIMIT-001 fix, or 50 without it)
+- [ ] Load More button visible when `has_more` is true
+- [ ] Click Load More → next page loads and appends
+- [ ] Continue clicking until no more available
+- [ ] Load More button disappears when `has_more: false`
+
+### Loading States
+- [ ] Spinner appears in button during fetch
+- [ ] Button disabled during fetch (prevent double-click)
+- [ ] Initial loading state (full list spinner) separate from load-more state
 
 ### Edge Cases
-- [ ] Test with exactly 50 conversations (should not show button)
-- [ ] Test with 51 conversations (should show button, load 1 more)
-- [ ] Test rapid clicking "Load More" (should not duplicate requests)
-- [ ] Test error handling when load more fails
-- [ ] Test with slow network (loading spinner appears)
+- [ ] Test with exactly 100 conversations (Load More should show if backend returns `has_more: true`)
+- [ ] Test with 101 conversations (Load More loads 1 more)
+- [ ] Rapid clicking Load More — no duplicate conversations appear
+- [ ] Load more fails → error shown, can retry
+- [ ] Search active → Load More hidden
+- [ ] Filter by pinned → Load More hidden (pinned is client-side filter)
 
-### Integration
-- [ ] Search works with paginated results
-- [ ] Pinning/unpinning works after loading more
-- [ ] Deleting conversation updates list correctly
-- [ ] New conversation creation shows at top
-- [ ] Sidebar scrolling remains smooth
+### Integration with Existing Features
+- [ ] Search works after loading more pages
+- [ ] Pin/unpin works on conversations from page 2+
+- [ ] Delete works on conversations from page 2+
+- [ ] Edit title works on conversations from page 2+
+- [ ] Export works on conversations from page 2+
+- [ ] New conversation creation resets to page 1 (fresh load)
+- [ ] 5-minute cache expiry triggers fresh load (resets pagination)
+- [ ] Sidebar scrolling smooth with 200+ conversations
+
+### Date Grouping
+- [ ] Conversations from later pages sort into correct date groups (Today, Yesterday, Last 7 days, Last 30 days, Older)
+- [ ] Group counts update when more conversations load
+- [ ] dateGrouping.ts handles mixed-page data correctly
 
 ### Performance
 - [ ] No lag when loading additional pages
-- [ ] Memory usage remains reasonable with 200+ conversations
+- [ ] Memory usage reasonable with 300+ conversations
 - [ ] Initial load time unchanged
+- [ ] Scroll position maintained when new conversations appended
 
 ---
 
 ## Success Criteria
 
 - [ ] Users can access all conversations regardless of count
-- [ ] Pagination is smooth and intuitive
+- [ ] Load More button provides clear, intuitive pagination
 - [ ] Loading states provide clear feedback
-- [ ] No duplicate conversations loaded
-- [ ] Works with existing features (search, pin, delete)
-- [ ] Responsive design maintained
+- [ ] No duplicate conversations loaded (deduplication works)
+- [ ] Works with all existing features (search, pin, delete, edit, export)
+- [ ] Follows existing architectural patterns (props from App.tsx, Zustand store)
 
 ---
 
 ## Implementation Notes
 
-### Which Pagination Style?
+### Why "Load More" over Infinite Scroll
+- Explicit user control (better for accessibility)
+- Simpler implementation — no IntersectionObserver needed
+- Prevents accidental loading of hundreds of conversations
+- Consistent with sidebar UX conventions
+- If infinite scroll is desired later, it's an additive change on top of this foundation
 
-**Option A: "Load More" Button** (Recommended)
-- Pro: Explicit user control
-- Pro: Better for accessibility
-- Pro: Easier to implement
-- Con: Requires manual click
+### Page size recommendation
+Keep at 100 (matching LIMIT-001) for fewer round trips. Backend max is 100. If 100 feels too large for append operations, reduce to 50 per page.
 
-**Option B: Infinite Scroll**
-- Pro: Smoother UX
-- Pro: No user action required
-- Con: Harder to implement accessible
-- Con: Can cause performance issues with huge lists
-
-### Backend API Behavior
-
-The backend already supports pagination:
-- `page`: 1-indexed page number
-- `limit`: Items per page (max 100)
-- Returns: `conversations`, `total`, `page`, `limit`, `has_more`
-
-No backend changes required!
-
-### Performance Considerations
-
-- Keep chunk size at 50 for balance
-- Consider virtual scrolling if user has 500+ conversations
-- Add debounce to scroll handler (if using infinite scroll)
-- Consider caching loaded pages in memory
+### No backend changes required
+The backend already fully supports: page (1-indexed), limit (1-100), sort, pinned_only. Response includes `has_more`, `total`, `page`, `limit`.
 
 ---
 
 ## Future Enhancements
 
-1. **Virtual Scrolling**: For users with 1000+ conversations
-2. **Date-based Pagination**: Jump to specific time period
-3. **Search with Pagination**: Backend search across all conversations
-4. **Preloading**: Anticipate and preload next page
-5. **Offline Support**: Cache conversations in localStorage/indexedDB
+1. **Virtual Scrolling**: For users with 1000+ conversations (react-window or react-virtuoso)
+2. **Cursor-based Pagination**: More reliable than offset-based for frequently-updated lists (backend change required)
+3. **Preloading**: Anticipate next page when user scrolls near bottom
+4. **Infinite Scroll Option**: Add IntersectionObserver on top of this Load More foundation
+5. **"Showing X of Y" Counter**: Display total count from API response
 
 ---
 
 ## Related Tickets
 
-- `CONVERSATION-LIMIT-001.md` - Quick fix to increase limit to 100
-- Can implement this ticket independently or after the quick fix
+- `CONVERSATION-LIMIT-001.md` — Quick fix to increase limit to 100
+- `CONVERSATION-ACCORDION-001.md` — Monthly accordion groups (builds on top of this pagination)

@@ -921,3 +921,25 @@ to the anchored label to avoid generic input selection.
   }
 }
 ```
+
+## Deterministic Flows (Recorded)
+```json
+{
+  "google-drive-sheets": {
+    "anchors": [],
+    "steps": [
+      {
+        "action": "click",
+        "selector": {
+          "role": "button",
+          "text": "",
+          "ariaLabel": "Google Account: Patrick Kidwell  \n([REDACTED_EMAIL])",
+          "title": "",
+          "dataControlName": "",
+          "dataTest": ""
+        }
+      }
+    ]
+  }
+}
+```

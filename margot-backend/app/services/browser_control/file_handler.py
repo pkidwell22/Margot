@@ -18,7 +18,9 @@ logger = logging.getLogger(__name__)
 RESUME_EXTENSIONS = (".pdf", ".docx", ".doc")
 
 # Default resume path (user configured)
-DEFAULT_RESUME_PATH = "/Users/user/Desktop/Margot/margot/Final 2026 Resume copy.docx.pdf"
+DEFAULT_RESUME_PATH = (
+    "/Users/user/Desktop/Margot/margot/Final 2026 Resume copy.docx.pdf"
+)
 
 # MIME type mapping
 MIME_TYPES = {
@@ -83,7 +85,8 @@ class BrowserFileHandler:
                     try:
                         # Look for size in the content
                         import re
-                        match = re.search(r'size[:\s]+(\d+)', content, re.IGNORECASE)
+
+                        match = re.search(r"size[:\s]+(\d+)", content, re.IGNORECASE)
                         if match:
                             size = int(match.group(1))
                     except:
@@ -98,7 +101,7 @@ class BrowserFileHandler:
                 "name": Path(file_path).name,
                 "size": size,
                 "mime_type": mime_type,
-                "exists": True
+                "exists": True,
             }
 
         except Exception as e:
@@ -127,7 +130,9 @@ class BrowserFileHandler:
 
             if result.get("success"):
                 content = result.get("content", "")
-                logger.info(f"[FILE_HANDLER] Read {len(content)} chars from {Path(file_path).name}")
+                logger.info(
+                    f"[FILE_HANDLER] Read {len(content)} chars from {Path(file_path).name}"
+                )
                 return content
             else:
                 logger.error(f"[FILE_HANDLER] Failed to read: {result.get('error')}")
@@ -136,6 +141,50 @@ class BrowserFileHandler:
         except Exception as e:
             logger.error(f"[FILE_HANDLER] Failed to read document {file_path}: {e}")
             return None
+
+    async def write_document_text(self, file_path: str, content: str) -> dict:
+        """
+        Write text content to a local file.
+
+        Args:
+            file_path: Target path (can use ~ for home directory)
+            content: Text content to write
+
+        Returns:
+            Dict with success/error and write metadata
+        """
+        file_path = self._expand_path(file_path)
+
+        dc = await get_desktop_commander_client()
+
+        try:
+            result = await dc.call_tool(
+                "write_file", {"path": file_path, "content": content}
+            )
+
+            if result.get("success"):
+                logger.info(
+                    f"[FILE_HANDLER] Wrote {len(content)} chars to {Path(file_path).name}"
+                )
+                return {
+                    "success": True,
+                    "path": file_path,
+                    "bytes_written": len(content),
+                }
+
+            return {
+                "success": False,
+                "path": file_path,
+                "error": result.get("error", "write_failed"),
+            }
+
+        except Exception as e:
+            logger.error(f"[FILE_HANDLER] Failed to write document {file_path}: {e}")
+            return {
+                "success": False,
+                "path": file_path,
+                "error": str(e),
+            }
 
     def get_default_resume(self) -> Optional[str]:
         """
@@ -194,7 +243,7 @@ class BrowserFileHandler:
                         line_lower = line.lower().strip()
 
                         # Check if this looks like a resume file
-                        if ("resume" in line_lower or "cv" in line_lower):
+                        if "resume" in line_lower or "cv" in line_lower:
                             # Check if it has a valid extension
                             for ext in RESUME_EXTENSIONS:
                                 if ext in line_lower:
@@ -205,15 +254,26 @@ class BrowserFileHandler:
                                     for part in parts:
                                         if part.lower().endswith(ext):
                                             resume_path = str(Path(expanded) / part)
-                                            logger.info(f"[FILE_HANDLER] Found resume: {resume_path}")
+                                            logger.info(
+                                                f"[FILE_HANDLER] Found resume: {resume_path}"
+                                            )
                                             return resume_path
                                         # Handle filenames with spaces by joining parts
-                                        if "resume" in part.lower() or "cv" in part.lower():
+                                        if (
+                                            "resume" in part.lower()
+                                            or "cv" in part.lower()
+                                        ):
                                             # Try to reconstruct filename
                                             filename = " ".join(parts).strip()
-                                            if filename.lower().endswith(RESUME_EXTENSIONS):
-                                                resume_path = str(Path(expanded) / filename)
-                                                logger.info(f"[FILE_HANDLER] Found resume: {resume_path}")
+                                            if filename.lower().endswith(
+                                                RESUME_EXTENSIONS
+                                            ):
+                                                resume_path = str(
+                                                    Path(expanded) / filename
+                                                )
+                                                logger.info(
+                                                    f"[FILE_HANDLER] Found resume: {resume_path}"
+                                                )
                                                 return resume_path
 
             except Exception as e:

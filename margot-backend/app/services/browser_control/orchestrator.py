@@ -12,6 +12,7 @@ from typing import Optional, List, Dict, Callable, Any
 from enum import Enum
 from time import time
 
+from app.config import settings
 from app.mcp.playwright_client import PlaywrightMCPClient
 from .ralph_loop import RalphLoop, LoopConfig, RalphResult, LoopExitReason
 
@@ -20,14 +21,16 @@ logger = logging.getLogger(__name__)
 
 class FailureMode(Enum):
     """How to handle loop failures."""
-    FAIL_FAST = "fail_fast"      # Stop everything on first required failure
-    SKIP_CYCLE = "skip_cycle"    # Skip rest of current cycle, continue to next
-    CONTINUE = "continue"        # Log failure and continue (dangerous)
+
+    FAIL_FAST = "fail_fast"  # Stop everything on first required failure
+    SKIP_CYCLE = "skip_cycle"  # Skip rest of current cycle, continue to next
+    CONTINUE = "continue"  # Log failure and continue (dangerous)
 
 
 @dataclass
 class LoopTask:
     """A single Ralph loop to execute."""
+
     name: str
     task: str
     success_criteria: str
@@ -39,6 +42,7 @@ class LoopTask:
 @dataclass
 class OrchestrationPlan:
     """Plan for executing multiple Ralph loops."""
+
     goal: str
     loops: List[LoopTask]
     repeat_count: int = 1  # For "apply to 10 jobs" style tasks
@@ -50,6 +54,7 @@ class OrchestrationPlan:
 @dataclass
 class OrchestrationResult:
     """Result of orchestrated execution."""
+
     success: bool
     completed_cycles: int
     total_cycles: int
@@ -65,26 +70,28 @@ class OrchestrationResult:
 class BrowserOrchestrator:
     """
     Orchestrates multiple Ralph Loops for complex tasks.
-    
+
     Example: "Apply to 10 jobs" becomes:
     - Loop 1: Find next Easy Apply job (repeat 10x)
-    - Loop 2: Complete application (repeat 10x)  
+    - Loop 2: Complete application (repeat 10x)
     - Loop 3: Return to list (repeat 10x)
-    
+
     Failure modes:
     - FAIL_FAST: Stop everything on first required-loop failure
     - SKIP_CYCLE: Skip rest of current cycle, try next cycle
     - CONTINUE: Log and continue (use with caution)
     """
-    
+
     def __init__(
         self,
         playwright: PlaywrightMCPClient,
-        model: str = "openai/gpt-4o-mini",  # Fast, cheap for iterations (via OpenRouter)
-        tool_executor: Optional[Callable[[str, dict, str], Any]] = None
+        model: str = settings.browser_model,
+        fallback_model: Optional[str] = settings.browser_model_fallback,
+        tool_executor: Optional[Callable[[str, dict, str], Any]] = None,
     ):
         self.playwright = playwright
         self.model = model
+        self.fallback_model = fallback_model
         self.tool_executor = tool_executor
         self.skill_content: Optional[str] = None
         self.recorded_flows: Optional[Dict[str, Any]] = None
@@ -92,58 +99,63 @@ class BrowserOrchestrator:
         # Legacy single-flow fields (backward compat)
         self.recorded_flow: Optional[dict] = None
         self.recorded_flow_name: Optional[str] = None
-    
+
     async def load_skill(self, skill_name: str) -> bool:
         """Load a skill for use in loops."""
         from .skills.registry import get_skill_registry
+
         registry = get_skill_registry()
         content = registry.load_skill(skill_name)
         if content:
             self.skill_content = content
             return True
         return False
-    
+
     async def execute_plan(
         self,
         plan: OrchestrationPlan,
-        on_progress: Optional[Callable[[int, int, str], None]] = None
+        on_progress: Optional[Callable[[int, int, str], None]] = None,
     ) -> OrchestrationResult:
         """
         Execute an orchestration plan.
-        
+
         Args:
             plan: The plan to execute
             on_progress: Callback(completed_cycles, total_cycles, status_message)
         """
         start_time = time()
-        
+
         if plan.skill_name:
             await self.load_skill(plan.skill_name)
-        
+
         total_loops = len(plan.loops) * plan.repeat_count
         completed_loops = 0
         completed_cycles = 0
         iterations_used = 0
         details = []
         failure_reason = None
-        
+
         # Outer loop: Repeat the sequence N times (cycles)
         for cycle in range(plan.repeat_count):
             if on_progress:
                 on_progress(
-                    completed_cycles, plan.repeat_count,
-                    f"Starting cycle {cycle + 1}/{plan.repeat_count}"
+                    completed_cycles,
+                    plan.repeat_count,
+                    f"Starting cycle {cycle + 1}/{plan.repeat_count}",
                 )
-            logger.info(f"[ORCHESTRATOR] Starting cycle {cycle + 1}/{plan.repeat_count}")
-            
+            logger.info(
+                f"[ORCHESTRATOR] Starting cycle {cycle + 1}/{plan.repeat_count}"
+            )
+
             cycle_success = True
-            
+
             # Inner loop: Execute sequence of Ralph Loops
             for loop_task in plan.loops:
                 if on_progress:
                     on_progress(
-                        completed_cycles, plan.repeat_count,
-                        f"Cycle {cycle + 1}: {loop_task.name}"
+                        completed_cycles,
+                        plan.repeat_count,
+                        f"Cycle {cycle + 1}: {loop_task.name}",
                     )
                 logger.info(f"[ORCHESTRATOR] Entering loop: {loop_task.name}")
                 # Ensure we are operating on a LinkedIn tab when applicable
@@ -155,6 +167,7 @@ class BrowserOrchestrator:
                     max_iterations=loop_task.max_iterations,
                     timeout_seconds=loop_task.timeout_seconds,
                     model=self.model,
+                    fallback_model=self.fallback_model,
                     skill_context=self.skill_content,
                     recorded_flows=self.recorded_flows,
                     placeholder_overrides=self.placeholder_overrides,
@@ -162,7 +175,7 @@ class BrowserOrchestrator:
                     recorded_flow=self.recorded_flow,
                     recorded_flow_name=self.recorded_flow_name,
                 )
-                
+
                 ralph = RalphLoop(config, self.playwright, self.tool_executor)
                 result = await ralph.run()
                 logger.info(
@@ -170,27 +183,31 @@ class BrowserOrchestrator:
                     f"name={loop_task.name} success={result.success} "
                     f"exit={result.exit_reason.value} iterations={result.iterations}"
                 )
-                
+
                 iterations_used += result.iterations
-                details.append({
-                    "cycle": cycle + 1,
-                    "loop": loop_task.name,
-                    "success": result.success,
-                    "exit_reason": result.exit_reason.value,
-                    "iterations": result.iterations,
-                    "elapsed_seconds": result.elapsed_seconds,
-                    "message": result.final_message
-                })
-                
+                details.append(
+                    {
+                        "cycle": cycle + 1,
+                        "loop": loop_task.name,
+                        "success": result.success,
+                        "exit_reason": result.exit_reason.value,
+                        "iterations": result.iterations,
+                        "elapsed_seconds": result.elapsed_seconds,
+                        "message": result.final_message,
+                    }
+                )
+
                 if result.success:
                     completed_loops += 1
                 elif loop_task.required:
                     # Required loop failed
                     cycle_success = False
                     failure_reason = f"Required loop '{loop_task.name}' failed: {result.final_message}"
-                    
+
                     if plan.failure_mode == FailureMode.FAIL_FAST:
-                        logger.error(f"[ORCHESTRATOR] {failure_reason} - aborting (FAIL_FAST)")
+                        logger.error(
+                            f"[ORCHESTRATOR] {failure_reason} - aborting (FAIL_FAST)"
+                        )
                         return OrchestrationResult(
                             success=False,
                             completed_cycles=completed_cycles,
@@ -201,28 +218,36 @@ class BrowserOrchestrator:
                             elapsed_seconds=time() - start_time,
                             summary=f"Aborted: {failure_reason}",
                             details=details,
-                            failure_reason=failure_reason
+                            failure_reason=failure_reason,
                         )
                     elif plan.failure_mode == FailureMode.SKIP_CYCLE:
-                        logger.warning(f"[ORCHESTRATOR] {failure_reason} - skipping rest of cycle")
+                        logger.warning(
+                            f"[ORCHESTRATOR] {failure_reason} - skipping rest of cycle"
+                        )
                         break  # Break inner loop, continue to next cycle
                     # CONTINUE mode: just log and continue
                     else:
-                        logger.warning(f"[ORCHESTRATOR] {failure_reason} - continuing anyway")
+                        logger.warning(
+                            f"[ORCHESTRATOR] {failure_reason} - continuing anyway"
+                        )
                 else:
                     # Optional loop failed - continue
                     completed_loops += 1  # Count as "attempted"
-            
+
             if cycle_success:
                 completed_cycles += 1
-                logger.info(f"[ORCHESTRATOR] ✓ Cycle {cycle + 1} completed successfully ({completed_cycles}/{plan.repeat_count} applications)")
+                logger.info(
+                    f"[ORCHESTRATOR] ✓ Cycle {cycle + 1} completed successfully ({completed_cycles}/{plan.repeat_count} applications)"
+                )
             else:
-                logger.warning(f"[ORCHESTRATOR] ✗ Cycle {cycle + 1} failed ({completed_cycles}/{plan.repeat_count} applications)")
+                logger.warning(
+                    f"[ORCHESTRATOR] ✗ Cycle {cycle + 1} failed ({completed_cycles}/{plan.repeat_count} applications)"
+                )
 
             # Brief pause between cycles
             if cycle < plan.repeat_count - 1:
                 await asyncio.sleep(1)
-        
+
         # Determine overall success
         if plan.min_success_rate > 0:
             success_rate = completed_cycles / plan.repeat_count
@@ -231,7 +256,9 @@ class BrowserOrchestrator:
             # Default: all cycles must succeed
             success = completed_cycles == plan.repeat_count
 
-        logger.info(f"[ORCHESTRATOR] === FINAL RESULT: {completed_cycles}/{plan.repeat_count} applications completed ===")
+        logger.info(
+            f"[ORCHESTRATOR] === FINAL RESULT: {completed_cycles}/{plan.repeat_count} applications completed ==="
+        )
 
         return OrchestrationResult(
             success=success,
@@ -241,9 +268,11 @@ class BrowserOrchestrator:
             total_loops=total_loops,
             iterations_used=iterations_used,
             elapsed_seconds=time() - start_time,
-            summary=self._generate_summary(completed_cycles, plan.repeat_count, details),
+            summary=self._generate_summary(
+                completed_cycles, plan.repeat_count, details
+            ),
             details=details,
-            failure_reason=failure_reason if not success else None
+            failure_reason=failure_reason if not success else None,
         )
 
     async def _ensure_linkedin_tab_selected(self) -> None:
@@ -270,19 +299,20 @@ class BrowserOrchestrator:
         target = linkedin_urls[0]
         target_index = urls.index(target)
         try:
-            select_result = await self.playwright.call_tool("browser_tabs", {"action": "select", "index": target_index})
+            select_result = await self.playwright.call_tool(
+                "browser_tabs", {"action": "select", "index": target_index}
+            )
             if isinstance(select_result, dict) and select_result.get("success"):
                 logger.info(f"[ORCHESTRATOR] Selected LinkedIn tab: {target}")
             else:
-                logger.warning(f"[ORCHESTRATOR] Failed to select LinkedIn tab: {select_result}")
+                logger.warning(
+                    f"[ORCHESTRATOR] Failed to select LinkedIn tab: {select_result}"
+                )
         except Exception as exc:
             logger.warning(f"[ORCHESTRATOR] Error selecting LinkedIn tab: {exc}")
-    
+
     def _generate_summary(
-        self,
-        completed_cycles: int,
-        total_cycles: int,
-        details: List[dict]
+        self, completed_cycles: int, total_cycles: int, details: List[dict]
     ) -> str:
         """Generate human-readable summary."""
         successful_loops = sum(1 for d in details if d["success"])
@@ -304,6 +334,7 @@ class BrowserOrchestrator:
 
 # Pre-built plans for common tasks
 
+
 def linkedin_apply_plan(job_query: str, count: int = 10) -> OrchestrationPlan:
     """Pre-built plan for LinkedIn job applications."""
     return OrchestrationPlan(
@@ -318,21 +349,21 @@ def linkedin_apply_plan(job_query: str, count: int = 10) -> OrchestrationPlan:
                 task=f"Find and click the next Easy Apply job for '{job_query}'",
                 success_criteria="Job detail page visible with 'Easy Apply' button",
                 max_iterations=5,
-                timeout_seconds=60
+                timeout_seconds=60,
             ),
             LoopTask(
                 name="open_easy_apply",
                 task="Click the Easy Apply button to open the application modal",
                 success_criteria="Application dialog/modal is visible (e.g., dialog 'Apply to ...')",
                 max_iterations=5,
-                timeout_seconds=60
+                timeout_seconds=60,
             ),
             LoopTask(
                 name="apply",
                 task="Complete the Easy Apply form in the modal (fill required fields, resolve validation alerts, then submit)",
                 success_criteria="'Application submitted' or 'Applied' confirmation visible",
                 max_iterations=20,
-                timeout_seconds=180
+                timeout_seconds=180,
             ),
             LoopTask(
                 name="return_to_list",
@@ -340,9 +371,9 @@ def linkedin_apply_plan(job_query: str, count: int = 10) -> OrchestrationPlan:
                 success_criteria="Job search results list visible",
                 max_iterations=3,
                 timeout_seconds=30,
-                required=False  # Not critical if this fails
-            )
-        ]
+                required=False,  # Not critical if this fails
+            ),
+        ],
     )
 
 
@@ -360,21 +391,21 @@ def pagespeed_audit_plan(urls: List[str]) -> OrchestrationPlan:
                 task="Navigate to PageSpeed Insights (pagespeed.web.dev)",
                 success_criteria="PageSpeed Insights page with URL input visible",
                 max_iterations=3,
-                timeout_seconds=30
+                timeout_seconds=30,
             ),
             LoopTask(
                 name="run_audit",
                 task="Enter URL and run analysis",
                 success_criteria="Analysis results showing performance score",
                 max_iterations=10,
-                timeout_seconds=120
+                timeout_seconds=120,
             ),
             LoopTask(
                 name="extract_results",
                 task="Extract performance scores and key metrics",
                 success_criteria="Scores extracted (look for numbers 0-100)",
                 max_iterations=3,
-                timeout_seconds=30
-            )
-        ]
+                timeout_seconds=30,
+            ),
+        ],
     )

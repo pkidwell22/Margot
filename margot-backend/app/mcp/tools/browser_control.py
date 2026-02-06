@@ -8,6 +8,7 @@ an observe-act loop using Playwright MCP.
 import logging
 import re
 import shlex
+from pathlib import Path
 from typing import Optional, Callable, Tuple
 
 from app.services.browser_v2.agent import BrowserAgentV2
@@ -134,9 +135,10 @@ async def handle_browser_control(
         flow_name, skill_name, start_url = _parse_start_recording_args(stripped_task)
         try:
             client = await get_playwright_client(use_cdp=True)
-            if skill_name and not start_url:
-                start_url = _get_skill_start_url(skill_name)
             open_result = None
+            retry_url = start_url
+            if not retry_url and skill_name:
+                retry_url = _get_skill_start_url(skill_name)
             if start_url:
                 open_result = await open_new_tab_for_recording(client, start_url)
                 if not open_result.get("success"):
@@ -145,7 +147,22 @@ async def handle_browser_control(
                         "error": open_result.get("error", "open_tab_failed"),
                         "message": f"Failed to open recording tab ({open_result.get('error', 'open_tab_failed')})",
                     }
-            result = await start_recording(client, flow_name)
+            result = await start_recording(client, flow_name, skill_name=skill_name)
+            if (
+                not result.get("success")
+                and result.get("error") == "unscriptable_context"
+                and retry_url
+            ):
+                logger.info(
+                    "[BROWSER] Unscriptable current tab; navigating to start URL and retrying recording"
+                )
+                try:
+                    await client.call_tool("browser_navigate", {"url": retry_url})
+                except Exception as exc:
+                    logger.warning(
+                        f"[BROWSER] Failed to navigate to start URL after unscriptable context: {exc}"
+                    )
+                result = await start_recording(client, flow_name, skill_name=skill_name)
         except Exception as exc:
             return {
                 "success": False,
@@ -154,6 +171,16 @@ async def handle_browser_control(
             }
         if not result.get("success"):
             error = result.get("error", "unknown")
+            if error == "unscriptable_context":
+                return {
+                    "success": False,
+                    "error": error,
+                    "message": (
+                        "Failed to start recording (unscriptable_context). "
+                        "Open a normal webpage first (not chrome:// or about:blank), "
+                        "or pass --url (or a skill with browser.start_url) to start on a target page."
+                    ),
+                }
             return {
                 "success": False,
                 "error": error,
@@ -186,16 +213,22 @@ async def handle_browser_control(
 
         events = result.get("events", [])
         steps = build_script_from_events(events)
+        flow_name = result.get("flow_name") or "easy_apply"
         if not steps:
             return {
                 "success": False,
                 "error": "No steps recorded",
-                "message": "No actions were captured",
+                "message": (
+                    f"No actions were captured for flow '{flow_name}'. "
+                    "Interact with the page after start (click/type/select), "
+                    "then stop recording."
+                ),
             }
 
         anchors = infer_anchors(steps)
-        flow_name = result.get("flow_name") or "easy_apply"
-        path = upsert_recorded_flow(flow_name, anchors, steps)
+        skill_name = result.get("skill_name")
+        skill_path = _get_skill_recording_path(skill_name) if skill_name else None
+        path = upsert_recorded_flow(flow_name, anchors, steps, skill_path=skill_path)
 
         return {
             "success": True,
@@ -223,9 +256,20 @@ async def handle_browser_control(
         context["user_name"] = user_name
 
     task_lower = task.lower()
-    use_ralph = "linkedin" in task_lower or "linkedin.com" in task_lower
+    is_linkedin_task = "linkedin" in task_lower or "linkedin.com" in task_lower
+    is_google_drive_sheets_task = (
+        "drive.google.com" in task_lower
+        or "docs.google.com" in task_lower
+        or "google-drive-sheets" in task_lower
+        or (
+            "google" in task_lower
+            and ("sheet" in task_lower or "spreadsheet" in task_lower)
+        )
+    )
+    use_ralph = is_linkedin_task or is_google_drive_sheets_task
     if use_ralph:
-        logger.info("[BROWSER] Routing LinkedIn task to Ralph loop agent")
+        route_label = "LinkedIn" if is_linkedin_task else "Google Drive/Sheets"
+        logger.info(f"[BROWSER] Routing {route_label} task to Ralph loop agent")
 
     try:
         if use_ralph:
@@ -306,6 +350,43 @@ def _get_skill_start_url(skill_name: str) -> Optional[str]:
                     return start_urls[0]
     except Exception as exc:
         logger.warning(f"[BROWSER] Failed to resolve start_url for {skill_name}: {exc}")
+    return None
+
+
+def _get_skill_recording_path(skill_name: str) -> Optional[Path]:
+    """Resolve target skill file path for recorded flow upserts."""
+    if not skill_name:
+        return None
+    try:
+        from app.services.skills_manager import get_skills_manager
+
+        manager = get_skills_manager()
+        for name_variant in [
+            skill_name,
+            skill_name.replace("_", "-"),
+            skill_name.replace("-", "_"),
+        ]:
+            metadata = manager.get_skill(name_variant)
+            if metadata and metadata.path:
+                skill_md = metadata.path / "SKILL.md"
+                if skill_md.exists():
+                    return skill_md
+    except Exception as exc:
+        logger.warning(
+            f"[BROWSER] Failed to resolve recording path for skill '{skill_name}': {exc}"
+        )
+
+    # Legacy fallback for browser_control skills directory
+    legacy_name = skill_name.replace("-", "_")
+    legacy_path = (
+        Path(__file__).resolve().parents[2]
+        / "services"
+        / "browser_control"
+        / "skills"
+        / f"{legacy_name}.md"
+    )
+    if legacy_path.exists():
+        return legacy_path
     return None
 
 

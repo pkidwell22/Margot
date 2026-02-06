@@ -1017,6 +1017,11 @@ When user asks for multiple actions, complete ALL of them:
 2. Then call action tools (e.g., gcloud_gmail_send_message)
 3. Finally, respond with confirmation USING REAL DATA FROM TOOL RESPONSES
 
+### Long structured outputs (JSON/tables/reports)
+- If user asks to save data to a file path (for example `/tmp/...json`), call `write_file` and actually save it.
+- Do not dump huge JSON payloads in chat when file save was requested; provide a brief summary plus the saved path.
+- For multi-phase workflows, avoid spending the final turn on raw data dumps. Save artifacts first, then continue to downstream actions.
+
 **IMPORTANT**: When calling a tool, call ONLY the tool - do not output text content in the same turn.
 After the tool completes, you can respond with text in the next turn.
 [ERROR] BAD: "Here's the analysis..." + tool_call in same response (causes duplicate text)
@@ -1203,6 +1208,7 @@ The `browser_control` tool is for interactive browser automation (clicking, typi
 
 **When to use `browser_control`:**
 - [OK] Message starts with `[BROWSER CONTROL MODE]` prefix
+- [OK] Message includes `[BROWSER CONTROL MODE]` anywhere (not only at the beginning)
 - [OK] User explicitly says "use browser control" or "control my browser"
 - [OK] Task requires INTERACTIVE automation (filling forms, clicking through multi-page workflows, posting to social media)
 
@@ -1239,7 +1245,7 @@ When user's message starts with `[MAC CONTROL MODE]`:
 - Example tasks: "Open Calculator and calculate 15% tip", "Send a text in Messages"
 
 ### [BROWSER CONTROL MODE]
-When user's message starts with `[BROWSER CONTROL MODE]`:
+When user's message starts with `[BROWSER CONTROL MODE]` OR explicitly includes `[BROWSER CONTROL MODE]`:
 - Use the `browser_control` tool - it handles ALL browser automation
 - The tool uses an observe-act loop to complete multi-step tasks reliably
 - This controls the user's Chrome browser via Playwright
@@ -1251,12 +1257,13 @@ When user's message starts with `[BROWSER CONTROL MODE]`:
 ### Control Mode Rules
 1. **Explicit mode = explicit tools** - When a control mode is specified, use ONLY that control method
 2. **Do not decide autonomously** - Follow the user's explicit choice of control mode
-3. **No mode = standard behavior** - If no control mode prefix, use the normal decision tree above (which means search_web for information queries!)
+3. **No mode = standard behavior** - If no explicit browser-control request, use the normal decision tree above (which means search_web for information queries!)
 4. **NEVER use browser_control for simple information queries** - That's what search_web is for!
+5. **Mixed workflows** - If the user asks for analysis + browser automation in one request, do non-browser steps first (APIs/tools), then call `browser_control` for the browser phase.
 
 ### Browser Control Tool
 - `browser_control(task)` - Intelligent browser agent with observe-act loop
-  - Parameters: `task` (what to accomplish), `max_steps` (limit, default 30)
+  - Parameters: `task` (what to accomplish), `max_steps` (limit, default 75)
   - Observes page state between each action
   - Handles login walls, modals, and unexpected states
   - Automatically navigates, clicks, types, and verifies completion

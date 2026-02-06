@@ -7,6 +7,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, Optional
 
+from app.config import settings
+
 
 @dataclass
 class ModelRoles:
@@ -48,10 +50,10 @@ class ModelRouter:
 
 
 DEFAULT_MODEL_ROLES = ModelRoles(
-    planner="openai/gpt-4o-mini",
-    executor="openai/gpt-4o-mini",
-    verifier="openai/gpt-4o-mini",
-    vision="anthropic/claude-sonnet-4-20250514",
+    planner=settings.browser_model,
+    executor=settings.browser_model,
+    verifier=settings.browser_model,
+    vision=settings.browser_vision_model,
 )
 
 
@@ -59,16 +61,16 @@ DEFAULT_ROUTING_CONFIG = ModelRoutingConfig(
     default_roles=DEFAULT_MODEL_ROLES,
     per_domain_roles={
         "linkedin.com": ModelRoles(
-            planner="openai/gpt-4o-mini",
-            executor="openai/gpt-4o-mini",
-            verifier="openai/gpt-4o-mini",
-            vision="anthropic/claude-sonnet-4-20250514",
+            planner=settings.browser_model,
+            executor=settings.browser_model,
+            verifier=settings.browser_model,
+            vision=settings.browser_vision_model,
         ),
         "drive.google.com": ModelRoles(
-            planner="openai/gpt-4o-mini",
-            executor="openai/gpt-4o-mini",
-            verifier="openai/gpt-4o-mini",
-            vision="anthropic/claude-sonnet-4-20250514",
+            planner=settings.browser_model,
+            executor=settings.browser_model,
+            verifier=settings.browser_model,
+            vision=settings.browser_vision_model,
         ),
     },
     max_escalations_per_step=1,

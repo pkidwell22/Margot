@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from pydantic import ValidationError
 
+from app.config import settings
 from app.services.llm_service import get_llm_service
 from app.services.browser_v2.core.plan import TaskPlan, PlanStep
 from app.services.browser_v2.core.types import Selector
@@ -21,9 +22,10 @@ from app.services.browser_v2.telemetry.tracer import BrowserTraceLogger
 
 logger = logging.getLogger(__name__)
 
+
 @dataclass
 class PlannerConfig:
-    model: str = "openai/gpt-4o-mini"
+    model: str = settings.browser_model
     temperature: float = 0.1
     max_steps: int = 10
     max_tokens: int = 900
@@ -61,7 +63,9 @@ class BrowserPlanner:
             skill_context: Skill content relevant to the task.
             blocking_reason: Optional reason for replanning (login wall, consent, etc).
         """
-        prompt = self._build_prompt(task, state, skill_context, blocking_reason, context_keys)
+        prompt = self._build_prompt(
+            task, state, skill_context, blocking_reason, context_keys
+        )
 
         model = self.config.model
         if self.model_router:
@@ -75,16 +79,22 @@ class BrowserPlanner:
 
         tool_schema = self._build_tool_schema()
         try:
-            tool_response = await self.llm.get_completion(
-                messages=[{"role": "user", "content": prompt}],
+            tool_response = await self._complete_with_fallback(
                 model=model,
+                messages=[{"role": "user", "content": prompt}],
                 temperature=self.config.temperature,
                 max_tokens=self.config.max_tokens,
                 tools=[tool_schema],
                 tool_choice="required",
             )
-            content = tool_response.get("content", "") if isinstance(tool_response, dict) else str(tool_response)
-            tool_call_args = self._extract_tool_call_args(tool_response.get("tool_calls"))
+            content = (
+                tool_response.get("content", "")
+                if isinstance(tool_response, dict)
+                else str(tool_response)
+            )
+            tool_call_args = self._extract_tool_call_args(
+                tool_response.get("tool_calls")
+            )
             if tool_call_args is not None:
                 validated = PlannerOutput.model_validate(tool_call_args)
                 self._record_planner_debug(
@@ -100,25 +110,29 @@ class BrowserPlanner:
             parse_error = str(exc)
 
         try:
-            response = await self.llm.get_completion(
-                messages=[{"role": "user", "content": prompt}],
+            response = await self._complete_with_fallback(
                 model=model,
+                messages=[{"role": "user", "content": prompt}],
                 temperature=self.config.temperature,
                 max_tokens=self.config.max_tokens,
                 response_format=response_format,
             )
         except RuntimeError as exc:
-            logger.warning("[BROWSER_PLANNER] response_format rejected, retrying without JSON mode")
+            logger.warning(
+                "[BROWSER_PLANNER] response_format rejected, retrying without JSON mode"
+            )
             parse_error = str(exc)
             response_format = None
-            response = await self.llm.get_completion(
-                messages=[{"role": "user", "content": prompt}],
+            response = await self._complete_with_fallback(
                 model=model,
+                messages=[{"role": "user", "content": prompt}],
                 temperature=self.config.temperature,
                 max_tokens=self.config.max_tokens,
             )
 
-        content = response.get("content", "") if isinstance(response, dict) else str(response)
+        content = (
+            response.get("content", "") if isinstance(response, dict) else str(response)
+        )
         try:
             data = self._parse_json(content)
             validated = PlannerOutput.model_validate(data)
@@ -132,9 +146,13 @@ class BrowserPlanner:
             return self._plan_from_json(task, validated.model_dump())
         except Exception as exc:  # noqa: BLE001
             parse_error = str(exc)
-            logger.warning("[BROWSER_PLANNER] Invalid JSON from planner, attempting repair")
+            logger.warning(
+                "[BROWSER_PLANNER] Invalid JSON from planner, attempting repair"
+            )
             logger.debug(f"[BROWSER_PLANNER] Raw output (truncated): {content[:800]}")
-            repaired, repair_output = await self._repair_plan_json(content, response_format, model)
+            repaired, repair_output = await self._repair_plan_json(
+                content, response_format, model
+            )
             if repaired is not None:
                 try:
                     validated = PlannerOutput.model_validate(repaired)
@@ -170,9 +188,7 @@ class BrowserPlanner:
         state_section = ""
         if state:
             state_section = (
-                f"\nCURRENT STATE:\n"
-                f"URL: {state.url}\n"
-                f"Tabs: {state.tab_count()}\n"
+                f"\nCURRENT STATE:\nURL: {state.url}\nTabs: {state.tab_count()}\n"
             )
 
         blocking_section = ""
@@ -231,6 +247,22 @@ Selector rules:
 Return JSON only.
 """
 
+    async def _complete_with_fallback(self, model: str, **kwargs):
+        """Call completion with configured browser fallback model."""
+        try:
+            return await self.llm.get_completion(model=model, **kwargs)
+        except Exception as primary_exc:
+            fallback_model = settings.browser_model_fallback
+            if fallback_model and fallback_model != model:
+                logger.warning(
+                    "[BROWSER_PLANNER] Primary model failed (%s): %s. Retrying with fallback %s",
+                    model,
+                    primary_exc,
+                    fallback_model,
+                )
+                return await self.llm.get_completion(model=fallback_model, **kwargs)
+            raise
+
     async def _repair_plan_json(
         self,
         raw_output: str,
@@ -261,14 +293,18 @@ RAW OUTPUT:
 {raw_output}
 """
         try:
-            response = await self.llm.get_completion(
+            response = await self._complete_with_fallback(
                 messages=[{"role": "user", "content": prompt}],
                 model=model or self.config.model,
                 temperature=0.0,
                 max_tokens=self.config.max_tokens,
                 response_format=response_format,
             )
-            content = response.get("content", "") if isinstance(response, dict) else str(response)
+            content = (
+                response.get("content", "")
+                if isinstance(response, dict)
+                else str(response)
+            )
             return self._parse_json(content), content
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"[BROWSER_PLANNER] Repair failed: {exc}")
@@ -350,11 +386,11 @@ RAW OUTPUT:
                     escape = False
                 elif ch == "\\":
                     escape = True
-                elif ch == "\"":
+                elif ch == '"':
                     in_string = False
                 continue
 
-            if ch == "\"":
+            if ch == '"':
                 in_string = True
                 continue
             if ch == "{":
@@ -386,17 +422,25 @@ RAW OUTPUT:
             },
         }
 
-    def _extract_tool_call_args(self, tool_calls: Optional[list]) -> Optional[Dict[str, Any]]:
+    def _extract_tool_call_args(
+        self, tool_calls: Optional[list]
+    ) -> Optional[Dict[str, Any]]:
         if not tool_calls:
             return None
         first = tool_calls[0]
-        function = first.function if hasattr(first, "function") else first.get("function")
+        function = (
+            first.function if hasattr(first, "function") else first.get("function")
+        )
         if not function:
             return None
         name = function.name if hasattr(function, "name") else function.get("name")
         if name != "browser_plan":
             return None
-        arguments = function.arguments if hasattr(function, "arguments") else function.get("arguments")
+        arguments = (
+            function.arguments
+            if hasattr(function, "arguments")
+            else function.get("arguments")
+        )
         if arguments is None:
             return None
         if isinstance(arguments, dict):
@@ -454,7 +498,12 @@ RAW OUTPUT:
                     css=selector_data.get("css"),
                 )
             else:
-                if raw.get("ref") or raw.get("role") or raw.get("name") or raw.get("css"):
+                if (
+                    raw.get("ref")
+                    or raw.get("role")
+                    or raw.get("name")
+                    or raw.get("css")
+                ):
                     selector = Selector(
                         ref=raw.get("ref"),
                         role=raw.get("role"),

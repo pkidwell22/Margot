@@ -233,7 +233,11 @@ def _replace_placeholders(value: str) -> str:
     return value
 
 
-async def start_recording(playwright: Any, flow_name: str) -> Dict[str, Any]:
+async def start_recording(
+    playwright: Any,
+    flow_name: str,
+    skill_name: Optional[str] = None,
+) -> Dict[str, Any]:
     """Inject recording listeners into the page."""
     flow_name = flow_name or "easy_apply"
     context = await _get_page_context(playwright)
@@ -261,7 +265,13 @@ async def start_recording(playwright: Any, flow_name: str) -> Dict[str, Any]:
   const sessionId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   const persist = () => {
     try {
-      const payload = {active: true, flowName: __FLOW_NAME__, sessionId, events};
+      const payload = {
+        active: true,
+        flowName: __FLOW_NAME__,
+        skillName: __SKILL_NAME__,
+        sessionId,
+        events
+      };
       window.localStorage.setItem(storageKey, JSON.stringify(payload));
     } catch (e) {
       // ignore storage failures
@@ -293,12 +303,40 @@ async def start_recording(playwright: Any, flow_name: str) -> Dict[str, Any]:
       ariaLabel: el.getAttribute("aria-label") || "",
       title: el.getAttribute("title") || "",
       dataControlName: el.getAttribute("data-control-name") || "",
-      dataTest: el.getAttribute("data-live-test-job-apply-button") || ""
+      dataTest: el.getAttribute("data-live-test-job-apply-button") || "",
+      dataId: el.getAttribute("data-id") || ""
     };
   };
 
+  const findClickTarget = (evt) => {
+    const direct = evt.target && evt.target.closest(
+      "button, a, input, select, textarea, " +
+      "[role='button'], [role='link'], [role='menuitem'], [role='option'], [role='tab'], " +
+      "[role='gridcell'], [role='row'], [data-id], [aria-label]"
+    );
+    if (direct) return direct;
+
+    // Fallback: walk composed path and pick the first visible interactive-ish element.
+    const path = (evt.composedPath && evt.composedPath()) || [];
+    for (const node of path) {
+      if (!node || !node.getAttribute || !node.tagName) continue;
+      const tag = (node.tagName || "").toLowerCase();
+      const role = (node.getAttribute("role") || "").toLowerCase();
+      const tabIndex = node.getAttribute("tabindex");
+      const interactive = (
+        tag === "button" || tag === "a" || tag === "input" || tag === "select" || tag === "textarea" ||
+        role === "button" || role === "link" || role === "menuitem" || role === "option" || role === "tab" ||
+        role === "gridcell" || role === "row" ||
+        node.getAttribute("data-id") || node.getAttribute("aria-label") ||
+        (tabIndex !== null && String(tabIndex) !== "-1")
+      );
+      if (interactive && isVisible(node)) return node;
+    }
+    return null;
+  };
+
   const onClick = (evt) => {
-    const target = evt.target && evt.target.closest("button, a, [role='button'], input, select, textarea");
+    const target = findClickTarget(evt);
     if (!target) return;
     events.push({
       type: "click",
@@ -338,6 +376,7 @@ async def start_recording(playwright: Any, flow_name: str) -> Dict[str, Any]:
     active: true,
     events,
     flowName: __FLOW_NAME__,
+    skillName: __SKILL_NAME__,
     sessionId,
     storageKey,
     onClick,
@@ -353,6 +392,7 @@ async def start_recording(playwright: Any, flow_name: str) -> Dict[str, Any]:
 }
 """
     js = js_template.replace("__FLOW_NAME__", json.dumps(flow_name))
+    js = js.replace("__SKILL_NAME__", json.dumps(skill_name or ""))
 
     # First injection attempt
     result = await playwright.call_tool("browser_evaluate", {"function": js})
@@ -389,7 +429,12 @@ async def start_recording(playwright: Any, flow_name: str) -> Dict[str, Any]:
         if not is_active:
             return {"success": False, "error": "recorder_wiped_by_navigation"}
 
-    return {"success": True, "flow_name": flow_name, "verified": True}
+    return {
+        "success": True,
+        "flow_name": flow_name,
+        "skill_name": skill_name,
+        "verified": True,
+    }
 
 
 async def stop_recording(playwright: Any) -> Dict[str, Any]:
@@ -408,6 +453,7 @@ async def stop_recording(playwright: Any) -> Dict[str, Any]:
           return JSON.stringify({
             stopped: true,
             flowName: payload.flowName || "easy_apply",
+            skillName: payload.skillName || "",
             url: window.location.href,
             title: document.title,
             events: payload.events,
@@ -424,11 +470,13 @@ async def stop_recording(playwright: Any) -> Dict[str, Any]:
   recorder.active = false;
   const events = recorder.events || [];
   const flowName = recorder.flowName || "easy_apply";
+  const skillName = recorder.skillName || "";
   window.__margotRecorder = null;
   try { window.localStorage.removeItem(storageKey); } catch (e) {}
   return JSON.stringify({
     stopped: true,
     flowName,
+    skillName,
     url: window.location.href,
     title: document.title,
     events
@@ -445,6 +493,7 @@ async def stop_recording(playwright: Any) -> Dict[str, Any]:
     return {
         "success": True,
         "flow_name": payload.get("flowName") or "easy_apply",
+        "skill_name": payload.get("skillName") or "",
         "events": events,
         "metadata": {
             "stopped_at": datetime.utcnow().isoformat(),

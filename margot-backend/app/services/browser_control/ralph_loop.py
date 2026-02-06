@@ -14,10 +14,11 @@ import json
 import logging
 import re
 from dataclasses import dataclass
-from typing import Optional, Callable, Any, Dict, Union
+from typing import Optional, Callable, Any, Dict, Union, cast
 from enum import Enum
 from time import time
 
+from app.config import settings
 from app.mcp.playwright_client import PlaywrightMCPClient
 from app.services.llm_service import get_llm_service
 from .verification import ActionVerifier
@@ -40,36 +41,43 @@ class LoopExitReason(Enum):
 @dataclass
 class RalphResult:
     """Result of a Ralph loop execution."""
+
     success: bool
     exit_reason: LoopExitReason
     iterations: int
     elapsed_seconds: float
     final_message: str
     extracted_data: Optional[dict] = None
-    completed_flows: Optional[list] = None  # BROWSER-020: ordered list of completed flow names
+    completed_flows: Optional[list] = (
+        None  # BROWSER-020: ordered list of completed flow names
+    )
 
 
 @dataclass
 class LoopConfig:
     """Configuration for a Ralph loop."""
+
     task: str
     success_criteria: str
     max_iterations: int = 15
     timeout_seconds: int = 300
-    model: str = "openai/gpt-4o-mini"  # Fast, cheap for iterations (via OpenRouter)
+    model: str = settings.browser_model
+    fallback_model: Optional[str] = settings.browser_model_fallback
     skill_context: Optional[str] = None
     use_fallbacks: bool = True  # Use existing fallback strategies
     verify_actions: bool = True  # Use existing ActionVerifier
     recorded_flow: Optional[dict] = None
     recorded_flow_name: Optional[str] = None
     recorded_flows: Optional[Dict[str, Any]] = None  # All flows from skill
-    placeholder_overrides: Optional[Dict[str, str]] = None  # Per-request placeholder overrides
+    placeholder_overrides: Optional[Dict[str, str]] = (
+        None  # Per-request placeholder overrides
+    )
 
 
 class RalphLoop:
     """
     Ralph Wiggum Loop - iterate until success with fresh context.
-    
+
     Each iteration:
     1. Take FRESH page snapshot (no history)
     2. Check if success criteria already met
@@ -77,22 +85,25 @@ class RalphLoop:
     4. Execute action WITH VERIFICATION (existing ActionVerifier)
     5. Apply FALLBACK if action failed (existing fallbacks.py)
     6. Repeat until success or limits reached
-    
+
     Integrates with BROWSER-007 reliability layers - does NOT replace them.
     """
-    
+
+    MAX_SHEET_CELL_TEXT = 220
+    SHEET_CHUNK_SIZE = 72
+
     def __init__(
         self,
         config: LoopConfig,
         playwright: PlaywrightMCPClient,
-        tool_executor: Optional[Callable[[str, dict, str], Any]] = None
+        tool_executor: Optional[Callable[[str, dict, str], Any]] = None,
     ):
         self.config = config
         self.playwright = playwright
         self.tool_executor = tool_executor
         self.iteration = 0
         self.start_time: Optional[float] = None
-        
+
         # Use app's LLM wrapper (includes logging, retries, config)
         self.llm = get_llm_service()
 
@@ -124,26 +135,25 @@ class RalphLoop:
         self.active_flow_miss_count: int = 0
         self.recorded_flow_index = 0
         self.disabled_flows: set = set()  # Per-flow disable tracking
-        self._completed_flow_set: set = set()       # BROWSER-020: Fast lookup for filtering
-        self._completed_flow_order: list = []       # BROWSER-020: Stable insertion order for logs/results
+        self._completed_flow_set: set = set()  # BROWSER-020: Fast lookup for filtering
+        self._completed_flow_order: list = []  # BROWSER-020: Stable insertion order for logs/results
         self.placeholder_overrides = config.placeholder_overrides
+        self.external_reference_data: str = ""
 
     async def run(
-        self,
-        on_iteration: Optional[Callable[[int, str], None]] = None
+        self, on_iteration: Optional[Callable[[int, str], None]] = None
     ) -> RalphResult:
         """
         Execute the Ralph loop with timeout enforcement.
-        
+
         Args:
             on_iteration: Optional callback(iteration_num, action_taken)
         """
         self.start_time = time()
-        
+
         try:
             return await asyncio.wait_for(
-                self._run_loop(on_iteration),
-                timeout=self.config.timeout_seconds
+                self._run_loop(on_iteration), timeout=self.config.timeout_seconds
             )
         except asyncio.TimeoutError:
             elapsed = time() - (self.start_time or time())
@@ -153,18 +163,17 @@ class RalphLoop:
                 iterations=self.iteration,
                 elapsed_seconds=elapsed,
                 final_message=f"Timeout after {self.config.timeout_seconds}s",
-                completed_flows=list(self._completed_flow_order) if self._completed_flow_order else None
+                completed_flows=list(self._completed_flow_order)
+                if self._completed_flow_order
+                else None,
             )
-    
-    async def _run_loop(
-        self,
-        on_iteration: Optional[Callable]
-    ) -> RalphResult:
+
+    async def _run_loop(self, on_iteration: Optional[Callable]) -> RalphResult:
         """Internal loop implementation."""
-        
+
         while self.iteration < self.config.max_iterations:
             self.iteration += 1
-            
+
             try:
                 result = await self._execute_iteration(on_iteration)
                 if result is not None:
@@ -182,12 +191,14 @@ class RalphLoop:
                         iterations=self.iteration,
                         elapsed_seconds=time() - start,
                         final_message=f"Connection error: {e}",
-                        completed_flows=list(self._completed_flow_order) if self._completed_flow_order else None
+                        completed_flows=list(self._completed_flow_order)
+                        if self._completed_flow_order
+                        else None,
                     )
-            
+
             # Brief pause between iterations
             await asyncio.sleep(0.3)
-        
+
         start = self.start_time or time()
         return RalphResult(
             success=False,
@@ -195,12 +206,13 @@ class RalphLoop:
             iterations=self.iteration,
             elapsed_seconds=time() - start,
             final_message=f"Max iterations ({self.config.max_iterations}) reached",
-            completed_flows=list(self._completed_flow_order) if self._completed_flow_order else None
+            completed_flows=list(self._completed_flow_order)
+            if self._completed_flow_order
+            else None,
         )
-    
+
     async def _execute_iteration(
-        self,
-        on_iteration: Optional[Callable]
+        self, on_iteration: Optional[Callable]
     ) -> Optional[RalphResult]:
         """Execute a single iteration. Returns RalphResult if loop should exit."""
 
@@ -220,38 +232,51 @@ class RalphLoop:
                 iterations=self.iteration,
                 elapsed_seconds=0,  # Will be set by caller
                 final_message="Success criteria met",
-                completed_flows=list(self._completed_flow_order) if self._completed_flow_order else None
+                completed_flows=list(self._completed_flow_order)
+                if self._completed_flow_order
+                else None,
             )
 
         # BROWSER-016: Hard break if too many elements blacklisted
         if len(self.blacklisted_refs) >= self.max_blacklisted:
-            logger.error(f"[RALPH] Hard break: {len(self.blacklisted_refs)} elements blacklisted, cannot progress")
+            logger.error(
+                f"[RALPH] Hard break: {len(self.blacklisted_refs)} elements blacklisted, cannot progress"
+            )
             return RalphResult(
                 success=False,
                 exit_reason=LoopExitReason.CANNOT_COMPLETE,
                 iterations=self.iteration,
                 elapsed_seconds=0,
                 final_message=f"Too many failed elements ({len(self.blacklisted_refs)}): {', '.join(self.blacklisted_refs)}",
-                completed_flows=list(self._completed_flow_order) if self._completed_flow_order else None
+                completed_flows=list(self._completed_flow_order)
+                if self._completed_flow_order
+                else None,
             )
 
-        modal_open = ActionVerifier._detect_easy_apply_dialog(page_state.get("content", "") or "")
+        modal_open = ActionVerifier._detect_easy_apply_dialog(
+            page_state.get("content", "") or ""
+        )
         # Only reset when active flow has scope="modal" AND modal closed
-        if not modal_open and self.active_flow:
-            active_scope = (self.active_flow.get("scope") or "modal").lower()
+        active_flow = self.active_flow
+        if not modal_open and active_flow is not None:
+            active_flow_dict = cast(Dict[str, Any], active_flow)
+            active_scope = (active_flow_dict.get("scope") or "modal").lower()
             if active_scope == "modal" and (
                 self.recorded_flow_index > 0
                 or self.active_flow_name in self.disabled_flows
             ):
-                logger.info("[RALPH] Modal closed, resetting modal-scoped recorded flow state")
+                logger.info(
+                    "[RALPH] Modal closed, resetting modal-scoped recorded flow state"
+                )
                 self._reset_recorded_flow()
 
         if self._select_and_gate_recorded_flow(page_state, modal_open):
             step = self._get_current_recorded_step()
             if step:
+                active_flow_for_log = cast(Dict[str, Any], self.active_flow or {})
                 logger.info(
                     f"[RALPH] Recorded flow step {self.recorded_flow_index + 1}/"
-                    f"{len(self.active_flow.get('steps', []))}"
+                    f"{len(active_flow_for_log.get('steps', []))}"
                 )
                 step_result = await self._execute_recorded_step(step)
                 if step_result.get("success"):
@@ -279,7 +304,10 @@ class RalphLoop:
                 self._release_active_flow()
 
         # Deterministic auto-fill for LinkedIn Easy Apply location field
-        if self._should_force_location_fill(page_state) and not self.location_auto_filled:
+        if (
+            self._should_force_location_fill(page_state)
+            and not self.location_auto_filled
+        ):
             location = self._get_default_location()
             if location:
                 logger.info(f"[RALPH] Auto-filling location (city): {location}")
@@ -294,16 +322,16 @@ class RalphLoop:
             await self._execute_with_verification(
                 "browser_click",
                 {"element": "Easy Apply"},
-                page_state.get("content", "")
+                page_state.get("content", ""),
             )
             return None
 
         # 3. DECIDE: What action to take (fresh reasoning, no history)
         decision = await self._decide_action(page_state)
-        
+
         if on_iteration:
             on_iteration(self.iteration, decision.get("action", "unknown"))
-        
+
         # 4. CHECK: Agent says done?
         if decision.get("complete"):
             # IMPORTANT: Re-verify the claim, don't blindly trust LLM
@@ -315,12 +343,16 @@ class RalphLoop:
                     elapsed_seconds=0,
                     final_message=decision.get("message", "Task complete"),
                     extracted_data=decision.get("data"),
-                    completed_flows=list(self._completed_flow_order) if self._completed_flow_order else None
+                    completed_flows=list(self._completed_flow_order)
+                    if self._completed_flow_order
+                    else None,
                 )
             else:
                 # LLM claimed complete but verification failed - continue
-                logger.warning("[RALPH] LLM claimed complete but verification failed, continuing")
-        
+                logger.warning(
+                    "[RALPH] LLM claimed complete but verification failed, continuing"
+                )
+
         # 5. CHECK: Agent says cannot complete?
         if decision.get("cannot_complete"):
             return RalphResult(
@@ -329,16 +361,20 @@ class RalphLoop:
                 iterations=self.iteration,
                 elapsed_seconds=0,
                 final_message=decision.get("reason", "Cannot complete task"),
-                completed_flows=list(self._completed_flow_order) if self._completed_flow_order else None
+                completed_flows=list(self._completed_flow_order)
+                if self._completed_flow_order
+                else None,
             )
-        
+
         # 6. EXECUTE: Perform the action with verification
         action = decision.get("action")
         params = decision.get("params", {})
-        
+
         if action:
-            await self._execute_with_verification(action, params, page_state.get("content", ""))
-        
+            await self._execute_with_verification(
+                action, params, page_state.get("content", "")
+            )
+
         return None  # Continue loop
 
     def _should_force_easy_apply(self, page_state: dict) -> bool:
@@ -372,7 +408,11 @@ class RalphLoop:
         content = (page_state.get("content", "") or "").lower()
         if "location (city)" not in content and "location city" not in content:
             return False
-        if "apply to" not in content and "contact info" not in content and "resume" not in content:
+        if (
+            "apply to" not in content
+            and "contact info" not in content
+            and "resume" not in content
+        ):
             return False
         # If LinkedIn shows a validation error, prioritize auto-fill
         if "please enter a valid answer" in content:
@@ -398,7 +438,9 @@ class RalphLoop:
         self._release_active_flow()
         self.disabled_flows.clear()
 
-    def _select_and_gate_recorded_flow(self, page_state: dict, modal_open: bool) -> bool:
+    def _select_and_gate_recorded_flow(
+        self, page_state: dict, modal_open: bool
+    ) -> bool:
         """Select the best matching recorded flow and decide whether to run it.
 
         Implements flow stickiness: once a flow is active with remaining steps,
@@ -412,7 +454,8 @@ class RalphLoop:
 
         # Filter out disabled flows before selection
         eligible = {
-            k: v for k, v in self.recorded_flows.items()
+            k: v
+            for k, v in self.recorded_flows.items()
             if k not in self.disabled_flows and k not in self._completed_flow_set
         }
         if not eligible:
@@ -423,7 +466,9 @@ class RalphLoop:
         def _resolver(text: str) -> str:
             return self._resolve_placeholders(text, self.placeholder_overrides)
 
-        result, info = select_best_flow(eligible, content, modal_open, resolve_placeholder=_resolver)
+        result, info = select_best_flow(
+            eligible, content, modal_open, resolve_placeholder=_resolver
+        )
 
         logger.debug(f"[RALPH] Flow selection: {info}")
 
@@ -438,7 +483,9 @@ class RalphLoop:
                     )
                     return True  # still run the active flow's next step
                 else:
-                    logger.info(f"[RALPH] Flow '{self.active_flow_name}' lost anchor match, releasing")
+                    logger.info(
+                        f"[RALPH] Flow '{self.active_flow_name}' lost anchor match, releasing"
+                    )
                     self._release_active_flow()
             return False
 
@@ -446,7 +493,9 @@ class RalphLoop:
         self.active_flow_miss_count = 0  # Reset on successful match
 
         if flow_name != self.active_flow_name:
-            logger.info(f"[RALPH] Recorded flow selected: {flow_name} (was: {self.active_flow_name})")
+            logger.info(
+                f"[RALPH] Recorded flow selected: {flow_name} (was: {self.active_flow_name})"
+            )
             if self._completed_flow_order:
                 logger.info(
                     f"[RALPH] Chain progress: {' -> '.join(self._completed_flow_order)} -> {flow_name}"
@@ -466,7 +515,9 @@ class RalphLoop:
         return steps[self.recorded_flow_index]
 
     @staticmethod
-    def _resolve_placeholders(value: str, overrides: Optional[Dict[str, str]] = None) -> str:
+    def _resolve_placeholders(
+        value: str, overrides: Optional[Dict[str, str]] = None
+    ) -> str:
         """Resolve {{placeholder}} tokens in a string using 3-tier priority.
 
         Resolution order (lowest → highest priority):
@@ -485,6 +536,7 @@ class RalphLoop:
         # Tier 1 (lowest): workflow defaults
         try:
             from .user_config import WORKFLOW_DEFAULTS
+
             for key, val in WORKFLOW_DEFAULTS.items():
                 if val:
                     replacements["{{" + key + "}}"] = val
@@ -494,10 +546,13 @@ class RalphLoop:
         # Tier 2: identity from USER_PROFILE
         try:
             from .user_config import USER_PROFILE
+
             identity_map = {
                 "{{full_name}}": USER_PROFILE.get("name", ""),
                 "{{email}}": USER_PROFILE.get("email", ""),
-                "{{google_account_email}}": USER_PROFILE.get("google_account_email", ""),
+                "{{google_account_email}}": USER_PROFILE.get(
+                    "google_account_email", ""
+                ),
                 "{{phone}}": USER_PROFILE.get("phone", ""),
                 "{{location_city}}": USER_PROFILE.get("location", ""),
                 "{{resume_path}}": USER_PROFILE.get("resume_path", ""),
@@ -523,19 +578,30 @@ class RalphLoop:
         return value
 
     @staticmethod
-    def _resolve_step_placeholders(step: dict, overrides: Optional[Dict[str, str]] = None) -> dict:
+    def _resolve_step_placeholders(
+        step: dict, overrides: Optional[Dict[str, str]] = None
+    ) -> dict:
         """Resolve placeholders in all relevant string fields of a step dict."""
         resolved = dict(step)
 
         # Top-level string fields
         for field in ("value", "url"):
             if isinstance(resolved.get(field), str):
-                resolved[field] = RalphLoop._resolve_placeholders(resolved[field], overrides)
+                resolved[field] = RalphLoop._resolve_placeholders(
+                    resolved[field], overrides
+                )
 
         # Nested selector fields
         if isinstance(resolved.get("selector"), dict):
             resolved["selector"] = dict(resolved["selector"])
-            for sel_field in ("text", "ariaLabel", "title", "label", "name", "placeholder"):
+            for sel_field in (
+                "text",
+                "ariaLabel",
+                "title",
+                "label",
+                "name",
+                "placeholder",
+            ):
                 if isinstance(resolved["selector"].get(sel_field), str):
                     resolved["selector"][sel_field] = RalphLoop._resolve_placeholders(
                         resolved["selector"][sel_field], overrides
@@ -691,7 +757,9 @@ class RalphLoop:
 """
         js = js_template.replace("__STEP__", json.dumps(resolved))
         try:
-            result = await self.playwright.call_tool("browser_evaluate", {"function": js})
+            result = await self.playwright.call_tool(
+                "browser_evaluate", {"function": js}
+            )
         except Exception as exc:
             return {"success": False, "reason": str(exc)}
 
@@ -711,6 +779,7 @@ class RalphLoop:
     def _get_default_location() -> Optional[str]:
         try:
             from .user_config import USER_PROFILE
+
             return USER_PROFILE.get("location")
         except Exception:
             return None
@@ -722,11 +791,7 @@ class RalphLoop:
 
         lower_needle = needle.lower()
         lines = snapshot.splitlines()
-        patterns = [
-            r'ref="([^"]+)"',
-            r'\[ref=([^\]]+)\]',
-            r'ref=([A-Za-z0-9_-]+)'
-        ]
+        patterns = [r'ref="([^"]+)"', r"\[ref=([^\]]+)\]", r"ref=([A-Za-z0-9_-]+)"]
 
         for line in lines:
             if lower_needle not in line.lower():
@@ -736,28 +801,146 @@ class RalphLoop:
                 if match:
                     return match.group(1)
         return None
-    
-    async def _execute_with_verification(self, action: str, params: dict, snapshot: str = ""):
+
+    @staticmethod
+    def _is_browser_action(action: str) -> bool:
+        return isinstance(action, str) and action.startswith("browser_")
+
+    @staticmethod
+    def _sanitize_sheet_cell_text(raw_text: str) -> str:
+        """Normalize Sheet cell text for reliable browser typing."""
+        if not isinstance(raw_text, str):
+            return ""
+
+        # Collapse control characters/newlines to single spaces.
+        normalized = re.sub(r"[\x00-\x1F\x7F]+", " ", raw_text)
+        normalized = re.sub(r"\s+", " ", normalized).strip()
+        if len(normalized) <= RalphLoop.MAX_SHEET_CELL_TEXT:
+            return normalized
+
+        # Chunk by words into concise phrase segments for safer cell writes.
+        words = normalized.split(" ")
+        segments: list[str] = []
+        current = ""
+        consumed_all = True
+
+        for word in words:
+            candidate = f"{current} {word}".strip() if current else word
+            if len(candidate) <= RalphLoop.SHEET_CHUNK_SIZE:
+                current = candidate
+                continue
+
+            if current:
+                segments.append(current)
+            current = word
+
+            preview = " | ".join(segments + [current])
+            if len(preview) >= RalphLoop.MAX_SHEET_CELL_TEXT - 3:
+                consumed_all = False
+                break
+
+        if consumed_all and current:
+            segments.append(current)
+
+        compact = " | ".join(segments).strip()
+        if len(compact) > RalphLoop.MAX_SHEET_CELL_TEXT:
+            compact = compact[: RalphLoop.MAX_SHEET_CELL_TEXT - 3].rstrip()
+            consumed_all = False
+
+        if not compact:
+            compact = normalized[: RalphLoop.MAX_SHEET_CELL_TEXT - 3].rstrip()
+            consumed_all = False
+
+        return f"{compact}..." if not consumed_all else compact
+
+    def _is_google_sheets_context(self, current_url: str) -> bool:
+        """Best-effort context check for Google Sheets typing safeguards."""
+        url = (current_url or "").lower()
+        if "docs.google.com/spreadsheets" in url:
+            return True
+
+        task_lower = (self.config.task or "").lower()
+        return "google sheet" in task_lower or "spreadsheet" in task_lower
+
+    def _prepare_browser_type_params(self, params: dict, current_url: str) -> dict:
+        """Apply text safety guardrails for spreadsheet cell writes."""
+        text = params.get("text")
+        if not isinstance(text, str):
+            return params
+
+        if not self._is_google_sheets_context(current_url):
+            return params
+
+        sanitized = self._sanitize_sheet_cell_text(text)
+        if sanitized == text:
+            return params
+
+        logger.info(
+            "[RALPH] Sanitized/chunked spreadsheet cell text (%d -> %d chars)",
+            len(text),
+            len(sanitized),
+        )
+        updated = dict(params)
+        updated["text"] = sanitized
+        return updated
+
+    def _update_external_reference_data(
+        self, action: str, params: dict, result: dict
+    ) -> None:
+        """Persist useful internal-tool outputs for future LLM iterations."""
+        if not isinstance(result, dict):
+            return
+
+        if not result.get("success"):
+            return
+
+        if action == "read_local_file":
+            content = result.get("result")
+            if not isinstance(content, str) or not content.strip():
+                return
+
+            path = params.get("path", "") if isinstance(params, dict) else ""
+            truncated = content[:8000]
+            if len(content) > 8000:
+                truncated += "\n... [truncated]"
+            self.external_reference_data = f"Source file: {path}\n{truncated}"
+
+        elif action == "write_local_file":
+            path = result.get("path") or (
+                params.get("path", "") if isinstance(params, dict) else ""
+            )
+            bytes_written = result.get("bytes_written")
+            self.external_reference_data = (
+                f"Source file: {path}\nWrite status: success ({bytes_written} bytes)"
+            )
+
+    async def _execute_with_verification(
+        self, action: str, params: dict, snapshot: str = ""
+    ):
         """
         Execute action using existing ActionVerifier and fallbacks.
-        
+
         This integrates BROWSER-007's reliability layers.
         """
-        # Capture state BEFORE action (existing pattern)
+        is_browser_action = self._is_browser_action(action)
+
+        # Capture state BEFORE browser action (existing pattern)
         before_state = None
         current_url = "unknown"
-        if self.verifier:
+        if is_browser_action and self.verifier:
             before_state = await self.verifier.capture_state()
             current_url = before_state.get("url", "unknown")
-        
+
         # Build action dict for LoopDetector (matches existing API)
         action_dict = {"tool": action, "params": params}
-        
+
         # Execute the action
         dom_click_succeeded = False
+        execution_result: Any = None
         try:
             if (
-                action == "browser_click"
+                is_browser_action
+                and action == "browser_click"
                 and "linkedin.com" in (current_url or "")
                 and "easy apply" in str(params.get("element", "")).lower()
             ):
@@ -789,28 +972,64 @@ class RalphLoop:
                     logger.info(debug_msg)
 
             if not dom_click_succeeded:
-                if action == "browser_click" and not params.get("ref"):
-                    resolved_ref = self._extract_ref_from_snapshot(snapshot, "Easy Apply")
+                if (
+                    is_browser_action
+                    and action == "browser_click"
+                    and not params.get("ref")
+                ):
+                    resolved_ref = self._extract_ref_from_snapshot(
+                        snapshot, "Easy Apply"
+                    )
                     if resolved_ref:
-                        logger.info(f"[RALPH] Resolved Easy Apply ref from snapshot: {resolved_ref}")
+                        logger.info(
+                            f"[RALPH] Resolved Easy Apply ref from snapshot: {resolved_ref}"
+                        )
                         params = {**params, "ref": resolved_ref}
                     else:
-                        logger.warning("[RALPH] No ref found for Easy Apply; skipping ref click")
+                        logger.warning(
+                            "[RALPH] No ref found for Easy Apply; skipping ref click"
+                        )
                         # Skip ref-based click if we can't resolve a ref
                         raise RuntimeError("Missing ref for browser_click")
 
+                if is_browser_action and action == "browser_type":
+                    params = self._prepare_browser_type_params(params, current_url)
+
                 if self.tool_executor:
-                    await self.tool_executor(action, params, snapshot)
+                    execution_result = await self.tool_executor(
+                        action, params, snapshot
+                    )
                 else:
-                    await self.playwright.call_tool(action, params)
+                    execution_result = await self.playwright.call_tool(action, params)
+
+                if isinstance(execution_result, dict) and not execution_result.get(
+                    "success", True
+                ):
+                    error_detail = (
+                        execution_result.get("error")
+                        or execution_result.get("message")
+                        or "tool_failed"
+                    )
+                    raise RuntimeError(str(error_detail))
+
+            if not is_browser_action:
+                self._update_external_reference_data(
+                    action,
+                    params,
+                    execution_result if isinstance(execution_result, dict) else {},
+                )
+                return
         except Exception as e:
             logger.warning(f"[RALPH] Action {action} failed: {e}")
-            
+
+            if not is_browser_action:
+                return
+
             # Try fallback if enabled
             if self.fallback_strategy:
                 # Use "generic_failure" or infer from action type
                 fallback_type = "click_failed" if "click" in action else "type_failed"
-                
+
                 fallback = self.fallback_strategy.get_fallback(fallback_type, params)
                 if fallback:
                     logger.info(f"[RALPH] Trying fallback: {fallback}")
@@ -821,18 +1040,26 @@ class RalphLoop:
                         if isinstance(fb_action, list):
                             for act in fb_action:
                                 if self.tool_executor:
-                                    await self.tool_executor(act["tool"], act["params"], snapshot)
+                                    await self.tool_executor(
+                                        act["tool"], act["params"], snapshot
+                                    )
                                 else:
-                                    await self.playwright.call_tool(act["tool"], act["params"])
+                                    await self.playwright.call_tool(
+                                        act["tool"], act["params"]
+                                    )
                         else:
                             if self.tool_executor:
-                                await self.tool_executor(fb_action["tool"], fb_action["params"], snapshot)
+                                await self.tool_executor(
+                                    fb_action["tool"], fb_action["params"], snapshot
+                                )
                             else:
-                                await self.playwright.call_tool(fb_action["tool"], fb_action["params"])
+                                await self.playwright.call_tool(
+                                    fb_action["tool"], fb_action["params"]
+                                )
                     except Exception as e2:
                         logger.warning(f"[RALPH] Fallback also failed: {e2}")
             return
-        
+
         # Record action for loop detection (existing API: record_action then check_for_loop)
         self.loop_detector.record_action(action_dict, current_url, self.iteration)
 
@@ -841,14 +1068,40 @@ class RalphLoop:
         loop_info = self.loop_detector.check_for_loop()
         if loop_info:
             # DIAGNOSTIC: Log exactly what action is being repeated
-            element_preview = str(params.get("element", ""))[:50] if params.get("element") else ""
+            element_preview = (
+                str(params.get("element", ""))[:50] if params.get("element") else ""
+            )
             logger.warning(
                 f"[RALPH] Loop detected: {loop_info.get('recommendation')} | "
                 f"action={action} | ref={params.get('ref')} | element={element_preview}"
             )
 
+            # Pragmatic escape hatch for repeated typing loops (e.g. Drive search box).
+            # Press Enter once to submit typed value before trying heavier recovery.
+            if action == "browser_type":
+                try:
+                    logger.warning(
+                        "[RALPH] Repeated browser_type loop detected; pressing Enter to force progress"
+                    )
+                    if self.tool_executor:
+                        await self.tool_executor(
+                            "browser_press_key", {"key": "Enter"}, snapshot
+                        )
+                    else:
+                        await self.playwright.call_tool(
+                            "browser_press_key", {"key": "Enter"}
+                        )
+                    self.loop_detector.reset()
+                    return
+                except Exception as enter_exc:
+                    logger.warning(
+                        f"[RALPH] Enter fallback failed after browser_type loop: {enter_exc}"
+                    )
+
+            is_linkedin_context = "linkedin.com" in (current_url or "")
+
             # BROWSER-018: Try visual assist for ANY stuck action (not just clicks)
-            if not self.visual_assist_used_this_iteration:
+            if is_linkedin_context and not self.visual_assist_used_this_iteration:
                 logger.warning(f"[RALPH] Attempting visual assist for {action}...")
                 element_desc = params.get("element", params.get("ref", "unknown"))
                 self.failed_click_attempts.append(f"{action}:{element_desc}")
@@ -856,25 +1109,33 @@ class RalphLoop:
                 visual_result = await self._try_visual_assist(
                     action=action,
                     params=params,
-                    failed_attempts=self.failed_click_attempts
+                    failed_attempts=self.failed_click_attempts,
                 )
 
                 if visual_result.get("success"):
-                    logger.warning(f"[RALPH] Visual assist succeeded: {visual_result.get('action_taken')}")
+                    logger.warning(
+                        f"[RALPH] Visual assist succeeded: {visual_result.get('action_taken')}"
+                    )
                     self.loop_detector.reset()
                     self.visual_assist_used_this_iteration = False
                     return  # Action succeeded, continue to next iteration
 
                 # Visual also failed - mark used, then continue to blacklisting
                 self.visual_assist_used_this_iteration = True
-                logger.warning(f"[RALPH] Visual assist failed: {visual_result.get('error')}")
+                logger.warning(
+                    f"[RALPH] Visual assist failed: {visual_result.get('error')}"
+                )
+            elif not is_linkedin_context:
+                logger.info("[RALPH] Skipping visual assist outside LinkedIn context")
 
             # BROWSER-016: Blacklist the element ref if this is a click action
             if action == "browser_click" and "ref" in params:
                 ref = params["ref"]
                 if ref not in self.blacklisted_refs:
                     self.blacklisted_refs.add(ref)
-                    logger.info(f"[RALPH] Blacklisted element ref={ref} ({len(self.blacklisted_refs)}/{self.max_blacklisted})")
+                    logger.info(
+                        f"[RALPH] Blacklisted element ref={ref} ({len(self.blacklisted_refs)}/{self.max_blacklisted})"
+                    )
                     # Reset loop detector so next action gets a fresh start
                     self.loop_detector.reset()
 
@@ -884,7 +1145,9 @@ class RalphLoop:
 
             # ActionVerifier returns dict with "verified" and "assumed" keys (not .success)
             if not verified.get("verified") and not verified.get("assumed"):
-                logger.warning(f"[RALPH] Action not verified: {verified.get('details', 'unknown')}")
+                logger.warning(
+                    f"[RALPH] Action not verified: {verified.get('details', 'unknown')}"
+                )
 
                 # Try fallback if enabled - BOTH when loop detected and when not
                 # When stuck in a loop, fallback is even MORE important
@@ -892,7 +1155,9 @@ class RalphLoop:
                     # Get specific failure type from verification result
                     fallback_type = get_fallback_for_verification_failure(verified)
                     if fallback_type:
-                        fallback = self.fallback_strategy.get_fallback(fallback_type, params)
+                        fallback = self.fallback_strategy.get_fallback(
+                            fallback_type, params
+                        )
                         if fallback:
                             element_desc = params.get("element", params.get("ref", ""))
                             if (
@@ -903,20 +1168,32 @@ class RalphLoop:
                                 logger.warning(
                                     "[RALPH] Easy Apply verification failed; attempting visual_click fallback"
                                 )
-                            logger.info(f"[RALPH] Trying fallback after verification failure")
+                            logger.info(
+                                f"[RALPH] Trying fallback after verification failure"
+                            )
                             try:
                                 fb_action = fallback["action"]
                                 if isinstance(fb_action, list):
                                     for act in fb_action:
                                         if self.tool_executor:
-                                            await self.tool_executor(act["tool"], act["params"], snapshot)
+                                            await self.tool_executor(
+                                                act["tool"], act["params"], snapshot
+                                            )
                                         else:
-                                            await self.playwright.call_tool(act["tool"], act["params"])
+                                            await self.playwright.call_tool(
+                                                act["tool"], act["params"]
+                                            )
                                 else:
                                     if self.tool_executor:
-                                        await self.tool_executor(fb_action["tool"], fb_action["params"], snapshot)
+                                        await self.tool_executor(
+                                            fb_action["tool"],
+                                            fb_action["params"],
+                                            snapshot,
+                                        )
                                     else:
-                                        await self.playwright.call_tool(fb_action["tool"], fb_action["params"])
+                                        await self.playwright.call_tool(
+                                            fb_action["tool"], fb_action["params"]
+                                        )
                             except:
                                 pass  # Next iteration will handle it
 
@@ -1110,7 +1387,9 @@ class RalphLoop:
 }
 """
         try:
-            result = await self.playwright.call_tool("browser_evaluate", {"function": js})
+            result = await self.playwright.call_tool(
+                "browser_evaluate", {"function": js}
+            )
         except Exception as e:
             return {"clicked": False, "error": str(e)}
 
@@ -1147,10 +1426,7 @@ class RalphLoop:
         return parsed
 
     async def _try_visual_assist(
-        self,
-        action: str,
-        params: dict,
-        failed_attempts: list[str]
+        self, action: str, params: dict, failed_attempts: list[str]
     ) -> dict:
         """
         BROWSER-018: Vision-based assistance when stuck.
@@ -1164,14 +1440,22 @@ class RalphLoop:
         try:
             # 1. Take screenshot
             logger.warning("[RALPH] Taking screenshot for visual assist...")
-            screenshot_result = await self.playwright.call_tool("browser_take_screenshot", {})
-            logger.warning(f"[RALPH] Screenshot result: {type(screenshot_result).__name__}, success={screenshot_result.get('success') if isinstance(screenshot_result, dict) else 'N/A'}")
+            screenshot_result = await self.playwright.call_tool(
+                "browser_take_screenshot", {}
+            )
+            logger.warning(
+                f"[RALPH] Screenshot result: {type(screenshot_result).__name__}, success={screenshot_result.get('success') if isinstance(screenshot_result, dict) else 'N/A'}"
+            )
             # DEBUG: Log actual content structure to diagnose extraction issue
             if isinstance(screenshot_result, dict):
                 content = screenshot_result.get("content", "")
                 content_preview = str(content)[:200] if content else "EMPTY"
-                logger.warning(f"[RALPH] Screenshot content type={type(content).__name__}, preview={content_preview}")
-            if not (isinstance(screenshot_result, dict) and screenshot_result.get("success")):
+                logger.warning(
+                    f"[RALPH] Screenshot content type={type(content).__name__}, preview={content_preview}"
+                )
+            if not (
+                isinstance(screenshot_result, dict) and screenshot_result.get("success")
+            ):
                 return {"success": False, "error": "Failed to take screenshot"}
 
             # 2. Extract base64 data
@@ -1190,13 +1474,17 @@ class RalphLoop:
                 result = await assistant.identify_element(
                     screenshot_base64=screenshot_base64,
                     target_description=target,
-                    context=context
+                    context=context,
                 )
-                logger.warning(f"[RALPH] Claude Vision returned: found={result.get('found')}, element={result.get('element_text', 'N/A')}")
+                logger.warning(
+                    f"[RALPH] Claude Vision returned: found={result.get('found')}, element={result.get('element_text', 'N/A')}"
+                )
 
                 if result.get("found") and result.get("element_text"):
                     element_text = result["element_text"]
-                    logger.warning(f"[RALPH] Vision identified: {element_text} (confidence: {result.get('confidence')})")
+                    logger.warning(
+                        f"[RALPH] Vision identified: {element_text} (confidence: {result.get('confidence')})"
+                    )
                     click_function = (
                         "() => {"
                         f"const target = {json.dumps(element_text)};"
@@ -1206,25 +1494,33 @@ class RalphLoop:
                         "return false;"
                         "}"
                     )
-                    click_result = await self.playwright.call_tool("browser_evaluate", {
-                        "function": click_function
-                    })
+                    click_result = await self.playwright.call_tool(
+                        "browser_evaluate", {"function": click_function}
+                    )
                     if isinstance(click_result, dict) and click_result.get("success"):
-                        return {"success": True, "action_taken": f"clicked button containing '{element_text}'"}
+                        return {
+                            "success": True,
+                            "action_taken": f"clicked button containing '{element_text}'",
+                        }
 
                 # Coordinate fallback for clicks
                 coords_result = await assistant.get_click_coordinates(
-                    screenshot_base64=screenshot_base64,
-                    target_description=target
+                    screenshot_base64=screenshot_base64, target_description=target
                 )
 
                 if coords_result.get("found"):
                     x, y = coords_result["x"], coords_result["y"]
-                    js_result = await self.playwright.call_tool("browser_evaluate", {
-                        "function": f"() => document.elementFromPoint({x}, {y})?.click()"
-                    })
+                    js_result = await self.playwright.call_tool(
+                        "browser_evaluate",
+                        {
+                            "function": f"() => document.elementFromPoint({x}, {y})?.click()"
+                        },
+                    )
                     if isinstance(js_result, dict) and js_result.get("success"):
-                        return {"success": True, "action_taken": f"clicked at ({x}, {y})"}
+                        return {
+                            "success": True,
+                            "action_taken": f"clicked at ({x}, {y})",
+                        }
 
                 return {"success": False, "error": f"Could not click: {target}"}
 
@@ -1232,29 +1528,41 @@ class RalphLoop:
             elif action == "browser_type":
                 result = await assistant.diagnose_form(
                     screenshot_base64=screenshot_base64,
-                    context="LinkedIn Easy Apply form - identify empty required fields"
+                    context="LinkedIn Easy Apply form - identify empty required fields",
                 )
 
                 if result.get("empty_fields"):
                     # Fill the first empty required field
                     field = result["empty_fields"][0]
-                    logger.warning(f"[RALPH] Vision found empty field: {field.get('label')} -> suggesting '{field.get('suggested_value')}'")
+                    logger.warning(
+                        f"[RALPH] Vision found empty field: {field.get('label')} -> suggesting '{field.get('suggested_value')}'"
+                    )
 
-                    type_result = await self.playwright.call_tool("browser_type", {
-                        "element": field["label"],
-                        "text": field["suggested_value"]
-                    })
+                    type_result = await self.playwright.call_tool(
+                        "browser_type",
+                        {"element": field["label"], "text": field["suggested_value"]},
+                    )
                     if isinstance(type_result, dict) and type_result.get("success"):
-                        return {"success": True, "action_taken": f"filled '{field['label']}' with '{field['suggested_value']}'"}
+                        return {
+                            "success": True,
+                            "action_taken": f"filled '{field['label']}' with '{field['suggested_value']}'",
+                        }
 
-                return {"success": False, "error": f"Could not fill form: {result.get('diagnosis', 'unknown issue')}"}
+                return {
+                    "success": False,
+                    "error": f"Could not fill form: {result.get('diagnosis', 'unknown issue')}",
+                }
 
             # 5. Other actions - not yet supported
             else:
-                return {"success": False, "error": f"Visual assist not implemented for action: {action}"}
+                return {
+                    "success": False,
+                    "error": f"Visual assist not implemented for action: {action}",
+                }
 
         except Exception as e:
             import traceback
+
             logger.error(f"[RALPH] Visual assist error: {type(e).__name__}: {e}")
             logger.error(f"[RALPH] Traceback:\n{traceback.format_exc()}")
             return {"success": False, "error": str(e)}
@@ -1285,12 +1593,16 @@ class RalphLoop:
             if "linkedin.com/jobs" in (url or ""):
                 modal_only = await self._get_modal_only_content()
             if modal_only:
-                logger.info(f"[RALPH] Using modal-only DOM snapshot ({len(modal_only)} chars)")
+                logger.info(
+                    f"[RALPH] Using modal-only DOM snapshot ({len(modal_only)} chars)"
+                )
                 snapshot_content = modal_only
             elif self._detect_modal_in_snapshot(snapshot_content):
                 modal_only = await self._get_modal_only_content()
                 if modal_only:
-                    logger.info(f"[RALPH] Using modal-only DOM snapshot ({len(modal_only)} chars)")
+                    logger.info(
+                        f"[RALPH] Using modal-only DOM snapshot ({len(modal_only)} chars)"
+                    )
                     snapshot_content = modal_only
 
             # DEBUG: Save raw snapshot to file for modal analysis
@@ -1310,18 +1622,18 @@ class RalphLoop:
             return {
                 "url": url,
                 "content": self._truncate_snapshot(snapshot_content),
-                "iteration": self.iteration
+                "iteration": self.iteration,
             }
         except Exception as e:
             return {"error": str(e), "iteration": self.iteration}
-    
+
     async def _check_success(self, page_state: dict) -> bool:
         """Machine-verify if success criteria are met."""
         prompt = f"""You are checking if success criteria are met.
 
 CURRENT PAGE STATE:
-URL: {page_state.get('url', 'unknown')}
-Content: {page_state.get('content', 'error')}
+URL: {page_state.get("url", "unknown")}
+Content: {page_state.get("content", "error")}
 
 SUCCESS CRITERIA: {self.config.success_criteria}
 
@@ -1329,18 +1641,21 @@ Is the success criteria DEFINITELY met based on what you see?
 Respond with ONLY "YES" or "NO".
 """
         try:
-            response = await self.llm.get_completion(
+            response = await self._get_completion_with_fallback(
                 messages=[{"role": "user", "content": prompt}],
-                model=self.config.model,
-                temperature=0.0
+                temperature=0.0,
             )
             # get_completion returns dict: {"content": "...", "usage": {...}}
-            content = response.get("content", "") if isinstance(response, dict) else str(response)
+            content = (
+                response.get("content", "")
+                if isinstance(response, dict)
+                else str(response)
+            )
             return "YES" in content.upper()
         except Exception as e:
             logger.error(f"[RALPH] Success check failed: {e}")
             return False
-    
+
     async def _decide_action(self, page_state: dict) -> dict:
         """Decide what action to take. Fresh reasoning each time."""
 
@@ -1370,6 +1685,15 @@ DO NOT click any element with these refs. Try alternative approaches:
 - Press Enter key instead of clicking
 """
 
+        external_data_section = ""
+        if self.external_reference_data:
+            external_data_section = f"""
+
+## EXTERNAL REFERENCE DATA
+Use this as source-of-truth data for spreadsheet updates and reporting:
+{self.external_reference_data}
+"""
+
         prompt = f"""You are a browser automation agent. Take ONE action to complete the task.
 
 ## TASK
@@ -1379,11 +1703,11 @@ DO NOT click any element with these refs. Try alternative approaches:
 {self.config.success_criteria}
 
 ## CURRENT PAGE STATE
-URL: {page_state.get('url', 'unknown')}
+URL: {page_state.get("url", "unknown")}
 
 Content:
-{page_state.get('content', 'error getting page')}
-{skill_section}{blacklist_section}
+{page_state.get("content", "error getting page")}
+{skill_section}{blacklist_section}{external_data_section}
 ## AVAILABLE ACTIONS
 - browser_click: {{"ref": "e5", "element": "Sign In button"}} - Use ref from snapshot + description
 - browser_type: {{"ref": "e5", "element": "search box", "text": "what to type"}}
@@ -1391,6 +1715,8 @@ Content:
 - browser_press_key: {{"key": "Enter"}}
 - browser_select_option: {{"ref": "e5", "element": "dropdown", "values": ["option1", "option2"]}}
 - browser_scroll: {{"direction": "down", "amount": 500}}
+- read_local_file: {{"path": "/tmp/margot_pagespeed_run.json"}} - load temp context data
+- write_local_file: {{"path": "/tmp/margot_pagespeed_run.json", "content": "...", "append": false}} - persist temp context data
 
 ## ELEMENT TARGETING (CRITICAL)
 
@@ -1425,6 +1751,14 @@ When filling forms, you MUST complete empty required fields BEFORE clicking subm
 - Type reasonable values: for "years of experience" questions, use "3" or "5"
 - Fill ALL empty required fields before proceeding
 
+## CONTEXT FILE STRATEGY
+
+If the task includes a lot of external metrics (for example PageSpeed results), persist them
+to a temp file using `write_local_file`, then use `read_local_file` when needed.
+- Use only `/tmp/...` or `/private/tmp/...` paths.
+- Prefer JSON or line-based text for easy lookup.
+- While updating sheets, rely on this file data instead of memory guesses.
+
 ## RESPONSE FORMAT (JSON only)
 
 To take an action:
@@ -1443,23 +1777,44 @@ Respond with JSON only. Take ONE action.
             "\nIMPORTANT: If 'Easy Apply' is visible on the page, your next action MUST be clicking it. "
             "Do not click anything else.\n"
         )
-        
+
         try:
-            response = await self.llm.get_completion(
+            response = await self._get_completion_with_fallback(
                 messages=[{"role": "user", "content": prompt}],
-                model=self.config.model,
                 max_tokens=500,
-                temperature=0.1
+                temperature=0.1,
             )
-            
+
             # get_completion returns dict: {"content": "...", "usage": {...}}
-            content = response.get("content", "") if isinstance(response, dict) else str(response)
+            content = (
+                response.get("content", "")
+                if isinstance(response, dict)
+                else str(response)
+            )
             return self._parse_json_response(content)
-            
+
         except Exception as e:
             logger.error(f"[RALPH] Decision failed: {e}")
             return {"cannot_complete": True, "reason": f"Decision error: {e}"}
-    
+
+    async def _get_completion_with_fallback(self, **kwargs) -> dict:
+        """Run browser-loop completion with model fallback."""
+        primary_model = self.config.model
+        fallback_model = self.config.fallback_model
+
+        try:
+            return await self.llm.get_completion(model=primary_model, **kwargs)
+        except Exception as primary_exc:
+            if fallback_model and fallback_model != primary_model:
+                logger.warning(
+                    "[RALPH] Primary model failed (%s): %s. Retrying with fallback %s",
+                    primary_model,
+                    primary_exc,
+                    fallback_model,
+                )
+                return await self.llm.get_completion(model=fallback_model, **kwargs)
+            raise
+
     def _parse_json_response(self, content: str) -> dict:
         """
         Parse JSON response with fallback for models that don't support response_format.
@@ -1469,27 +1824,27 @@ Respond with JSON only. Take ONE action.
             return json.loads(content)
         except json.JSONDecodeError:
             pass
-        
+
         # Fallback: extract JSON from response (handles markdown code blocks, etc.)
         # Try to find JSON object
-        match = re.search(r'\{[^{}]*\}', content, re.DOTALL)
+        match = re.search(r"\{[^{}]*\}", content, re.DOTALL)
         if match:
             try:
                 return json.loads(match.group())
             except json.JSONDecodeError:
                 pass
-        
+
         # Try with nested braces
-        match = re.search(r'\{.*\}', content, re.DOTALL)
+        match = re.search(r"\{.*\}", content, re.DOTALL)
         if match:
             try:
                 return json.loads(match.group())
             except json.JSONDecodeError:
                 pass
-        
+
         logger.error(f"[RALPH] Could not parse JSON from: {content[:200]}")
         return {"cannot_complete": True, "reason": "Could not parse action response"}
-    
+
     async def _get_current_url(self) -> str:
         """Get current page URL.
 
@@ -1550,7 +1905,9 @@ Respond with JSON only. Take ONE action.
 }
 """
         try:
-            result = await self.playwright.call_tool("browser_evaluate", {"function": js})
+            result = await self.playwright.call_tool(
+                "browser_evaluate", {"function": js}
+            )
         except Exception as exc:
             logger.warning(f"[RALPH] Modal DOM extract failed: {exc}")
             return None
@@ -1582,14 +1939,24 @@ Respond with JSON only. Take ONE action.
         footer = parsed.get("footer", "")
         title = parsed.get("title", "")
         combined = "\n".join(
-            part for part in [title, header, text, footer] if isinstance(part, str) and part.strip()
+            part
+            for part in [title, header, text, footer]
+            if isinstance(part, str) and part.strip()
         )
         combined = combined.strip() if combined else None
         if not combined:
             return None
         lower = combined.lower()
         # Only treat as modal if it looks like Easy Apply content
-        if any(token in lower for token in ("apply to", "contact info", "resume", "review your application")):
+        if any(
+            token in lower
+            for token in (
+                "apply to",
+                "contact info",
+                "resume",
+                "review your application",
+            )
+        ):
             return combined
         return None
 
@@ -1649,7 +2016,9 @@ Respond with JSON only. Take ONE action.
 }}
 """
         try:
-            result = await self.playwright.call_tool("browser_evaluate", {"function": js})
+            result = await self.playwright.call_tool(
+                "browser_evaluate", {"function": js}
+            )
         except Exception as exc:
             logger.warning(f"[RALPH] Location fill failed: {exc}")
             return False
@@ -1665,7 +2034,7 @@ Respond with JSON only. Take ONE action.
             logger.info(f"[RALPH] Location fill result: {parsed.get('reason')}")
             return True
         return False
-    
+
     def _truncate_snapshot(self, snapshot: Any, max_chars: int = 40000) -> str:
         """Truncate snapshot to prevent context overflow.
 
@@ -1698,7 +2067,7 @@ Respond with JSON only. Take ONE action.
         modal_match = re.search(
             r'(dialog\s+"[^"]+".*?Dialog content start\..*?Dialog content end\.)',
             text,
-            re.DOTALL | re.IGNORECASE
+            re.DOTALL | re.IGNORECASE,
         )
         if modal_match:
             modal_content = modal_match.group(1)
@@ -1709,7 +2078,14 @@ Respond with JSON only. Take ONE action.
             for i, line in enumerate(lines):
                 lower = line.lower()
                 if "dialog" in lower and any(
-                    token in lower for token in ("apply to", "easy apply", "review your application", "contact info", "resume")
+                    token in lower
+                    for token in (
+                        "apply to",
+                        "easy apply",
+                        "review your application",
+                        "contact info",
+                        "resume",
+                    )
                 ):
                     start_idx = i
                     break

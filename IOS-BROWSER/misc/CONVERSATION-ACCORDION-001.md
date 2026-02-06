@@ -2,150 +2,161 @@
 
 **Status**: Ready for Implementation  
 **Priority**: High  
-**Estimated Time**: 3-4 hours  
+**Estimated Time**: 4-5 hours  
 **Assignee**: TBD  
-**Depends On**: None (can implement independently)
+**Depends On**: CONVERSATION-PAGINATION-001 (pagination state in store)
 
 ---
 
 ## Problem
 
-The current conversation list is limited to 50 conversations (or 100 after quick fix). Users with extensive conversation history cannot access older conversations. Additionally, the flat list becomes unwieldy with 100+ items and provides poor time-based navigation.
+The current conversation list is limited to 50-100 conversations in a flat list. Users with extensive conversation history cannot access older conversations, and the flat list becomes unwieldy. The current grouping system (Today, Yesterday, Last 7 days, Last 30 days, Older) provides no collapse/expand capability and doesn't scale well.
 
 ## Solution
 
-Implement pagination with **collapsible accordion groups organized by time period**. Conversations are grouped into:
-- **Last 7 Days** (always expanded) - Most recent week of conversations
-- **This Month** (collapsible) - Current month excluding last 7 days
-- **Last Month** (collapsible)  
-- **2 Months Ago** (collapsible)
-- **3+ Months Ago** (collapsible, with "Load More Months" button)
+Replace the existing 6-group system with **collapsible accordion groups organized by time period**:
+- **Pinned** — Always visible, non-collapsible
+- **Last 7 Days** — Always expanded, cannot be collapsed
+- **This Month** — Collapsible, collapsed by default
+- **Last Month** — Collapsible, collapsed by default
+- **2 Months Ago** — Collapsible, collapsed by default  
+- **3+ Months Ago** — Collapsible, with "Load More History" button
 
-This provides better organization, easier navigation to specific time periods, and progressive loading of older data. The last 7 days are always visible for quick access to recent work.
+---
+
+## Codebase Audit Findings
+
+### What currently exists (must be replaced/modified)
+
+**`src/utils/dateGrouping.ts`** — Current grouping logic:
+- Groups conversations into 6 categories: `pinned`, `today`, `yesterday`, `lastWeek`, `lastMonth`, `older`
+- Uses simple date math with local `Date()` constructor (no timezone handling)
+- Interface: `GroupedConversations` with those 6 fields
+- **Action**: Replace with new `monthGrouping.ts` utility. Keep `dateGrouping.ts` until migration complete, then delete.
+
+**`src/components/ConversationList.tsx`** — Current rendering:
+- Renders 6 hardcoded groups in this order: Today (lines ~88-97), Pinned (lines ~80-87), Yesterday, Last 7 days, Last 30 days, Older
+- **Bug**: Pinned renders after Today — should be first (fix as part of this ticket)
+- Uses `groupConversations()` from `dateGrouping.ts` 
+- Each group rendered via `<ConversationGroup>` component
+- No collapse/expand logic whatsoever — all groups always visible
+- **Action**: Replace entire rendering logic with accordion-based groups
+
+**`src/components/ConversationGroup.tsx`** — Current group component:
+- Simple presentational component: renders header text + conversation items
+- **No collapse logic** — just renders `<div className="conversation-group">` with header and items
+- Existing CSS classes: `conversation-group`, `conversation-group-header`, `conversation-group-items`
+- **Action**: Either enhance with collapse logic or replace with new `AccordionSection.tsx`
+- **Recommendation**: Create new `AccordionSection.tsx` for clean separation. Keep `ConversationGroup.tsx` temporarily for search results rendering (which doesn't need accordion).
+
+**`src/types.ts`** — Current types:
+- `GroupedConversations` interface with 6 fixed fields
+- `ConversationListResponse` with `has_more`, `total` (used by pagination ticket)
+- **Action**: Add `MonthGroup`, `AccordionState` types. Deprecate `GroupedConversations`.
+
+**`src/store/conversationStore.ts`** — Current store:
+- Zustand with `persist` middleware — only persists `currentId` via `partialize`
+- 5-minute cache TTL via `lastFetchedAt`
+- No accordion state tracked
+- **Action**: Add `accordionState` to store and to `partialize` for persistence
+
+**`src/App.tsx`** — Current wiring:
+- Passes `conversations` array as prop to `ConversationList`
+- ConversationList does its own grouping internally via `groupConversations()`
+- **Action**: Grouping should move to store as computed value (memoized), or stay in component with `useMemo`
+
+### Props currently passed to ConversationList (from App.tsx ~line 517):
+```
+conversations, currentId, onSelect, onDelete, onPin, onEdit, onExport,
+recordingConversationId, loading, error, onRetry, isSearching
+```
+Plus from PAGINATION-001: `hasMore, isLoadingMore, onLoadMore`
 
 ---
 
 ## Design Specification
 
-### Visual Design
+### Visual Layout
 
 ```
 ┌─────────────────────────────────────┐
-│  📌 Pinned                          │  ← Non-collapsible, always visible
-│  ├─ Conversation about React...     │
+│  📌 Pinned (3)                      │  ← Non-collapsible, always visible
 │  ├─ Meeting notes from Dec 19       │
+│  ├─ Architecture reference          │
+│  └─ Quick commands cheatsheet       │
 ├─────────────────────────────────────┤
-│  ▼ Last 7 Days                      │  ← Always expanded
+│  ▼ Last 7 Days (4)                  │  ← Always expanded, cannot collapse
 │  ├─ Today's conversation            │
 │  ├─ Yesterday's chat                │
 │  ├─ Dec 18 - Code review            │
 │  └─ Dec 17 - Bug fix discussion     │
 ├─────────────────────────────────────┤
-│  ► This Month (December 2025)       │  ← Collapsed (excludes last 7 days)
-│  │ Dec 15 - Project planning        │
-│  │ Dec 10 - Architecture review     │
+│  ► This Month — December 2025 (6)   │  ← Collapsed by default, click to expand
 ├─────────────────────────────────────┤
-│  ► Last Month (November 2025)       │  ← Collapsed (8 conversations)
+│  ► Last Month — November 2025 (8)   │  ← Collapsed by default
 ├─────────────────────────────────────┤
-│  ► 2 Months Ago (October 2025)      │  ← Collapsed (12 conversations)
+│  ► October 2025 (12)                │  ← Collapsed by default
 ├─────────────────────────────────────┤
-│  ► 3+ Months Ago (15 conversations) │  ← Collapsed
+│  ► Older (15)                       │  ← Collapsed by default
 │                                     │
-│  [Load More History...]             │  ← Fetches older months
+│  [Load More History...]             │  ← From PAGINATION-001
 └─────────────────────────────────────┘
 ```
 
 ### Accordion Behavior
 
-1. **Pinned Section**
-   - Always visible at top
-   - Never collapsible
-   - Shows up to 10 pinned conversations
-   - Shows "View all pinned" if more than 10
+1. **Pinned Section**: Always visible at top. Non-collapsible. Shows pin icon (📌). Green accent border.
+2. **Last 7 Days**: Always expanded. Cannot be collapsed. Chevron ▼ for visual consistency. Blue accent border. Shows "No recent conversations" if empty.
+3. **This Month**: Excludes conversations already in Last 7 Days. Collapsed by default. Click header to toggle. Shows count in header. Smooth CSS transition.
+4. **Last Month / 2 Months Ago**: Same behavior as This Month.
+5. **Older (3+ Months)**: Contains sub-groups by month. Collapsed by default. Load More button at bottom (from PAGINATION-001).
 
-2. **Last 7 Days** ⭐
-   - **Always expanded** (cannot be collapsed)
-   - Shows all conversations from the last 7 days
-   - Chevron down (▼) for visual consistency
-   - Most recent week always visible for quick access
-   - If no conversations in last 7 days, shows "No recent conversations" message
-
-3. **This Month**
-   - Collapsed by default
-   - Shows conversations from current month **excluding** last 7 days
-   - Chevron right (►) indicates collapsed state
-   - Click header to expand/collapse
-   - Smooth CSS transition animation
-   - Shows conversation count in header
-
-4. **Last Month, 2 Months Ago, 3+ Months Ago**
-   - Collapsed by default
-   - Chevron right (►) indicates collapsed state
-   - Click header to expand/collapse
-   - Smooth CSS transition animation
-   - Shows conversation count in header
-
-5. **Load More Button**
-   - Appears at bottom of 3+ Months Ago section
-   - Fetches next batch of older conversations
-   - Creates new accordion sections for newly loaded months
-   - Disappears when no more history available
+### State Persistence
+Accordion expand/collapse state persisted to localStorage via Zustand `persist` middleware. Uses absolute month keys (e.g., `"2025-12": true`) so state is stable across sessions. Only user-toggled sections are persisted — defaults apply to sections the user hasn't interacted with.
 
 ---
 
 ## Implementation
 
-### Phase 1: Update Types
+### Phase 1: Add Types
 
 **File**: `margot-ui/src/types.ts`
 
 ```typescript
-// Add accordion state
+// Accordion expand/collapse state — keys are section identifiers
 export interface AccordionState {
-  last7Days: boolean;      // always true (cannot be collapsed)
-  thisMonth: boolean;      // default: false
-  lastMonth: boolean;      // default: false
-  twoMonthsAgo: boolean;   // default: false  
-  older: boolean;          // default: false
+  [key: string]: boolean;  // e.g., "last7days": true, "2025-12": false, "2025-11": true
 }
 
-// Update conversation list state
-export interface ConversationListState {
-  conversations: Conversation[];
-  isLoading: boolean;
-  error: string | null;
-  hasMore: boolean;
-  currentPage: number;
-  isLoadingMore: boolean;
-  accordionState: AccordionState;  // NEW
-  loadedMonths: string[];          // Track which months are loaded
-}
-
-// Month group structure
+// Month group structure for rendering
 export interface MonthGroup {
-  key: string;              // '2025-12', '2025-11', 'last7days', etc.
-  label: string;           // 'Last 7 Days', 'December 2025', etc.
+  key: string;              // 'last7days', '2025-12', '2025-11', etc.
+  label: string;            // 'Last 7 Days', 'This Month — December 2025', etc.
   conversations: Conversation[];
-  isPinned: boolean;       // false for time groups
-  relativeMonth: number;   // -1 = last 7 days, 0 = this month, 1 = last month, etc.
-  isLast7Days: boolean;    // true for the last 7 days group
+  isAlwaysExpanded: boolean; // true for last7days and pinned
+  defaultExpanded: boolean;  // initial state if not in persisted accordionState
 }
 ```
+
+Note: `GroupedConversations` (the old interface) remains temporarily for backward compatibility during migration. Remove after ConversationList is fully migrated.
 
 ### Phase 2: Create Month Grouping Utility
 
 **File**: `margot-ui/src/utils/monthGrouping.ts`
 
+This replaces the logic in `dateGrouping.ts`. Key differences:
+- Groups by calendar months instead of relative day ranges
+- Separates "Last 7 Days" from monthly groups to avoid overlap
+- Returns `MonthGroup[]` array instead of fixed-field object
+- Handles pinned conversations separately
+
 ```typescript
 import { Conversation, MonthGroup } from '../types';
 
-interface GroupedByTime {
+export interface GroupedByTime {
   pinned: Conversation[];
   last7Days: MonthGroup;
-  thisMonth: MonthGroup;
-  lastMonth: MonthGroup;
-  twoMonthsAgo: MonthGroup;
-  older: MonthGroup[];
+  monthGroups: MonthGroup[];  // This Month, Last Month, older months in order
 }
 
 export function groupConversationsByTime(
@@ -155,152 +166,97 @@ export function groupConversationsByTime(
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth();
   
-  // Calculate 7 days ago
+  // Calculate 7 days ago boundary (midnight)
   const sevenDaysAgo = new Date(now);
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
   sevenDaysAgo.setHours(0, 0, 0, 0);
   
-  // Separate pinned conversations
+  // Separate pinned from unpinned
   const pinned = conversations.filter(c => c.is_pinned);
   const unpinned = conversations.filter(c => !c.is_pinned);
   
-  // Separate last 7 days from rest
-  const last7DaysConversations = unpinned.filter(conv => {
+  // Split into last 7 days vs older
+  const last7DaysConvs: Conversation[] = [];
+  const olderConvs: Conversation[] = [];
+  
+  unpinned.forEach(conv => {
     const date = new Date(conv.last_message_at || conv.created_at);
-    return date >= sevenDaysAgo;
+    if (date >= sevenDaysAgo) {
+      last7DaysConvs.push(conv);
+    } else {
+      olderConvs.push(conv);
+    }
   });
   
-  const olderConversations = unpinned.filter(conv => {
-    const date = new Date(conv.last_message_at || conv.created_at);
-    return date < sevenDaysAgo;
+  // Sort within last 7 days (newest first)
+  last7DaysConvs.sort((a, b) => {
+    const dateA = new Date(a.last_message_at || a.created_at).getTime();
+    const dateB = new Date(b.last_message_at || b.created_at).getTime();
+    return dateB - dateA;
   });
-  
-  // Helper to get month key
-  const getMonthKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-  
-  // Helper to get relative month index
-  const getRelativeMonth = (date: Date): number => {
-    const yearDiff = currentYear - date.getFullYear();
-    const monthDiff = currentMonth - date.getMonth();
-    return yearDiff * 12 + monthDiff;
-  };
-  
-  // Helper to format month label
-  const formatMonthLabel = (date: Date, relativeMonth: number): string => {
-    const monthNames = [
-      'January', 'February', 'March', 'April', 'May', 'June',
-      'July', 'August', 'September', 'October', 'November', 'December'
-    ];
-    
-    if (relativeMonth === 0) return `This Month (${monthNames[date.getMonth()]} ${date.getFullYear()})`;
-    if (relativeMonth === 1) return `Last Month (${monthNames[date.getMonth()]} ${date.getFullYear()})`;
-    if (relativeMonth === 2) return `2 Months Ago (${monthNames[date.getMonth()]} ${date.getFullYear()})`;
-    return `${monthNames[date.getMonth()]} ${date.getFullYear()}`;
-  };
   
   // Group older conversations by month
-  const monthGroups: Map<string, MonthGroup> = new Map();
+  const monthMap = new Map<string, Conversation[]>();
   
-  olderConversations.forEach(conv => {
+  olderConvs.forEach(conv => {
     const date = new Date(conv.last_message_at || conv.created_at);
-    const key = getMonthKey(date);
-    const relativeMonth = getRelativeMonth(date);
-    
-    if (!monthGroups.has(key)) {
-      monthGroups.set(key, {
-        key,
-        label: formatMonthLabel(date, relativeMonth),
-        conversations: [],
-        isPinned: false,
-        relativeMonth,
-        isLast7Days: false
-      });
-    }
-    
-    monthGroups.get(key)!.conversations.push(conv);
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+    if (!monthMap.has(key)) monthMap.set(key, []);
+    monthMap.get(key)!.push(conv);
   });
   
-  // Sort conversations within each group by date (newest first)
-  monthGroups.forEach(group => {
-    group.conversations.sort((a, b) => {
-      const dateA = new Date(a.last_message_at || a.created_at);
-      const dateB = new Date(b.last_message_at || b.created_at);
-      return dateB.getTime() - dateA.getTime();
+  // Sort conversations within each month (newest first)
+  monthMap.forEach(convs => {
+    convs.sort((a, b) => {
+      const dateA = new Date(a.last_message_at || a.created_at).getTime();
+      const dateB = new Date(b.last_message_at || b.created_at).getTime();
+      return dateB - dateA;
     });
   });
   
-  // Sort last 7 days conversations
-  last7DaysConversations.sort((a, b) => {
-    const dateA = new Date(a.last_message_at || a.created_at);
-    const dateB = new Date(b.last_message_at || b.created_at);
-    return dateB.getTime() - dateA.getTime();
-  });
+  // Build month groups sorted newest-first
+  const sortedKeys = Array.from(monthMap.keys()).sort().reverse();
   
-  // Sort month keys (newest first)
-  const sortedKeys = Array.from(monthGroups.keys()).sort().reverse();
+  const monthNames = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'
+  ];
   
-  // Categorize months
-  const thisMonthKey = getMonthKey(now);
+  const getRelativeMonth = (year: number, month: number): number => {
+    return (currentYear - year) * 12 + (currentMonth - month);
+  };
   
-  // Build result
-  const result: GroupedByTime = {
+  const formatLabel = (key: string): string => {
+    const [yearStr, monthStr] = key.split('-');
+    const year = parseInt(yearStr);
+    const month = parseInt(monthStr) - 1; // 0-indexed
+    const relative = getRelativeMonth(year, month);
+    const monthName = monthNames[month];
+    
+    if (relative === 0) return `This Month — ${monthName} ${year}`;
+    if (relative === 1) return `Last Month — ${monthName} ${year}`;
+    return `${monthName} ${year}`;
+  };
+  
+  const monthGroups: MonthGroup[] = sortedKeys.map(key => ({
+    key,
+    label: formatLabel(key),
+    conversations: monthMap.get(key)!,
+    isAlwaysExpanded: false,
+    defaultExpanded: false,
+  }));
+  
+  return {
     pinned,
     last7Days: {
       key: 'last7days',
       label: 'Last 7 Days',
-      conversations: last7DaysConversations,
-      isPinned: false,
-      relativeMonth: -1, // Special value for last 7 days
-      isLast7Days: true
+      conversations: last7DaysConvs,
+      isAlwaysExpanded: true,
+      defaultExpanded: true,
     },
-    thisMonth: monthGroups.get(thisMonthKey) || {
-      key: thisMonthKey,
-      label: formatMonthLabel(now, 0),
-      conversations: [],
-      isPinned: false,
-      relativeMonth: 0,
-      isLast7Days: false
-    },
-    lastMonth: sortedKeys
-      .filter(k => monthGroups.get(k)!.relativeMonth === 1)
-      .map(k => monthGroups.get(k)!)[0] || {
-        key: `${currentYear}-${String(currentMonth).padStart(2, '0')}`,
-        label: formatMonthLabel(new Date(currentYear, currentMonth - 1), 1),
-        conversations: [],
-        isPinned: false,
-        relativeMonth: 1,
-        isLast7Days: false
-      },
-    twoMonthsAgo: sortedKeys
-      .filter(k => monthGroups.get(k)!.relativeMonth === 2)
-      .map(k => monthGroups.get(k)!)[0] || {
-        key: `${currentYear}-${String(currentMonth - 1).padStart(2, '0')}`,
-        label: formatMonthLabel(new Date(currentYear, currentMonth - 2), 2),
-        conversations: [],
-        isPinned: false,
-        relativeMonth: 2,
-        isLast7Days: false
-      },
-    older: sortedKeys
-      .filter(k => {
-        const group = monthGroups.get(k)!;
-        return group.relativeMonth >= 3;
-      })
-      .map(k => monthGroups.get(k)!)
+    monthGroups,
   };
-  
-  return result;
-}
-
-// Get unique months from conversation list
-export function getUniqueMonths(conversations: Conversation[]): string[] {
-  const months = new Set<string>();
-  conversations.forEach(conv => {
-    const date = new Date(conv.last_message_at || conv.created_at);
-    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-    months.add(key);
-  });
-  return Array.from(months).sort().reverse();
 }
 ```
 
@@ -308,682 +264,391 @@ export function getUniqueMonths(conversations: Conversation[]): string[] {
 
 **File**: `margot-ui/src/store/conversationStore.ts`
 
+Add accordion state and actions:
+
 ```typescript
-import { AccordionState, MonthGroup } from '../types';
-import { groupConversationsByMonth } from '../utils/monthGrouping';
+// Add to state interface:
+accordionState: Record<string, boolean>;  // key → expanded
 
-interface ConversationState {
-  conversations: Conversation[];
-  isLoading: boolean;
-  error: string | null;
-  hasMore: boolean;
-  currentPage: number;
-  isLoadingMore: boolean;
-  accordionState: AccordionState;
-  loadedMonths: string[];
-}
+// Add to initial state:
+accordionState: {},  // empty = all use defaults
 
-const initialState: ConversationState = {
-  conversations: [],
-  isLoading: false,
-  error: null,
-  hasMore: false,
-  currentPage: 1,
-  isLoadingMore: false,
-  accordionState: {
-    last7Days: true,     // Always expanded
-    thisMonth: false,    // Collapsed by default
-    lastMonth: false,
-    twoMonthsAgo: false,
-    older: false
-  },
-  loadedMonths: []
-};
+// Add actions:
+toggleAccordionSection: (key: string) => {
+  set((state) => ({
+    accordionState: {
+      ...state.accordionState,
+      [key]: !(state.accordionState[key] ?? false)  // default collapsed
+    }
+  }));
+},
 
-// In store implementation
-export const useConversationStore = create<ConversationState & ConversationActions>()(
-  devtools(
-    persist(
-      (set, get) => ({
-        ...initialState,
-        
-        // Toggle accordion section
-        toggleAccordionSection: (section: keyof AccordionState) => {
-          set((state) => ({
-            accordionState: {
-              ...state.accordionState,
-              [section]: !state.accordionState[section]
-            }
-          }));
-        },
-        
-        // Get grouped conversations (computed)
-        getGroupedConversations: () => {
-          const { conversations } = get();
-          return groupConversationsByTime(conversations);
-        },
-        
-        // Expand all sections
-        expandAllSections: () => {
-          set({
-            accordionState: {
-              last7Days: true,
-              thisMonth: true,
-              lastMonth: true,
-              twoMonthsAgo: true,
-              older: true
-            }
-          });
-        },
-        
-        // Collapse all except last 7 days
-        collapseAllExceptRecent: () => {
-          set({
-            accordionState: {
-              last7Days: true,     // Always keep expanded
-              thisMonth: false,
-              lastMonth: false,
-              twoMonthsAgo: false,
-              older: false
-            }
-          });
-        },
-        
-        // Existing loadConversations and loadMoreConversations...
-        // (keep existing implementation)
-      }),
-      {
-        name: 'conversation-store',
-        partialize: (state) => ({
-          accordionState: state.accordionState,
-          loadedMonths: state.loadedMonths
-        })
-      }
-    )
-  )
-);
+isAccordionExpanded: (key: string, defaultExpanded: boolean) => {
+  const { accordionState } = get();
+  return accordionState[key] ?? defaultExpanded;
+},
+
+// Update persist partialize to include accordion state:
+partialize: (state) => ({
+  currentId: state.currentId,
+  accordionState: state.accordionState,  // NEW: persist accordion state
+})
 ```
 
-### Phase 4: Create Accordion Components
+### Phase 4: Create AccordionSection Component
 
 **File**: `margot-ui/src/components/AccordionSection.tsx`
 
 ```typescript
 import React, { ReactNode } from 'react';
-import './AccordionSection.css';
 
 interface AccordionSectionProps {
   title: string;
   count: number;
   isExpanded: boolean;
   onToggle: () => void;
+  isAlwaysExpanded?: boolean;  // true = cannot collapse (pinned, last7days)
+  accentColor?: string;        // optional left border color
+  icon?: string;               // optional icon (📌 for pinned)
   children: ReactNode;
-  className?: string;
-  isPinned?: boolean;
 }
 
 export const AccordionSection: React.FC<AccordionSectionProps> = ({
-  title,
-  count,
-  isExpanded,
-  onToggle,
-  children,
-  className = '',
-  isPinned = false
+  title, count, isExpanded, onToggle, isAlwaysExpanded = false,
+  accentColor, icon, children
 }) => {
+  const handleClick = () => {
+    if (!isAlwaysExpanded) onToggle();
+  };
+
   return (
-    <div className={`accordion-section ${className} ${isExpanded ? 'expanded' : ''}`}>
+    <div className={`accordion-section ${isExpanded ? 'expanded' : ''}`}>
       <button
-        className={`accordion-header ${isPinned ? 'pinned' : ''}`}
-        onClick={onToggle}
+        className={`accordion-header ${isAlwaysExpanded ? 'always-expanded' : ''}`}
+        onClick={handleClick}
         aria-expanded={isExpanded}
-        aria-controls={`accordion-content-${title}`}
+        style={accentColor ? { borderLeftColor: accentColor } : undefined}
+        tabIndex={isAlwaysExpanded ? -1 : 0}
       >
-        <span className="accordion-icon">
-          {isPinned ? '📌' : isExpanded ? '▼' : '►'}
+        <span className="accordion-chevron">
+          {icon || (isExpanded ? '▼' : '►')}
         </span>
         <span className="accordion-title">{title}</span>
-        <span className="accordion-count">({count})</span>
+        {count > 0 && <span className="accordion-count">({count})</span>}
       </button>
       
-      <div
-        id={`accordion-content-${title}`}
-        className={`accordion-content ${isExpanded ? 'expanded' : ''}`}
-        role="region"
-        aria-labelledby={`accordion-header-${title}`}
-      >
-        {children}
+      <div className={`accordion-body ${isExpanded ? 'expanded' : ''}`}>
+        {isExpanded && children}
       </div>
     </div>
   );
 };
 ```
 
-**File**: `margot-ui/src/components/AccordionSection.css`
+**Note on CSS**: The existing CSS classes `conversation-group`, `conversation-group-header`, `conversation-group-items` from ConversationGroup.tsx should NOT be reused. New accordion classes avoid conflicts. CSS for AccordionSection:
 
 ```css
 .accordion-section {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .accordion-header {
   display: flex;
   align-items: center;
   width: 100%;
-  padding: 12px 16px;
+  padding: 10px 16px;
   background: transparent;
   border: none;
-  color: rgba(255, 255, 255, 0.9);
+  border-left: 3px solid transparent;
+  color: rgba(255, 255, 255, 0.85);
   cursor: pointer;
   text-align: left;
-  transition: background-color 0.2s;
+  font-size: 13px;
+  transition: background-color 0.15s;
 }
 
-.accordion-header:hover {
-  background: rgba(255, 255, 255, 0.05);
+.accordion-header:hover:not(.always-expanded) {
+  background: rgba(255, 255, 255, 0.04);
 }
 
-.accordion-header.pinned {
+.accordion-header.always-expanded {
   cursor: default;
 }
 
-.accordion-header.pinned:hover {
-  background: transparent;
-}
-
-.accordion-icon {
-  width: 20px;
+.accordion-chevron {
+  width: 18px;
   margin-right: 8px;
-  font-size: 12px;
+  font-size: 11px;
   text-align: center;
+  transition: transform 0.2s;
 }
 
 .accordion-title {
   flex: 1;
   font-weight: 500;
-  font-size: 14px;
 }
 
 .accordion-count {
-  color: rgba(255, 255, 255, 0.5);
-  font-size: 13px;
-  margin-left: 8px;
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 12px;
+  margin-left: 6px;
 }
 
-.accordion-content {
+.accordion-body {
   max-height: 0;
   overflow: hidden;
-  transition: max-height 0.3s ease-out;
+  transition: max-height 0.25s ease-out;
 }
 
-.accordion-content.expanded {
-  max-height: 2000px; /* Adjust based on expected content */
-  transition: max-height 0.3s ease-in;
-}
-
-/* Ensure content is visible when expanded */
-.accordion-section.expanded .accordion-content {
+.accordion-body.expanded {
   max-height: none;
   overflow: visible;
 }
 ```
 
-### Phase 5: Update ConversationList Component
+### Phase 5: Replace ConversationList Rendering
 
 **File**: `margot-ui/src/components/ConversationList.tsx`
 
-```typescript
-import React from 'react';
-import { useConversationStore } from '../store/conversationStore';
-import { AccordionSection } from './AccordionSection';
-import { ConversationItem } from './ConversationItem';
-import { groupConversationsByTime } from '../utils/monthGrouping';
-import './ConversationList.css';
+This is the core change. Replace the current 6-group rendering with accordion sections.
 
-export const ConversationList: React.FC = () => {
-  const {
-    conversations,
-    isLoading,
-    isLoadingMore,
-    hasMore,
-    accordionState,
-    toggleAccordionSection,
-    loadMoreConversations
-  } = useConversationStore();
-  
-  const grouped = groupConversationsByTime(conversations);
-  
-  if (isLoading) {
-    return <div className="conversation-list-loading">Loading conversations...</div>;
-  }
-  
-  if (conversations.length === 0) {
-    return <div className="conversation-list-empty">No conversations yet</div>;
-  }
-  
+**Key changes:**
+1. Replace `groupConversations()` import (from `dateGrouping.ts`) with `groupConversationsByTime()` (from `monthGrouping.ts`)
+2. Replace `<ConversationGroup>` components with `<AccordionSection>` components
+3. Add accordion state from store (via props or direct store access)
+4. Render pinned → last7days → monthGroups in order (fixes existing pinned-after-today bug)
+
+```typescript
+import { AccordionSection } from './AccordionSection';
+import { groupConversationsByTime } from '../utils/monthGrouping';
+import { useMemo } from 'react';
+
+// Inside component:
+const grouped = useMemo(
+  () => groupConversationsByTime(conversations),
+  [conversations]
+);
+
+// If searching, fall back to flat list (no accordion)
+if (isSearching) {
   return (
-    <div className="conversation-list" role="list" aria-label="Conversation list">
-      {/* Pinned Section */}
-      {grouped.pinned.length > 0 && (
-        <AccordionSection
-          title="Pinned"
-          count={grouped.pinned.length}
-          isExpanded={true}
-          onToggle={() => {}} // No-op for pinned
-          isPinned={true}
-          className="pinned-section"
-        >
-          {grouped.pinned.map(conv => (
-            <ConversationItem key={conv.id} conversation={conv} />
-          ))}
-        </AccordionSection>
-      )}
-      
-      {/* Last 7 Days - Always Expanded */}
-      <AccordionSection
-        title="Last 7 Days"
-        count={grouped.last7Days.conversations.length}
-        isExpanded={true}  // Always expanded, ignores accordionState
-        onToggle={() => {}} // No-op, cannot be collapsed
-        className="last7days-section"
-      >
-        {grouped.last7Days.conversations.length > 0 ? (
-          grouped.last7Days.conversations.map(conv => (
-            <ConversationItem key={conv.id} conversation={conv} />
-          ))
-        ) : (
-          <div className="no-recent-conversations">
-            No conversations in the last 7 days
-          </div>
-        )}
-      </AccordionSection>
-      
-      {/* This Month (excluding last 7 days) */}
-      <AccordionSection
-        title={grouped.thisMonth.label}
-        count={grouped.thisMonth.conversations.length}
-        isExpanded={accordionState.thisMonth}
-        onToggle={() => toggleAccordionSection('thisMonth')}
-      >
-        {grouped.thisMonth.conversations.map(conv => (
-          <ConversationItem key={conv.id} conversation={conv} />
-        ))}
-      </AccordionSection>
-      
-      {/* Last Month */}
-      {grouped.lastMonth.conversations.length > 0 && (
-        <AccordionSection
-          title={grouped.lastMonth.label}
-          count={grouped.lastMonth.conversations.length}
-          isExpanded={accordionState.lastMonth}
-          onToggle={() => toggleAccordionSection('lastMonth')}
-        >
-          {grouped.lastMonth.conversations.map(conv => (
-            <ConversationItem key={conv.id} conversation={conv} />
-          ))}
-        </AccordionSection>
-      )}
-      
-      {/* 2 Months Ago */}
-      {grouped.twoMonthsAgo.conversations.length > 0 && (
-        <AccordionSection
-          title={grouped.twoMonthsAgo.label}
-          count={grouped.twoMonthsAgo.conversations.length}
-          isExpanded={accordionState.twoMonthsAgo}
-          onToggle={() => toggleAccordionSection('twoMonthsAgo')}
-        >
-          {grouped.twoMonthsAgo.conversations.map(conv => (
-            <ConversationItem key={conv.id} conversation={conv} />
-          ))}
-        </AccordionSection>
-      )}
-      
-      {/* Older Months */}
-      {grouped.older.length > 0 && (
-        <AccordionSection
-          title={`3+ Months Ago (${grouped.older.reduce((sum, g) => sum + g.conversations.length, 0)} conversations)`}
-          count={grouped.older.reduce((sum, g) => sum + g.conversations.length, 0)}
-          isExpanded={accordionState.older}
-          onToggle={() => toggleAccordionSection('older')}
-        >
-          {grouped.older.map(monthGroup => (
-            <div key={monthGroup.key} className="older-month-subgroup">
-              <div className="older-month-header">{monthGroup.label}</div>
-              {monthGroup.conversations.map(conv => (
-                <ConversationItem key={conv.id} conversation={conv} />
-              ))}
-            </div>
-          ))}
-          
-          {/* Load More Button */}
-          {hasMore && (
-            <button
-              className="load-more-button"
-              onClick={loadMoreConversations}
-              disabled={isLoadingMore}
-              aria-label="Load older conversations"
-            >
-              {isLoadingMore ? (
-                <>
-                  <span className="spinner" />
-                  Loading more history...
-                </>
-              ) : (
-                'Load More History'
-              )}
-            </button>
-          )}
-        </AccordionSection>
-      )}
-      
-      {/* Show load more if no older months yet but has more pages */}
-      {grouped.older.length === 0 && hasMore && (
-        <button
-          className="load-more-button"
-          onClick={loadMoreConversations}
-          disabled={isLoadingMore}
-        >
-          {isLoadingMore ? 'Loading...' : 'Load Older Conversations'}
-        </button>
-      )}
+    <div className="conversation-list">
+      {conversations.map(conv => (
+        <ConversationItem key={conv.id} conversation={conv} /* ...props */ />
+      ))}
     </div>
   );
-};
+}
+
+// Accordion rendering:
+return (
+  <div className="conversation-list">
+    {/* Pinned - always expanded */}
+    {grouped.pinned.length > 0 && (
+      <AccordionSection
+        title="Pinned"
+        count={grouped.pinned.length}
+        isExpanded={true}
+        onToggle={() => {}}
+        isAlwaysExpanded={true}
+        icon="📌"
+        accentColor="#22c55e"
+      >
+        {grouped.pinned.map(conv => (
+          <ConversationItem key={conv.id} conversation={conv} /* ...props */ />
+        ))}
+      </AccordionSection>
+    )}
+
+    {/* Last 7 Days - always expanded */}
+    <AccordionSection
+      title="Last 7 Days"
+      count={grouped.last7Days.conversations.length}
+      isExpanded={true}
+      onToggle={() => {}}
+      isAlwaysExpanded={true}
+      accentColor="#3b82f6"
+    >
+      {grouped.last7Days.conversations.length > 0 ? (
+        grouped.last7Days.conversations.map(conv => (
+          <ConversationItem key={conv.id} conversation={conv} /* ...props */ />
+        ))
+      ) : (
+        <div className="accordion-empty">No conversations in the last 7 days</div>
+      )}
+    </AccordionSection>
+
+    {/* Monthly groups */}
+    {grouped.monthGroups.map(group => (
+      group.conversations.length > 0 && (
+        <AccordionSection
+          key={group.key}
+          title={group.label}
+          count={group.conversations.length}
+          isExpanded={accordionState[group.key] ?? group.defaultExpanded}
+          onToggle={() => toggleAccordionSection(group.key)}
+        >
+          {group.conversations.map(conv => (
+            <ConversationItem key={conv.id} conversation={conv} /* ...props */ />
+          ))}
+        </AccordionSection>
+      )
+    ))}
+
+    {/* Load More - from PAGINATION-001 */}
+    {hasMore && onLoadMore && (
+      <div className="load-more-container">
+        <button onClick={onLoadMore} disabled={isLoadingMore} className="load-more-button">
+          {isLoadingMore ? 'Loading...' : 'Load More History'}
+        </button>
+      </div>
+    )}
+  </div>
+);
 ```
 
-**File**: `margot-ui/src/components/ConversationList.css`
+### Phase 6: Update App.tsx Props
 
-```css
-.conversation-list {
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-  height: 100%;
-}
-
-.conversation-list-loading,
-.conversation-list-empty {
-  padding: 24px;
-  text-align: center;
-  color: rgba(255, 255, 255, 0.5);
-  font-size: 14px;
-}
-
-/* Pinned section styling */
-.pinned-section .accordion-header {
-  background: rgba(34, 197, 94, 0.1);
-  border-left: 3px solid #22c55e;
-}
-
-.pinned-section .accordion-header .accordion-title {
-  color: #22c55e;
-  font-weight: 600;
-}
-
-/* Last 7 Days section styling */
-.last7days-section .accordion-header {
-  background: rgba(59, 130, 246, 0.1);
-  border-left: 3px solid #3b82f6;
-  cursor: default; /* Cannot be collapsed */
-}
-
-.last7days-section .accordion-header:hover {
-  background: rgba(59, 130, 246, 0.1); /* No hover effect since always expanded */
-}
-
-.last7days-section .accordion-header .accordion-title {
-  color: #60a5fa;
-  font-weight: 600;
-}
-
-.last7days-section .accordion-header .accordion-icon {
-  color: #60a5fa;
-}
-
-/* No recent conversations message */
-.no-recent-conversations {
-  padding: 16px;
-  text-align: center;
-  color: rgba(255, 255, 255, 0.4);
-  font-size: 14px;
-  font-style: italic;
-}
-
-/* Older month subgroups */
-.older-month-subgroup {
-  margin-left: 16px;
-  border-left: 2px solid rgba(255, 255, 255, 0.1);
-  padding-left: 12px;
-  margin-bottom: 12px;
-}
-
-.older-month-header {
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.5);
-  padding: 8px 0;
-  margin-bottom: 4px;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-/* Load more button */
-.load-more-button {
-  width: calc(100% - 32px);
-  margin: 16px;
-  padding: 12px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 8px;
-  color: rgba(255, 255, 255, 0.7);
-  cursor: pointer;
-  font-size: 14px;
-  transition: all 0.2s;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-
-.load-more-button:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.1);
-  color: white;
-  border-color: rgba(255, 255, 255, 0.2);
-}
-
-.load-more-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.spinner {
-  display: inline-block;
-  width: 16px;
-  height: 16px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: white;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-/* Smooth scrollbar */
-.conversation-list::-webkit-scrollbar {
-  width: 6px;
-}
-
-.conversation-list::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.conversation-list::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.2);
-  border-radius: 3px;
-}
-
-.conversation-list::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.3);
-}
-```
-
-### Phase 6: Keyboard Navigation
-
-**File**: `margot-ui/src/hooks/useAccordionKeyboard.ts`
+Add accordion props to ConversationList (or have ConversationList read from store directly):
 
 ```typescript
-import { useCallback } from 'react';
+// Option A: Pass as props (consistent with existing pattern)
+const { accordionState, toggleAccordionSection } = useConversationStore();
 
-export function useAccordionKeyboard(
-  toggleSection: (section: string) => void
-) {
-  const handleKeyDown = useCallback((
-    event: React.KeyboardEvent,
-    section: string
-  ) => {
-    switch (event.key) {
-      case 'Enter':
-      case ' ':
-        event.preventDefault();
-        toggleSection(section);
-        break;
-      case 'ArrowDown':
-        event.preventDefault();
-        // Focus next accordion header
-        const next = event.currentTarget.parentElement?.nextElementSibling?.querySelector('.accordion-header') as HTMLElement;
-        next?.focus();
-        break;
-      case 'ArrowUp':
-        event.preventDefault();
-        // Focus previous accordion header
-        const prev = event.currentTarget.parentElement?.previousElementSibling?.querySelector('.accordion-header') as HTMLElement;
-        prev?.focus();
-        break;
-      case 'Home':
-        event.preventDefault();
-        // Focus first accordion header
-        const first = event.currentTarget.closest('.conversation-list')?.querySelector('.accordion-header') as HTMLElement;
-        first?.focus();
-        break;
-      case 'End':
-        event.preventDefault();
-        // Focus last accordion header
-        const headers = event.currentTarget.closest('.conversation-list')?.querySelectorAll('.accordion-header');
-        const last = headers?.[headers.length - 1] as HTMLElement;
-        last?.focus();
-        break;
-    }
-  }, [toggleSection]);
-  
-  return { handleKeyDown };
-}
+<ConversationList
+  /* ...existing props... */
+  accordionState={accordionState}
+  onToggleAccordion={toggleAccordionSection}
+/>
+
+// Option B: ConversationList reads store directly (simpler, but breaks prop pattern)
+// In ConversationList.tsx:
+// const { accordionState, toggleAccordionSection } = useConversationStore();
 ```
+
+**Recommendation**: Option A for consistency. App.tsx is already the single source of truth for ConversationList props.
+
+### Phase 7: Cleanup
+
+After migration is verified:
+1. Delete `src/utils/dateGrouping.ts`
+2. Delete `GroupedConversations` type from `types.ts`
+3. Optionally remove `ConversationGroup.tsx` if no longer used (check if search results still use it)
+
+---
+
+## Search Integration
+
+When `isSearching` is true, the accordion is bypassed entirely. Search results render as a flat list (matching current behavior). This avoids the complexity of expanding accordion sections to show search matches.
+
+If desired later, search could auto-expand sections containing matches — but that's a separate enhancement.
+
+---
+
+## Keyboard Accessibility
+
+AccordionSection headers are `<button>` elements, so they're keyboard-focusable by default. Additional keyboard handling:
+
+- **Enter/Space**: Toggle section (handled by button click)
+- **ArrowDown/ArrowUp**: Move focus between accordion headers  
+- **Home/End**: Jump to first/last header
+
+Implement via a `useAccordionKeyboard` hook that attaches `onKeyDown` to each accordion header. This is optional for MVP but recommended for accessibility compliance.
+
+---
+
+## Timezone Handling
+
+The current `dateGrouping.ts` uses local `Date()` with no explicit timezone handling. The new `monthGrouping.ts` follows the same approach for consistency. Both `last_message_at` and `created_at` come from the backend as ISO 8601 strings (with timezone info), and `new Date()` in JavaScript correctly interprets these.
+
+**Edge case**: A conversation at 11:59 PM on Jan 31 vs 12:01 AM on Feb 1 will sort into different months based on the user's local timezone. This is acceptable behavior and matches how date-based UIs work.
 
 ---
 
 ## Testing Checklist
 
 ### Accordion Functionality
-- [ ] Load app with conversations across multiple months
-- [ ] Verify "Last 7 Days" is always expanded and visible
-- [ ] Verify "Last 7 Days" cannot be collapsed (click does nothing)
-- [ ] Verify "This Month" (excluding last 7 days) is collapsed by default
-- [ ] Verify "Last Month", "2 Months Ago", "3+ Months Ago" are collapsed
-- [ ] Click each accordion header to expand/collapse
-- [ ] Verify smooth CSS transition animation
-- [ ] Verify conversation counts display correctly in headers
-- [ ] Test with no conversations in last 7 days (shows "No recent conversations" message)
-- [ ] Test with no older conversations (3+ months section hidden)
-- [ ] Test with only current month conversations
+- [ ] Last 7 Days always expanded, cannot be collapsed
+- [ ] Pinned always visible at top, cannot be collapsed
+- [ ] This Month collapsed by default, click to expand
+- [ ] Last Month / older months collapsed by default
+- [ ] Conversation counts correct in each header
+- [ ] Smooth expand/collapse animation
+- [ ] Empty Last 7 Days shows "No recent conversations" message
+- [ ] Empty months are hidden (not rendered)
+- [ ] Pinned conversations do NOT appear in month groups (no duplicates)
 
-### Pinned Conversations
-- [ ] Pinned section always visible at top
-- [ ] Pinned icon (📌) displays correctly
-- [ ] Pinned section not collapsible
-- [ ] Pinned styling (green border) applied
-- [ ] Test with 10+ pinned (shows all if space permits)
+### State Persistence
+- [ ] Expand a section → reload app → section still expanded
+- [ ] Collapse a section → reload app → section still collapsed
+- [ ] Accordion state survives across sessions (localStorage via Zustand persist)
+- [ ] New month groups start collapsed (default) even if adjacent months are expanded
 
-### Pagination
-- [ ] Click "Load More History" fetches older conversations
-- [ ] Newly loaded months appear in "3+ Months Ago" section
-- [ ] Loading spinner shows during fetch
-- [ ] Button disables during loading
-- [ ] Button disappears when no more pages
-- [ ] New conversations append correctly to month groups
+### Pagination Integration
+- [ ] Load More button appears at bottom of list
+- [ ] Loading more conversations → new ones appear in correct month groups
+- [ ] Newly loaded month groups start collapsed
+- [ ] Load More works whether accordion sections are expanded or collapsed
 
-### Keyboard Navigation
-- [ ] Tab navigates between accordion headers
-- [ ] Enter/Space toggles accordion section
-- [ ] ArrowDown moves focus to next section
-- [ ] ArrowUp moves focus to previous section
-- [ ] Home key moves to first section
-- [ ] End key moves to last section
-- [ ] ARIA attributes correct (aria-expanded, aria-controls)
+### Search Integration
+- [ ] Searching → accordion replaced with flat list
+- [ ] Clear search → accordion restored with correct expand/collapse state
+- [ ] Search results don't break accordion state
 
-### Integration
-- [ ] Search filters conversations within visible sections
-- [ ] Clicking search result expands containing section
-- [ ] Pinning conversation moves it to pinned section
-- [ ] Unpinning returns to appropriate month section (or Last 7 Days if recent)
-- [ ] Deleting updates counts correctly
-- [ ] Creating new conversation appears in "Last 7 Days" (if within 7 days)
-- [ ] Creating older conversation appears in correct month section
-- [ ] Sidebar scrolling smooth with many conversations
+### Migration from Old Grouping
+- [ ] Old "Today, Yesterday, Last 7 days, Last 30 days, Older" groups no longer render
+- [ ] Conversations previously in "Today" now appear in "Last 7 Days"
+- [ ] Conversations previously in "Last 30 days" now appear in correct month
+- [ ] Pinned conversations now render FIRST (fixes existing ordering bug)
 
 ### Edge Cases
-- [ ] Empty state (no conversations)
-- [ ] Only pinned conversations
-- [ ] No conversations in last 7 days (shows empty message)
-- [ ] 50+ conversations in last 7 days
-- [ ] 50+ conversations in single month
+- [ ] Only pinned conversations (no month groups)
+- [ ] No conversations at all (empty state)
+- [ ] 50+ conversations in Last 7 Days
 - [ ] Conversations spanning 12+ months
-- [ ] Timezone edge cases (month boundaries, 7-day boundary)
-- [ ] Rapid expand/collapse doesn't break animation
-- [ ] Conversation exactly 7 days old (boundary condition)
+- [ ] Pin a conversation from a month group → moves to pinned section
+- [ ] Unpin a conversation → appears in correct month group
+- [ ] Delete last conversation in a month → section disappears
+
+### Performance
+- [ ] `groupConversationsByTime` memoized with `useMemo` (not recomputed on every render)
+- [ ] 200+ conversations render smoothly
+- [ ] Accordion expand/collapse is instant (no lag)
+- [ ] Sidebar scroll performance unchanged
 
 ---
 
 ## Success Criteria
 
-- [ ] Conversations organized into time-based groups (Last 7 Days, months)
-- [ ] Last 7 Days always visible and expanded, all other sections collapsed by default
-- [ ] Accordion animations smooth (300ms transition)
-- [ ] Pinned section distinct and always visible
-- [ ] Last 7 Days section styled with blue accent (distinct from pinned green)
-- [ ] "Load More" fetches additional months
-- [ ] Keyboard navigation fully accessible
-- [ ] Performance smooth with 200+ conversations
-- [ ] Mobile responsive (touch-friendly accordion headers)
-- [ ] ARIA-compliant for screen readers
-- [ ] No regression in search/pin/delete functionality
+- [ ] Conversations organized into collapsible time-based groups
+- [ ] Pinned → Last 7 Days → Monthly groups rendering order (fixes existing bug)
+- [ ] Last 7 Days always expanded; all other sections collapsed by default
+- [ ] Accordion state persisted across sessions
+- [ ] Smooth animations on expand/collapse
+- [ ] Load More works within accordion layout
+- [ ] Search bypasses accordion (flat list)
+- [ ] No regression in pin/delete/edit/export functionality
+- [ ] Keyboard accessible (tab to headers, enter to toggle)
 
 ---
 
-## Performance Considerations
+## Files Changed Summary
 
-1. **Memoization**: Use `useMemo` for `groupConversationsByTime` result
-2. **Virtualization**: Consider react-window if 500+ conversations  
-3. **Lazy loading**: Only render visible accordion content
-4. **Debounce**: Debounce accordion toggle to prevent rapid-fire clicks
-5. **Date calculations**: `groupConversationsByTime` runs on every render, memoize it
-
----
-
-## Future Enhancements
-
-1. **Date Jump**: Dropdown to jump to specific month/year
-2. **Month Search**: Filter to show only conversations from selected month
-3. **Collapsible All**: "Collapse All" / "Expand All" buttons
-4. **Month Stats**: Show message count, token usage per month
-5. **Archive**: Archive old months to reduce load time
+| File | Action | Description |
+|------|--------|-------------|
+| `src/types.ts` | Modify | Add `AccordionState`, `MonthGroup` types |
+| `src/utils/monthGrouping.ts` | **Create** | New month-based grouping logic |
+| `src/components/AccordionSection.tsx` | **Create** | New collapsible section component |
+| `src/components/AccordionSection.css` | **Create** | Accordion styles |
+| `src/components/ConversationList.tsx` | **Major rewrite** | Replace 6-group rendering with accordion |
+| `src/store/conversationStore.ts` | Modify | Add `accordionState`, toggle action, persist config |
+| `src/App.tsx` | Modify | Pass accordion props to ConversationList |
+| `src/utils/dateGrouping.ts` | **Delete** (after migration) | Replaced by monthGrouping.ts |
+| `src/components/ConversationGroup.tsx` | **Deprecate** | May keep for search results, or remove |
 
 ---
 
 ## Related Tickets
 
-- `CONVERSATION-LIMIT-001.md` - Quick fix to increase limit to 100 (optional prerequisite)
-- This ticket supersedes the flat pagination approach
+- `CONVERSATION-LIMIT-001.md` — Quick fix to increase limit to 100 (prerequisite)
+- `CONVERSATION-PAGINATION-001.md` — Load More button and pagination state (prerequisite for Load More within accordion)

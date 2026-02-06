@@ -148,15 +148,21 @@ async def test_loop_timeout(mock_playwright, mock_llm):
         task="Slow task",
         success_criteria="Success",
         max_iterations=100,
-        timeout_seconds=0.5,  # Very short timeout
+        timeout_seconds=1,  # Very short timeout
     )
 
     ralph = RalphLoop(config, mock_playwright)
 
-    # Make LLM calls slow
+    # Make LLM calls slow while still returning valid action JSON.
     async def slow_completion(**kwargs):
-        await asyncio.sleep(0.3)  # Slower than timeout allows for multiple iterations
-        return {"content": "NO", "usage": {}}
+        await asyncio.sleep(0.35)  # Slower than timeout allows for multiple iterations
+        prompt = kwargs.get("messages", [{}])[0].get("content", "")
+        if _is_success_check_prompt(prompt):
+            return {"content": "NO", "usage": {}}
+        return {
+            "content": '{"action": "browser_scroll", "params": {"direction": "down"}}',
+            "usage": {},
+        }
 
     mock_llm.get_completion = AsyncMock(side_effect=slow_completion)
 
@@ -235,6 +241,271 @@ async def test_tool_executor_delegation(mock_playwright, mock_llm):
     call_args = mock_executor.call_args
     assert call_args[0][0] == "internal_tool"
     assert call_args[0][1] == {"key": "value"}
+
+
+@pytest.mark.asyncio
+async def test_read_local_file_injects_external_reference_data(
+    mock_playwright, mock_llm
+):
+    """Internal read_local_file output should be injected into next decision prompt."""
+    config = LoopConfig(
+        task="Write PageSpeed metrics into the sheet",
+        success_criteria="Sheet rows updated",
+        verify_actions=False,
+        max_iterations=1,
+    )
+
+    mock_executor = AsyncMock(
+        return_value={
+            "success": True,
+            "result": "URL: https://example.com\nMobile: 71\nDesktop: 93",
+        }
+    )
+    ralph = RalphLoop(config, mock_playwright, tool_executor=mock_executor)
+
+    await ralph._execute_with_verification(
+        "read_local_file", {"path": "/tmp/margot_pagespeed_run.json"}, ""
+    )
+
+    captured = {}
+
+    async def capture_prompt(**kwargs):
+        captured["prompt"] = kwargs.get("messages", [{}])[0].get("content", "")
+        return {
+            "content": '{"action": "browser_scroll", "params": {"direction": "down"}}',
+            "usage": {},
+        }
+
+    mock_llm.get_completion = AsyncMock(side_effect=capture_prompt)
+    await ralph._decide_action(
+        {
+            "url": "https://docs.google.com/spreadsheets/d/123",
+            "content": "Sheet open",
+        }
+    )
+
+    prompt = captured.get("prompt", "")
+    assert "EXTERNAL REFERENCE DATA" in prompt
+    assert "https://example.com" in prompt
+    assert "Mobile: 71" in prompt
+
+
+@pytest.mark.asyncio
+async def test_internal_actions_skip_verifier(mock_playwright, mock_llm):
+    """Internal actions should not invoke browser verification logic."""
+    config = LoopConfig(
+        task="Use temp context file",
+        success_criteria="Done",
+        verify_actions=True,
+        max_iterations=1,
+    )
+
+    mock_executor = AsyncMock(return_value={"success": True, "result": "ok"})
+    ralph = RalphLoop(config, mock_playwright, tool_executor=mock_executor)
+
+    assert ralph.verifier is not None
+    verifier = ralph.verifier
+    verifier.capture_state = AsyncMock(return_value={"url": "https://example.com"})
+    verifier.verify_action = AsyncMock(return_value={"verified": True})
+
+    await ralph._execute_with_verification(
+        "read_local_file", {"path": "/tmp/margot_pagespeed_run.json"}, ""
+    )
+
+    verifier.capture_state.assert_not_called()
+    verifier.verify_action.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_llm_fallback_model_used_for_success_check(mock_playwright, mock_llm):
+    """Ralph should retry with fallback model when primary fails."""
+    config = LoopConfig(
+        task="Check completion",
+        success_criteria="Done",
+        model="google/gemini-3-flash-preview",
+        fallback_model="google/gemini-2.5-flash",
+    )
+    ralph = RalphLoop(config, mock_playwright)
+
+    called_models = []
+
+    async def mock_get_completion(**kwargs):
+        model = kwargs.get("model")
+        called_models.append(model)
+        if model == config.model:
+            raise RuntimeError("primary model temporary failure")
+        return {"content": "YES", "usage": {}}
+
+    mock_llm.get_completion = AsyncMock(side_effect=mock_get_completion)
+
+    success = await ralph._check_success(
+        {"url": "https://example.com", "content": "Done"}
+    )
+
+    assert success is True
+    assert called_models == [config.model, config.fallback_model]
+
+
+@pytest.mark.asyncio
+async def test_loop_detected_browser_type_forces_enter(mock_playwright, mock_llm):
+    """Repeated browser_type loops should press Enter to force progress."""
+    config = LoopConfig(
+        task="Search in Google Drive",
+        success_criteria="Done",
+        verify_actions=False,
+        max_iterations=1,
+    )
+
+    mock_executor = AsyncMock(return_value={"success": True})
+    ralph = RalphLoop(config, mock_playwright, tool_executor=mock_executor)
+
+    with (
+        patch.object(
+            ralph.loop_detector,
+            "check_for_loop",
+            return_value={"recommendation": "loop"},
+        ),
+        patch.object(
+            ralph, "_try_visual_assist", new_callable=AsyncMock
+        ) as mock_visual,
+    ):
+        await ralph._execute_with_verification(
+            "browser_type",
+            {"ref": "e35", "element": "search box", "text": "Gate Depot Reports"},
+            "",
+        )
+
+    assert mock_executor.await_count >= 2
+    first_call = mock_executor.await_args_list[0].args
+    second_call = mock_executor.await_args_list[1].args
+    assert first_call[0] == "browser_type"
+    assert second_call[0] == "browser_press_key"
+    assert second_call[1] == {"key": "Enter"}
+    mock_visual.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_loop_detected_non_linkedin_skips_visual_assist_for_click(
+    mock_playwright, mock_llm
+):
+    """Visual assist should be skipped for non-LinkedIn loop recovery."""
+    config = LoopConfig(
+        task="Click through Google Drive",
+        success_criteria="Done",
+        verify_actions=True,
+        max_iterations=1,
+    )
+
+    mock_executor = AsyncMock(return_value={"success": True})
+    ralph = RalphLoop(config, mock_playwright, tool_executor=mock_executor)
+
+    assert ralph.verifier is not None
+    verifier = ralph.verifier
+    verifier.capture_state = AsyncMock(
+        return_value={"url": "https://drive.google.com/drive/my-drive"}
+    )
+    verifier.verify_action = AsyncMock(
+        return_value={"verified": True, "assumed": False}
+    )
+
+    with (
+        patch.object(
+            ralph.loop_detector,
+            "check_for_loop",
+            return_value={"recommendation": "loop"},
+        ),
+        patch.object(
+            ralph, "_try_visual_assist", new_callable=AsyncMock
+        ) as mock_visual,
+    ):
+        await ralph._execute_with_verification(
+            "browser_click", {"ref": "e12", "element": "My Drive"}, ""
+        )
+
+    mock_visual.assert_not_awaited()
+
+
+def test_sanitize_sheet_cell_text_chunks_and_truncates():
+    long_text = (
+        "Mobile score 54\nLCP 7.9s. Prioritize render-blocking JS cleanup, image "
+        "compression, remove unused JavaScript across templates, and reduce redirect "
+        "chains for category pages with high conversion intent. Also reduce payload "
+        "size by optimizing hero media and auditing third-party scripts for every key "
+        "landing page to improve consistency and conversion speed."
+    )
+
+    sanitized = RalphLoop._sanitize_sheet_cell_text(long_text)
+
+    assert "\n" not in sanitized
+    assert len(sanitized) <= RalphLoop.MAX_SHEET_CELL_TEXT
+    assert "|" in sanitized or sanitized.endswith("...")
+
+
+@pytest.mark.asyncio
+async def test_browser_type_sheet_text_is_sanitized_before_execute(
+    mock_playwright, mock_llm
+):
+    config = LoopConfig(
+        task="Update Google spreadsheet comments",
+        success_criteria="done",
+        verify_actions=False,
+        max_iterations=1,
+    )
+
+    captured = {}
+
+    async def exec_capture(action, params, snapshot):
+        captured["action"] = action
+        captured["params"] = params
+        return {"success": True, "result": "typed"}
+
+    ralph = RalphLoop(config, mock_playwright, tool_executor=exec_capture)
+
+    long_text = (
+        "Mobile score 54 LCP 7.9s. Prioritize render-blocking JS cleanup, image "
+        "compression, unused JS reduction, and redirect minimization across core "
+        "category templates to improve conversion speed and CWV outcomes. Also ensure "
+        "templates share caching and preload policy updates and include category-specific "
+        "media compression guidance for merchandising and paid landing pages."
+    )
+
+    await ralph._execute_with_verification(
+        "browser_type",
+        {"ref": "e23", "element": "Comment", "text": long_text},
+        "",
+    )
+
+    assert captured.get("action") == "browser_type"
+    typed = captured.get("params", {}).get("text", "")
+    assert len(typed) <= RalphLoop.MAX_SHEET_CELL_TEXT
+    assert typed != long_text
+
+
+@pytest.mark.asyncio
+async def test_browser_type_non_sheet_text_unchanged(mock_playwright, mock_llm):
+    config = LoopConfig(
+        task="Fill LinkedIn form",
+        success_criteria="done",
+        verify_actions=False,
+        max_iterations=1,
+    )
+
+    captured = {}
+
+    async def exec_capture(action, params, snapshot):
+        captured["params"] = params
+        return {"success": True, "result": "typed"}
+
+    ralph = RalphLoop(config, mock_playwright, tool_executor=exec_capture)
+    text = "Hello\nthere"
+
+    await ralph._execute_with_verification(
+        "browser_type",
+        {"ref": "e9", "element": "Message", "text": text},
+        "",
+    )
+
+    assert captured.get("params", {}).get("text") == text
 
 
 @pytest.mark.asyncio
@@ -416,6 +687,7 @@ async def test_get_modal_only_content_parsing(mock_llm):
     ralph = RalphLoop(config, mock_playwright)
     content = await ralph._get_modal_only_content()
 
+    assert content is not None
     assert "Apply to Raft" in content
     assert "Contact info" in content
     assert "Next" in content
@@ -1386,9 +1658,24 @@ async def test_completed_flows_ordering_determinism(mock_llm):
         task="Chain test",
         success_criteria="Done",
         recorded_flows={
-            "flow_a": {"anchors": ["Phase A"], "scope": "page", "order": 1, "steps": []},
-            "flow_b": {"anchors": ["Phase B"], "scope": "page", "order": 2, "steps": []},
-            "flow_c": {"anchors": ["Phase C"], "scope": "page", "order": 3, "steps": []},
+            "flow_a": {
+                "anchors": ["Phase A"],
+                "scope": "page",
+                "order": 1,
+                "steps": [],
+            },
+            "flow_b": {
+                "anchors": ["Phase B"],
+                "scope": "page",
+                "order": 2,
+                "steps": [],
+            },
+            "flow_c": {
+                "anchors": ["Phase C"],
+                "scope": "page",
+                "order": 3,
+                "steps": [],
+            },
         },
         max_iterations=6,
         use_fallbacks=False,
@@ -1476,7 +1763,10 @@ async def test_empty_step_flow_completes_immediately(mock_llm):
     ralph = RalphLoop(config, mock_playwright)
     ralph._check_success = AsyncMock(return_value=False)
     ralph._decide_action = AsyncMock(
-        return_value={"action": "browser_click", "params": {"ref": "e1", "element": "btn"}}
+        return_value={
+            "action": "browser_click",
+            "params": {"ref": "e1", "element": "btn"},
+        }
     )
     ralph._execute_with_verification = AsyncMock()
 

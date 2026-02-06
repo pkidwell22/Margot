@@ -495,11 +495,11 @@ context_manager = get_context_manager()
 tool_summarizer = get_tool_summarizer(llm_service)
 
 # ReAct loop configuration
-MAX_TOOL_ITERATIONS = 15  # Pattern: N tool calls + 1 text response
+MAX_TOOL_ITERATIONS = 30  # Pattern: N tool calls + 1 text response
 # Simple: 1-2 tools + response = 2-3 iterations
 # Medium: 3-5 tools + response = 4-6 iterations
 # Complex: 6-10 tools + response = 7-11 iterations
-# Very Complex: 11-14 tools + response = 12-15 iterations
+# Very Complex: 15-29 tools + response = 16-30 iterations
 # Prevents infinite loops while allowing very complex workflows
 
 
@@ -1588,8 +1588,7 @@ Found {len(results)} results from {function_name.replace("_", " ").replace("look
             from app.mcp.tools.applescript import handle_applescript
 
             result = await handle_applescript(
-                script=arguments.get("script", ""),
-                timeout=arguments.get("timeout", 30)
+                script=arguments.get("script", ""), timeout=arguments.get("timeout", 30)
             )
 
             return result
@@ -3870,7 +3869,11 @@ Write the essay:"""
 
         async def recording_stream():
             result = await handle_browser_control(task=user_message_content)
-            response_text = result.get("message") or result.get("error") or "Recording command completed."
+            response_text = (
+                result.get("message")
+                or result.get("error")
+                or "Recording command completed."
+            )
             if memory_manager and conv_id:
                 try:
                     async with get_db_session() as db:
@@ -3878,7 +3881,9 @@ Write the essay:"""
                             db, conv_id, role="assistant", content=response_text
                         )
                 except Exception as e:
-                    logger.error(f"[PERSISTENCE] Failed to store recording response: {e}")
+                    logger.error(
+                        f"[PERSISTENCE] Failed to store recording response: {e}"
+                    )
             yield f"data: {json.dumps({'content': response_text})}\n\n"
             yield f"data: {json.dumps({'type': 'done'})}\n\n"
             yield "data: [DONE]\n\n"
@@ -3898,7 +3903,11 @@ Write the essay:"""
             )
 
         result = await handle_browser_control(task=user_message_content)
-        response_text = result.get("message") or result.get("error") or "Recording command completed."
+        response_text = (
+            result.get("message")
+            or result.get("error")
+            or "Recording command completed."
+        )
         if memory_manager and conv_id:
             try:
                 async with get_db_session() as db:

@@ -46,7 +46,14 @@ from app.database import get_db_session
 
 # BROWSER-015: Ralph Loop & Orchestrator
 from .ralph_loop import RalphLoop, LoopConfig
-from .orchestrator import BrowserOrchestrator, linkedin_apply_plan, pagespeed_audit_plan, FailureMode, OrchestrationPlan, LoopTask
+from .orchestrator import (
+    BrowserOrchestrator,
+    linkedin_apply_plan,
+    pagespeed_audit_plan,
+    FailureMode,
+    OrchestrationPlan,
+    LoopTask,
+)
 
 # SKILLS-V2: Unified skill selection
 from app.services.skills import (
@@ -66,10 +73,11 @@ load_dotenv()
 
 logger = logging.getLogger(__name__)
 
+
 class BrowserAgent:
     """
     Browser Agent with Ralph Loop architecture.
-    
+
     Uses BrowserOrchestrator to manage sequences of tasks, each executing
     in a Ralph Loop for reliable, verified progress.
     """
@@ -82,7 +90,7 @@ class BrowserAgent:
         enable_memory: bool = True,
         user_id: Optional[str] = None,
         skill_reeval_policy: Optional[SkillReevalPolicy] = None,
-        skill_budget_tokens: int = DEFAULT_SKILL_TOKEN_BUDGET
+        skill_budget_tokens: int = DEFAULT_SKILL_TOKEN_BUDGET,
     ):
         self.max_steps = max_steps
         self.max_retries_per_step = max_retries_per_step
@@ -115,8 +123,7 @@ class BrowserAgent:
             raise ValueError("OPENROUTER_API_KEY not set in environment")
 
         self.client = AsyncOpenAI(
-            base_url="https://openrouter.ai/api/v1",
-            api_key=api_key
+            base_url="https://openrouter.ai/api/v1", api_key=api_key
         )
 
     async def _ensure_file_handler(self) -> BrowserFileHandler:
@@ -135,7 +142,7 @@ class BrowserAgent:
         self,
         task: str,
         on_step: Optional[Callable] = None,
-        context: Optional[dict] = None
+        context: Optional[dict] = None,
     ) -> dict:
         """
         Execute a browser task using Ralph Loop Orchestration.
@@ -146,7 +153,7 @@ class BrowserAgent:
             return {
                 "success": False,
                 "error": "Chrome not connected",
-                "message": "Please launch Chrome with: margot-chrome"
+                "message": "Please launch Chrome with: margot-chrome",
             }
 
         try:
@@ -155,7 +162,7 @@ class BrowserAgent:
             logger.error(f"Failed to initialize Playwright: {e}")
             return {
                 "success": False,
-                "error": f"Failed to initialize browser control: {e}"
+                "error": f"Failed to initialize browser control: {e}",
             }
 
         # Load skill if needed (for site knowledge in decomposition)
@@ -176,6 +183,7 @@ class BrowserAgent:
             task_lower = (task or "").lower()
             if "linkedin" in task_lower and "apply" in task_lower:
                 from .skills.recorded_flows import LINKEDIN_SKILL_PATH
+
                 if LINKEDIN_SKILL_PATH.exists():
                     recorded_flows = parse_recorded_flows_from_text(
                         LINKEDIN_SKILL_PATH.read_text()
@@ -185,15 +193,21 @@ class BrowserAgent:
                             f"[BROWSER] Loaded recorded flows from LinkedIn fallback: "
                             f"{list(recorded_flows.keys())}"
                         )
-        
+
         # Create execution plan
         plan = await self._create_execution_plan(task, context, skill_content)
-        
+
         # Create orchestrator
         orchestrator = BrowserOrchestrator(
             self.playwright,
-            model="openai/gpt-4o-mini",  # Fast, cheap for iterations (via OpenRouter)
-            tool_executor=self._execute_tool
+            model=settings.browser_model,
+            fallback_model=settings.browser_model_fallback,
+            tool_executor=self._execute_tool,
+        )
+        logger.info(
+            "[BROWSER] Ralph loop model=%s fallback=%s",
+            settings.browser_model,
+            settings.browser_model_fallback,
         )
         orchestrator.skill_content = skill_content
         orchestrator.recorded_flows = recorded_flows
@@ -204,41 +218,44 @@ class BrowserAgent:
             overrides = {k: v for k, v in context.items() if k in override_keys and v}
             if overrides:
                 orchestrator.placeholder_overrides = overrides
-                logger.info(f"[BROWSER] Placeholder overrides from context: {list(overrides.keys())}")
-        
+                logger.info(
+                    f"[BROWSER] Placeholder overrides from context: {list(overrides.keys())}"
+                )
+
         # Helper to bridge orchestrator progress to frontend on_step
         def progress_bridge(completed: int, total: int, status: str):
             if on_step:
                 # Fire and forget callback wrapper
-                asyncio.create_task(self._report_progress(on_step, completed, total, status))
+                asyncio.create_task(
+                    self._report_progress(on_step, completed, total, status)
+                )
 
         # Execute plan
-        result = await orchestrator.execute_plan(
-            plan,
-            on_progress=progress_bridge
-        )
-        
+        result = await orchestrator.execute_plan(plan, on_progress=progress_bridge)
+
         return {
             "success": result.success,
             "result": result.summary,
             "completed": result.completed_cycles,
             "total": result.total_cycles,
             "details": result.details,
-            "failure_reason": result.failure_reason
+            "failure_reason": result.failure_reason,
         }
 
     async def _report_progress(self, on_step_callback, completed, total, status):
         """Async wrapper for progress reporting."""
         try:
-            await on_step_callback({
-                "current_step": completed + 1,
-                "total_steps": total,
-                "step_description": status,
-                "completed": [],
-                "url": "unknown",
-                "retry": 0,
-                "skill_loaded": False
-            })
+            await on_step_callback(
+                {
+                    "current_step": completed + 1,
+                    "total_steps": total,
+                    "step_description": status,
+                    "completed": [],
+                    "url": "unknown",
+                    "retry": 0,
+                    "skill_loaded": False,
+                }
+            )
         except Exception as e:
             logger.warning(f"on_step callback failed: {e}")
 
@@ -261,9 +278,7 @@ class BrowserAgent:
     # ─────────────────────────────────────────────────────────────────────────
 
     def _select_skills_for_task(
-        self,
-        task: str,
-        url: Optional[str]
+        self, task: str, url: Optional[str]
     ) -> SkillSelectionResult:
         """
         Select skills for a task using the unified skill selector.
@@ -284,11 +299,7 @@ class BrowserAgent:
             include_content=True,
         )
 
-    def _legacy_load_skill(
-        self,
-        task: str,
-        url: Optional[str]
-    ) -> Optional[str]:
+    def _legacy_load_skill(self, task: str, url: Optional[str]) -> Optional[str]:
         """
         Legacy skill loading wrapper for backwards compatibility.
 
@@ -328,9 +339,7 @@ class BrowserAgent:
         return "\n".join(parts)
 
     def should_reeval_skills(
-        self,
-        current_url: Optional[str],
-        loop_failed: bool = False
+        self, current_url: Optional[str], loop_failed: bool = False
     ) -> bool:
         """
         Check if skills should be re-evaluated.
@@ -354,7 +363,9 @@ class BrowserAgent:
         if policy.on_domain_change and current_url:
             current_domain = extract_domain(current_url)
             if current_domain and current_domain != self._last_domain:
-                logger.info(f"[BROWSER] Domain changed: {self._last_domain} -> {current_domain}")
+                logger.info(
+                    f"[BROWSER] Domain changed: {self._last_domain} -> {current_domain}"
+                )
                 return True
 
         # Check consecutive failures
@@ -362,18 +373,16 @@ class BrowserAgent:
             self._consecutive_failures += 1
             if policy.on_consecutive_failures > 0:
                 if self._consecutive_failures >= policy.on_consecutive_failures:
-                    logger.info(f"[BROWSER] {self._consecutive_failures} consecutive failures, re-evaluating skills")
+                    logger.info(
+                        f"[BROWSER] {self._consecutive_failures} consecutive failures, re-evaluating skills"
+                    )
                     return True
         else:
             self._consecutive_failures = 0
 
         return False
 
-    def reeval_skills(
-        self,
-        task: str,
-        url: Optional[str]
-    ) -> str:
+    def reeval_skills(self, task: str, url: Optional[str]) -> str:
         """
         Re-evaluate and reload skills.
 
@@ -384,7 +393,11 @@ class BrowserAgent:
         Returns:
             Updated skill context string
         """
-        old_skills = self._current_skill_selection.skill_names if self._current_skill_selection else []
+        old_skills = (
+            self._current_skill_selection.skill_names
+            if self._current_skill_selection
+            else []
+        )
 
         self._current_skill_selection = self._select_skills_for_task(task, url)
         self._last_domain = extract_domain(url) if url else None
@@ -396,7 +409,7 @@ class BrowserAgent:
             reason="domain_change" if url else "consecutive_failures",
             old_skills=old_skills,
             new_skills=new_skills,
-            url=url
+            url=url,
         )
 
         return self._build_skill_context(self._current_skill_selection)
@@ -408,7 +421,10 @@ class BrowserAgent:
         Returns:
             Set of allowed tool names, or None if no restrictions
         """
-        if not self._current_skill_selection or not self._current_skill_selection.has_skills:
+        if (
+            not self._current_skill_selection
+            or not self._current_skill_selection.has_skills
+        ):
             return None
 
         allowed = set()
@@ -440,11 +456,7 @@ class BrowserAgent:
 
         return True
 
-    def initialize_for_task(
-        self,
-        task: str,
-        initial_url: Optional[str] = None
-    ) -> str:
+    def initialize_for_task(self, task: str, initial_url: Optional[str] = None) -> str:
         """
         Initialize skill selection for a new task.
 
@@ -473,21 +485,32 @@ class BrowserAgent:
 
         # Word-to-number mapping
         word_numbers = {
-            "one": 1, "a": 1, "1": 1,
-            "two": 2, "2": 2,
-            "three": 3, "3": 3,
-            "four": 4, "4": 4,
-            "five": 5, "5": 5,
-            "six": 6, "6": 6,
-            "seven": 7, "7": 7,
-            "eight": 8, "8": 8,
-            "nine": 9, "9": 9,
-            "ten": 10, "10": 10,
+            "one": 1,
+            "a": 1,
+            "1": 1,
+            "two": 2,
+            "2": 2,
+            "three": 3,
+            "3": 3,
+            "four": 4,
+            "4": 4,
+            "five": 5,
+            "5": 5,
+            "six": 6,
+            "6": 6,
+            "seven": 7,
+            "7": 7,
+            "eight": 8,
+            "8": 8,
+            "nine": 9,
+            "9": 9,
+            "ten": 10,
+            "10": 10,
         }
 
         # Try patterns like "apply to X job(s)", "X job application(s)"
         # Pattern: "apply to <number> job"
-        match = re.search(r'apply to (\w+) jobs?', task_lower)
+        match = re.search(r"apply to (\w+) jobs?", task_lower)
         if match:
             num_word = match.group(1)
             if num_word in word_numbers:
@@ -498,7 +521,7 @@ class BrowserAgent:
                 pass
 
         # Pattern: "<number> job application"
-        match = re.search(r'(\w+) job applications?', task_lower)
+        match = re.search(r"(\w+) job applications?", task_lower)
         if match:
             num_word = match.group(1)
             if num_word in word_numbers:
@@ -509,7 +532,7 @@ class BrowserAgent:
                 pass
 
         # Pattern: just a number before "jobs" or "applications"
-        match = re.search(r'(\d+)\s*(?:jobs?|applications?)', task_lower)
+        match = re.search(r"(\d+)\s*(?:jobs?|applications?)", task_lower)
         if match:
             return int(match.group(1))
 
@@ -517,13 +540,10 @@ class BrowserAgent:
         return 1
 
     async def _create_execution_plan(
-        self,
-        task: str,
-        context: Optional[dict],
-        skill_content: Optional[str]
+        self, task: str, context: Optional[dict], skill_content: Optional[str]
     ) -> OrchestrationPlan:
         """Use LLM to decompose task into Ralph loops."""
-        
+
         # For known patterns, use pre-built plans
         if "linkedin" in task.lower() and "apply" in task.lower():
             count = 1  # Default to 1 for safety
@@ -548,18 +568,22 @@ class BrowserAgent:
                     if query_part:
                         job_query = query_part
 
-            logger.info(f"[BROWSER] LinkedIn apply plan: count={count}, query='{job_query}'")
+            logger.info(
+                f"[BROWSER] LinkedIn apply plan: count={count}, query='{job_query}'"
+            )
             return linkedin_apply_plan(job_query, count)
-        
+
         if "pagespeed" in task.lower() and "audit" in task.lower():
-             # Need URLs from context or extraction
-             # Fallback to LLM creation for generic usage
-             pass
-        
+            # Need URLs from context or extraction
+            # Fallback to LLM creation for generic usage
+            pass
+
         # For unknown tasks, have LLM create the plan
         return await self._llm_create_plan(task, skill_content)
 
-    async def _llm_create_plan(self, task: str, skill_content: Optional[str]) -> OrchestrationPlan:
+    async def _llm_create_plan(
+        self, task: str, skill_content: Optional[str]
+    ) -> OrchestrationPlan:
         """Ask LLM to decompose task into a sequence of loops."""
         prompt = f"""Decompose this browser task into a sequence of 1-5 "loops".
         
@@ -584,52 +608,51 @@ class BrowserAgent:
             "repeat_count": 1
         }}
         """
-        
+
         try:
             response = await self.client.chat.completions.create(
                 model=self.model,
                 messages=[{"role": "user", "content": prompt}],
                 response_format={"type": "json_object"},
-                temperature=0.1
+                temperature=0.1,
             )
-            
+
             data = json.loads(response.choices[0].message.content)
-            
+
             loops = []
             for l in data.get("loops", []):
-                loops.append(LoopTask(
-                    name=l.get("name"),
-                    task=l.get("task"),
-                    success_criteria=l.get("success_criteria"),
-                    max_iterations=l.get("max_iterations", 15),
-                    timeout_seconds=l.get("timeout_seconds", 120),
-                    required=l.get("required", True)
-                ))
-            
+                loops.append(
+                    LoopTask(
+                        name=l.get("name"),
+                        task=l.get("task"),
+                        success_criteria=l.get("success_criteria"),
+                        max_iterations=l.get("max_iterations", 15),
+                        timeout_seconds=l.get("timeout_seconds", 120),
+                        required=l.get("required", True),
+                    )
+                )
+
             return OrchestrationPlan(
-                goal=task,
-                loops=loops,
-                repeat_count=data.get("repeat_count", 1)
+                goal=task, loops=loops, repeat_count=data.get("repeat_count", 1)
             )
-            
+
         except Exception as e:
             logger.error(f"Failed to create plan: {e}")
             # Fallback single loop
             return OrchestrationPlan(
                 goal=task,
-                loops=[LoopTask(
-                    name="main_task",
-                    task=task,
-                    success_criteria="Task completed successfully",
-                    max_iterations=20
-                )]
+                loops=[
+                    LoopTask(
+                        name="main_task",
+                        task=task,
+                        success_criteria="Task completed successfully",
+                        max_iterations=20,
+                    )
+                ],
             )
 
     async def _execute_tool(
-        self,
-        tool_name: str,
-        params: dict,
-        page_snapshot: str = ""
+        self, tool_name: str, params: dict, page_snapshot: str = ""
     ) -> dict:
         """
         Execute a tool - routes to internal tools or Playwright.
@@ -643,9 +666,9 @@ class BrowserAgent:
                 params=params,
                 skill_registry=self.skill_registry,
                 file_handler=file_handler,
-                browser_agent=self, # Pass self for cover letter generator if needed (though we moved logic to tools.py, execute_internal_tool might still use it if we didn't fully decouple)
+                browser_agent=self,  # Pass self for cover letter generator if needed (though we moved logic to tools.py, execute_internal_tool might still use it if we didn't fully decouple)
                 page_snapshot=page_snapshot,
-                playwright=self.playwright
+                playwright=self.playwright,
             )
             return result
 
@@ -663,18 +686,18 @@ async def browser_control(
     on_step: Optional[Callable] = None,
     context: Optional[dict] = None,
     max_steps: int = 75,
-    model: str = "x-ai/grok-4.1-fast"
+    model: str = "x-ai/grok-4.1-fast",
 ) -> dict:
     """
     Convenience function to run a browser task.
-    
+
     Args:
         task: The task to perform
         on_step: Optional callback for progress updates
         context: Optional context dict
         max_steps: Maximum steps allowed
         model: LLM model to use
-        
+
     Returns:
         Result dict with success, result, details
     """
