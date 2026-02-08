@@ -134,6 +134,7 @@ class BrowserOrchestrator:
         iterations_used = 0
         details = []
         failure_reason = None
+        should_pin_linkedin_tab = self._should_pin_linkedin_tab(plan)
 
         # Outer loop: Repeat the sequence N times (cycles)
         for cycle in range(plan.repeat_count):
@@ -158,8 +159,9 @@ class BrowserOrchestrator:
                         f"Cycle {cycle + 1}: {loop_task.name}",
                     )
                 logger.info(f"[ORCHESTRATOR] Entering loop: {loop_task.name}")
-                # Ensure we are operating on a LinkedIn tab when applicable
-                await self._ensure_linkedin_tab_selected()
+                # Ensure we are operating on a LinkedIn tab only for LinkedIn plans.
+                if should_pin_linkedin_tab:
+                    await self._ensure_linkedin_tab_selected()
 
                 config = LoopConfig(
                     task=loop_task.task,
@@ -310,6 +312,25 @@ class BrowserOrchestrator:
                 )
         except Exception as exc:
             logger.warning(f"[ORCHESTRATOR] Error selecting LinkedIn tab: {exc}")
+
+    @staticmethod
+    def _should_pin_linkedin_tab(plan: OrchestrationPlan) -> bool:
+        """Whether LinkedIn tab pinning should run for this plan."""
+        skill_name = (plan.skill_name or "").lower()
+        goal = (plan.goal or "").lower()
+
+        if "linkedin" in skill_name:
+            return True
+
+        if "linkedin" in goal or "easy apply" in goal:
+            return True
+
+        for loop_task in plan.loops:
+            loop_text = f"{loop_task.name} {loop_task.task} {loop_task.success_criteria}".lower()
+            if "linkedin" in loop_text or "easy apply" in loop_text:
+                return True
+
+        return False
 
     def _generate_summary(
         self, completed_cycles: int, total_cycles: int, details: List[dict]

@@ -1,8 +1,7 @@
 ---
 name: google-drive-sheets
-description: Navigate Google Drive and update Google Sheets cells reliably
+description: Run PageSpeed and update Google Sheets deterministically via Google APIs
 agent_types:
-  - browser
   - coordinator
 triggers:
   - google drive
@@ -28,63 +27,30 @@ url_patterns:
   - /spreadsheets/*
   - /spreadsheets/d/*
 allowed_tools:
-  - browser_click
-  - browser_type
-  - browser_scroll
-  - browser_navigate
-  - browser_snapshot
-  - browser_press_key
-  - browser_select_option
+  - gcloud_pagespeed_compare_mobile_desktop
+  - gcloud_pagespeed_run_analysis
+  - gcloud_drive_search_files
+  - gcloud_sheets_update_values
+  - gcloud_sheets_get_values
+  - write_file
+  - read_file
 max_context_tokens: 1400
 tags:
   - google-drive
   - sheets
   - spreadsheets
-success_criteria: Sheet cell updated and verified via formula bar
-browser:
-  start_url: https://drive.google.com/drive/my-drive
-  selectors:
-    drive_search_box:
-      role: textbox
-      name_hint: "Search in Drive"
-    drive_file_result:
-      role: link
-      name_hint: "Sheets"
-    sheets_grid:
-      role: grid
-    name_box:
-      role: textbox
-      name_hint: "Name box"
-    formula_bar:
-      role: textbox
-      name_hint: "Formula bar"
-    sheet_tab:
-      role: tab
-  success_markers:
-    - "Saved to Drive"
-  failure_markers:
-    - "Sign in"
-    - "Request access"
-  guardrails:
-    - "Stop if login wall appears"
-    - "Avoid destructive changes unless explicitly requested"
-  churn_strategy:
-    - "Use name box to target cells instead of clicking grid if virtualization hides rows"
-    - "Verify updates by reading formula bar"
-  login_handling:
-    required: true
-    action: "Stop and request user login"
+success_criteria: Target sheet range updated and verified via Sheets API readback
 ---
 
 # Skill: Google Drive + Sheets Update
 
 ## Overview
-Navigate Google Drive to open a spreadsheet, then update one or more cells with verification via name box and formula bar.
+Use Google APIs end-to-end (no browser dependency) to run PageSpeed analysis, normalize results, write to Google Sheets, and verify via Sheets API readback.
 
 For PageSpeed workflows, run a hybrid sequence:
 1. Use Firecrawl MCP to discover the best candidate URLs for analysis.
 2. Run PageSpeed MCP analysis on those URLs.
-3. Update the target spreadsheet via browser actions.
+3. Update the target spreadsheet via Drive + Sheets APIs.
 
 For the Gate Depot Reports layout, write one optimization task per row using columns:
 `Approval`, `Status`, `Priority`, `Est. Hours`, `Task name`, `Owner`, `Comment`.
@@ -126,21 +92,15 @@ For the Gate Depot Reports layout, write one optimization task per row using col
 - `task_name` should be concrete and page-specific (example: `Reduce unused JS on /products/roll-up-doors`).
 - `comment` should include short evidence + action (example: `Mobile LCP 5.1s, CLS 0.29. Prioritize image compression and render-blocking JS cleanup.`).
 
-### 3. Open Drive + Target Sheet (Browser)
-- If invoked from coordinator chat context, hand off the sheet-write phase to Browser Control.
-- Navigate to `https://drive.google.com/drive/my-drive`.
-- If login is required, stop and request user login.
-- Use the Drive search box (`Search in Drive`).
-- Type the spreadsheet name and open the result (prefer items labeled "Google Sheets").
-- Select the requested tab before writing values.
+### 3. Resolve Target Sheet (API)
+- Use `gcloud_drive_search_files` to find the spreadsheet by exact name and spreadsheet mime type.
+- Select the first exact spreadsheet match and capture `spreadsheet_id`.
+- Build tab-scoped A1 range with proper quoting: `'{{sheet_tab}}'!A2:G6`.
 
-### 4. Update Sheet Rows (Browser)
-**Preferred approach (reliable):**
-1. Focus the **Name box** (top left above grid).
-2. Type the target cell reference (example: `B2`) and press Enter.
-3. Type/paste the value from PageSpeed results.
-4. Verify by reading the **Formula bar** (must reflect the value).
-5. Repeat row by row for all audited URLs.
+### 4. Update Sheet Rows (API)
+- Use `gcloud_sheets_update_values` with range `'{{sheet_tab}}'!A2:G6` and 5x7 rows.
+- Use `RAW` input mode to preserve numeric values from normalized payload.
+- Immediately call `gcloud_sheets_get_values` on the same range and confirm returned rows match expected values.
 
 ### 4.5 Gate Depot Reports Column Mapping
 - Row 1 is headers; start writing at row 2 or first row where `Task name` is empty.
@@ -156,8 +116,8 @@ For the Gate Depot Reports layout, write one optimization task per row using col
 - Do not overwrite existing rows that already have approved/in-progress work unless explicitly requested.
 
 ### 5. Verify + Report
-- Look for "Saved to Drive" toast or verify value in formula bar.
-- Summarize which URLs were audited and confirm sheet updates were completed.
+- Verify all 5 rows round-trip from `gcloud_sheets_get_values` exactly match written payload.
+- Report completion with explicit sheet name, tab, range, row count, and output JSON path.
 
 ## Guardrails
 - If a sharing/access prompt appears, stop and report it.
@@ -167,10 +127,12 @@ For the Gate Depot Reports layout, write one optimization task per row using col
 - Keep writes scoped to the selected tab (for this workflow, typically `{{sheet_tab}}`).
 
 ## Common Failures
-- **Login required:** stop and request user login.
-- **Virtualized grid:** use name box + formula bar instead of clicking grid cells.
+- **No spreadsheet match:** Drive search returned no spreadsheet with the requested name.
+- **Write/read mismatch:** Sheets readback values differ from expected payload.
+- **API permission issue:** Connection lacks required Drive/Sheets scopes.
 
-## Deterministic Flows (Recorded)
+## Deterministic Flows (Deprecated)
+Browser-recorded deterministic flows are no longer required for this skill. Use API-only writeback and readback verification.
 ```json
 {
   "google_choose_account": {

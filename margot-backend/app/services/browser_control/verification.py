@@ -42,17 +42,19 @@ class ActionVerifier:
         """
         # Parallel fetch - all three are independent operations
         snapshot, url, tab_count = await asyncio.gather(
-            self._get_snapshot(),
-            self._get_current_url(),
-            self._get_tab_count()
+            self._get_snapshot(), self._get_current_url(), self._get_tab_count()
         )
 
         state = {
             "url": url,
             "snapshot": snapshot,
             # Use stable hash (blake2b) instead of Python's randomized hash()
-            "snapshot_hash": hashlib.blake2b(snapshot[:5000].encode(), digest_size=8).hexdigest() if snapshot else None,
-            "tab_count": tab_count
+            "snapshot_hash": hashlib.blake2b(
+                snapshot[:5000].encode(), digest_size=8
+            ).hexdigest()
+            if snapshot
+            else None,
+            "tab_count": tab_count,
         }
 
         self._last_snapshot = snapshot
@@ -66,7 +68,7 @@ class ActionVerifier:
         action_type: str,
         params: dict,
         state_before: dict,
-        expected_outcome: dict = None
+        expected_outcome: Optional[dict] = None,
     ) -> dict:
         """
         Verify an action had its expected effect.
@@ -98,12 +100,30 @@ class ActionVerifier:
         # EXCEPTION: LinkedIn Easy Apply clicks must be verified.
         if action_type == "browser_click" and not (is_linkedin and is_easy_apply):
             logger.info("[VERIFY] BROWSER-016 hotfix triggered - trusting click")
+
+            tab_before = state_before.get("tab_count", 1)
+            tab_switched, tab_after, switched_url = await self._maybe_switch_to_new_tab(
+                tab_before
+            )
+
+            if tab_switched:
+                return {
+                    "verified": True,
+                    "assumed": True,
+                    "changed": True,
+                    "details": (
+                        "Click action trusted (BROWSER-016); detected new tab and switched "
+                        f"({tab_before}->{tab_after})"
+                    ),
+                    "new_url": switched_url,
+                }
+
             return {
                 "verified": True,
                 "assumed": True,
                 "changed": False,
                 "details": "Click action trusted without verification (BROWSER-016)",
-                "new_url": state_before.get("url", "unknown")
+                "new_url": state_before.get("url", "unknown"),
             }
 
         # BROWSER-009: Brief wait for page to settle
@@ -118,7 +138,9 @@ class ActionVerifier:
         tab_opened = tab_after > tab_before
 
         if tab_opened:
-            logger.info(f"[BROWSER] New tab detected ({tab_before} -> {tab_after}), switching to it")
+            logger.info(
+                f"[BROWSER] New tab detected ({tab_before} -> {tab_after}), switching to it"
+            )
             print(f"[BROWSER] New tab detected, switching...")
             switched = await self._switch_to_newest_tab()
             if switched:
@@ -137,11 +159,18 @@ class ActionVerifier:
 
         elif action_type == "browser_click":
             result = await self._verify_click(
-                params, state_before, state_after, url_changed, content_changed, tab_opened
+                params,
+                state_before,
+                state_after,
+                url_changed,
+                content_changed,
+                tab_opened,
             )
 
             if is_linkedin and is_easy_apply:
-                dialog_present = self._detect_easy_apply_dialog(state_after.get("snapshot", ""))
+                dialog_present = self._detect_easy_apply_dialog(
+                    state_after.get("snapshot", "")
+                )
                 if not dialog_present:
                     logger.warning(
                         "[VERIFY] Easy Apply click failed: no apply dialog detected"
@@ -152,7 +181,7 @@ class ActionVerifier:
                         "changed": False,
                         "details": "Easy Apply click had no effect (no apply dialog detected)",
                         "new_url": state_after.get("url", "unknown"),
-                        "recommendation": "Use visual_click fallback"
+                        "recommendation": "Use visual_click fallback",
                     }
                 if not result.get("verified"):
                     result["verified"] = True
@@ -181,7 +210,7 @@ class ActionVerifier:
             "verified": True,
             "changed": content_changed or url_changed,
             "details": "Action completed (no specific verification)",
-            "new_url": state_after["url"]
+            "new_url": state_after["url"],
         }
 
     @staticmethod
@@ -200,11 +229,7 @@ class ActionVerifier:
         return False
 
     async def _verify_navigation(
-        self,
-        params: dict,
-        state_before: dict,
-        state_after: dict,
-        url_changed: bool
+        self, params: dict, state_before: dict, state_after: dict, url_changed: bool
     ) -> dict:
         """Verify navigation actually changed the URL."""
         target_url = params.get("url", "")
@@ -216,15 +241,19 @@ class ActionVerifier:
         current_domain = self._extract_domain(current_url)
         current_path = self._extract_path(current_url)
 
-        domain_matches = target_domain in current_domain or current_domain in target_domain
-        path_matches = target_path in current_path or current_path.startswith(target_path.rstrip('/'))
+        domain_matches = (
+            target_domain in current_domain or current_domain in target_domain
+        )
+        path_matches = target_path in current_path or current_path.startswith(
+            target_path.rstrip("/")
+        )
 
         if domain_matches and path_matches:
             return {
                 "verified": True,
                 "changed": True,
                 "details": f"Navigation successful: {current_url}",
-                "new_url": current_url
+                "new_url": current_url,
             }
 
         if url_changed:
@@ -233,7 +262,7 @@ class ActionVerifier:
                 "changed": True,
                 "details": f"URL changed to {current_url} (expected {target_url})",
                 "new_url": current_url,
-                "recommendation": "URL changed but not to exact target - may be redirect, proceed"
+                "recommendation": "URL changed but not to exact target - may be redirect, proceed",
             }
 
         return {
@@ -241,7 +270,7 @@ class ActionVerifier:
             "changed": False,
             "details": f"Navigation failed: still at {current_url}, expected {target_url}",
             "new_url": current_url,
-            "recommendation": "Try navigation again or check if already at destination"
+            "recommendation": "Try navigation again or check if already at destination",
         }
 
     async def _verify_click(
@@ -251,7 +280,7 @@ class ActionVerifier:
         state_after: dict,
         url_changed: bool,
         content_changed: bool,
-        tab_opened: bool = False
+        tab_opened: bool = False,
     ) -> dict:
         """Verify click had an effect."""
         element_desc = params.get("element", params.get("ref", "unknown"))
@@ -263,7 +292,7 @@ class ActionVerifier:
                 "changed": True,
                 "details": f"Click on '{element_desc}' opened new tab: {state_after['url']}",
                 "new_url": state_after["url"],
-                "new_tab": True
+                "new_tab": True,
             }
 
         if url_changed:
@@ -271,22 +300,22 @@ class ActionVerifier:
                 "verified": True,
                 "changed": True,
                 "details": f"Click on '{element_desc}' triggered navigation to {state_after['url']}",
-                "new_url": state_after["url"]
+                "new_url": state_after["url"],
             }
 
         if content_changed:
             # Check how much content changed
             similarity = self._content_similarity(
                 state_before["snapshot"][:5000] if state_before["snapshot"] else "",
-                state_after["snapshot"][:5000] if state_after["snapshot"] else ""
+                state_after["snapshot"][:5000] if state_after["snapshot"] else "",
             )
 
             if similarity < 0.95:  # Significant change
                 return {
                     "verified": True,
                     "changed": True,
-                    "details": f"Click on '{element_desc}' changed page content ({int((1-similarity)*100)}% different)",
-                    "new_url": state_after["url"]
+                    "details": f"Click on '{element_desc}' changed page content ({int((1 - similarity) * 100)}% different)",
+                    "new_url": state_after["url"],
                 }
 
         # BROWSER-008: For input/focus elements, assume success if no error
@@ -297,7 +326,7 @@ class ActionVerifier:
                 "changed": False,  # Acknowledge no visible change
                 "details": f"Click on input element '{element_desc}' assumed successful (focus action)",
                 "new_url": state_after["url"],
-                "assumed": True  # Flag that this was assumed, not proven
+                "assumed": True,  # Flag that this was assumed, not proven
             }
 
         # Only mark as failed for non-input elements with no change
@@ -307,28 +336,24 @@ class ActionVerifier:
                 "changed": False,
                 "details": f"Click on '{element_desc}' had no visible effect",
                 "new_url": state_after["url"],
-                "recommendation": "Click had no effect. Try pressing Enter key or finding alternative element"
+                "recommendation": "Click had no effect. Try pressing Enter key or finding alternative element",
             }
 
         # Minimal change on non-input element
         similarity = self._content_similarity(
             state_before["snapshot"][:5000] if state_before["snapshot"] else "",
-            state_after["snapshot"][:5000] if state_after["snapshot"] else ""
+            state_after["snapshot"][:5000] if state_after["snapshot"] else "",
         )
         return {
             "verified": False,
             "changed": False,
-            "details": f"Click on '{element_desc}' had minimal effect (page {int(similarity*100)}% similar)",
+            "details": f"Click on '{element_desc}' had minimal effect (page {int(similarity * 100)}% similar)",
             "new_url": state_after["url"],
-            "recommendation": "Click may not have worked. Try: 1) Press Enter instead, 2) Click different element, 3) Scroll to make element visible"
+            "recommendation": "Click may not have worked. Try: 1) Press Enter instead, 2) Click different element, 3) Scroll to make element visible",
         }
 
     async def _verify_type(
-        self,
-        params: dict,
-        state_before: dict,
-        state_after: dict,
-        content_changed: bool
+        self, params: dict, state_before: dict, state_after: dict, content_changed: bool
     ) -> dict:
         """Verify text was typed into field."""
         text = params.get("text", "")
@@ -341,7 +366,7 @@ class ActionVerifier:
                 "verified": True,
                 "changed": True,
                 "details": f"Text '{text[:30]}...' typed into '{element_desc}'",
-                "new_url": state_after["url"]
+                "new_url": state_after["url"],
             }
 
         if content_changed:
@@ -349,7 +374,7 @@ class ActionVerifier:
                 "verified": True,
                 "changed": True,
                 "details": f"Content changed after typing (text may be in field)",
-                "new_url": state_after["url"]
+                "new_url": state_after["url"],
             }
 
         return {
@@ -357,7 +382,7 @@ class ActionVerifier:
             "changed": False,
             "details": f"Typed text not visible in page content",
             "new_url": state_after["url"],
-            "recommendation": "Text may not have been typed. Try clicking the field first, then typing"
+            "recommendation": "Text may not have been typed. Try clicking the field first, then typing",
         }
 
     async def _verify_key_press(
@@ -366,7 +391,7 @@ class ActionVerifier:
         state_before: dict,
         state_after: dict,
         url_changed: bool,
-        content_changed: bool
+        content_changed: bool,
     ) -> dict:
         """Verify key press had an effect."""
         key = params.get("key", "unknown")
@@ -376,7 +401,7 @@ class ActionVerifier:
                 "verified": True,
                 "changed": True,
                 "details": f"'{key}' key triggered navigation to {state_after['url']}",
-                "new_url": state_after["url"]
+                "new_url": state_after["url"],
             }
 
         if content_changed:
@@ -384,7 +409,7 @@ class ActionVerifier:
                 "verified": True,
                 "changed": True,
                 "details": f"'{key}' key changed page content",
-                "new_url": state_after["url"]
+                "new_url": state_after["url"],
             }
 
         # Enter key with no change is suspicious
@@ -394,14 +419,14 @@ class ActionVerifier:
                 "changed": False,
                 "details": f"Enter key had no effect",
                 "new_url": state_after["url"],
-                "recommendation": "Enter didn't submit. Try clicking the submit button directly"
+                "recommendation": "Enter didn't submit. Try clicking the submit button directly",
             }
 
         return {
             "verified": True,
             "changed": False,
             "details": f"'{key}' key pressed (no visible change expected)",
-            "new_url": state_after["url"]
+            "new_url": state_after["url"],
         }
 
     def _extract_domain(self, url: str) -> str:
@@ -449,11 +474,29 @@ class ActionVerifier:
     def _is_input_element(self, element_desc: str) -> bool:
         """Check if element description suggests an input/focus target."""
         input_indicators = [
-            'input', 'field', 'textarea', 'textbox', 'text box',
-            'search', 'edit', 'content', 'body', 'document',
-            'contenteditable', 'editor', 'compose', 'write',
-            'title', 'name', 'email', 'password', 'username',
-            'form', 'entry', 'area', 'box'
+            "input",
+            "field",
+            "textarea",
+            "textbox",
+            "text box",
+            "search",
+            "edit",
+            "content",
+            "body",
+            "document",
+            "contenteditable",
+            "editor",
+            "compose",
+            "write",
+            "title",
+            "name",
+            "email",
+            "password",
+            "username",
+            "form",
+            "entry",
+            "area",
+            "box",
         ]
         element_lower = element_desc.lower()
         return any(indicator in element_lower for indicator in input_indicators)
@@ -466,7 +509,11 @@ class ActionVerifier:
                 content = result.get("content", "")
                 # Count lines that look like tab entries
                 # Format varies but usually one tab per significant line
-                lines = [l for l in content.split('\n') if l.strip() and ('http' in l or 'tab' in l.lower())]
+                lines = [
+                    l
+                    for l in content.split("\n")
+                    if l.strip() and ("http" in l or "tab" in l.lower())
+                ]
                 return max(1, len(lines))
         except Exception:
             pass
@@ -479,15 +526,41 @@ class ActionVerifier:
             if result.get("success"):
                 content = result.get("content", "")
                 # Count tabs by looking for lines with URLs
-                lines = [l for l in content.split('\n') if l.strip() and 'http' in l.lower()]
+                lines = [
+                    l for l in content.split("\n") if l.strip() and "http" in l.lower()
+                ]
                 if len(lines) > 0:
                     newest_index = len(lines) - 1  # Last tab (0-indexed)
                     logger.info(f"[BROWSER] Switching to tab index: {newest_index}")
                     switch_result = await self.playwright.call_tool(
-                        "browser_tabs",
-                        {"action": "select", "index": newest_index}
+                        "browser_tabs", {"action": "select", "index": newest_index}
                     )
                     return switch_result.get("success", False)
         except Exception as e:
             logger.warning(f"[BROWSER] Failed to switch tabs: {e}")
         return False
+
+    async def _maybe_switch_to_new_tab(
+        self, tab_before: int, checks: int = 4
+    ) -> tuple[bool, int, str]:
+        """Best-effort new-tab adoption for trusted click actions.
+
+        Some sites (Drive -> Sheets) open targets in a new tab. Because click actions are
+        currently trusted (BROWSER-016), verification can early-return before the normal
+        new-tab logic runs. This helper preserves that trust while still promoting the
+        active tab when a new tab appears shortly after click.
+        """
+        tab_after = tab_before
+
+        for _ in range(max(1, checks)):
+            await asyncio.sleep(0.2)
+            tab_after = await self._get_tab_count()
+            if tab_after > tab_before:
+                switched = await self._switch_to_newest_tab()
+                if switched:
+                    await asyncio.sleep(0.3)
+                    return True, tab_after, await self._get_current_url()
+                return False, tab_after, await self._get_current_url()
+
+        fallback_url = self._last_url if self._last_url else "unknown"
+        return False, tab_after, fallback_url

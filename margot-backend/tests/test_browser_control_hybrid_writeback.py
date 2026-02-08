@@ -1,0 +1,257 @@
+import json
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+import pytest
+
+from app.mcp.tools.browser_control import (
+    _extract_urls,
+    _is_pagespeed_sheet_writeback_task,
+    _resolve_sheet_tab_name,
+    _sheet_range_with_tab,
+    _maybe_run_pagespeed_api_writeback,
+    should_run_pagespeed_sheets_backend_workflow,
+    run_pagespeed_sheets_backend_workflow,
+    handle_browser_control,
+)
+
+
+def test_extract_urls_dedupes_and_strips_punctuation():
+    task = "Visit https://a.com, https://a.com and https://b.com/path)."
+    assert _extract_urls(task) == ["https://a.com", "https://b.com/path"]
+
+
+def test_sheet_range_with_tab_escapes_quotes():
+    assert _sheet_range_with_tab("Feb '26", "A2:G6") == "'Feb ''26'!A2:G6"
+
+
+def test_pagespeed_sheet_task_detection_does_not_require_browser_mode_marker():
+    task = """
+Run PageSpeed via Google API for https://example.com
+Open sheet: Gate Depot Reports
+Select tab: February 2026
+Write A2:G6
+"""
+    assert _is_pagespeed_sheet_writeback_task(task) is True
+
+
+def test_backend_workflow_detection_requires_no_browser_marker():
+    plain_task = "Run PageSpeed via Google API and write A2:G6 to spreadsheet"
+    browser_task = "[BROWSER CONTROL MODE] Run PageSpeed via Google API and write A2:G6"
+    assert should_run_pagespeed_sheets_backend_workflow(plain_task) is True
+    assert should_run_pagespeed_sheets_backend_workflow(browser_task) is False
+
+
+def test_resolve_sheet_tab_name_rejects_non_exact_typo_match():
+    resolved = _resolve_sheet_tab_name(
+        "February 2026", ["January 2026", "Feburary 2026", "March 2026"]
+    )
+    assert resolved is None
+
+
+@pytest.mark.asyncio
+async def test_run_pagespeed_workflow_failure_formats_fail_at_step(monkeypatch):
+    async def fake_backend_flow(task, user_id, connection_id):
+        return {
+            "applied": False,
+            "fail_step": 4,
+            "last_successful_step": "Step 3 (spreadsheet resolved in Drive)",
+            "details": [
+                "sheets_update_values failed for 'February 2026'!A2:G6: forbidden"
+            ],
+        }
+
+    monkeypatch.setattr(
+        "app.mcp.tools.browser_control._maybe_run_pagespeed_api_writeback",
+        fake_backend_flow,
+    )
+
+    result = await run_pagespeed_sheets_backend_workflow(
+        task="Run PageSpeed via Google API and write A2:G6",
+        user_id="u1",
+        connection_id="c1",
+    )
+
+    assert result["success"] is False
+    assert "FAIL_AT_STEP 4" in result["content"]
+    assert "Last successful step: Step 3" in result["content"]
+
+
+@pytest.mark.asyncio
+async def test_hybrid_writeback_completes_backend_only(monkeypatch):
+    output_path = Path("/tmp/margot_hybrid_writeback_test.json")
+    if output_path.exists():
+        output_path.unlink()
+
+    payload = {
+        "mobile": {
+            "categories": {"PERFORMANCE": 52},
+            "metrics": {
+                "largest_contentful_paint": {"value": 7.8},
+                "cumulative_layout_shift": {"value": 0.12},
+            },
+            "opportunities": [{"title": "Reduce render blocking resources"}],
+            "diagnostics": [{"title": "Minimize main-thread work"}],
+        },
+        "desktop": {
+            "categories": {"PERFORMANCE": 84},
+            "metrics": {"largest_contentful_paint": {"value": 2.1}},
+            "opportunities": [],
+            "diagnostics": [],
+        },
+    }
+
+    expected_urls = [
+        "https://www.gatedepot.com/",
+        "https://www.gatedepot.com/roll-up-doors",
+        "https://www.gatedepot.com/slide-gates",
+        "https://www.gatedepot.com/swing-gates",
+        "https://www.gatedepot.com/gate-openers",
+    ]
+    captured_update_values = []
+
+    async def fake_call_tool(tool_name, arguments):
+        if tool_name == "gcloud_pagespeed_compare_mobile_desktop":
+            return {"success": True, "content": json.dumps(payload)}
+        if tool_name == "gcloud_drive_search_files":
+            return {
+                "success": True,
+                "content": json.dumps(
+                    {"files": [{"id": "sheet123", "name": "Gate Depot Reports"}]}
+                ),
+            }
+        if tool_name == "gcloud_sheets_get_metadata":
+            return {
+                "success": True,
+                "content": json.dumps(
+                    {
+                        "sheets": [
+                            {"title": "January 2026"},
+                            {"title": "February 2026"},
+                        ]
+                    }
+                ),
+            }
+        if tool_name == "gcloud_sheets_update_values":
+            captured_update_values[:] = arguments.get("values", [])
+            return {"success": True, "content": json.dumps({"updatedRows": 5})}
+        if tool_name == "gcloud_sheets_get_values":
+            return {
+                "success": True,
+                "content": json.dumps({"values": captured_update_values}),
+            }
+        raise AssertionError(f"Unexpected tool: {tool_name}")
+
+    fake_client = AsyncMock()
+    fake_client.call_tool = AsyncMock(side_effect=fake_call_tool)
+
+    async def fake_get_google_cloud_client():
+        return fake_client
+
+    monkeypatch.setattr(
+        "app.mcp.google_cloud_client.get_google_cloud_client",
+        fake_get_google_cloud_client,
+    )
+
+    task = """[BROWSER CONTROL MODE]
+Run PageSpeed via Google API for:
+https://www.gatedepot.com/
+https://www.gatedepot.com/roll-up-doors
+https://www.gatedepot.com/slide-gates
+https://www.gatedepot.com/swing-gates
+https://www.gatedepot.com/gate-openers
+Normalize results into one JSON payload and write it to: /tmp/margot_hybrid_writeback_test.json
+choose account: [REDACTED_EMAIL]
+open sheet: Gate Depot Reports
+select tab: February 2026
+write A2:G6
+"""
+
+    result = await _maybe_run_pagespeed_api_writeback(
+        task=task,
+        user_id="c1d707fd-3cee-4ad4-a20d-3ba4eda2258e",
+        connection_id="1d4d4c3d-d301-401d-b50a-81f6d132f575",
+    )
+
+    assert result["applied"] is True
+    assert result["backend_only_completed"] is True
+    assert "no browser" in result["result_summary"].lower()
+    assert output_path.exists()
+    saved = json.loads(output_path.read_text())
+    assert len(saved) == 5
+    assert saved[0]["url"] == expected_urls[0]
+
+    assert len(captured_update_values) == 5
+    first_row = captured_update_values[0]
+    assert first_row[0] == "Not Approved"
+    assert first_row[1] == "Not Started"
+    assert first_row[2] in {"High", "Medium", "Low"}
+    assert first_row[3] in {"8.00", "4.00", "2.00"}
+    assert first_row[5] == "Web Team"
+    assert "Baseline:" in first_row[6]
+    assert "Actions:" in first_row[6]
+    assert "Done when:" in first_row[6]
+
+
+@pytest.mark.asyncio
+async def test_handle_browser_control_skips_browser_for_backend_workflow(monkeypatch):
+    async def fake_backend_flow(task, user_id, connection_id):
+        return {
+            "applied": True,
+            "backend_only_completed": True,
+            "result_summary": "Backend workflow complete.",
+            "details": ["range='February 2026'!A2:G6"],
+        }
+
+    monkeypatch.setattr(
+        "app.mcp.tools.browser_control._maybe_run_pagespeed_api_writeback",
+        fake_backend_flow,
+    )
+
+    result = await handle_browser_control(
+        task="[BROWSER CONTROL MODE] Run PageSpeed via Google API and write A2:G6",
+        user_id="c1d707fd-3cee-4ad4-a20d-3ba4eda2258e",
+        connection_id="1d4d4c3d-d301-401d-b50a-81f6d132f575",
+    )
+
+    assert result["success"] is True
+    assert result["mode"] == "api_only"
+    assert result["steps"] == 0
+    assert "Backend workflow complete" in result["result"]
+
+
+@pytest.mark.asyncio
+async def test_handle_browser_control_pagespeed_without_marker_never_falls_back_to_browser(
+    monkeypatch,
+):
+    async def fake_backend_flow(task, user_id, connection_id):
+        return {
+            "applied": False,
+            "details": ["simulated API failure"],
+        }
+
+    monkeypatch.setattr(
+        "app.mcp.tools.browser_control._maybe_run_pagespeed_api_writeback",
+        fake_backend_flow,
+    )
+
+    class FailIfConstructed:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("Browser agent should not be created")
+
+    monkeypatch.setattr(
+        "app.mcp.tools.browser_control.RalphBrowserAgent",
+        FailIfConstructed,
+    )
+
+    result = await handle_browser_control(
+        task=(
+            "Run PageSpeed via Google API for https://www.gatedepot.com/ and "
+            "write A2:G6 to spreadsheet Gate Depot Reports"
+        ),
+        user_id="c1d707fd-3cee-4ad4-a20d-3ba4eda2258e",
+        connection_id="1d4d4c3d-d301-401d-b50a-81f6d132f575",
+    )
+
+    assert result["success"] is False
+    assert result["error"] == "api_writeback_failed_no_browser_fallback"

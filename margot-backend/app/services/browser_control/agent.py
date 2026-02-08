@@ -16,13 +16,24 @@ import json
 import logging
 import os
 import re
+import urllib.error
+import urllib.request
 from typing import Callable, Optional, List, Dict, Any, Set
 from urllib.parse import urlparse
+from urllib.parse import quote
+from urllib.parse import parse_qsl
+from urllib.parse import unquote_plus
+from urllib.parse import urlencode
+from urllib.parse import urlunparse
 
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
 
-from app.mcp.playwright_client import get_playwright_client, PlaywrightMCPClient
+from app.mcp.playwright_client import (
+    get_playwright_client,
+    close_playwright_client,
+    PlaywrightMCPClient,
+)
 from app.config import settings
 from .prompts import get_task_decomposition_prompt, get_step_execution_prompt
 from .connection import check_chrome_connection
@@ -97,6 +108,7 @@ class BrowserAgent:
         self.model = model
         self.user_id = user_id
         self.playwright: Optional[PlaywrightMCPClient] = None
+        self.use_cdp: bool = True
 
         # Skill system (BROWSER-006)
         self.skill_registry: SkillRegistry = get_skill_registry()
@@ -135,8 +147,157 @@ class BrowserAgent:
     async def _ensure_playwright(self) -> PlaywrightMCPClient:
         """Get Playwright client, initializing if needed."""
         if not self.playwright:
-            self.playwright = await get_playwright_client(use_cdp=True)
+            self.playwright = await get_playwright_client(use_cdp=self.use_cdp)
         return self.playwright
+
+    async def _is_playwright_responsive(self, timeout: float = 12.0) -> bool:
+        """Quick health check for MCP responsiveness."""
+        try:
+            playwright = await self._ensure_playwright()
+            # Avoid browser_tabs here because it can hang in some MCP/CDP states.
+            # browser_wait_for returns promptly (often with an expected timeout error
+            # payload) when the transport is healthy.
+            result = await playwright.call_tool(
+                "browser_wait_for",
+                {"text": "__margot_health_check__", "timeout": 1000},
+                timeout=timeout,
+            )
+            if not isinstance(result, dict):
+                return False
+
+            error_text = self._extract_playwright_error(result)
+            if "No open pages available" in error_text:
+                return False
+
+            return True
+        except Exception as exc:
+            logger.warning("[BROWSER] Playwright health check failed: %s", exc)
+            return False
+
+    @staticmethod
+    def _extract_playwright_error(result: Any) -> str:
+        """Extract MCP error text embedded inside successful-looking payloads."""
+        if not isinstance(result, dict):
+            return ""
+        content = result.get("content")
+        if not isinstance(content, str):
+            return ""
+        if "### Error" not in content:
+            return ""
+
+        match = re.search(r"### Error\s*(.+?)(?:\n###|\Z)", content, re.DOTALL)
+        if match:
+            return match.group(1).strip()
+        return content.strip()
+
+    async def _ensure_open_browser_page(self, force_new: bool = False) -> bool:
+        """Ensure CDP session has at least one page target via Chrome DevTools HTTP."""
+        if not self.use_cdp:
+            try:
+                playwright = await self._ensure_playwright()
+                nav_result = await playwright.call_tool(
+                    "browser_navigate", {"url": "about:blank"}, timeout=20.0
+                )
+                nav_error = self._extract_playwright_error(nav_result)
+                return not bool(nav_error)
+            except Exception as exc:
+                logger.warning(
+                    "[BROWSER] Failed to ensure standalone page target: %s", exc
+                )
+                return False
+
+        def _list_targets() -> List[Dict[str, Any]]:
+            req = urllib.request.Request("http://localhost:9222/json/list")
+            with urllib.request.urlopen(req, timeout=5) as response:
+                payload = response.read().decode("utf-8")
+            data = json.loads(payload) if payload else []
+            if isinstance(data, list):
+                return data
+            return []
+
+        def _create_target(url: str) -> bool:
+            encoded = quote(url, safe=":/?=&%")
+            req = urllib.request.Request(
+                f"http://localhost:9222/json/new?{encoded}", method="PUT"
+            )
+            with urllib.request.urlopen(req, timeout=8) as response:
+                response.read()
+            return True
+
+        try:
+            targets = await asyncio.to_thread(_list_targets)
+        except Exception as exc:
+            logger.warning("[BROWSER] Failed to list CDP targets: %s", exc)
+            targets = []
+
+        has_page_target = any(t.get("type") == "page" for t in targets)
+        needs_new_page = force_new or not has_page_target
+
+        if not needs_new_page:
+            return True
+
+        logger.warning("[BROWSER] Creating fresh CDP page target")
+        try:
+            await asyncio.to_thread(_create_target, "about:blank")
+            return True
+        except Exception as exc:
+            logger.warning("[BROWSER] Failed to create CDP page target: %s", exc)
+            return False
+
+    async def _reconnect_playwright(
+        self, reason: str, allow_mode_fallback: bool = True
+    ) -> bool:
+        """Reconnect Playwright MCP client and verify responsiveness."""
+        logger.warning(
+            "[BROWSER] Reconnecting Playwright MCP: %s (mode=%s)",
+            reason,
+            "cdp" if self.use_cdp else "standalone",
+        )
+        try:
+            await close_playwright_client()
+        except Exception as exc:
+            logger.warning(
+                "[BROWSER] Failed to close Playwright client cleanly: %s", exc
+            )
+
+        self.playwright = None
+
+        try:
+            self.playwright = await self._ensure_playwright()
+        except Exception as exc:
+            logger.error("[BROWSER] Failed to reinitialize Playwright MCP: %s", exc)
+            if self.use_cdp and allow_mode_fallback:
+                logger.warning("[BROWSER] Falling back from CDP to standalone MCP mode")
+                self.use_cdp = False
+                self.playwright = None
+                return await self._reconnect_playwright(
+                    "fallback-standalone", allow_mode_fallback=False
+                )
+            return False
+
+        healthy = await self._is_playwright_responsive(timeout=15.0)
+        if not healthy:
+            if not self.use_cdp:
+                opened = await self._ensure_open_browser_page(force_new=True)
+                if opened:
+                    healthy = await self._is_playwright_responsive(timeout=15.0)
+
+        if not healthy:
+            logger.error(
+                "[BROWSER] Playwright MCP remained unresponsive after reconnect"
+            )
+            if self.use_cdp and allow_mode_fallback:
+                logger.warning("[BROWSER] Falling back from CDP to standalone MCP mode")
+                self.use_cdp = False
+                self.playwright = None
+                return await self._reconnect_playwright(
+                    "fallback-standalone", allow_mode_fallback=False
+                )
+
+        if healthy:
+            await self._ensure_open_browser_page()
+
+        return healthy
 
     async def run(
         self,
@@ -164,6 +325,58 @@ class BrowserAgent:
                 "success": False,
                 "error": f"Failed to initialize browser control: {e}",
             }
+
+        task_lower = (task or "").lower()
+        is_google_drive_sheets_task = self._is_google_drive_sheets_task(task_lower)
+
+        if context is None:
+            context = {}
+
+        if is_google_drive_sheets_task:
+            self._apply_google_defaults(context)
+            self._overlay_google_targets_from_task(task, context)
+            await self._ensure_open_browser_page()
+
+            if not await self._is_playwright_responsive(timeout=12.0):
+                await self._reconnect_playwright("unresponsive before Google preflight")
+
+            prime_ok = await self._prime_google_account_context(context)
+            bootstrap_ok = await self._bootstrap_google_spreadsheet_context(context)
+
+            if not (prime_ok and bootstrap_ok):
+                recovered = await self._reconnect_playwright(
+                    "google preflight action timeout"
+                )
+                if recovered:
+                    prime_ok = await self._prime_google_account_context(context)
+                    bootstrap_ok = await self._bootstrap_google_spreadsheet_context(
+                        context
+                    )
+
+            if not (prime_ok and bootstrap_ok) and self.use_cdp:
+                logger.warning(
+                    "[BROWSER] Google preflight still failing in CDP mode; trying standalone fallback"
+                )
+                self.use_cdp = False
+                self.playwright = None
+                recovered = await self._reconnect_playwright(
+                    "google preflight cdp fallback",
+                    allow_mode_fallback=False,
+                )
+                if recovered:
+                    prime_ok = await self._prime_google_account_context(context)
+                    bootstrap_ok = await self._bootstrap_google_spreadsheet_context(
+                        context
+                    )
+
+            # If preflight timed out and MCP is wedged, reconnect once and retry.
+            if not await self._is_playwright_responsive(timeout=12.0):
+                recovered = await self._reconnect_playwright(
+                    "unresponsive after Google preflight"
+                )
+                if recovered:
+                    await self._prime_google_account_context(context)
+                    await self._bootstrap_google_spreadsheet_context(context)
 
         # Load skill if needed (for site knowledge in decomposition)
         skill_content = self._load_skill_for_task(task)
@@ -272,6 +485,497 @@ class BrowserAgent:
         if "google sheets" in task_lower or "spreadsheet" in task_lower:
             return self.skill_registry.load_skill("google_sheets")
         return None
+
+    @staticmethod
+    def _is_google_drive_sheets_task(task_lower: str) -> bool:
+        return (
+            "drive.google.com" in task_lower
+            or "docs.google.com" in task_lower
+            or "google-drive-sheets" in task_lower
+            or "google drive" in task_lower
+            or (
+                "google" in task_lower
+                and ("sheet" in task_lower or "spreadsheet" in task_lower)
+            )
+        )
+
+    @staticmethod
+    def _apply_google_defaults(context: Dict[str, Any]) -> None:
+        """Ensure deterministic placeholders for Drive/Sheets flows."""
+        try:
+            from .user_config import USER_PROFILE, WORKFLOW_DEFAULTS
+
+            if not context.get("google_account_email"):
+                context["google_account_email"] = USER_PROFILE.get(
+                    "google_account_email", ""
+                )
+            if not context.get("sheet_name"):
+                context["sheet_name"] = WORKFLOW_DEFAULTS.get("sheet_name", "")
+            if not context.get("sheet_tab"):
+                context["sheet_tab"] = WORKFLOW_DEFAULTS.get("sheet_tab", "")
+            if not context.get("sheet_url"):
+                context["sheet_url"] = WORKFLOW_DEFAULTS.get("sheet_url", "")
+        except Exception as exc:
+            logger.warning(f"[BROWSER] Failed to apply Google defaults: {exc}")
+
+    @staticmethod
+    def _overlay_google_targets_from_task(task: str, context: Dict[str, Any]) -> None:
+        """Extract explicit Google targets from task text and overlay context.
+
+        Supports strict-contract style lines such as:
+        - choose account: email@example.com
+        - open sheet: Gate Depot Reports
+        - select tab: February 2026
+        """
+        task_text = task or ""
+
+        account_match = re.search(
+            r"choose\s+account\s*:\s*([^\s\n]+@[^\s\n]+)",
+            task_text,
+            flags=re.IGNORECASE,
+        )
+        if account_match:
+            context["google_account_email"] = account_match.group(1).strip()
+
+        sheet_match = re.search(
+            r"open\s+sheet\s*:\s*([^\n]+)",
+            task_text,
+            flags=re.IGNORECASE,
+        )
+        if sheet_match:
+            context["sheet_name"] = sheet_match.group(1).strip().strip(".-")
+
+        tab_match = re.search(
+            r"select\s+tab\s*:\s*([^\n]+)",
+            task_text,
+            flags=re.IGNORECASE,
+        )
+        if tab_match:
+            context["sheet_tab"] = tab_match.group(1).strip().strip(".-")
+
+    @staticmethod
+    def _with_authuser(url: str, email: str) -> str:
+        if not url or not email:
+            return url
+
+        parsed = urlparse(url)
+        query_items = dict(parse_qsl(parsed.query, keep_blank_values=True))
+        query_items["authuser"] = email
+        return urlunparse(parsed._replace(query=urlencode(query_items)))
+
+    @staticmethod
+    def _extract_url_from_mcp_content(content: Any) -> str:
+        if isinstance(content, str):
+            match = re.search(r"https?://[^\s\"`]+", content)
+            if match:
+                return match.group(0).strip()
+        return ""
+
+    @staticmethod
+    def _normalize_space(value: str) -> str:
+        return re.sub(r"\s+", " ", (value or "")).strip().lower()
+
+    async def _get_current_url(self, playwright: Any) -> str:
+        try:
+            result = await playwright.call_tool(
+                "browser_evaluate", {"function": "() => window.location.href"}
+            )
+            if isinstance(result, dict) and result.get("success"):
+                return self._extract_url_from_mcp_content(result.get("content", ""))
+        except Exception:
+            return ""
+        return ""
+
+    async def _is_target_google_account_active(
+        self, playwright: Any, target_email: str
+    ) -> bool:
+        if not target_email:
+            return False
+
+        js_template = """
+() => {
+  const target = __TARGET_EMAIL__.toLowerCase();
+  const accountEl = document.querySelector(
+    'a[aria-label*="Google Account"], button[aria-label*="Google Account"], [aria-label*="Google Account:"]'
+  );
+  if (!accountEl) return JSON.stringify({ matched: false });
+  const label = (accountEl.getAttribute('aria-label') || '').toLowerCase();
+  return JSON.stringify({ matched: label.includes(target), label });
+}
+"""
+
+        js = js_template.replace("__TARGET_EMAIL__", json.dumps(target_email))
+        try:
+            result = await playwright.call_tool("browser_evaluate", {"function": js})
+            if isinstance(result, dict) and result.get("success"):
+                parsed = self._parse_json_from_mcp_content(result.get("content", ""))
+                return bool(parsed.get("matched"))
+        except Exception:
+            return False
+        return False
+
+    @staticmethod
+    def _parse_json_from_mcp_content(content: Any) -> Dict[str, Any]:
+        """Best-effort parser for browser_evaluate MCP content wrappers."""
+        if isinstance(content, dict):
+            return content
+
+        if isinstance(content, str):
+            stripped = content.strip()
+            if not stripped:
+                return {}
+
+            if "### Result" in stripped:
+                section = stripped.split("### Result", 1)[1]
+                section = section.split("###", 1)[0].strip()
+                if section.startswith("```"):
+                    section = "\n".join(section.splitlines()[1:]).strip()
+                if section.endswith("```"):
+                    section = "\n".join(section.splitlines()[:-1]).strip()
+                stripped = section or stripped
+
+            for _ in range(2):
+                try:
+                    parsed = json.loads(stripped)
+                except json.JSONDecodeError:
+                    parsed = None
+
+                if isinstance(parsed, dict):
+                    return parsed
+                if isinstance(parsed, str):
+                    stripped = parsed.strip()
+                    continue
+                break
+
+        return {}
+
+    async def _prime_google_account_context(self, context: Dict[str, Any]) -> bool:
+        """Navigate to Google AccountChooser to force deterministic account context.
+
+        This avoids starting on the wrong already-signed-in Google account where
+        Drive search can find similarly named sheets in a different tenant.
+        """
+        target_email = (context.get("google_account_email") or "").strip()
+        sheet_name = (context.get("sheet_name") or "").strip()
+        sheet_url = (context.get("sheet_url") or "").strip()
+        if not target_email:
+            return True
+
+        direct_sheet_url = (
+            self._with_authuser(sheet_url, target_email) if sheet_url else ""
+        )
+        target_search_url = (
+            self._with_authuser(
+                f"https://drive.google.com/drive/search?q={quote(sheet_name)}",
+                target_email,
+            )
+            if sheet_name
+            else ""
+        )
+        continue_url = (
+            direct_sheet_url
+            or target_search_url
+            or self._with_authuser(
+                "https://drive.google.com/drive/my-drive", target_email
+            )
+        )
+        chooser_url = (
+            "https://accounts.google.com/AccountChooser"
+            f"?Email={quote(target_email)}"
+            f"&continue={quote(continue_url, safe='')}"
+        )
+
+        try:
+            playwright = await self._ensure_playwright()
+
+            current_url = await self._get_current_url(playwright)
+            if (
+                "drive.google.com" in current_url
+                or "docs.google.com/spreadsheets" in current_url
+            ) and await self._is_target_google_account_active(playwright, target_email):
+                logger.info(
+                    "[BROWSER] Target Google account already active on current page; skip account chooser"
+                )
+                return True
+
+            logger.info(
+                "[BROWSER] Priming Google account chooser for %s",
+                target_email,
+            )
+            nav_result = await playwright.call_tool(
+                "browser_navigate", {"url": chooser_url}
+            )
+            nav_error = self._extract_playwright_error(nav_result)
+            if nav_error:
+                logger.warning(
+                    "[BROWSER] Account chooser navigate error: %s", nav_error
+                )
+                if (
+                    "No open pages available" in nav_error
+                    or "Frame has been detached" in nav_error
+                ):
+                    await self._ensure_open_browser_page(force_new=True)
+                    nav_result = await playwright.call_tool(
+                        "browser_navigate", {"url": chooser_url}
+                    )
+                    nav_error = self._extract_playwright_error(nav_result)
+                if nav_error:
+                    return False
+            await asyncio.sleep(0.5)
+
+            click_js_template = """
+() => {
+  const target = __ACCOUNT_EMAIL__.toLowerCase();
+  const textOf = (el) => {
+    const vals = [
+      el.getAttribute("data-email") || "",
+      el.getAttribute("data-identifier") || "",
+      el.getAttribute("aria-label") || "",
+      el.getAttribute("title") || "",
+      el.innerText || el.textContent || ""
+    ];
+    return vals.join(" ").toLowerCase();
+  };
+
+  const clickables = Array.from(document.querySelectorAll(
+    '[data-email], [data-identifier], button, a, [role="button"], [role="link"], [role="option"], li, div, span'
+  ));
+
+  let candidate = null;
+  for (const el of clickables) {
+    const txt = textOf(el);
+    if (!txt.includes(target)) continue;
+    candidate = el.closest('[data-email], [data-identifier], button, a, [role="button"], [role="link"], [role="option"]') || el;
+    break;
+  }
+
+  if (!candidate) return JSON.stringify({ clicked: false, reason: "no_target_account" });
+
+  candidate.scrollIntoView({ block: "center", inline: "center" });
+  candidate.click();
+  return JSON.stringify({ clicked: true, reason: "account_clicked" });
+}
+"""
+            click_js = click_js_template.replace(
+                "__ACCOUNT_EMAIL__", json.dumps(target_email)
+            )
+            click_result = await playwright.call_tool(
+                "browser_evaluate", {"function": click_js}
+            )
+            click_parsed = {}
+            if isinstance(click_result, dict) and click_result.get("success"):
+                click_parsed = self._parse_json_from_mcp_content(
+                    click_result.get("content", "")
+                )
+
+            if click_parsed.get("clicked"):
+                logger.info(
+                    "[BROWSER] Account chooser clicked target account %s", target_email
+                )
+                await asyncio.sleep(0.9)
+
+            current_url = await self._get_current_url(playwright)
+            if (
+                "drive.google.com" in current_url
+                or "docs.google.com/spreadsheets" in current_url
+            ):
+                logger.info("[BROWSER] Account prime landed at %s", current_url)
+                return True
+
+            # Hard-pin the account context so subsequent Drive/Sheets navigations
+            # don't drift to another signed-in Google session.
+            continue_result = await playwright.call_tool(
+                "browser_navigate", {"url": continue_url}
+            )
+            continue_error = self._extract_playwright_error(continue_result)
+            if continue_error:
+                logger.warning(
+                    "[BROWSER] Continue navigate error after account prime: %s",
+                    continue_error,
+                )
+                if (
+                    "No open pages available" in continue_error
+                    or "Frame has been detached" in continue_error
+                ):
+                    await self._ensure_open_browser_page(force_new=True)
+                    continue_result = await playwright.call_tool(
+                        "browser_navigate", {"url": continue_url}
+                    )
+                    continue_error = self._extract_playwright_error(continue_result)
+                if continue_error:
+                    return False
+            await asyncio.sleep(0.7)
+            return True
+        except Exception as exc:
+            logger.warning(
+                "[BROWSER] Failed to prime Google account chooser (%s): %s",
+                target_email,
+                exc,
+            )
+            return False
+
+    async def _bootstrap_google_spreadsheet_context(
+        self, context: Dict[str, Any]
+    ) -> bool:
+        """Best-effort browser script to open the target spreadsheet early.
+
+        This reduces drift where Drive search opens similarly named files from a
+        different account/tenant before recorded flows can stabilize.
+        """
+        sheet_url = (context.get("sheet_url") or "").strip()
+        sheet_name = (context.get("sheet_name") or "").strip()
+        target_email = (context.get("google_account_email") or "").strip()
+
+        if not sheet_url and not sheet_name:
+            return True
+
+        try:
+            playwright = await self._ensure_playwright()
+            current_url = await self._get_current_url(playwright)
+
+            if sheet_url:
+                sheet_url = self._with_authuser(sheet_url, target_email)
+                if not (current_url and current_url.startswith(sheet_url)):
+                    logger.info("[BROWSER] Opening target spreadsheet URL directly")
+                    nav_result = await playwright.call_tool(
+                        "browser_navigate", {"url": sheet_url}
+                    )
+                    nav_error = self._extract_playwright_error(nav_result)
+                    if nav_error:
+                        logger.warning(
+                            "[BROWSER] Spreadsheet direct navigate error: %s", nav_error
+                        )
+                        if (
+                            "No open pages available" in nav_error
+                            or "Frame has been detached" in nav_error
+                        ):
+                            await self._ensure_open_browser_page(force_new=True)
+                            nav_result = await playwright.call_tool(
+                                "browser_navigate", {"url": sheet_url}
+                            )
+                            nav_error = self._extract_playwright_error(nav_result)
+                        if nav_error:
+                            return False
+                    await asyncio.sleep(0.6)
+                else:
+                    logger.info(
+                        "[BROWSER] Already on target spreadsheet URL; skip navigate"
+                    )
+                return True
+
+            search_url = self._with_authuser(
+                f"https://drive.google.com/drive/search?q={quote(sheet_name)}",
+                target_email,
+            )
+            parsed_current = urlparse(current_url) if current_url else None
+            current_q = ""
+            if parsed_current:
+                current_q = dict(
+                    parse_qsl(parsed_current.query, keep_blank_values=True)
+                ).get("q", "")
+
+            already_on_target_search = (
+                bool(parsed_current)
+                and parsed_current.netloc == "drive.google.com"
+                and "/search" in parsed_current.path
+                and self._normalize_space(unquote_plus(current_q))
+                == self._normalize_space(sheet_name)
+            )
+
+            if not already_on_target_search:
+                logger.info(
+                    "[BROWSER] Opening Drive search for target sheet: %s", sheet_name
+                )
+                nav_result = await playwright.call_tool(
+                    "browser_navigate", {"url": search_url}
+                )
+                nav_error = self._extract_playwright_error(nav_result)
+                if nav_error:
+                    logger.warning(
+                        "[BROWSER] Drive search navigate error: %s", nav_error
+                    )
+                    if (
+                        "No open pages available" in nav_error
+                        or "Frame has been detached" in nav_error
+                    ):
+                        await self._ensure_open_browser_page(force_new=True)
+                        nav_result = await playwright.call_tool(
+                            "browser_navigate", {"url": search_url}
+                        )
+                        nav_error = self._extract_playwright_error(nav_result)
+                    if nav_error:
+                        return False
+                await asyncio.sleep(0.7)
+            else:
+                logger.info("[BROWSER] Already on target Drive search; skip navigate")
+
+            js_template = """
+() => {
+  const targetRaw = __SHEET_NAME__;
+  const norm = (s) => (s || "").toLowerCase().replace(/\s+/g, " ").trim();
+  const target = norm(targetRaw);
+  if (!target) return JSON.stringify({ success: false, reason: "missing_target" });
+
+  const getText = (el) => {
+    const aria = el.getAttribute("aria-label") || "";
+    const title = el.getAttribute("title") || "";
+    const text = (el.innerText || el.textContent || "").trim();
+    return [aria, title, text].filter(Boolean).join(" ").trim();
+  };
+
+  const clickables = Array.from(document.querySelectorAll('a, [role="link"], [role="button"], div[role="row"] a'));
+
+  let exact = null;
+  let partial = null;
+  for (const el of clickables) {
+    const label = norm(getText(el));
+    if (!label) continue;
+    if (label === target || label.includes(` ${target} `) || label.startsWith(target + " ") || label.endsWith(" " + target)) {
+      exact = el;
+      break;
+    }
+    if (!partial && label.includes(target)) {
+      partial = el;
+    }
+  }
+
+  const candidate = exact || partial;
+  if (!candidate) {
+    return JSON.stringify({ success: false, reason: "no_match" });
+  }
+
+  const clickable = candidate.closest('a, [role="link"], [role="button"]') || candidate;
+  clickable.scrollIntoView({ block: "center", inline: "center" });
+  clickable.click();
+  return JSON.stringify({ success: true, reason: exact ? "exact_match_click" : "partial_match_click", matched: getText(clickable) });
+}
+"""
+            js = js_template.replace("__SHEET_NAME__", json.dumps(sheet_name))
+            eval_result = await playwright.call_tool(
+                "browser_evaluate", {"function": js}
+            )
+
+            parsed = {}
+            if isinstance(eval_result, dict) and eval_result.get("success"):
+                parsed = self._parse_json_from_mcp_content(
+                    eval_result.get("content", "")
+                )
+
+            if parsed.get("success"):
+                logger.info(
+                    "[BROWSER] Spreadsheet bootstrap click succeeded (%s)",
+                    parsed.get("reason", "clicked"),
+                )
+                await asyncio.sleep(0.6)
+            else:
+                logger.info(
+                    "[BROWSER] Spreadsheet bootstrap did not click (%s)",
+                    parsed.get("reason", "no_parse_or_no_match"),
+                )
+            return True
+        except Exception as exc:
+            logger.warning("[BROWSER] Spreadsheet bootstrap failed: %s", exc)
+            return False
 
     # ─────────────────────────────────────────────────────────────────────────
     # SKILLS-V2: Unified Skill Selection Methods
@@ -540,18 +1244,23 @@ class BrowserAgent:
         return 1
 
     async def _create_execution_plan(
-        self, task: str, context: Optional[dict], skill_content: Optional[str]
+        self, task: str, context: Optional[Dict[str, Any]], skill_content: Optional[str]
     ) -> OrchestrationPlan:
         """Use LLM to decompose task into Ralph loops."""
+        task_lower = (task or "").lower()
 
         # For known patterns, use pre-built plans
-        if "linkedin" in task.lower() and "apply" in task.lower():
+        if "linkedin" in task_lower and "apply" in task_lower:
             count = 1  # Default to 1 for safety
 
             # Try to extract count from context first
             if context and context.get("target_count"):
                 try:
-                    count = int(context.get("target_count"))
+                    target_count = context.get("target_count")
+                    if isinstance(target_count, (int, float, str)):
+                        count = int(target_count)
+                    else:
+                        count = 1
                 except (ValueError, TypeError):
                     count = 1
             else:
@@ -573,13 +1282,138 @@ class BrowserAgent:
             )
             return linkedin_apply_plan(job_query, count)
 
-        if "pagespeed" in task.lower() and "audit" in task.lower():
+        if "pagespeed" in task_lower and "audit" in task_lower:
             # Need URLs from context or extraction
             # Fallback to LLM creation for generic usage
             pass
 
+        if self._is_google_drive_sheets_task(task_lower):
+            return self._google_drive_sheets_plan(task, context or {})
+
         # For unknown tasks, have LLM create the plan
-        return await self._llm_create_plan(task, skill_content)
+        plan = await self._llm_create_plan(task, skill_content)
+
+        # Google Drive/Sheets runs frequently need more iterations for account
+        # chooser + Drive load + new-tab Sheet handoff.
+        if self._is_google_drive_sheets_task(task_lower):
+            for loop in plan.loops:
+                loop.max_iterations = max(loop.max_iterations, 20)
+                loop.timeout_seconds = max(loop.timeout_seconds, 180)
+
+        return plan
+
+    @staticmethod
+    def _google_drive_sheets_plan(
+        task: str, context: Dict[str, Any]
+    ) -> OrchestrationPlan:
+        """Deterministic Drive → Sheets plan for PageSpeed writeback workflows."""
+        account = (context.get("google_account_email") or "").strip()
+        sheet_name = (context.get("sheet_name") or "").strip()
+        sheet_tab = (context.get("sheet_tab") or "").strip()
+
+        data_file = ""
+        data_file_match = re.search(r"(/tmp/[^\s'\"]+\.json)", task or "")
+        if data_file_match:
+            data_file = data_file_match.group(1)
+
+        write_instruction = (
+            f"Read {data_file} and write rows A2:G6 in '{sheet_name}' / '{sheet_tab}'."
+            if data_file
+            else f"Write rows A2:G6 in '{sheet_name}' / '{sheet_tab}' from provided JSON context."
+        )
+
+        task_lower = (task or "").lower()
+        verification_only = any(
+            marker in task_lower
+            for marker in (
+                "verification-only stage",
+                "verify only",
+                "verification only",
+                "do not edit any sheet cells",
+                "api writeback already completed",
+            )
+        )
+
+        loops = [
+            LoopTask(
+                name="select_account",
+                task=(
+                    f"Select Google account {account} and land in Drive/Sheets context."
+                    if account
+                    else "Select the required Google account and land in Drive/Sheets context."
+                ),
+                success_criteria=(
+                    f"Target account {account} is active and Drive or Google Sheets is visible."
+                    if account
+                    else "Required Google account is active and Drive or Google Sheets is visible."
+                ),
+                max_iterations=20,
+                timeout_seconds=180,
+            ),
+            LoopTask(
+                name="open_sheet",
+                task=(
+                    f"Open spreadsheet '{sheet_name}' from Google Drive results."
+                    if sheet_name
+                    else "Open the target spreadsheet from Google Drive results."
+                ),
+                success_criteria=(
+                    f"Google Sheets is open for '{sheet_name}' (docs.google.com/spreadsheets visible)."
+                    if sheet_name
+                    else "Google Sheets is open for the target spreadsheet (docs.google.com/spreadsheets visible)."
+                ),
+                max_iterations=20,
+                timeout_seconds=180,
+            ),
+            LoopTask(
+                name="select_tab",
+                task=(
+                    f"Select sheet tab '{sheet_tab}'."
+                    if sheet_tab
+                    else "Select the requested sheet tab."
+                ),
+                success_criteria=(
+                    f"Sheet tab '{sheet_tab}' is active and grid is editable."
+                    if sheet_tab
+                    else "Requested sheet tab is active and grid is editable."
+                ),
+                max_iterations=20,
+                timeout_seconds=180,
+            ),
+        ]
+
+        if not verification_only:
+            loops.append(
+                LoopTask(
+                    name="write_range",
+                    task=write_instruction,
+                    success_criteria="Rows A2:G6 are written with five records from the JSON payload.",
+                    max_iterations=20,
+                    timeout_seconds=240,
+                )
+            )
+
+        loops.append(
+            LoopTask(
+                name="verify_writeback",
+                task=(
+                    "Verify formula bar values for the written rows and confirm 'Saved to Drive' status."
+                ),
+                success_criteria=(
+                    "Formula bar checks match written rows and 'Saved to Drive' is visible."
+                ),
+                max_iterations=15,
+                timeout_seconds=180,
+            )
+        )
+
+        return OrchestrationPlan(
+            goal=f"Google Drive/Sheets deterministic writeback for {sheet_name}",
+            skill_name="google-drive-sheets",
+            repeat_count=1,
+            failure_mode=FailureMode.FAIL_FAST,
+            loops=loops,
+        )
 
     async def _llm_create_plan(
         self, task: str, skill_content: Optional[str]
@@ -674,10 +1508,47 @@ class BrowserAgent:
 
         # Otherwise, it's a Playwright browser tool
         try:
-            result = await self.playwright.call_tool(tool_name, params)
+            playwright = await self._ensure_playwright()
+            result = await playwright.call_tool(tool_name, params)
+            result_error = self._extract_playwright_error(result)
+            if result_error:
+                if (
+                    "No open pages available" in result_error
+                    or "Frame has been detached" in result_error
+                ):
+                    await self._ensure_open_browser_page(force_new=True)
+                    result = await playwright.call_tool(tool_name, params)
+                    result_error = self._extract_playwright_error(result)
+
+                if result_error:
+                    return {
+                        "success": False,
+                        "error": f"Playwright tool error: {result_error}",
+                        "result": result,
+                    }
+
             return {"success": result.get("success", True), "result": result}
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            error_text = str(e)
+
+            # Recover once from MCP response timeouts by reconnecting and retrying.
+            if "Timeout waiting for Playwright MCP response" in error_text:
+                recovered = await self._reconnect_playwright("tool timeout")
+                if recovered:
+                    try:
+                        playwright = await self._ensure_playwright()
+                        retry_result = await playwright.call_tool(tool_name, params)
+                        return {
+                            "success": retry_result.get("success", True),
+                            "result": retry_result,
+                        }
+                    except Exception as retry_exc:
+                        return {
+                            "success": False,
+                            "error": f"{error_text}; retry failed: {retry_exc}",
+                        }
+
+            return {"success": False, "error": error_text}
 
 
 # Convenience function for simple usage

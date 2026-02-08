@@ -124,7 +124,7 @@ async def reset_oauth_connections():
     print("  3. Re-authorize Gate Depot (marketing)")
     print()
 
-    user_id = "default-user"
+    user_id = "c1d707fd-3cee-4ad4-a20d-3ba4eda2258e"
 
     async with get_db_session() as db:
         try:

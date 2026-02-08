@@ -28,8 +28,8 @@ class PlaywrightMCPClient:
     def __init__(
         self,
         headed: bool = True,
-        user_data_dir: str = None,
-        cdp_endpoint: str = None,
+        user_data_dir: Optional[str] = None,
+        cdp_endpoint: Optional[str] = None,
     ):
         """
         Initialize Playwright MCP client.
@@ -57,6 +57,21 @@ class PlaywrightMCPClient:
         self._request_id += 1
         return self._request_id
 
+    @staticmethod
+    def _get_tool_timeout(tool_name: str) -> float:
+        """Return timeout tuned for heavier browser operations."""
+        if tool_name in {
+            "browser_navigate",
+            "browser_wait_for",
+            "browser_snapshot",
+            "browser_evaluate",
+            "browser_tabs",
+            "browser_tab_list",
+            "browser_tab_select",
+        }:
+            return 60.0
+        return 30.0
+
     async def connect(self):
         """Connect to Playwright MCP server via stdio"""
         try:
@@ -64,29 +79,29 @@ class PlaywrightMCPClient:
 
             # Find npx - check common Homebrew locations
             npx_path = None
-            if os.path.exists('/opt/homebrew/bin/npx'):
-                npx_path = '/opt/homebrew/bin/npx'  # Apple Silicon
-            elif os.path.exists('/usr/local/bin/npx'):
-                npx_path = '/usr/local/bin/npx'  # Intel Mac
+            if os.path.exists("/opt/homebrew/bin/npx"):
+                npx_path = "/opt/homebrew/bin/npx"  # Apple Silicon
+            elif os.path.exists("/usr/local/bin/npx"):
+                npx_path = "/usr/local/bin/npx"  # Intel Mac
             else:
-                npx_path = 'npx'
+                npx_path = "npx"
 
             logger.info(f"Using npx at: {npx_path}")
 
             # Build command args
-            args = ['-y', '@playwright/mcp@latest']
+            args = ["-y", "@playwright/mcp@latest"]
 
             # CDP mode: connect to user's Chrome
             if self.cdp_endpoint:
-                args.extend(['--cdp-endpoint', self.cdp_endpoint])
+                args.extend(["--cdp-endpoint", self.cdp_endpoint])
                 logger.info(f"Connecting to Chrome via CDP: {self.cdp_endpoint}")
             else:
                 # Standalone mode: launch new browser
                 # Default is headed mode, use --headless for headless
                 if not self.headed:
-                    args.append('--headless')
+                    args.append("--headless")
                 if self.user_data_dir:
-                    args.extend(['--user-data-dir', self.user_data_dir])
+                    args.extend(["--user-data-dir", self.user_data_dir])
 
             logger.info(f"Starting Playwright MCP with args: {args}")
 
@@ -99,7 +114,7 @@ class PlaywrightMCPClient:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 env={**os.environ},
-                limit=10 * 1024 * 1024  # 10MB buffer
+                limit=10 * 1024 * 1024,  # 10MB buffer
             )
 
             self.stdin = self.process.stdin
@@ -118,11 +133,8 @@ class PlaywrightMCPClient:
                 "params": {
                     "protocolVersion": "2024-11-05",
                     "capabilities": {},
-                    "clientInfo": {
-                        "name": "margot",
-                        "version": "0.1.0"
-                    }
-                }
+                    "clientInfo": {"name": "margot", "version": "0.1.0"},
+                },
             }
 
             await self._send_request(init_request)
@@ -135,7 +147,7 @@ class PlaywrightMCPClient:
                 tools_request = {
                     "jsonrpc": "2.0",
                     "id": self._next_id(),
-                    "method": "tools/list"
+                    "method": "tools/list",
                 }
 
                 await self._send_request(tools_request)
@@ -143,7 +155,9 @@ class PlaywrightMCPClient:
 
                 if tools_response.get("result"):
                     self.available_tools = tools_response["result"].get("tools", [])
-                    logger.info(f"Discovered {len(self.available_tools)} Playwright tools")
+                    logger.info(
+                        f"Discovered {len(self.available_tools)} Playwright tools"
+                    )
 
                     # Log tool names
                     for tool in self.available_tools:
@@ -156,7 +170,9 @@ class PlaywrightMCPClient:
                 return False
 
         except FileNotFoundError:
-            logger.error("Playwright MCP server not found. Make sure npx and @playwright/mcp are available.")
+            logger.error(
+                "Playwright MCP server not found. Make sure npx and @playwright/mcp are available."
+            )
             raise RuntimeError("Playwright MCP server not available")
         except Exception as e:
             logger.error(f"Failed to initialize Playwright MCP: {e}")
@@ -177,16 +193,12 @@ class PlaywrightMCPClient:
             raise RuntimeError("Playwright MCP client not initialized")
 
         try:
-            line = await asyncio.wait_for(
-                self.stdout.readline(),
-                timeout=timeout
-            )
+            line = await asyncio.wait_for(self.stdout.readline(), timeout=timeout)
             if not line:
                 # Check stderr for error messages
                 if self.stderr:
                     stderr_data = await asyncio.wait_for(
-                        self.stderr.read(1024),
-                        timeout=1.0
+                        self.stderr.read(1024), timeout=1.0
                     )
                     if stderr_data:
                         logger.error(f"Playwright stderr: {stderr_data.decode()}")
@@ -198,14 +210,15 @@ class PlaywrightMCPClient:
             if self.stderr:
                 try:
                     stderr_data = await asyncio.wait_for(
-                        self.stderr.read(1024),
-                        timeout=1.0
+                        self.stderr.read(1024), timeout=1.0
                     )
                     if stderr_data:
                         logger.error(f"Playwright stderr: {stderr_data.decode()}")
                 except:
                     pass
-            raise RuntimeError(f"Timeout waiting for Playwright MCP response ({timeout}s)")
+            raise RuntimeError(
+                f"Timeout waiting for Playwright MCP response ({timeout}s)"
+            )
 
     def get_tools_for_llm(self) -> List[Dict]:
         """Get tool definitions in LLM-compatible format"""
@@ -220,14 +233,16 @@ class PlaywrightMCPClient:
                 "function": {
                     "name": f"browser_{tool['name']}",  # Prefix with browser_
                     "description": tool.get("description", ""),
-                    "parameters": tool.get("inputSchema", {})
-                }
+                    "parameters": tool.get("inputSchema", {}),
+                },
             }
             llm_tools.append(llm_tool)
 
         return llm_tools
 
-    async def call_tool(self, tool_name: str, arguments: Dict) -> Dict:
+    async def call_tool(
+        self, tool_name: str, arguments: Dict, timeout: Optional[float] = None
+    ) -> Dict:
         """Execute a Playwright tool"""
         if not self.initialized:
             raise RuntimeError("Playwright MCP client not initialized")
@@ -242,14 +257,15 @@ class PlaywrightMCPClient:
                 "jsonrpc": "2.0",
                 "id": self._next_id(),
                 "method": "tools/call",
-                "params": {
-                    "name": tool_name,
-                    "arguments": arguments
-                }
+                "params": {"name": tool_name, "arguments": arguments},
             }
 
             await self._send_request(request)
-            response = await self._read_response()
+            response = await self._read_response(
+                timeout=timeout
+                if timeout is not None
+                else self._get_tool_timeout(tool_name)
+            )
 
         if response.get("result"):
             # Playwright returns content array
@@ -257,7 +273,8 @@ class PlaywrightMCPClient:
             if content:
                 # Extract text content
                 text_content = "\n".join(
-                    item.get("text", "") for item in content
+                    item.get("text", "")
+                    for item in content
                     if item.get("type") == "text"
                 )
                 result_content = text_content or json.dumps(content, indent=2)
@@ -265,35 +282,31 @@ class PlaywrightMCPClient:
                 # Check if the result contains an error message
                 # Playwright MCP returns validation errors in the result content
                 if '"code":' in result_content and (
-                    '"invalid_type"' in result_content or
-                    '"message": "Required"' in result_content or
-                    'error' in result_content.lower()
+                    '"invalid_type"' in result_content
+                    or '"message": "Required"' in result_content
+                    or "error" in result_content.lower()
                 ):
-                    logger.warning(f"Playwright tool returned error in result: {result_content[:200]}")
+                    logger.warning(
+                        f"Playwright tool returned error in result: {result_content[:200]}"
+                    )
                     return {
                         "success": False,
                         "error": f"Validation error: {result_content}",
-                        "content": result_content
+                        "content": result_content,
                     }
 
-                return {
-                    "success": True,
-                    "content": result_content
-                }
+                return {"success": True, "content": result_content}
             return {
                 "success": True,
-                "content": json.dumps(response["result"], indent=2)
+                "content": json.dumps(response["result"], indent=2),
             }
         elif response.get("error"):
             return {
                 "success": False,
-                "error": response["error"].get("message", "Unknown error")
+                "error": response["error"].get("message", "Unknown error"),
             }
         else:
-            return {
-                "success": False,
-                "error": "Unexpected response format"
-            }
+            return {"success": False, "error": "Unexpected response format"}
 
     async def disconnect(self):
         """Close the Playwright MCP connection"""
@@ -371,36 +384,28 @@ def get_tool_definitions() -> List[Dict]:
                     "properties": {
                         "url": {
                             "type": "string",
-                            "description": "The URL to navigate to"
+                            "description": "The URL to navigate to",
                         }
                     },
-                    "required": ["url"]
-                }
-            }
+                    "required": ["url"],
+                },
+            },
         },
         {
             "type": "function",
             "function": {
                 "name": "browser_navigate_back",
                 "description": "Go back to the previous page in browser history.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {},
-                    "required": []
-                }
-            }
+                "parameters": {"type": "object", "properties": {}, "required": []},
+            },
         },
         {
             "type": "function",
             "function": {
                 "name": "browser_navigate_forward",
                 "description": "Go forward in browser history.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {},
-                    "required": []
-                }
-            }
+                "parameters": {"type": "object", "properties": {}, "required": []},
+            },
         },
         # Observation
         {
@@ -408,24 +413,16 @@ def get_tool_definitions() -> List[Dict]:
             "function": {
                 "name": "browser_snapshot",
                 "description": "Get the current page's accessibility tree. Returns structured content of the page including text, links, buttons, and form elements. Use this to understand what's on the page.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {},
-                    "required": []
-                }
-            }
+                "parameters": {"type": "object", "properties": {}, "required": []},
+            },
         },
         {
             "type": "function",
             "function": {
                 "name": "browser_take_screenshot",
                 "description": "Take a screenshot of the current page. Returns base64 encoded image.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {},
-                    "required": []
-                }
-            }
+                "parameters": {"type": "object", "properties": {}, "required": []},
+            },
         },
         # Interaction
         {
@@ -438,16 +435,16 @@ def get_tool_definitions() -> List[Dict]:
                     "properties": {
                         "element": {
                             "type": "string",
-                            "description": "Element to click - can be text content (e.g., 'Sign In'), CSS selector (e.g., '#submit-btn'), or ref from snapshot"
+                            "description": "Element to click - can be text content (e.g., 'Sign In'), CSS selector (e.g., '#submit-btn'), or ref from snapshot",
                         },
                         "ref": {
                             "type": "string",
-                            "description": "Reference ID from browser_snapshot accessibility tree"
-                        }
+                            "description": "Reference ID from browser_snapshot accessibility tree",
+                        },
                     },
-                    "required": []
-                }
-            }
+                    "required": [],
+                },
+            },
         },
         {
             "type": "function",
@@ -457,27 +454,24 @@ def get_tool_definitions() -> List[Dict]:
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "text": {
-                            "type": "string",
-                            "description": "Text to type"
-                        },
+                        "text": {"type": "string", "description": "Text to type"},
                         "element": {
                             "type": "string",
-                            "description": "Element to type into (text, selector, or ref)"
+                            "description": "Element to type into (text, selector, or ref)",
                         },
                         "ref": {
                             "type": "string",
-                            "description": "Reference ID from browser_snapshot"
+                            "description": "Reference ID from browser_snapshot",
                         },
                         "submit": {
                             "type": "boolean",
                             "description": "Press Enter after typing",
-                            "default": False
-                        }
+                            "default": False,
+                        },
                     },
-                    "required": ["text"]
-                }
-            }
+                    "required": ["text"],
+                },
+            },
         },
         {
             "type": "function",
@@ -489,21 +483,21 @@ def get_tool_definitions() -> List[Dict]:
                     "properties": {
                         "element": {
                             "type": "string",
-                            "description": "The select element"
+                            "description": "The select element",
                         },
                         "ref": {
                             "type": "string",
-                            "description": "Reference ID from browser_snapshot"
+                            "description": "Reference ID from browser_snapshot",
                         },
                         "values": {
                             "type": "array",
                             "items": {"type": "string"},
-                            "description": "Values to select"
-                        }
+                            "description": "Values to select",
+                        },
                     },
-                    "required": ["values"]
-                }
-            }
+                    "required": ["values"],
+                },
+            },
         },
         {
             "type": "function",
@@ -515,12 +509,12 @@ def get_tool_definitions() -> List[Dict]:
                     "properties": {
                         "key": {
                             "type": "string",
-                            "description": "Key to press (e.g., 'Enter', 'Escape', 'Tab', 'ArrowDown')"
+                            "description": "Key to press (e.g., 'Enter', 'Escape', 'Tab', 'ArrowDown')",
                         }
                     },
-                    "required": ["key"]
-                }
-            }
+                    "required": ["key"],
+                },
+            },
         },
         # Waiting
         {
@@ -531,23 +525,20 @@ def get_tool_definitions() -> List[Dict]:
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "text": {
-                            "type": "string",
-                            "description": "Text to wait for"
-                        },
+                        "text": {"type": "string", "description": "Text to wait for"},
                         "selector": {
                             "type": "string",
-                            "description": "CSS selector to wait for"
+                            "description": "CSS selector to wait for",
                         },
                         "timeout": {
                             "type": "integer",
                             "description": "Timeout in milliseconds (default 30000)",
-                            "default": 30000
-                        }
+                            "default": 30000,
+                        },
                     },
-                    "required": []
-                }
-            }
+                    "required": [],
+                },
+            },
         },
         # Tab Management
         {
@@ -560,36 +551,28 @@ def get_tool_definitions() -> List[Dict]:
                     "properties": {
                         "url": {
                             "type": "string",
-                            "description": "Optional URL to open in new tab"
+                            "description": "Optional URL to open in new tab",
                         }
                     },
-                    "required": []
-                }
-            }
+                    "required": [],
+                },
+            },
         },
         {
             "type": "function",
             "function": {
                 "name": "browser_tab_close",
                 "description": "Close the current browser tab.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {},
-                    "required": []
-                }
-            }
+                "parameters": {"type": "object", "properties": {}, "required": []},
+            },
         },
         {
             "type": "function",
             "function": {
                 "name": "browser_tab_list",
                 "description": "List all open browser tabs.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {},
-                    "required": []
-                }
-            }
+                "parameters": {"type": "object", "properties": {}, "required": []},
+            },
         },
         {
             "type": "function",
@@ -601,11 +584,11 @@ def get_tool_definitions() -> List[Dict]:
                     "properties": {
                         "index": {
                             "type": "integer",
-                            "description": "Tab index (0-based)"
+                            "description": "Tab index (0-based)",
                         }
                     },
-                    "required": ["index"]
-                }
-            }
+                    "required": ["index"],
+                },
+            },
         },
     ]

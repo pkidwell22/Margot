@@ -28,7 +28,7 @@ class Settings(BaseSettings):
 
     # Google Cloud Configuration - Marketing (GA4, GSC, GMC) - default path
     google_client_secret_path: str = (
-        "/Users/user/Desktop/Margot/margot/secrets/marketing/marketing.json"
+        "/Users/user/Projects/Margot/margot/margot-backend/secrets/marketing/marketing.json"
     )
 
     # Google Programmable Search Engine (for Deep Research)
@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     # Google Cloud Multi-Connection Configuration
     encryption_key: str = ""  # 32-byte Fernet encryption key for storing OAuth tokens
     default_user_id: str = "default-user"  # Default user ID for migration
-    google_client_secret_path_2: str = "/Users/user/Desktop/Margot/margot/secrets/productivity.json"  # Productivity (Gmail, Drive, Sheets)
+    google_client_secret_path_2: str = "/Users/user/Projects/Margot/margot/margot-backend/secrets/productivity.json"  # Productivity (Gmail, Drive, Sheets)
 
     # ElevenLabs TTS Configuration
     elevenlabs_api_key: str = ""

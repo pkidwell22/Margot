@@ -385,6 +385,111 @@ async def test_loop_detected_browser_type_forces_enter(mock_playwright, mock_llm
 
 
 @pytest.mark.asyncio
+async def test_loop_detected_drive_spreadsheet_click_forces_enter(
+    mock_playwright, mock_llm
+):
+    """Repeated Drive spreadsheet result clicks should press Enter to open."""
+    config = LoopConfig(
+        task="Open Gate Depot Reports from Google Drive",
+        success_criteria="Spreadsheet opened",
+        verify_actions=True,
+        max_iterations=1,
+    )
+
+    mock_executor = AsyncMock(return_value={"success": True})
+    ralph = RalphLoop(config, mock_playwright, tool_executor=mock_executor)
+    assert ralph.verifier is not None
+    verifier = ralph.verifier
+    verifier.capture_state = AsyncMock(
+        return_value={"url": "https://drive.google.com/drive/my-drive"}
+    )
+    verifier.verify_action = AsyncMock(
+        return_value={"verified": True, "assumed": False}
+    )
+
+    with (
+        patch.object(
+            ralph.loop_detector,
+            "check_for_loop",
+            return_value={"recommendation": "loop"},
+        ),
+        patch.object(
+            ralph, "_try_visual_assist", new_callable=AsyncMock
+        ) as mock_visual,
+    ):
+        await ralph._execute_with_verification(
+            "browser_click",
+            {"ref": "e1265", "element": "Gate Depot Reports Google Sheets"},
+            "",
+        )
+
+    assert mock_executor.await_count >= 2
+    first_call = mock_executor.await_args_list[0].args
+    second_call = mock_executor.await_args_list[1].args
+    assert first_call[0] == "browser_click"
+    assert second_call[0] == "browser_press_key"
+    assert second_call[1] == {"key": "Enter"}
+    mock_visual.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_drive_sheet_click_focuses_existing_tab_before_reclick(
+    mock_playwright, mock_llm
+):
+    """If a sheet tab already exists, Ralph should switch to it and stop reclicking."""
+    config = LoopConfig(
+        task="Open Gate Depot Reports from Drive",
+        success_criteria="Spreadsheet opened",
+        verify_actions=True,
+        max_iterations=1,
+    )
+
+    mock_executor = AsyncMock(return_value={"success": True})
+    ralph = RalphLoop(config, mock_playwright, tool_executor=mock_executor)
+    ralph.placeholder_overrides = {"sheet_name": "Gate Depot Reports"}
+
+    assert ralph.verifier is not None
+    verifier = ralph.verifier
+    verifier.capture_state = AsyncMock(
+        return_value={"url": "https://drive.google.com/drive/my-drive"}
+    )
+    verifier.verify_action = AsyncMock(
+        return_value={"verified": True, "assumed": False}
+    )
+
+    async def call_tool_side_effect(tool, params):
+        if tool == "browser_tabs" and params == {"action": "list"}:
+            return {
+                "success": True,
+                "content": (
+                    "0: https://drive.google.com/drive/my-drive\n"
+                    "1: Gate Depot Reports - https://docs.google.com/spreadsheets/d/abc/edit#gid=0"
+                ),
+            }
+        if tool == "browser_tabs" and params == {"action": "select", "index": 1}:
+            return {"success": True, "content": "selected"}
+        return {"success": True, "content": "ok"}
+
+    mock_playwright.call_tool = AsyncMock(side_effect=call_tool_side_effect)
+
+    with patch.object(ralph.loop_detector, "check_for_loop", return_value=None):
+        await ralph._execute_with_verification(
+            "browser_click",
+            {"ref": "e1265", "element": "Gate Depot Reports spreadsheet"},
+            "",
+        )
+
+    # We should switch tabs and return early without re-clicking the Drive row.
+    mock_executor.assert_not_awaited()
+    select_calls = [
+        c
+        for c in mock_playwright.call_tool.await_args_list
+        if c.args[0] == "browser_tabs" and c.args[1] == {"action": "select", "index": 1}
+    ]
+    assert select_calls
+
+
+@pytest.mark.asyncio
 async def test_loop_detected_non_linkedin_skips_visual_assist_for_click(
     mock_playwright, mock_llm
 ):
@@ -975,6 +1080,49 @@ async def test_orchestrator_skip_cycle(mock_playwright, mock_llm):
 
     # At least some cycles should complete
     assert result.completed_cycles >= 1
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_skips_linkedin_tab_pin_for_non_linkedin_plan(
+    mock_playwright, mock_llm
+):
+    orchestrator = BrowserOrchestrator(mock_playwright)
+    orchestrator._ensure_linkedin_tab_selected = AsyncMock()
+
+    mock_llm.get_completion.return_value = {"content": "YES", "usage": {}}
+
+    plan = OrchestrationPlan(
+        goal="Open Google Drive and update a spreadsheet",
+        loops=[LoopTask("login", "Open Drive", "Drive page visible")],
+        repeat_count=1,
+    )
+
+    result = await orchestrator.execute_plan(plan)
+
+    assert result.success
+    orchestrator._ensure_linkedin_tab_selected.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_pins_linkedin_tab_for_linkedin_plan(
+    mock_playwright, mock_llm
+):
+    orchestrator = BrowserOrchestrator(mock_playwright)
+    orchestrator._ensure_linkedin_tab_selected = AsyncMock()
+
+    mock_llm.get_completion.return_value = {"content": "YES", "usage": {}}
+
+    plan = OrchestrationPlan(
+        goal="Apply to one LinkedIn Easy Apply job",
+        loops=[LoopTask("find_job", "Find job", "Job page visible")],
+        repeat_count=1,
+        skill_name="linkedin_jobs",
+    )
+
+    result = await orchestrator.execute_plan(plan)
+
+    assert result.success
+    orchestrator._ensure_linkedin_tab_selected.assert_awaited()
 
 
 # API Alignment Tests (from BROWSER-015 ticket)

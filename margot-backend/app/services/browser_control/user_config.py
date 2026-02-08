@@ -18,10 +18,8 @@ USER_PROFILE = {
     "google_account_email": "[REDACTED_EMAIL]",
     "phone": "[REDACTED_PHONE]",
     "location": "Bradenton, Florida",
-
     # Resume
     "resume_path": "/Users/user/Desktop/Margot/margot/Final 2026 Resume copy.docx.pdf",
-
     "resume_summary": """
 AI/ML Engineer with 6+ months building Margot, a production-grade multi-agent
 AI assistant with 132+ integrated tools. Background in digital marketing
@@ -29,7 +27,6 @@ AI assistant with 132+ integrated tools. Background in digital marketing
 (Tauri, FastAPI, React, Swift). Strong hands-on experience with prompt engineering,
 LLM optimization, and automation systems.
 """.strip(),
-
     # Key achievements (for cover letter generation)
     "achievements": [
         "Built Margot: multi-agent AI assistant with 132+ tools, 4-layer memory system",
@@ -40,7 +37,6 @@ LLM optimization, and automation systems.
         "Managed $353k+ in Google Ads with automated reporting pipelines",
         "84 Google Cloud integrations, 26 GitHub tools, 21 desktop automation tools",
     ],
-
     # Job preferences
     "work_authorization": "Authorized to work in the US",
     "years_experience": "3",
@@ -49,7 +45,6 @@ LLM optimization, and automation systems.
     "remote_preference": "Remote or Hybrid",
     "salary_expectation": None,  # Prefer not to say
     "start_date": "2 weeks",
-
     "target_roles": [
         "AI Engineer",
         "Prompt Engineer",
@@ -70,6 +65,7 @@ LLM optimization, and automation systems.
 WORKFLOW_DEFAULTS = {
     "sheet_name": "Gate Depot Reports",
     "sheet_tab": "February 2026",
+    "sheet_url": "",
 }
 
 
@@ -101,7 +97,7 @@ I'm drawn to this role because it's focused on implementation rather than strate
 I'm comfortable with ambiguity, I learn new tools quickly, and I don't wait for perfect information before moving forward. I'd welcome the chance to discuss how I can contribute to Avenue Z's automation initiatives.
 
 Best regards,
-Patrick Kidwell"""
+Patrick Kidwell""",
     },
     {
         "name": "EIP - AI Product Specialist",
@@ -128,14 +124,15 @@ Being based in Lakewood Ranch, I'm well-positioned for on-site collaboration in 
 I'd welcome the opportunity to demonstrate Margot's capabilities and discuss how my experience building AI systems from the ground up can accelerate EIP's AI initiatives.
 
 Best regards,
-Patrick Kidwell"""
-    }
+Patrick Kidwell""",
+    },
 ]
 
 
 # =============================================================================
 # HELPER FUNCTIONS
 # =============================================================================
+
 
 def get_user_context() -> Dict[str, Any]:
     """

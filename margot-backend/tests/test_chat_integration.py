@@ -1,4 +1,5 @@
 """Integration tests for chat endpoint with memory."""
+
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
@@ -12,12 +13,10 @@ def test_chat_endpoint_exists():
     response = client.post(
         "/api/chat/completions",
         json={
-            "messages": [
-                {"role": "user", "content": "Hello"}
-            ],
+            "messages": [{"role": "user", "content": "Hello"}],
             "stream": False,
-            "enable_memory": False  # Disable memory for simple test
-        }
+            "enable_memory": False,  # Disable memory for simple test
+        },
     )
 
     # Should not return 404
@@ -48,12 +47,10 @@ def test_chat_with_memory_disabled():
     response = client.post(
         "/api/chat/completions",
         json={
-            "messages": [
-                {"role": "user", "content": "What is 2+2?"}
-            ],
+            "messages": [{"role": "user", "content": "What is 2+2?"}],
             "stream": False,
-            "enable_memory": False
-        }
+            "enable_memory": False,
+        },
     )
 
     # Should succeed

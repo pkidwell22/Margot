@@ -1522,7 +1522,9 @@ Found {len(results)} results from {function_name.replace("_", " ").replace("look
 
             result = await handle_browser_control(
                 task=arguments.get("task", ""),
-                max_steps=arguments.get("max_steps", 30),
+                max_steps=arguments.get("max_steps", 75),
+                user_id=user_id,
+                connection_id=connection_id,
             )
 
             if result.get("success"):
@@ -1531,9 +1533,15 @@ Found {len(results)} results from {function_name.replace("_", " ").replace("look
                     "content": f"Task completed in {result.get('steps', '?')} steps: {result.get('result', '')}",
                 }
             else:
+                failure_reason = (
+                    result.get("error")
+                    or result.get("failure_reason")
+                    or result.get("result")
+                    or "Unknown error"
+                )
                 return {
                     "success": False,
-                    "content": f"Browser task failed: {result.get('error', 'Unknown error')}",
+                    "content": f"Browser task failed: {failure_reason}",
                 }
 
         except Exception as e:
@@ -1654,7 +1662,11 @@ async def stream_with_tool_calling(
 
         # Get current query and conversation history
         user_query = messages[-1]["content"] if messages else ""
+        user_query_lower = user_query.lower()
         conversation_history = messages[:-1]  # All messages except current query
+        browser_control_requested = "[browser control mode]" in user_query_lower
+        browser_control_executed = False
+        last_tool_result_preview = ""
 
         log_timing("Starting tool preparation")
 
@@ -2051,12 +2063,17 @@ async def stream_with_tool_calling(
                         function_name = tool_call["function"]["name"]
                         arguments_str = tool_call["function"]["arguments"]
 
+                        if function_name == "browser_control":
+                            browser_control_executed = True
+
                         # Log result
                         result_preview = (
                             result["content"][:200]
                             if len(result["content"]) > 200
                             else result["content"]
                         )
+                        if result_preview:
+                            last_tool_result_preview = result_preview
                         debug_print(f"\n[RESULT] Tool #{index + 1}: {result_preview}")
                         if len(result["content"]) > 200:
                             debug_print(
@@ -2159,6 +2176,37 @@ async def stream_with_tool_calling(
             )
             debug_print(f"{'=' * 80}\n")
 
+        # Postcondition guardrail: explicit [BROWSER CONTROL MODE] requests must execute browser_control.
+        if browser_control_requested and not browser_control_executed:
+            logger.warning(
+                "[REACT] Browser control requested but not executed; forcing browser_control handoff"
+            )
+            yield emit_status("tool_call", "Using Browser Control...")
+            forced_browser_result = await execute_tool_call(
+                "browser_control",
+                {"task": user_query, "max_steps": 75},
+                user_query=user_query,
+                user_id=user_id,
+                connection_id=connection_id,
+            )
+            yield emit_status("processing", "Analyzing results...")
+            forced_content = forced_browser_result.get("content", "")
+            if not forced_content:
+                forced_content = (
+                    f"Browser task returned no content. "
+                    f"Result: {forced_browser_result.get('error') or forced_browser_result.get('message') or forced_browser_result}"
+                )
+            if forced_content:
+                had_existing_content = bool(complete_assistant_response)
+                complete_assistant_response += (
+                    "\n\n" if had_existing_content else ""
+                ) + forced_content
+                streamed_content = (
+                    "\n\n" + forced_content if had_existing_content else forced_content
+                )
+                yield f"data: {json.dumps({'content': streamed_content})}\n\n"
+            browser_control_executed = True
+
         # Check if we hit max iterations
         if iteration + 1 >= MAX_TOOL_ITERATIONS:
             debug_print(f"\n[WARNING] REACHED MAX ITERATIONS ({MAX_TOOL_ITERATIONS})")
@@ -2174,6 +2222,22 @@ async def stream_with_tool_calling(
             yield f"data: {json.dumps({'warning': warning_msg})}\n\n"
         else:
             logger.info(f"[REACT] Stream complete after {iteration + 1} iteration(s)")
+
+        # Ensure the user always gets a textual outcome, even if the model only
+        # emitted tool calls and never produced a final narrative response.
+        if not complete_assistant_response:
+            fallback_message = (
+                "I completed tool execution but did not receive a final model summary."
+            )
+            if iteration + 1 >= MAX_TOOL_ITERATIONS:
+                fallback_message += (
+                    f" Reached max tool iterations ({MAX_TOOL_ITERATIONS})."
+                )
+            if last_tool_result_preview:
+                fallback_message += f" Last tool output: {last_tool_result_preview}"
+
+            complete_assistant_response = fallback_message
+            yield f"data: {json.dumps({'content': fallback_message})}\n\n"
 
         # Save assistant's response to database (if memory enabled)
         if memory_manager and conv_id and complete_assistant_response:
@@ -3868,7 +3932,11 @@ Write the essay:"""
         from app.mcp.tools.browser_control import handle_browser_control
 
         async def recording_stream():
-            result = await handle_browser_control(task=user_message_content)
+            result = await handle_browser_control(
+                task=user_message_content,
+                user_id=request.user_id,
+                connection_id=request.connection_id,
+            )
             response_text = (
                 result.get("message")
                 or result.get("error")
@@ -3902,7 +3970,11 @@ Write the essay:"""
                 headers=response_headers,
             )
 
-        result = await handle_browser_control(task=user_message_content)
+        result = await handle_browser_control(
+            task=user_message_content,
+            user_id=request.user_id,
+            connection_id=request.connection_id,
+        )
         response_text = (
             result.get("message")
             or result.get("error")
@@ -3916,6 +3988,89 @@ Write the essay:"""
                     )
             except Exception as e:
                 logger.error(f"[PERSISTENCE] Failed to store recording response: {e}")
+        response_payload = {"content": response_text}
+        if conv_id:
+            response_payload["conversation_id"] = str(conv_id)
+        return response_payload
+
+    # Fast-path: deterministic backend-only PageSpeed -> Sheets workflow.
+    # This bypasses the coordinator/tool ReAct loop entirely unless explicit
+    # [BROWSER CONTROL MODE] is requested.
+    from app.mcp.tools.browser_control import (
+        should_run_pagespeed_sheets_backend_workflow,
+        run_pagespeed_sheets_backend_workflow,
+    )
+
+    if should_run_pagespeed_sheets_backend_workflow(user_message_content):
+
+        async def backend_pagespeed_stream():
+            yield emit_status("analyzing", "Running backend PageSpeed workflow...")
+            workflow_result = await run_pagespeed_sheets_backend_workflow(
+                task=user_message_content,
+                user_id=request.user_id,
+                connection_id=request.connection_id,
+            )
+            response_text = workflow_result.get("content", "") or (
+                "FAIL_AT_STEP 1: backend workflow returned no content. "
+                "Last successful step: none."
+            )
+
+            if memory_manager and conv_id:
+                try:
+                    async with get_db_session() as db:
+                        await memory_manager.add_message(
+                            db,
+                            conv_id,
+                            role="assistant",
+                            content=response_text,
+                        )
+                except Exception as e:
+                    logger.error(
+                        f"[PERSISTENCE] Failed to store backend workflow response: {e}"
+                    )
+
+            yield f"data: {json.dumps({'content': response_text})}\n\n"
+            yield f"data: {json.dumps({'type': 'done'})}\n\n"
+            yield "data: [DONE]\n\n"
+
+        if request.stream:
+            response_headers = {
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            }
+            if conv_id:
+                response_headers["X-Conversation-ID"] = str(conv_id)
+            return StreamingResponse(
+                backend_pagespeed_stream(),
+                media_type="text/event-stream",
+                headers=response_headers,
+            )
+
+        workflow_result = await run_pagespeed_sheets_backend_workflow(
+            task=user_message_content,
+            user_id=request.user_id,
+            connection_id=request.connection_id,
+        )
+        response_text = workflow_result.get("content", "") or (
+            "FAIL_AT_STEP 1: backend workflow returned no content. "
+            "Last successful step: none."
+        )
+
+        if memory_manager and conv_id:
+            try:
+                async with get_db_session() as db:
+                    await memory_manager.add_message(
+                        db,
+                        conv_id,
+                        role="assistant",
+                        content=response_text,
+                    )
+            except Exception as e:
+                logger.error(
+                    f"[PERSISTENCE] Failed to store backend workflow response: {e}"
+                )
+
         response_payload = {"content": response_text}
         if conv_id:
             response_payload["conversation_id"] = str(conv_id)
@@ -4039,7 +4194,11 @@ Write the essay:"""
                     tool_result = await handle_read_skill(skill_name, request_context)
                 else:
                     tool_result = await execute_tool_call(
-                        function_name, arguments, user_query=user_query
+                        function_name,
+                        arguments,
+                        user_query=user_query,
+                        user_id=request.user_id,
+                        connection_id=request.connection_id,
                     )
 
                 # Add assistant message with tool call

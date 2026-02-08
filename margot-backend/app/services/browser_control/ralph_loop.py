@@ -677,17 +677,34 @@ class RalphLoop:
   };
 
   if (action === "click") {
-    const elements = Array.from(document.querySelectorAll('button, a, [role="button"]'));
-    let best = null;
-    let bestScore = 0;
-    for (const el of elements) {
-      if (!isVisible(el) || disabled(el)) continue;
-      const score = scoreMatch(el);
-      if (score > bestScore) {
-        bestScore = score;
-        best = el;
+    const findBest = (elements) => {
+      let best = null;
+      let bestScore = 0;
+      for (const el of elements) {
+        const target = el.closest('button, a, [role="button"], [role="link"], [role="option"]') || el;
+        if (!isVisible(target) || disabled(target)) continue;
+        const score = Math.max(scoreMatch(el), scoreMatch(target));
+        if (score > bestScore) {
+          bestScore = score;
+          best = target;
+        }
       }
+      return {best, bestScore};
+    };
+
+    const primaryElements = Array.from(document.querySelectorAll('button, a, [role="button"], [role="link"], [role="option"]'));
+    let {best, bestScore} = findBest(primaryElements);
+
+    if ((!best || bestScore === 0) && (selector.text || selector.ariaLabel)) {
+      // Fallback for account chooser cards (often non-button wrappers in Google UI).
+      const fallbackElements = Array.from(
+        document.querySelectorAll('li, div, span, [role="listitem"], [role="menuitem"], [data-email], [data-identifier]')
+      );
+      const fallbackResult = findBest(fallbackElements);
+      best = fallbackResult.best;
+      bestScore = fallbackResult.bestScore;
     }
+
     if (!best || bestScore === 0) {
       return {success: false, reason: "no_match"};
     }
@@ -805,6 +822,94 @@ class RalphLoop:
     @staticmethod
     def _is_browser_action(action: str) -> bool:
         return isinstance(action, str) and action.startswith("browser_")
+
+    @staticmethod
+    def _looks_like_drive_sheet_open_click(
+        action: str, params: dict, current_url: str
+    ) -> bool:
+        """Heuristic for Drive result clicks that should open a Sheet tab."""
+        if action != "browser_click":
+            return False
+
+        drive_like = "drive.google.com" in (current_url or "")
+        element_desc = str((params or {}).get("element", "")).lower()
+        sheet_like = (
+            "spreadsheet" in element_desc
+            or "google sheets" in element_desc
+            or "gate depot reports" in element_desc
+        )
+        return drive_like and sheet_like
+
+    async def _focus_existing_sheet_tab(self, sheet_name_hint: str = "") -> bool:
+        """If a Google Sheets tab already exists, select it and continue there."""
+        try:
+            result = await self.playwright.call_tool("browser_tabs", {"action": "list"})
+        except Exception as exc:
+            logger.warning("[RALPH] Failed to list tabs while focusing sheet: %s", exc)
+            return False
+
+        if not (isinstance(result, dict) and result.get("success")):
+            return False
+
+        content = (result.get("content", "") or "").strip()
+        if not content:
+            return False
+
+        urls = re.findall(r"https?://[^\s\'\"\]>]+", content)
+        if not urls:
+            return False
+
+        target_index = None
+        normalized_sheet = " ".join((sheet_name_hint or "").lower().split())
+        lines = content.splitlines()
+
+        # First try to find a line that references both a Sheets URL and the
+        # requested sheet name (if available).
+        if normalized_sheet:
+            for line in lines:
+                line_norm = " ".join(line.lower().split())
+                if "docs.google.com/spreadsheets" not in line_norm:
+                    continue
+                if normalized_sheet not in line_norm:
+                    continue
+
+                line_urls = re.findall(r"https?://[^\s\'\"\]>]+", line)
+                if not line_urls:
+                    continue
+
+                for idx, url in enumerate(urls):
+                    if url == line_urls[0]:
+                        target_index = idx
+                        break
+
+                if target_index is not None:
+                    break
+
+        # Fallback: pick first Google Sheets tab.
+        if target_index is None:
+            for idx, url in enumerate(urls):
+                if "docs.google.com/spreadsheets" in url:
+                    target_index = idx
+                    break
+
+        if target_index is None:
+            return False
+
+        try:
+            select_result = await self.playwright.call_tool(
+                "browser_tabs", {"action": "select", "index": target_index}
+            )
+            if isinstance(select_result, dict) and select_result.get("success"):
+                logger.info(
+                    "[RALPH] Focused existing Google Sheets tab (index=%s)",
+                    target_index,
+                )
+                await asyncio.sleep(0.2)
+                return True
+        except Exception as exc:
+            logger.warning("[RALPH] Failed to select sheet tab: %s", exc)
+
+        return False
 
     @staticmethod
     def _sanitize_sheet_cell_text(raw_text: str) -> str:
@@ -938,6 +1043,16 @@ class RalphLoop:
         dom_click_succeeded = False
         execution_result: Any = None
         try:
+            if self._looks_like_drive_sheet_open_click(action, params, current_url):
+                sheet_name_hint = (
+                    (self.placeholder_overrides or {}).get("sheet_name", "")
+                    if isinstance(self.placeholder_overrides, dict)
+                    else ""
+                )
+                if await self._focus_existing_sheet_tab(sheet_name_hint):
+                    self.loop_detector.reset()
+                    return
+
             if (
                 is_browser_action
                 and action == "browser_click"
@@ -1011,6 +1126,16 @@ class RalphLoop:
                         or "tool_failed"
                     )
                     raise RuntimeError(str(error_detail))
+
+                # Drive can open spreadsheets in a new tab without switching context.
+                # Promote focus to the sheet tab immediately when we detect this click.
+                if self._looks_like_drive_sheet_open_click(action, params, current_url):
+                    sheet_name_hint = (
+                        (self.placeholder_overrides or {}).get("sheet_name", "")
+                        if isinstance(self.placeholder_overrides, dict)
+                        else ""
+                    )
+                    await self._focus_existing_sheet_tab(sheet_name_hint)
 
             if not is_browser_action:
                 self._update_external_reference_data(
@@ -1096,6 +1221,43 @@ class RalphLoop:
                 except Exception as enter_exc:
                     logger.warning(
                         f"[RALPH] Enter fallback failed after browser_type loop: {enter_exc}"
+                    )
+
+            # Drive search results often require keyboard confirmation after row focus
+            # (single click can only select). If repeated clicks on a spreadsheet row
+            # are detected, press Enter once to force open.
+            if action == "browser_click":
+                try:
+                    if self._looks_like_drive_sheet_open_click(
+                        action, params, current_url
+                    ):
+                        sheet_name_hint = (
+                            (self.placeholder_overrides or {}).get("sheet_name", "")
+                            if isinstance(self.placeholder_overrides, dict)
+                            else ""
+                        )
+                        if await self._focus_existing_sheet_tab(sheet_name_hint):
+                            self.loop_detector.reset()
+                            return
+
+                        logger.warning(
+                            "[RALPH] Repeated Drive spreadsheet click loop detected; "
+                            "pressing Enter to open selected file"
+                        )
+                        if self.tool_executor:
+                            await self.tool_executor(
+                                "browser_press_key", {"key": "Enter"}, snapshot
+                            )
+                        else:
+                            await self.playwright.call_tool(
+                                "browser_press_key", {"key": "Enter"}
+                            )
+                        self.loop_detector.reset()
+                        return
+                except Exception as enter_exc:
+                    logger.warning(
+                        "[RALPH] Enter fallback failed after Drive click loop: %s",
+                        enter_exc,
                     )
 
             is_linkedin_context = "linkedin.com" in (current_url or "")
