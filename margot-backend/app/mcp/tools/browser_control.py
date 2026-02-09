@@ -9,6 +9,7 @@ import logging
 import re
 import shlex
 import json
+from datetime import date
 from pathlib import Path
 from typing import Optional, Callable, Tuple, Dict, Any, List
 from urllib.parse import urlparse
@@ -26,6 +27,46 @@ from app.services.browser_control.recording import (
 from app.services.browser_control.skills.recorded_flows import upsert_recorded_flow
 
 logger = logging.getLogger(__name__)
+
+TEMPLATE_V2_HEADERS = [
+    "Task ID",
+    "Date Found",
+    "Page / URL",
+    "Category",
+    "Priority",
+    "Status",
+    "Approval",
+    "Summary (Plain English)",
+    "Business Impact",
+    "Mobile Score",
+    "Desktop Score",
+    "LCP (s)",
+    "TTI (s)",
+    "TBT (s)",
+    "Primary Bottleneck",
+    "Developer Actions",
+    "Acceptance Criteria",
+    "Owner",
+    "Est. Hours",
+    "Actual Hours",
+    "Notes",
+    "Completion Date",
+]
+
+MONTH_TO_NUM = {
+    "january": 1,
+    "february": 2,
+    "march": 3,
+    "april": 4,
+    "may": 5,
+    "june": 6,
+    "july": 7,
+    "august": 8,
+    "september": 9,
+    "october": 10,
+    "november": 11,
+    "december": 12,
+}
 
 # Tool schema for Coordinator
 BROWSER_CONTROL_TOOL = {
@@ -360,8 +401,43 @@ def _extract_output_json_path(task: str) -> str:
 
 
 def _extract_write_range(task: str) -> str:
-    match = re.search(r"write\s+([A-Z]+\d+:[A-Z]+\d+)", task or "", flags=re.IGNORECASE)
+    match = re.search(
+        r"(?:write\s+|range\s*:?\s*)([A-Z]+\d+:[A-Z]+\d+)",
+        task or "",
+        flags=re.IGNORECASE,
+    )
     return match.group(1).upper() if match else "A2:G6"
+
+
+def _column_to_index(column: str) -> int:
+    total = 0
+    for char in (column or "").upper():
+        if not ("A" <= char <= "Z"):
+            raise ValueError(f"Invalid column label: {column}")
+        total = total * 26 + (ord(char) - ord("A") + 1)
+    return total
+
+
+def _index_to_column(index: int) -> str:
+    if index <= 0:
+        raise ValueError("Column index must be positive")
+    chars: List[str] = []
+    value = index
+    while value > 0:
+        value, remainder = divmod(value - 1, 26)
+        chars.append(chr(ord("A") + remainder))
+    return "".join(reversed(chars))
+
+
+def _expand_range_to_width(cell_range: str, width: int) -> str:
+    match = re.match(r"^([A-Z]+)(\d+):([A-Z]+)(\d+)$", (cell_range or "").upper())
+    if not match or width <= 0:
+        return cell_range
+
+    start_col, start_row, _, end_row = match.groups()
+    start_index = _column_to_index(start_col)
+    target_end = _index_to_column(start_index + width - 1)
+    return f"{start_col}{start_row}:{target_end}{end_row}"
 
 
 def _extract_urls(task: str) -> List[str]:
@@ -381,7 +457,8 @@ def _is_pagespeed_sheet_writeback_task(task: str) -> bool:
     task_lower = (task or "").lower()
     has_pagespeed = "pagespeed" in task_lower
     has_api = "google api" in task_lower or "pagespeed api" in task_lower
-    has_write_intent = "write" in task_lower and "a2:g6" in task_lower
+    has_range = bool(re.search(r"a2:[a-z]+\d+", task_lower))
+    has_write_intent = "write" in task_lower and has_range
     has_sheet_target = (
         "sheet" in task_lower
         or "spreadsheet" in task_lower
@@ -458,9 +535,15 @@ def _rows_match_expected(
 
     for idx, expected in enumerate(expected_rows):
         actual = actual_rows[idx] if idx < len(actual_rows) else None
-        if not isinstance(actual, list) or len(actual) < len(expected):
+        if not isinstance(actual, list):
             return False
-        for cidx, expected_value in enumerate(expected):
+
+        expected_trimmed = _trim_trailing_empty_cells(expected)
+        actual_trimmed = _trim_trailing_empty_cells(actual)
+        if len(actual_trimmed) < len(expected_trimmed):
+            return False
+
+        for cidx, expected_value in enumerate(expected_trimmed):
             actual_value = actual[cidx]
             if _normalize_compare_value(actual_value) != _normalize_compare_value(
                 expected_value
@@ -480,6 +563,13 @@ def _normalize_compare_value(value: Any) -> str:
         return normalized
 
 
+def _trim_trailing_empty_cells(row: List[Any]) -> List[Any]:
+    trimmed = list(row)
+    while trimmed and _normalize_compare_value(trimmed[-1]) == "":
+        trimmed.pop()
+    return trimmed
+
+
 def _describe_row_mismatch(expected_rows: List[List[Any]], actual_rows: Any) -> str:
     if not isinstance(actual_rows, list):
         return "actual sheet payload is not a list"
@@ -490,10 +580,12 @@ def _describe_row_mismatch(expected_rows: List[List[Any]], actual_rows: Any) -> 
         actual = actual_rows[idx] if idx < len(actual_rows) else None
         if not isinstance(actual, list):
             return f"row {idx + 1} is missing or not a list"
-        if len(actual) < len(expected):
-            return f"row {idx + 1} has {len(actual)} columns but expected at least {len(expected)}"
+        expected_trimmed = _trim_trailing_empty_cells(expected)
+        actual_trimmed = _trim_trailing_empty_cells(actual)
+        if len(actual_trimmed) < len(expected_trimmed):
+            return f"row {idx + 1} has {len(actual_trimmed)} columns but expected at least {len(expected_trimmed)}"
 
-        for cidx, expected_value in enumerate(expected):
+        for cidx, expected_value in enumerate(expected_trimmed):
             actual_value = actual[cidx]
             if _normalize_compare_value(actual_value) != _normalize_compare_value(
                 expected_value
@@ -791,6 +883,96 @@ def _build_task_comment(
     return f"{baseline}{issue_clause} Actions: {action_clause} {done_clause}"
 
 
+def _default_template_v2_row_hints() -> Dict[str, str]:
+    return {
+        "category": "Performance",
+        "status": "Not Started",
+        "approval": "Not Approved",
+        "owner": "Web Team",
+        "acceptance": (
+            "Mobile LCP <= 4.0s, TTI <= 10.0s, TBT <= 0.4s, "
+            "mobile performance score improves by at least 15 points."
+        ),
+    }
+
+
+def _template_v2_row_hints_from_reference(reference_row: List[Any]) -> Dict[str, str]:
+    hints = _default_template_v2_row_hints()
+    if not reference_row:
+        return hints
+
+    safe = [str(value or "").strip() for value in reference_row]
+    if len(safe) >= 22:
+        hints["category"] = safe[3] or hints["category"]
+        hints["status"] = safe[5] or hints["status"]
+        hints["approval"] = safe[6] or hints["approval"]
+        hints["acceptance"] = safe[16] or hints["acceptance"]
+        hints["owner"] = safe[17] or hints["owner"]
+    return hints
+
+
+def _derive_priority_and_hours_template(entry: Dict[str, Any]) -> Tuple[str, str]:
+    priority, est_hours = _derive_priority_and_hours(entry)
+    try:
+        return priority, str(int(float(est_hours)))
+    except Exception:
+        return priority, "8"
+
+
+def _build_template_v2_row(
+    entry: Dict[str, Any],
+    index: int,
+    year: int,
+    month: int,
+    worst_mobile_index: int,
+    hints: Dict[str, str],
+) -> List[Any]:
+    issue = _choose_primary_issue(entry)
+    playbook = _issue_playbook(issue.get("id", ""))
+    actions = playbook.get("actions", [])[:3]
+    page_label = _page_label_for_template(str(entry.get("url", "") or ""))
+    priority, est_hours = _derive_priority_and_hours_template(entry)
+
+    task_id = f"GD-{year}-{month:02d}-{index:03d}"
+    date_found = f"{year}-{month:02d}-01"
+    developer_actions = "\n".join(
+        [f"{idx + 1}) {action}" for idx, action in enumerate(actions)]
+    )
+
+    summary = _build_summary_plain_english(
+        entry, page_label, index - 1, worst_mobile_index
+    )
+    business_impact = _build_business_impact(
+        entry, page_label, index - 1, worst_mobile_index
+    )
+    primary_bottleneck = _format_primary_bottleneck(issue)
+
+    return [
+        task_id,
+        date_found,
+        page_label,
+        hints.get("category", "Performance"),
+        priority,
+        hints.get("status", "Not Started"),
+        hints.get("approval", "Not Approved"),
+        summary,
+        business_impact,
+        str(int(entry.get("mobile_score", 0) or 0)),
+        str(int(entry.get("desktop_score", 0) or 0)),
+        f"{float(entry.get('mobile_lcp', 0) or 0):.2f}",
+        f"{float(entry.get('mobile_tti', 0) or 0):.2f}",
+        f"{float(entry.get('mobile_tbt', 0) or 0):.2f}",
+        primary_bottleneck,
+        developer_actions,
+        hints.get("acceptance", ""),
+        hints.get("owner", "Web Team"),
+        est_hours,
+        "",
+        "",
+        "",
+    ]
+
+
 def _entry_to_task_row(entry: Dict[str, Any]) -> List[Any]:
     page_ref = _page_reference(str(entry.get("url", "") or ""))
     issue = _choose_primary_issue(entry)
@@ -811,8 +993,36 @@ def _entry_to_task_row(entry: Dict[str, Any]) -> List[Any]:
     ]
 
 
-def _normalize_sheet_rows(entries: List[Dict[str, Any]]) -> List[List[Any]]:
+def _normalize_sheet_rows(
+    entries: List[Dict[str, Any]],
+    template_v2_mode: bool = False,
+    sheet_tab: str = "",
+    template_reference_row: Optional[List[Any]] = None,
+) -> List[List[Any]]:
     rows: List[List[Any]] = []
+    if not entries:
+        return rows
+
+    if template_v2_mode:
+        year, month = _parse_reporting_period_from_tab(sheet_tab)
+        hints = _template_v2_row_hints_from_reference(template_reference_row or [])
+        worst_mobile_index = min(
+            range(len(entries)),
+            key=lambda idx: int(entries[idx].get("mobile_score", 0) or 0),
+        )
+        for idx, entry in enumerate(entries, start=1):
+            rows.append(
+                _build_template_v2_row(
+                    entry=entry,
+                    index=idx,
+                    year=year,
+                    month=month,
+                    worst_mobile_index=worst_mobile_index,
+                    hints=hints,
+                )
+            )
+        return rows
+
     for entry in entries:
         rows.append(_entry_to_task_row(entry))
     return rows
@@ -849,6 +1059,102 @@ def _resolve_sheet_tab_name(
             return tab
 
     return None
+
+
+def _looks_like_template_v2_headers(headers: List[str]) -> bool:
+    if not headers:
+        return False
+    normalized = [str(h or "").strip().lower() for h in headers]
+    expected = [h.lower() for h in TEMPLATE_V2_HEADERS]
+    if len(normalized) < len(expected):
+        return False
+    return normalized[: len(expected)] == expected
+
+
+def _parse_reporting_period_from_tab(sheet_tab: str) -> Tuple[int, int]:
+    match = re.search(r"([A-Za-z]+)\s+(\d{4})", sheet_tab or "")
+    if match:
+        month_num = MONTH_TO_NUM.get(match.group(1).lower())
+        year_num = int(match.group(2))
+        if month_num:
+            return year_num, month_num
+    today = date.today()
+    return today.year, today.month
+
+
+def _page_label_for_template(url: str) -> str:
+    try:
+        parsed = urlparse(url)
+        path = (parsed.path or "").strip()
+    except Exception:
+        path = ""
+    if not path or path == "/":
+        return "/ (Homepage)"
+    return path
+
+
+def _build_summary_plain_english(
+    entry: Dict[str, Any],
+    page_label: str,
+    idx: int,
+    worst_mobile_index: int,
+) -> str:
+    lcp = float(entry.get("mobile_lcp", 0) or 0)
+    mobile_score = int(entry.get("mobile_score", 0) or 0)
+
+    if page_label == "/ (Homepage)":
+        return (
+            f"The homepage takes nearly {lcp:.1f} seconds to display its main content on mobile, "
+            "which hurts Google rankings and drives away visitors before the page finishes loading."
+        )
+
+    page_name = page_label.replace("/", "").replace("-", " ").title()
+    if idx == worst_mobile_index:
+        return (
+            f"The {page_name} page scores only {mobile_score}/100 on mobile and takes over {lcp:.1f} seconds "
+            "to display main content, making it the weakest page in this audit."
+        )
+
+    return (
+        f"The {page_name} page takes nearly {lcp:.1f} seconds to show its main content on mobile. "
+        "Users searching for this page are likely to leave before the page fully loads."
+    )
+
+
+def _build_business_impact(
+    entry: Dict[str, Any],
+    page_label: str,
+    idx: int,
+    worst_mobile_index: int,
+) -> str:
+    mobile_score = int(entry.get("mobile_score", 0) or 0)
+    desktop_score = int(entry.get("desktop_score", 0) or 0)
+    lcp = float(entry.get("mobile_lcp", 0) or 0)
+
+    impact = (
+        "Google penalizes pages with poor Core Web Vitals in mobile search. "
+        f"With a mobile performance score of {mobile_score}/100 and LCP of {lcp:.2f}s, "
+        "this page is likely losing organic traffic and conversions."
+    )
+
+    if idx == worst_mobile_index:
+        impact = (
+            "This is the worst-performing page in the audit and is likely being suppressed in mobile search results. "
+            f"At {mobile_score}/100 mobile performance, the page is firmly in Google's poor range for Core Web Vitals."
+        )
+
+    if desktop_score < 80:
+        impact += f" Desktop score is also weak at {desktop_score}/100, so this page underperforms across both mobile and desktop."
+
+    return impact
+
+
+def _format_primary_bottleneck(issue: Dict[str, str]) -> str:
+    title = (issue.get("title") or "Core Web Vitals issue").strip()
+    display = (issue.get("display_value") or "").strip()
+    if display:
+        return f"{title} ({display})"
+    return title
 
 
 async def _maybe_run_pagespeed_api_writeback(
@@ -1008,12 +1314,62 @@ async def _maybe_run_pagespeed_api_writeback(
                 ),
                 last_successful_step,
             )
+
+        template_header_result = await gcloud.call_tool(
+            "gcloud_sheets_get_values",
+            {
+                **tool_args_base,
+                "spreadsheet_id": spreadsheet_id,
+                "range": _sheet_range_with_tab(resolved_tab, "A1:V1"),
+                "value_render_option": "FORMATTED_VALUE",
+            },
+        )
+        template_v2_mode = False
+        if template_header_result.get("success"):
+            header_payload = _parse_json_content(
+                template_header_result.get("content", "")
+            )
+            header_values = header_payload.get("values", []) if header_payload else []
+            first_header_row = header_values[0] if header_values else []
+            if isinstance(first_header_row, list):
+                template_v2_mode = _looks_like_template_v2_headers(
+                    [str(value or "") for value in first_header_row]
+                )
+
+        template_reference_row: List[Any] = []
+        if template_v2_mode:
+            reference_result = await gcloud.call_tool(
+                "gcloud_sheets_get_values",
+                {
+                    **tool_args_base,
+                    "spreadsheet_id": spreadsheet_id,
+                    "range": "'Template v2'!A2:V2",
+                    "value_render_option": "FORMATTED_VALUE",
+                },
+            )
+            if reference_result.get("success"):
+                reference_payload = _parse_json_content(
+                    reference_result.get("content", "")
+                )
+                reference_values = (
+                    reference_payload.get("values", []) if reference_payload else []
+                )
+                if reference_values and isinstance(reference_values[0], list):
+                    template_reference_row = reference_values[0]
+
         last_successful_step = "Step 3 (spreadsheet resolved in Drive)"
 
         # Step 4: Write actionable rows to target range.
         current_step = 4
+        if template_v2_mode:
+            cell_range = _expand_range_to_width(cell_range, len(TEMPLATE_V2_HEADERS))
         sheet_range = _sheet_range_with_tab(resolved_tab, cell_range)
-        rows = _normalize_sheet_rows(selected_entries)
+        rows = _normalize_sheet_rows(
+            selected_entries,
+            template_v2_mode=template_v2_mode,
+            sheet_tab=resolved_tab,
+            template_reference_row=template_reference_row,
+        )
 
         update_result = await gcloud.call_tool(
             "gcloud_sheets_update_values",
@@ -1083,6 +1439,7 @@ async def _maybe_run_pagespeed_api_writeback(
                 f"tab={resolved_tab}",
                 f"range={sheet_range}",
                 f"rows={len(selected_entries)}",
+                f"template_v2_mode={template_v2_mode}",
             ],
         }
     except _WorkflowStepError as exc:

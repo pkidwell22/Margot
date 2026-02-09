@@ -6,6 +6,7 @@ import pytest
 
 from app.mcp.tools.browser_control import (
     _extract_urls,
+    _expand_range_to_width,
     _is_pagespeed_sheet_writeback_task,
     _resolve_sheet_tab_name,
     _sheet_range_with_tab,
@@ -23,6 +24,10 @@ def test_extract_urls_dedupes_and_strips_punctuation():
 
 def test_sheet_range_with_tab_escapes_quotes():
     assert _sheet_range_with_tab("Feb '26", "A2:G6") == "'Feb ''26'!A2:G6"
+
+
+def test_expand_range_to_width_for_template_columns():
+    assert _expand_range_to_width("A2:G6", 22) == "A2:V6"
 
 
 def test_pagespeed_sheet_task_detection_does_not_require_browser_mode_marker():
@@ -111,6 +116,7 @@ async def test_hybrid_writeback_completes_backend_only(monkeypatch):
     captured_update_values = []
 
     async def fake_call_tool(tool_name, arguments):
+        target_range = arguments.get("range")
         if tool_name == "gcloud_pagespeed_compare_mobile_desktop":
             return {"success": True, "content": json.dumps(payload)}
         if tool_name == "gcloud_drive_search_files":
@@ -136,6 +142,74 @@ async def test_hybrid_writeback_completes_backend_only(monkeypatch):
             captured_update_values[:] = arguments.get("values", [])
             return {"success": True, "content": json.dumps({"updatedRows": 5})}
         if tool_name == "gcloud_sheets_get_values":
+            if target_range == "'February 2026'!A1:V1":
+                return {
+                    "success": True,
+                    "content": json.dumps(
+                        {
+                            "values": [
+                                [
+                                    "Task ID",
+                                    "Date Found",
+                                    "Page / URL",
+                                    "Category",
+                                    "Priority",
+                                    "Status",
+                                    "Approval",
+                                    "Summary (Plain English)",
+                                    "Business Impact",
+                                    "Mobile Score",
+                                    "Desktop Score",
+                                    "LCP (s)",
+                                    "TTI (s)",
+                                    "TBT (s)",
+                                    "Primary Bottleneck",
+                                    "Developer Actions",
+                                    "Acceptance Criteria",
+                                    "Owner",
+                                    "Est. Hours",
+                                    "Actual Hours",
+                                    "Notes",
+                                    "Completion Date",
+                                ]
+                            ]
+                        }
+                    ),
+                }
+            if target_range == "'Template v2'!A2:V2":
+                return {
+                    "success": True,
+                    "content": json.dumps(
+                        {
+                            "values": [
+                                [
+                                    "GD-2026-02-001",
+                                    "2026-02-01",
+                                    "/ (Homepage)",
+                                    "Performance",
+                                    "High",
+                                    "Not Started",
+                                    "Not Approved",
+                                    "template summary",
+                                    "template impact",
+                                    "57",
+                                    "88",
+                                    "7.92",
+                                    "16.84",
+                                    "0.36",
+                                    "Document request latency",
+                                    "1) action one\n2) action two\n3) action three",
+                                    "Mobile LCP <= 4.0s, TTI <= 10.0s, TBT <= 0.4s, mobile performance score improves by at least 15 points.",
+                                    "Web Team",
+                                    "8",
+                                    "",
+                                    "",
+                                    "",
+                                ]
+                            ]
+                        }
+                    ),
+                }
             return {
                 "success": True,
                 "content": json.dumps({"values": captured_update_values}),
@@ -183,14 +257,17 @@ write A2:G6
 
     assert len(captured_update_values) == 5
     first_row = captured_update_values[0]
-    assert first_row[0] == "Not Approved"
-    assert first_row[1] == "Not Started"
-    assert first_row[2] in {"High", "Medium", "Low"}
-    assert first_row[3] in {"8.00", "4.00", "2.00"}
-    assert first_row[5] == "Web Team"
-    assert "Baseline:" in first_row[6]
-    assert "Actions:" in first_row[6]
-    assert "Done when:" in first_row[6]
+    assert len(first_row) == 22
+    assert first_row[0] == "GD-2026-02-001"
+    assert first_row[1] == "2026-02-01"
+    assert first_row[2] == "/ (Homepage)"
+    assert first_row[3] == "Performance"
+    assert first_row[5] == "Not Started"
+    assert first_row[6] == "Not Approved"
+    assert first_row[17] == "Web Team"
+    assert first_row[18] in {"8", "4", "2"}
+    assert "Google" in first_row[8]
+    assert "1)" in first_row[15] and "2)" in first_row[15] and "3)" in first_row[15]
 
 
 @pytest.mark.asyncio
