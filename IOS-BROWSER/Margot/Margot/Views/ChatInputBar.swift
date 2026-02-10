@@ -126,6 +126,7 @@ struct ChatInputBar: View {
             )
             .focused($isFocused)
             .submitLabel(.send)
+            .autocorrectionDisabled(true)
             .onChange(of: isFocused) { _, focused in
                 onFocusChange(focused)
             }

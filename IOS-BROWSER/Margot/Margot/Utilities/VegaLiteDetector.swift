@@ -9,6 +9,19 @@ enum ContentSegment: Equatable {
 /// Utility for detecting and extracting Vega-Lite specifications from markdown content
 struct VegaLiteDetector {
 
+    /// Cheap pre-check to avoid expensive regex/JSON parsing for normal markdown.
+    static func shouldAttemptChartParsing(_ content: String) -> Bool {
+        guard content.contains("```") else { return false }
+
+        if content.localizedCaseInsensitiveContains("vega-lite") || content.contains("\"$schema\"") {
+            return true
+        }
+
+        let hasDataKey = content.contains("\"data\"")
+        let hasMarkOrEncodingKey = content.contains("\"mark\"") || content.contains("\"encoding\"")
+        return hasDataKey && hasMarkOrEncodingKey
+    }
+
     /// Check if a JSON string is a Vega-Lite specification
     /// - Parameter json: The JSON string to check
     /// - Returns: true if the JSON is a valid Vega-Lite spec
@@ -36,6 +49,10 @@ struct VegaLiteDetector {
     /// - Parameter content: The markdown content that may contain Vega-Lite code blocks
     /// - Returns: Array of content segments (markdown text or Vega-Lite charts)
     static func splitContentByCharts(_ content: String) -> [ContentSegment] {
+        guard shouldAttemptChartParsing(content) else {
+            return [.markdown(content)]
+        }
+
         var segments: [ContentSegment] = []
         var remaining = content
 

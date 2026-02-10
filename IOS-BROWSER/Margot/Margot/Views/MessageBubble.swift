@@ -9,9 +9,14 @@ import UIKit
 struct MessageContentView: View {
     let content: String
 
-    var body: some View {
-        let segments = VegaLiteDetector.splitContentByCharts(content)
+    @State private var segments: [ContentSegment]
 
+    init(content: String) {
+        self.content = content
+        _segments = State(initialValue: MessageContentView.segmentsForContent(content))
+    }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(segments.indices, id: \.self) { index in
                 switch segments[index] {
@@ -26,6 +31,15 @@ struct MessageContentView: View {
                 }
             }
         }
+        .onChange(of: content) { _, newValue in
+            segments = MessageContentView.segmentsForContent(newValue)
+        }
+    }
+
+    private static func segmentsForContent(_ content: String) -> [ContentSegment] {
+        VegaLiteDetector.shouldAttemptChartParsing(content)
+            ? VegaLiteDetector.splitContentByCharts(content)
+            : [.markdown(content)]
     }
 }
 
@@ -35,6 +49,7 @@ struct MessageBubble: View {
     let message: Message
 
     @State private var selectedImageIndex: Int?
+    @State private var shouldRenderMedia = false
 
     private var isUser: Bool { message.isUser }
 
@@ -44,7 +59,7 @@ struct MessageBubble: View {
 
             VStack(alignment: isUser ? .trailing : .leading, spacing: 8) {
                 // Images FIRST (search results, generated images) - tappable for gallery
-                if message.hasImages {
+                if shouldRenderMedia && message.hasImages {
                     TappableImageGrid(
                         images: message.allImages,
                         selectedIndex: $selectedImageIndex
@@ -66,12 +81,12 @@ struct MessageBubble: View {
                 }
 
                 // File attachments (if any)
-                if let files = message.metadata?.files, !files.isEmpty {
+                if shouldRenderMedia, let files = message.metadata?.files, !files.isEmpty {
                     FileAttachmentsGrid(files: files)
                 }
 
                 // Video (if any)
-                if let video = message.metadata?.video {
+                if shouldRenderMedia, let video = message.metadata?.video {
                     InlineVideoPlayer(video: video)
                 }
             }
@@ -86,6 +101,11 @@ struct MessageBubble: View {
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
+        .task(id: message.id) {
+            guard !shouldRenderMedia else { return }
+            await Task.yield()
+            shouldRenderMedia = true
+        }
         .fullScreenCover(item: Binding(
             get: { selectedImageIndex.map { ImageGalleryItem(index: $0) } },
             set: { selectedImageIndex = $0?.index }

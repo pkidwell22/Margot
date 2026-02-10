@@ -107,6 +107,7 @@ final class ChatViewModel {
             )
 
             messages = loadedMessages
+            prefetchMediaAssets(for: loadedMessages)
 
         } catch {
             errorMessage = "Failed to load conversation: \(error.localizedDescription)"
@@ -401,10 +402,37 @@ final class ChatViewModel {
         )
 
         messages.append(assistantMessage)
+        prefetchMediaAssets(for: [assistantMessage])
 
         // Haptic feedback on successful completion
         if state.error == nil {
             Haptics.success()
+        }
+    }
+
+    private func prefetchMediaAssets(for messages: [Message]) {
+        let urls = messages.flatMap { message in
+            var collected: [String] = []
+
+            if let images = message.metadata?.images {
+                collected.append(contentsOf: images.map { $0.thumbnailUrl ?? $0.url })
+            }
+
+            if let searchImages = message.metadata?.searchImages {
+                collected.append(contentsOf: searchImages.map { $0.thumbnailUrl ?? $0.url })
+            }
+
+            if let videoThumbnail = message.metadata?.video?.thumbnailUrl {
+                collected.append(videoThumbnail)
+            }
+
+            return collected
+        }
+
+        guard !urls.isEmpty else { return }
+
+        Task.detached(priority: .background) {
+            await MediaPrefetcher.shared.prefetch(urlStrings: urls)
         }
     }
 }
@@ -413,4 +441,79 @@ final class ChatViewModel {
 
 extension Notification.Name {
     static let conversationTitleUpdated = Notification.Name("conversationTitleUpdated")
+}
+
+actor MediaPrefetcher {
+    static let shared = MediaPrefetcher()
+
+    private var prefetched = Set<String>()
+    private var inFlight = Set<String>()
+
+    private let maxConcurrentFetches = 4
+    private let maxURLsPerPass = 24
+
+    func prefetch(urlStrings: [String]) async {
+        var urls: [URL] = []
+
+        for raw in urlStrings {
+            guard let url = URL(string: raw) else { continue }
+            let key = url.absoluteString
+            guard !prefetched.contains(key), !inFlight.contains(key) else { continue }
+
+            inFlight.insert(key)
+            urls.append(url)
+
+            if urls.count >= maxURLsPerPass {
+                break
+            }
+        }
+
+        guard !urls.isEmpty else { return }
+
+        var nextIndex = 0
+        await withTaskGroup(of: URL?.self) { group in
+            let initialCount = min(maxConcurrentFetches, urls.count)
+            for _ in 0..<initialCount {
+                let url = urls[nextIndex]
+                nextIndex += 1
+                group.addTask {
+                    await Self.prefetchURL(url) ? url : nil
+                }
+            }
+
+            while let completedURL = await group.next() {
+                if let completedURL {
+                    prefetched.insert(completedURL.absoluteString)
+                }
+
+                if nextIndex < urls.count {
+                    let url = urls[nextIndex]
+                    nextIndex += 1
+                    group.addTask {
+                        await Self.prefetchURL(url) ? url : nil
+                    }
+                }
+            }
+        }
+
+        for url in urls {
+            inFlight.remove(url.absoluteString)
+        }
+    }
+
+    private static func prefetchURL(_ url: URL) async -> Bool {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        request.cachePolicy = .returnCacheDataElseLoad
+
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            if let httpResponse = response as? HTTPURLResponse {
+                return (200...299).contains(httpResponse.statusCode)
+            }
+            return true
+        } catch {
+            return false
+        }
+    }
 }

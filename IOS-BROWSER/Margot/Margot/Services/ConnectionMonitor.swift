@@ -10,6 +10,7 @@ final class ConnectionMonitor {
 
     var isNetworkAvailable = false
     var isBackendReachable = false
+    var isCheckingBackend = false
 
     /// Last successful connection time
     private(set) var lastConnectedAt: Date?
@@ -17,6 +18,8 @@ final class ConnectionMonitor {
     /// Retry count for exponential backoff
     private var retryCount = 0
     private let maxRetries = 5
+    private var lastBackendCheckAt = Date.distantPast
+    private let minBackendCheckInterval: TimeInterval = 1.5
 
     init() {
         startMonitoring()
@@ -43,7 +46,17 @@ final class ConnectionMonitor {
         monitor.start(queue: queue)
     }
 
-    func checkBackend() async {
+    func checkBackend(force: Bool = false) async {
+        guard !isCheckingBackend else { return }
+        let now = Date()
+        if !force, now.timeIntervalSince(lastBackendCheckAt) < minBackendCheckInterval {
+            return
+        }
+
+        lastBackendCheckAt = now
+        isCheckingBackend = true
+        defer { isCheckingBackend = false }
+
         let wasReachable = isBackendReachable
         await APIClient.shared.checkConnection()
         isBackendReachable = APIClient.shared.connectionState == .connected

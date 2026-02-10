@@ -13,7 +13,9 @@ struct ChatView: View {
     @State private var showReconnectedToast = false
     @State private var showSlashCommands = false
     @State private var showingAttachmentOptions = false
-    @State private var keyboardHeight: CGFloat = 0
+    @State private var isKeyboardVisible = false
+    @State private var pendingAutoScrollTask: Task<Void, Never>?
+    @State private var lastStreamingAutoScrollAt = Date.distantPast
 
     var body: some View {
         ZStack {
@@ -32,13 +34,13 @@ struct ChatView: View {
 
                             // Empty state or no connection view
                             if viewModel.messages.isEmpty && viewModel.streamingState == nil {
-                                if !appState.connectionMonitor.isBackendReachable {
+                                if !appState.connectionMonitor.isBackendReachable && !appState.connectionMonitor.isCheckingBackend {
                                     NoConnectionView(onRetry: {
                                         Haptics.light()
-                                        Task { await appState.connectionMonitor.checkBackend() }
+                                        Task { await appState.connectionMonitor.checkBackend(force: true) }
                                     })
                                 } else {
-                                    EmptyStateView()
+                                    EmptyStateView(bottomInset: emptyStateBottomInset)
                                 }
                             }
 
@@ -46,22 +48,12 @@ struct ChatView: View {
                             ForEach(viewModel.messages) { message in
                                 MessageBubble(message: message)
                                     .id(message.id)
-                                    .simultaneousGesture(
-                                        TapGesture().onEnded {
-                                            scrollToBottom(animated: false, ensure: false)
-                                        }
-                                    )
                             }
 
                             // Streaming message
                             if let streamingState = viewModel.streamingState {
                                 StreamingMessageBubble(state: streamingState)
                                     .id("streaming")
-                                    .simultaneousGesture(
-                                        TapGesture().onEnded {
-                                            scrollToBottom(animated: false, ensure: false)
-                                        }
-                                    )
                             }
 
                             // Upload progress indicator
@@ -72,11 +64,10 @@ struct ChatView: View {
 
                             // Scroll anchor
                             Color.clear
-                                .frame(height: 1)
+                                .frame(height: hasContent ? bottomPadding : 1)
                                 .id("bottom")
                         }
                         .padding(.top, 60) // Space for header
-                        .padding(.bottom, bottomPadding)
                     }
                     .scrollIndicators(.hidden) // Native iOS feel - no scroll indicators
                     .scrollDisabled(viewModel.messages.isEmpty && viewModel.streamingState == nil) // Disable scroll on welcome screen
@@ -92,7 +83,7 @@ struct ChatView: View {
                         }
                     }
                     .onChange(of: viewModel.streamingState?.content) { _, _ in
-                        scrollToBottom(animated: false, ensure: false)
+                        handleStreamingContentUpdate()
                     }
                     .onChange(of: viewModel.isUploading) { _, _ in
                         scrollToBottom(animated: false, ensure: false)
@@ -136,23 +127,6 @@ struct ChatView: View {
                 Spacer()
             }
             .animation(Constants.Animation.standard, value: appState.connectionMonitor.isBackendReachable)
-
-            // Input bar overlay
-            VStack {
-                Spacer()
-                ChatInputBar(
-                    text: $inputText,
-                    pendingAttachments: $pendingAttachments,
-                    isStreaming: viewModel.isStreaming || viewModel.isUploading,
-                    onSend: sendMessage,
-                    onStop: { viewModel.cancelStream() },
-                    onFocusChange: { isFocused in
-                        if isFocused {
-                            scrollToBottom(animated: false, ensure: true)
-                        }
-                    }
-                )
-            }
 
             // Error toast
             if let error = viewModel.errorMessage {
@@ -205,12 +179,26 @@ struct ChatView: View {
                 .padding(.trailing, 16)
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            ChatInputBar(
+                text: $inputText,
+                pendingAttachments: $pendingAttachments,
+                isStreaming: viewModel.isStreaming || viewModel.isUploading,
+                onSend: sendMessage,
+                onStop: { viewModel.cancelStream() },
+                onFocusChange: { isFocused in
+                    if isFocused {
+                        scheduleAutoScroll(delay: 0.22, ensure: true)
+                    }
+                }
+            )
+        }
         .animation(Constants.Animation.standard, value: viewModel.errorMessage != nil)
         .animation(Constants.Animation.standard, value: showReconnectedToast)
         .animation(Constants.Animation.standard, value: pendingAttachments.count)
         .onChange(of: inputText) { oldValue, newValue in
-            if oldValue.isEmpty && !newValue.isEmpty {
-                scrollToBottom()
+            if oldValue.isEmpty && !newValue.isEmpty && !isKeyboardVisible {
+                scheduleAutoScroll(delay: 0, ensure: false)
             }
 
             // Detect "/" typed at start or after space/newline
@@ -235,13 +223,11 @@ struct ChatView: View {
             updateKeyboardHeight(notification)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardHeight = 0
+            isKeyboardVisible = false
         }
-        .onChange(of: keyboardHeight) { oldValue, newValue in
-            let showing = oldValue == 0 && newValue > 0
-            let hiding = oldValue > 0 && newValue == 0
-            if showing || hiding {
-                scrollToBottom(animated: false, ensure: true)
+        .onChange(of: isKeyboardVisible) { oldValue, newValue in
+            if !oldValue && newValue {
+                scheduleAutoScroll(delay: 0.32, ensure: true)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .connectionStateChanged)) { notification in
@@ -249,6 +235,10 @@ struct ChatView: View {
                 showReconnectedToast = true
                 Haptics.success()
             }
+        }
+        .onDisappear {
+            pendingAutoScrollTask?.cancel()
+            pendingAutoScrollTask = nil
         }
     }
 
@@ -263,9 +253,28 @@ struct ChatView: View {
         viewModel.sendMessage(message, attachments: attachments)
 
         // Scroll to bottom after slight delay
-        Task {
-            try? await Task.sleep(for: .milliseconds(100))
-            scrollToBottom(animated: false, ensure: true)
+        scheduleAutoScroll(delay: 0.1, ensure: true)
+    }
+
+    private func handleStreamingContentUpdate() {
+        let now = Date()
+        guard now.timeIntervalSince(lastStreamingAutoScrollAt) >= 0.12 else {
+            return
+        }
+
+        lastStreamingAutoScrollAt = now
+        scrollToBottom(animated: false, ensure: false)
+    }
+
+    private func scheduleAutoScroll(delay: TimeInterval, ensure: Bool) {
+        pendingAutoScrollTask?.cancel()
+        pendingAutoScrollTask = Task { @MainActor in
+            if delay > 0 {
+                try? await Task.sleep(for: .seconds(delay))
+            }
+
+            guard !Task.isCancelled else { return }
+            scrollToBottom(animated: false, ensure: ensure)
         }
     }
 
@@ -289,8 +298,11 @@ struct ChatView: View {
     }
 
     private var bottomPadding: CGFloat {
-        let basePadding: CGFloat = pendingAttachments.isEmpty ? 130 : 190
-        return basePadding + (hasContent ? keyboardHeight : 0)
+        pendingAttachments.isEmpty ? 12 : 20
+    }
+
+    private var emptyStateBottomInset: CGFloat {
+        pendingAttachments.isEmpty ? 118 : 178
     }
 
     private var hasContent: Bool {
@@ -304,7 +316,9 @@ struct ChatView: View {
 
         let screenHeight = UIScreen.main.bounds.height
         let overlap = max(0, screenHeight - frame.minY)
-        keyboardHeight = overlap
+        let keyboardIsVisible = overlap > 0
+        guard keyboardIsVisible != isKeyboardVisible else { return }
+        isKeyboardVisible = keyboardIsVisible
     }
 }
 
@@ -346,19 +360,24 @@ struct UploadProgressView: View {
 // MARK: - Supporting Views
 
 struct EmptyStateView: View {
+    let bottomInset: CGFloat
+
+    private var contentHeight: CGFloat {
+        let estimatedHeaderInset: CGFloat = 120
+        return max(280, UIScreen.main.bounds.height - bottomInset - estimatedHeaderInset)
+    }
+
     var body: some View {
-        GeometryReader { geometry in
-            VStack {
-                Spacer()
-                Text("Hi! I'm Margot.")
-                    .font(.title2)
-                    .fontWeight(.medium)
-                    .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
-                Spacer()
-            }
-            .frame(width: geometry.size.width, height: geometry.size.height - 140) // Account for header and input bar
+        VStack {
+            Spacer(minLength: 0)
+            Text("Hi! I'm Margot.")
+                .font(.title2)
+                .fontWeight(.medium)
+                .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
+            Spacer(minLength: 0)
         }
-        .frame(height: UIScreen.main.bounds.height - 200) // Approximate available height
+        .frame(maxWidth: .infinity)
+        .frame(minHeight: contentHeight)
     }
 }
 
