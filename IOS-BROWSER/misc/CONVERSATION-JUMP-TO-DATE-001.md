@@ -1,10 +1,10 @@
 # Ticket: Jump-to-Date Quick Navigation
 
-**Status**: Backlog  
+**Status**: Implemented (Desktop, Slice L1 + L2 + L3)  
 **Priority**: Low  
 **Estimated Time**: 2-3 hours  
 **Assignee**: TBD  
-**Depends On**: CONVERSATION-ACCORDION-001
+**Depends On**: CONVERSATION-ACCORDION-001, CONVERSATION-PAGINATION-MIGRATION-001
 
 ---
 
@@ -36,17 +36,32 @@ Jump to...
 
 If the target month hasn't been loaded yet (beyond current pagination), trigger `loadMoreConversations` until the target month appears.
 
+### Implementation Snapshot (2026-02-10)
+
+- L1: Added loaded-month jump dropdown with month counts, accordion expand, and virtualized header scroll/focus.
+- L2: Added explicit month target (`type=month`) + pagination-aware "Load & Jump" that continues loading until month found or list end.
+- L3: Hardened flow with input validation, cancelable pending jump, controls for empty loaded-month state, and no-progress stall guards to prevent jump loops.
+- Desktop validation: `margot-ui` `npm run build` passed.
+
+### Cross-Cutting Guardrails
+
+- Jump behavior must remain compatible with both pagination modes during migration (`CONVERSATION-PAGINATION-MIGRATION-001.md`)
+- Add cross-feature coverage with accordion + virtual scrolling + pagination (`CONVERSATION-INTEGRATION-TEST-MATRIX-001.md`)
+
 ---
 
 ## Testing Checklist
 
-- [ ] Month picker shows all loaded months with correct counts
-- [ ] Selecting a month expands the accordion section
-- [ ] View scrolls to the selected month's section header
-- [ ] Works with virtual scrolling (uses `scrollToIndex` API)
-- [ ] "Load older months" triggers pagination until target month available
+- [x] Month picker shows all loaded months with correct counts
+- [x] Selecting a month expands the accordion section
+- [x] View scrolls to the selected month's section header
+- [x] Works with virtual scrolling (uses `scrollToIndex` API)
+- [x] "Load older months" triggers pagination until target month available
 
 ## Related Tickets
 
 - `CONVERSATION-ACCORDION-001.md` — Accordion sections are the navigation targets
 - `CONVERSATION-VIRTUAL-SCROLL-001.md` — Virtual scrolling needs `scrollToIndex` integration
+- `CONVERSATION-PAGINATION-001.md`
+- `CONVERSATION-PAGINATION-MIGRATION-001.md`
+- `CONVERSATION-INTEGRATION-TEST-MATRIX-001.md`

@@ -1,4 +1,10 @@
-import { useState, useRef, useEffect } from 'react';
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react';
 import { skillsApi, SkillSummary } from '../services/skillsApi';
 
 export interface ChatLibraryHeaderProps {
@@ -7,6 +13,8 @@ export interface ChatLibraryHeaderProps {
   isSearching: boolean;
   pinnedOnly: boolean;
   onPinnedToggle: () => void;
+  isSelectMode: boolean;
+  onSelectModeToggle: () => void;
   onScheduledTasks: () => void;
   onContacts: () => void;
   onSkills: () => void;
@@ -15,19 +23,27 @@ export interface ChatLibraryHeaderProps {
   onAdsToggle: () => void;
 }
 
-export function ChatLibraryHeader({
+export interface ChatLibraryHeaderHandle {
+  openSearch: () => void;
+  focusSearch: () => void;
+  closeSearch: () => boolean;
+}
+
+export const ChatLibraryHeader = forwardRef<ChatLibraryHeaderHandle, ChatLibraryHeaderProps>(function ChatLibraryHeader({
   query,
   onSearch,
   isSearching,
   pinnedOnly,
   onPinnedToggle,
+  isSelectMode,
+  onSelectModeToggle,
   onScheduledTasks,
   onContacts,
   onSkills,
   onTeachMargotStart,
   adsEnabled,
   onAdsToggle
-}: ChatLibraryHeaderProps) {
+}: ChatLibraryHeaderProps, ref) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isTeachOpen, setIsTeachOpen] = useState(false);
@@ -98,7 +114,7 @@ export function ChatLibraryHeader({
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isSearchOpen, isMenuOpen, onSearch]);
+  }, [isSearchOpen, isMenuOpen, isTeachOpen, onSearch]);
 
   const handleClear = () => {
     onSearch('');
@@ -109,6 +125,34 @@ export function ChatLibraryHeader({
     setIsMenuOpen(false);
     setIsSearchOpen(true);
   };
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      openSearch: () => {
+        setIsMenuOpen(false);
+        setIsSearchOpen(true);
+        window.setTimeout(() => {
+          searchInputRef.current?.focus();
+        }, 0);
+      },
+      focusSearch: () => {
+        setIsSearchOpen(true);
+        window.setTimeout(() => {
+          searchInputRef.current?.focus();
+        }, 0);
+      },
+      closeSearch: () => {
+        const wasOpen = isSearchOpen;
+        onSearch('');
+        setIsSearchOpen(false);
+        setIsMenuOpen(false);
+        setIsTeachOpen(false);
+        return wasOpen;
+      },
+    }),
+    [isSearchOpen, onSearch]
+  );
 
   const handleTeachClick = () => {
     setIsTeachOpen((prev) => !prev);
@@ -147,6 +191,11 @@ export function ChatLibraryHeader({
 
   const handlePinnedClick = () => {
     onPinnedToggle();
+    setIsMenuOpen(false);
+  };
+
+  const handleSelectModeClick = () => {
+    onSelectModeToggle();
     setIsMenuOpen(false);
   };
 
@@ -227,6 +276,55 @@ export function ChatLibraryHeader({
               </svg>
               <span>Pinned Only</span>
               {pinnedOnly && (
+                <svg
+                  className="chat-library-menu-check"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    d="M13 4L6 11L3 8"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+            </button>
+
+            <button
+              className={`chat-library-menu-item ${isSelectMode ? 'active' : ''}`}
+              onClick={handleSelectModeClick}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <rect
+                  x="2"
+                  y="2"
+                  width="12"
+                  height="12"
+                  rx="2"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                />
+                <path
+                  d="M5 8L7 10L11 6"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span>Select Mode</span>
+              {isSelectMode && (
                 <svg
                   className="chat-library-menu-check"
                   width="14"
@@ -563,4 +661,6 @@ export function ChatLibraryHeader({
       )}
     </div>
   );
-}
+});
+
+ChatLibraryHeader.displayName = 'ChatLibraryHeader';

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useChat } from './hooks/useChat';
 import { useConversationStore } from './store/conversationStore';
 import { useConversationSearch } from './hooks/useConversationSearch';
@@ -10,10 +10,11 @@ import { useBrowserConnection } from './hooks/useBrowserConnection';
 import { EmptyState } from './components/EmptyState';
 import { TypingIndicator } from './components/TypingIndicator';
 import { Sidebar } from './components/Sidebar';
-import { ConversationList } from './components/ConversationList';
-import { ChatLibraryHeader } from './components/ChatLibraryHeader';
+import { ConversationList, ConversationListHandle } from './components/ConversationList';
+import { ChatLibraryHeader, ChatLibraryHeaderHandle } from './components/ChatLibraryHeader';
 import { EditTitleModal } from './components/EditTitleModal';
 import { DeleteConfirmModal } from './components/DeleteConfirmModal';
+import { BulkDeleteConfirmModal } from './components/BulkDeleteConfirmModal';
 import { ToastContainer } from './components/Toast';
 import { useToast } from './contexts/ToastContext';
 import { setupKeyboardShortcuts } from './utils/keyboardShortcuts';
@@ -24,23 +25,64 @@ import { DeepResearchV2Progress } from './components/DeepResearchV2Progress';
 import { useAudioPlayback } from './hooks/useAudioPlayback';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { VoiceInputButton } from './components/VoiceInputButton';
-import { exportConversation as apiExportConversation } from './services/conversationsApi';
+import {
+  bulkDeleteConversations as apiBulkDeleteConversations,
+  bulkExportConversations as apiBulkExportConversations,
+  exportConversation as apiExportConversation,
+} from './services/conversationsApi';
 import { useContacts } from './hooks/useContacts';
 import { ContactsPanel } from './components/ContactsPanel';
 import { SkillsPanel } from './components/skills/SkillsPanel';
+
+const MAX_BULK_SELECTION = 50;
+
+const HeaderClock = React.memo(function HeaderClock() {
+  const [currentTime, setCurrentTime] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setCurrentTime(new Date());
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return (
+    <div className="header-clock">
+      {currentTime.toLocaleTimeString('en-US', {
+        hour: 'numeric',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: true,
+      })}
+    </div>
+  );
+});
 
 function App() {
   // Conversations management with Zustand store
   const {
     conversations,
     currentId,
+    isSelectMode,
+    selectedConversationIds,
     loading: conversationsLoading,
     error: conversationsError,
     loadConversations,
+    setSelectMode,
+    clearSelection,
+    toggleConversationSelection,
+    toggleGroupSelection,
     togglePin,
     deleteConversation,
     editTitle,
     setCurrentId,
+    hasMore,
+    isLoadingMore,
+    loadMoreConversations,
+    accordionState,
+    toggleAccordionSection,
+    reorderPinnedConversations,
   } = useConversationStore();
 
   // Chat hook with conversation update callback
@@ -89,7 +131,10 @@ function App() {
   const { status: browserStatus } = useBrowserConnection(controlMode === 'browser');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
-    const inputRef = useRef<HTMLTextAreaElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const chatLibraryHeaderRef = useRef<ChatLibraryHeaderHandle>(null);
+  const conversationListRef = useRef<ConversationListHandle>(null);
+  const [sidebarContentElement, setSidebarContentElement] = useState<HTMLDivElement | null>(null);
 
   // Toast notifications
   const { showToast } = useToast();
@@ -100,6 +145,7 @@ function App() {
   // Modal state
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [bulkDeleteModalOpen, setBulkDeleteModalOpen] = useState(false);
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
 
   // Search functionality
@@ -114,6 +160,31 @@ function App() {
 
   // Filters state
   const [pinnedOnly, setPinnedOnly] = useState(false);
+
+  const selectedConversations = useMemo(
+    () =>
+      selectedConversationIds
+        .map((conversationId) =>
+          conversations.find((conversation) => conversation.id === conversationId)
+        )
+        .filter((conversation): conversation is (typeof conversations)[number] =>
+          Boolean(conversation)
+        ),
+    [selectedConversationIds, conversations]
+  );
+
+  const selectedPinnedCount = useMemo(
+    () => selectedConversations.filter((conversation) => conversation.is_pinned).length,
+    [selectedConversations]
+  );
+
+  const isSelectionOverLimit = selectedConversationIds.length > MAX_BULK_SELECTION;
+
+  useEffect(() => {
+    if (!isSelectMode || selectedConversationIds.length === 0) {
+      setBulkDeleteModalOpen(false);
+    }
+  }, [isSelectMode, selectedConversationIds.length]);
 
   // Ads toggle (persisted in localStorage)
   const [adsEnabled, setAdsEnabled] = useState(() => {
@@ -146,11 +217,20 @@ function App() {
   });
   const [teachPendingFlow, setTeachPendingFlow] = useState<string | null>(null);
 
-  // Digital clock state
-  const [currentTime, setCurrentTime] = useState(new Date());
-
   // Voice features
   const { stopPlayback } = useAudioPlayback();
+
+  const sidebarConversations = useMemo(() => {
+    if (hasQuery) {
+      return searchResults;
+    }
+
+    if (!pinnedOnly) {
+      return conversations;
+    }
+
+    return conversations.filter((conversation) => conversation.is_pinned);
+  }, [hasQuery, searchResults, conversations, pinnedOnly]);
 
   // Check if currently searching
   const isSearching = messages.some(m => m.isSearching);
@@ -166,15 +246,6 @@ function App() {
       showToast('error', conversationsError.message);
     }
   }, [conversationsError, showToast]);
-
-  // Update clock every second
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentTime(new Date());
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, []);
 
   // Detect fullscreen mode and add class to body
   useEffect(() => {
@@ -302,6 +373,7 @@ function App() {
 
     // Clear current conversation (no confirmation needed - history is saved)
     newConversation();
+    setSelectMode(false);
     setCurrentId(null); // Deselect in sidebar
     loadConversations(true); // Refresh conversation list
     clearAttachments(); // Clear any pending file attachments
@@ -313,7 +385,7 @@ function App() {
     }, 100);
 
     console.log('[NEW_CHAT] New chat started');
-  }, [newConversation, loadConversations, setCurrentId, clearAttachments]);
+  }, [newConversation, setSelectMode, loadConversations, setCurrentId, clearAttachments]);
 
   const handleSidebarToggle = useCallback(() => {
     setSidebarOpen((prev) => !prev);
@@ -400,19 +472,45 @@ function App() {
   }, [selectedConversationId, deleteConversation, showToast]);
 
   const handleTogglePin = useCallback(async (conversationId: string) => {
+    const conversation = conversations.find((c) => c.id === conversationId);
+    if (!conversation) return;
+
+    const wasPinned = conversation.is_pinned;
+
     try {
       await togglePin(conversationId);
-      const conversation = conversations.find((c) => c.id === conversationId);
-      if (conversation) {
-        showToast(
-          'success',
-          conversation.is_pinned ? 'Conversation pinned' : 'Conversation unpinned'
-        );
-      }
+      showToast('success', wasPinned ? 'Conversation unpinned' : 'Conversation pinned');
     } catch (err) {
       // Error toast already shown by useEffect
     }
   }, [togglePin, conversations, showToast]);
+
+  const handleToggleSelectMode = useCallback(() => {
+    setSelectMode(!isSelectMode);
+  }, [isSelectMode, setSelectMode]);
+
+  const handleToggleConversationSelection = useCallback(
+    (id: string, orderedConversationIds: string[], options?: { shiftKey?: boolean }) => {
+      toggleConversationSelection(id, orderedConversationIds, options);
+    },
+    [toggleConversationSelection]
+  );
+
+  const handleToggleSelectGroup = useCallback(
+    (ids: string[]) => {
+      toggleGroupSelection(ids);
+    },
+    [toggleGroupSelection]
+  );
+
+  const handleReorderPinned = useCallback(async (orderedIds: string[]) => {
+    try {
+      await reorderPinnedConversations(orderedIds);
+      showToast('success', 'Pinned order updated');
+    } catch {
+      // Error toast already shown by useEffect
+    }
+  }, [reorderPinnedConversations, showToast]);
 
   const handleExportClick = useCallback(async (conversationId: string) => {
     try {
@@ -425,21 +523,95 @@ function App() {
     }
   }, [showToast]);
 
-  // Search input ref for keyboard shortcut
-  const searchInputRef = useRef<HTMLInputElement>(null);
+  const handleBulkExportSelected = useCallback(async () => {
+    if (selectedConversationIds.length === 0) {
+      return;
+    }
+
+    if (isSelectionOverLimit) {
+      showToast('error', `Select at most ${MAX_BULK_SELECTION} conversations at a time`);
+      return;
+    }
+
+    try {
+      await apiBulkExportConversations(selectedConversationIds, 'json');
+      showToast(
+        'success',
+        `Exported ${selectedConversationIds.length} ${selectedConversationIds.length === 1 ? 'conversation' : 'conversations'}`
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to export selected conversations';
+      showToast('error', message);
+    }
+  }, [selectedConversationIds, isSelectionOverLimit, showToast]);
+
+  const handleBulkDeleteClick = useCallback(() => {
+    if (selectedConversationIds.length === 0) {
+      return;
+    }
+
+    if (isSelectionOverLimit) {
+      showToast('error', `Select at most ${MAX_BULK_SELECTION} conversations at a time`);
+      return;
+    }
+
+    if (selectedPinnedCount > 0) {
+      showToast(
+        'warning',
+        `Unpin ${selectedPinnedCount} selected ${selectedPinnedCount === 1 ? 'conversation' : 'conversations'} before bulk delete`
+      );
+      return;
+    }
+
+    setBulkDeleteModalOpen(true);
+  }, [selectedConversationIds.length, isSelectionOverLimit, selectedPinnedCount, showToast]);
+
+  const handleBulkDeleteConfirm = useCallback(async () => {
+    const idsToDelete = [...selectedConversationIds];
+    if (idsToDelete.length === 0) {
+      setBulkDeleteModalOpen(false);
+      return;
+    }
+
+    try {
+      const result = await apiBulkDeleteConversations(idsToDelete);
+
+      if (currentId && result.deleted_ids.includes(currentId)) {
+        setCurrentId(null);
+      }
+
+      clearSelection();
+      setBulkDeleteModalOpen(false);
+      await loadConversations(true);
+
+      showToast(
+        'success',
+        `Deleted ${result.deleted_count} ${result.deleted_count === 1 ? 'conversation' : 'conversations'}`
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to delete selected conversations';
+      showToast('error', message);
+    }
+  }, [selectedConversationIds, currentId, setCurrentId, clearSelection, loadConversations, showToast]);
 
   const handleFocusSearch = useCallback(() => {
-    searchInputRef.current?.focus();
     // Open sidebar if closed
     if (!sidebarOpen) {
       setSidebarOpen(true);
     }
+
+    chatLibraryHeaderRef.current?.openSearch();
   }, [sidebarOpen, setSidebarOpen]);
 
   const handleClearSearch = useCallback(() => {
-    // Only clear search if there's an active query
-    if (hasQuery) {
+    const wasSearchOpen = chatLibraryHeaderRef.current?.closeSearch?.() ?? false;
+
+    if (hasQuery || wasSearchOpen) {
       clearSearch();
+
+      window.setTimeout(() => {
+        conversationListRef.current?.focusActiveEntry();
+      }, 50);
     }
   }, [hasQuery, clearSearch]);
 
@@ -497,13 +669,17 @@ function App() {
       <Sidebar
         isOpen={sidebarOpen}
         onToggle={handleSidebarToggle}
+        onContentElement={setSidebarContentElement}
         fixedHeader={
           <ChatLibraryHeader
+            ref={chatLibraryHeaderRef}
             query={searchQuery}
             onSearch={setSearchQuery}
             isSearching={isSearchingConversations}
             pinnedOnly={pinnedOnly}
             onPinnedToggle={() => setPinnedOnly(!pinnedOnly)}
+            isSelectMode={isSelectMode}
+            onSelectModeToggle={handleToggleSelectMode}
             onScheduledTasks={() => alert('Tasks coming soon!')}
             onContacts={() => setContactsPanelOpen(true)}
             onSkills={() => setSkillsPanelOpen(true)}
@@ -513,11 +689,76 @@ function App() {
           />
         }
       >
+        {isSelectMode && (
+          <div className="conversation-select-toolbar" role="status" aria-live="polite">
+            <div className="conversation-select-status">
+              <span className="conversation-select-count">
+                {selectedConversationIds.length} selected
+              </span>
+              {isSelectionOverLimit && (
+                <span className="conversation-select-warning">
+                  Max {MAX_BULK_SELECTION} per action
+                </span>
+              )}
+              {!isSelectionOverLimit && selectedPinnedCount > 0 && (
+                <span className="conversation-select-warning">
+                  Unpin {selectedPinnedCount} to bulk delete
+                </span>
+              )}
+            </div>
+            <div className="conversation-select-actions">
+              <button
+                type="button"
+                className="conversation-select-action"
+                onClick={handleBulkExportSelected}
+                disabled={selectedConversationIds.length === 0 || isSelectionOverLimit}
+              >
+                Export Selected
+              </button>
+              <button
+                type="button"
+                className="conversation-select-action conversation-select-action-danger"
+                onClick={handleBulkDeleteClick}
+                disabled={
+                  selectedConversationIds.length === 0 ||
+                  isSelectionOverLimit ||
+                  selectedPinnedCount > 0
+                }
+              >
+                Delete Selected
+              </button>
+              <button
+                type="button"
+                className="conversation-select-action"
+                onClick={clearSelection}
+                disabled={selectedConversationIds.length === 0}
+              >
+                Clear All
+              </button>
+              <button
+                type="button"
+                className="conversation-select-action"
+                onClick={() => {
+                  setBulkDeleteModalOpen(false);
+                  setSelectMode(false);
+                }}
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Conversation List - show search results if searching, otherwise show all */}
         <ConversationList
-          conversations={hasQuery ? searchResults : conversations.filter(c => !pinnedOnly || c.is_pinned)}
+          ref={conversationListRef}
+          conversations={sidebarConversations}
           currentId={currentId}
+          isSelectMode={isSelectMode}
+          selectedConversationIds={selectedConversationIds}
           onSelect={handleSelectConversation}
+          onToggleSelectConversation={handleToggleConversationSelection}
+          onToggleSelectGroup={handleToggleSelectGroup}
           onDelete={handleDeleteClick}
           onPin={handleTogglePin}
           onEdit={handleEditTitle}
@@ -527,6 +768,13 @@ function App() {
           error={conversationsError}
           onRetry={() => loadConversations(true)}
           isSearching={hasQuery}
+          hasMore={hasQuery || pinnedOnly ? false : hasMore}
+          isLoadingMore={isLoadingMore}
+          onLoadMore={loadMoreConversations}
+          accordionState={accordionState}
+          onToggleAccordion={toggleAccordionSection}
+          onReorderPinned={handleReorderPinned}
+          scrollParent={sidebarContentElement}
         />
       </Sidebar>
 
@@ -572,14 +820,7 @@ function App() {
               New Chat
             </button>
             {/* Digital Clock */}
-            <div className="header-clock">
-              {currentTime.toLocaleTimeString('en-US', {
-                hour: 'numeric',
-                minute: '2-digit',
-                second: '2-digit',
-                hour12: true
-              })}
-            </div>
+            <HeaderClock />
 
           </div>
         </div>
@@ -732,6 +973,13 @@ function App() {
           />
         </>
       )}
+
+      <BulkDeleteConfirmModal
+        isOpen={bulkDeleteModalOpen}
+        selectedCount={selectedConversationIds.length}
+        onConfirm={handleBulkDeleteConfirm}
+        onCancel={() => setBulkDeleteModalOpen(false)}
+      />
 
       {/* Contacts Panel */}
       <ContactsPanel

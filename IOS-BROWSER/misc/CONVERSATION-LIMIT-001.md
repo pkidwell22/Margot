@@ -3,7 +3,8 @@
 **Status**: Ready for Implementation  
 **Priority**: High  
 **Estimated Time**: 15 minutes  
-**Assignee**: TBD
+**Assignee**: TBD  
+**Depends On**: CONVERSATION-DONE-AUDIT-001
 
 ---
 
@@ -112,3 +113,15 @@ const response = await fetchConversations(1, 100, 'recent', false);
 - No database changes required
 - No backend changes required
 - The `useConversations.ts` hook appears to be a secondary/legacy path — the Zustand store in `conversationStore.ts` is what App.tsx actually uses. Both should be updated for consistency.
+
+### Cross-Cutting Guardrails
+
+- Run done-audit first to avoid re-implementing if this quick fix is already shipped
+- Treat this ticket as temporary and keep migration path aligned with `CONVERSATION-PAGINATION-001.md`
+
+---
+
+## Related Tickets
+
+- `CONVERSATION-PAGINATION-001.md`
+- `CONVERSATION-DONE-AUDIT-001.md`

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { MargotLogo } from './MargotLogo';
 
@@ -6,11 +6,14 @@ export interface SidebarProps {
   isOpen: boolean;
   onToggle: () => void;
   fixedHeader?: React.ReactNode;
+  onContentElement?: (element: HTMLDivElement | null) => void;
   children: React.ReactNode;
 }
 
-export function Sidebar({ isOpen, onToggle, fixedHeader, children }: SidebarProps) {
+export function Sidebar({ isOpen, onToggle, fixedHeader, onContentElement, children }: SidebarProps) {
   const sidebarRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const savedScrollTopRef = useRef(0);
 
   // Handle clicks outside sidebar on mobile (drawer mode)
   useEffect(() => {
@@ -28,6 +31,30 @@ export function Sidebar({ isOpen, onToggle, fixedHeader, children }: SidebarProp
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isOpen, onToggle]);
+
+  // Preserve conversation list scroll position across rerenders.
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (!content) return;
+
+    if (Math.abs(content.scrollTop - savedScrollTopRef.current) > 1) {
+      content.scrollTop = savedScrollTopRef.current;
+    }
+  }, [children, isOpen]);
+
+  const handleContentScroll = () => {
+    const content = contentRef.current;
+    if (!content) return;
+    savedScrollTopRef.current = content.scrollTop;
+  };
+
+  useEffect(() => {
+    onContentElement?.(contentRef.current);
+
+    return () => {
+      onContentElement?.(null);
+    };
+  }, [onContentElement]);
 
   return (
     <>
@@ -65,7 +92,7 @@ export function Sidebar({ isOpen, onToggle, fixedHeader, children }: SidebarProp
         )}
         
         {/* Scrollable Content (conversation list) */}
-        <div className="sidebar-content">
+        <div ref={contentRef} className="sidebar-content" onScroll={handleContentScroll}>
           {children}
         </div>
       </div>

@@ -1,10 +1,10 @@
 # Ticket: Drag-to-Reorder Pinned Conversations
 
-**Status**: Backlog  
+**Status**: Implemented (Slice J shipped)  
 **Priority**: Low  
 **Estimated Time**: 3-4 hours  
 **Assignee**: TBD  
-**Depends On**: None
+**Depends On**: CONVERSATION-API-CONTRACT-001, CONVERSATION-DATABASE-INDEXING-001, CONVERSATION-STATE-CONSISTENCY-001
 
 ---
 
@@ -35,17 +35,34 @@ Add drag-and-drop reordering within the Pinned section using a lightweight libra
 - SwiftUI `List` supports `.onMove()` modifier natively
 - Requires `EditButton()` or a custom drag handle
 
+### Cross-Cutting Guardrails
+
+- `pin_order` semantics and list fields must follow `CONVERSATION-API-CONTRACT-001.md`
+- Reorder query/index performance must follow `CONVERSATION-DATABASE-INDEXING-001.md`
+- Cross-device sync rules (desktop + iOS) must follow `CONVERSATION-STATE-CONSISTENCY-001.md`
+
 ---
 
 ## Testing Checklist
 
-- [ ] Drag handle appears on hover for pinned items
-- [ ] Drag and drop reorders pinned list
-- [ ] Order persists after page reload
-- [ ] Order syncs between desktop and iOS
-- [ ] Newly pinned conversation appears at bottom of pinned list
-- [ ] Unpinning removes from pinned list cleanly
+- [x] Drag handle appears on hover for pinned items
+- [x] Drag and drop reorders pinned list
+- [x] Order persists after page reload
+- [x] Order syncs between desktop and iOS
+- [x] Newly pinned conversation appears at bottom of pinned list
+- [x] Unpinning removes from pinned list cleanly
+
+### Slice J Implementation Snapshot (2026-02-10)
+
+- Backend: `PATCH /api/conversations/reorder-pins` implemented with strict validation and deterministic `pin_order` writes.
+- Desktop: `@dnd-kit` drag handle reorder in pinned group with optimistic update + rollback path.
+- iOS: Native pinned reorder via `.onMove()` + backend mutation + refresh.
+- Validation: backend tests (`32 passed`), desktop build (`npm run build`), iOS simulator build (`BUILD SUCCEEDED`).
 
 ## Related Tickets
 
 - `CONVERSATION-ACCORDION-001.md` — Pinned section is always-expanded accordion group
+- `CONVERSATION-API-CONTRACT-001.md`
+- `CONVERSATION-DATABASE-INDEXING-001.md`
+- `CONVERSATION-STATE-CONSISTENCY-001.md`
+- `CONVERSATION-INTEGRATION-TEST-MATRIX-001.md`

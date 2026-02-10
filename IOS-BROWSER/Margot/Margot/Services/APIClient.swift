@@ -1,5 +1,20 @@
 import Foundation
 
+struct BulkDeleteConversationsResponse: Codable, Sendable {
+    let deletedIds: [String]
+    let deletedCount: Int
+
+    enum CodingKeys: String, CodingKey {
+        case deletedIds = "deleted_ids"
+        case deletedCount = "deleted_count"
+    }
+}
+
+struct BulkExportArchive: Sendable {
+    let data: Data
+    let filename: String
+}
+
 /// Main API client for Margot backend
 /// Base URL is configurable via AppSettings
 @MainActor
@@ -128,19 +143,27 @@ final class APIClient: ObservableObject {
     func listConversations(
         userId: String = "default",
         page: Int = 1,
-        limit: Int = 20
+        limit: Int = 20,
+        cursor: String? = nil
     ) async throws -> ConversationListResponse {
         var components = URLComponents(
             url: baseURL.appendingPathComponent(Constants.API.conversationsEndpoint),
             resolvingAgainstBaseURL: false
         )!
 
-        components.queryItems = [
+        var queryItems = [
             URLQueryItem(name: "user_id", value: userId),
-            URLQueryItem(name: "page", value: String(page)),
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "sort", value: "recent")
         ]
+
+        if let cursor, !cursor.isEmpty {
+            queryItems.append(URLQueryItem(name: "cursor", value: cursor))
+        } else {
+            queryItems.append(URLQueryItem(name: "page", value: String(page)))
+        }
+
+        components.queryItems = queryItems
 
         let (data, response) = try await URLSession.shared.data(from: components.url!)
 
@@ -153,6 +176,140 @@ final class APIClient: ObservableObject {
         }
 
         return try decoder.decode(ConversationListResponse.self, from: data)
+    }
+
+    func reorderPinnedConversations(
+        userId: String = "default",
+        orderedIds: [String]
+    ) async throws {
+        guard !orderedIds.isEmpty else {
+            return
+        }
+
+        var components = URLComponents(
+            url: baseURL
+                .appendingPathComponent(Constants.API.conversationsEndpoint)
+                .appendingPathComponent("reorder-pins"),
+            resolvingAgainstBaseURL: false
+        )!
+
+        components.queryItems = [
+            URLQueryItem(name: "user_id", value: userId)
+        ]
+
+        struct PinReorderRequest: Codable {
+            let orderedIds: [String]
+
+            enum CodingKeys: String, CodingKey {
+                case orderedIds = "ordered_ids"
+            }
+        }
+
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "PATCH"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(PinReorderRequest(orderedIds: orderedIds))
+
+        let (_, response) = try await URLSession.shared.data(for: request)
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw APIError.invalidResponse
+        }
+
+        guard httpResponse.statusCode == 200 else {
+            throw APIError.httpError(httpResponse.statusCode)
+        }
+    }
+
+    func bulkDeleteConversations(
+        userId: String = "default",
+        ids: [String]
+    ) async throws -> BulkDeleteConversationsResponse {
+        guard !ids.isEmpty else {
+            return BulkDeleteConversationsResponse(deletedIds: [], deletedCount: 0)
+        }
+
+        var components = URLComponents(
+            url: baseURL.appendingPathComponent(Constants.API.conversationsEndpoint).appendingPathComponent("bulk"),
+            resolvingAgainstBaseURL: false
+        )!
+
+        components.queryItems = [
+            URLQueryItem(name: "user_id", value: userId)
+        ]
+
+        struct BulkDeleteRequest: Codable {
+            let ids: [String]
+        }
+
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "DELETE"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(BulkDeleteRequest(ids: ids))
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw APIError.invalidResponse
+        }
+
+        guard httpResponse.statusCode == 200 else {
+            if let detail = parseErrorDetail(from: data) {
+                throw NSError(domain: "APIClient", code: httpResponse.statusCode, userInfo: [NSLocalizedDescriptionKey: detail])
+            }
+            throw APIError.httpError(httpResponse.statusCode)
+        }
+
+        return try decoder.decode(BulkDeleteConversationsResponse.self, from: data)
+    }
+
+    func bulkExportConversations(
+        userId: String = "default",
+        ids: [String],
+        format: String = "json"
+    ) async throws -> BulkExportArchive {
+        guard !ids.isEmpty else {
+            return BulkExportArchive(data: Data(), filename: "conversations-export-0.zip")
+        }
+
+        var components = URLComponents(
+            url: baseURL.appendingPathComponent(Constants.API.conversationsEndpoint).appendingPathComponent("bulk-export"),
+            resolvingAgainstBaseURL: false
+        )!
+
+        components.queryItems = [
+            URLQueryItem(name: "user_id", value: userId)
+        ]
+
+        struct BulkExportRequest: Codable {
+            let ids: [String]
+            let format: String
+        }
+
+        let normalizedFormat = format.lowercased() == "markdown" ? "markdown" : "json"
+
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(BulkExportRequest(ids: ids, format: normalizedFormat))
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw APIError.invalidResponse
+        }
+
+        guard httpResponse.statusCode == 200 else {
+            if let detail = parseErrorDetail(from: data) {
+                throw NSError(domain: "APIClient", code: httpResponse.statusCode, userInfo: [NSLocalizedDescriptionKey: detail])
+            }
+            throw APIError.httpError(httpResponse.statusCode)
+        }
+
+        let filename = parseFilename(from: httpResponse.value(forHTTPHeaderField: "Content-Disposition"))
+            ?? "conversations-export-\(ids.count).zip"
+
+        return BulkExportArchive(data: data, filename: filename)
     }
 
     // MARK: - File Upload
@@ -245,6 +402,28 @@ final class APIClient: ObservableObject {
 
         let decoded = try decoder.decode(MessagesResponse.self, from: data)
         return decoded.messages
+    }
+
+    private func parseErrorDetail(from data: Data) -> String? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        return json["detail"] as? String
+    }
+
+    private func parseFilename(from contentDisposition: String?) -> String? {
+        guard let contentDisposition else { return nil }
+
+        let parts = contentDisposition
+            .split(separator: ";")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+        guard let filenamePart = parts.first(where: { $0.lowercased().hasPrefix("filename=") }) else {
+            return nil
+        }
+
+        let rawFilename = String(filenamePart.dropFirst("filename=".count))
+        return rawFilename.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
     }
 }
 

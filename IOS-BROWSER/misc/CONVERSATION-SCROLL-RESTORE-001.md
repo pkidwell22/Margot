@@ -4,7 +4,7 @@
 **Priority**: High  
 **Estimated Time**: 1-1.5 hours  
 **Assignee**: TBD  
-**Depends On**: None (but should ship with or after CONVERSATION-ACCORDION-001)
+**Depends On**: None (but should ship with or after CONVERSATION-ACCORDION-001), CONVERSATION-STATE-CONSISTENCY-001
 
 ---
 
@@ -97,6 +97,12 @@ ScrollViewReader { proxy in
 - **Accordion collapse**: Collapsing a section above will pull content up. Also acceptable.
 - **Search → Clear**: When clearing a search, restore the pre-search scroll position.
 
+### Cross-Cutting Guardrails
+
+- Scroll restoration behavior must be compatible with virtualization (`CONVERSATION-VIRTUAL-SCROLL-001.md`)
+- Local scroll state semantics must align with cross-device consistency rules (`CONVERSATION-STATE-CONSISTENCY-001.md`)
+- Validate behavior in matrix scenarios covering pagination + accordion + search transitions
+
 ---
 
 ## Testing Checklist
@@ -124,3 +130,5 @@ ScrollViewReader { proxy in
 - `CONVERSATION-ACCORDION-001.md` — Accordion makes scroll restoration more important
 - `CONVERSATION-PAGINATION-001.md` — Load More must not disrupt scroll position
 - `CONVERSATION-VIRTUAL-SCROLL-001.md` — Virtual scrolling has its own scroll restoration mechanisms
+- `CONVERSATION-STATE-CONSISTENCY-001.md`
+- `CONVERSATION-INTEGRATION-TEST-MATRIX-001.md`

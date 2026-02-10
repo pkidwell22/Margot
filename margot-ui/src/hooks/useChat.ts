@@ -293,14 +293,28 @@ export const useChat = (options?: UseChatOptions) => {
       // Immediately add to sidebar with temp title (first 40 chars of prompt)
       const tempTitle = trimmedContent.slice(0, 40) + (trimmedContent.length > 40 ? '...' : '');
       const now = new Date().toISOString();
+      const tempConversationType =
+        useCodingMode
+          ? 'coding'
+          : useNanoBanana
+            ? 'image'
+            : useVeo
+              ? 'video'
+              : useDeepResearchV2
+                ? 'deep_research_v2'
+                : useDeepResearch
+                  ? 'research'
+                  : 'main';
       const tempConversation: Conversation = {
         id: activeConversationId,
         title: tempTitle,
         preview_text: trimmedContent.slice(0, 100),
         is_pinned: false,
+        pin_order: null,
         last_message_at: now,
         message_count: 1,
         created_at: now,
+        conversation_type: tempConversationType,
       };
       addConversation(tempConversation);
       console.log('[STREAM] Added temp conversation to sidebar:', tempConversation.id);
@@ -1788,4 +1802,3 @@ export const useChat = (options?: UseChatOptions) => {
     continueDeepResearchV2,
   };
 };
-

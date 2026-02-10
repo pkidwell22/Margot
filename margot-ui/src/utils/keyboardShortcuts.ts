@@ -9,14 +9,27 @@ export interface KeyboardShortcutHandlers {
 }
 
 export const setupKeyboardShortcuts = (handlers: KeyboardShortcutHandlers) => {
+  const isTypingTarget = (target: EventTarget | null): boolean => {
+    if (!(target instanceof HTMLElement)) {
+      return false;
+    }
+
+    const tagName = target.tagName.toLowerCase();
+    if (tagName === 'input' || tagName === 'textarea' || tagName === 'select') {
+      return true;
+    }
+
+    return target.isContentEditable;
+  };
+
   const handleKeyDown = (e: KeyboardEvent) => {
     const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
     const modKey = isMac ? e.metaKey : e.ctrlKey;
 
-    // Cmd+K or Ctrl+K: Toggle sidebar (changed from clear chat)
+    // Cmd+K or Ctrl+K: Focus search
     if (modKey && e.key === 'k') {
       e.preventDefault();
-      handlers.onToggleSidebar?.();
+      handlers.onFocusSearch?.();
       return;
     }
 
@@ -53,6 +66,18 @@ export const setupKeyboardShortcuts = (handlers: KeyboardShortcutHandlers) => {
       handlers.onClearSearch?.();
       return;
     }
+
+    // /: Focus search (unless currently typing)
+    if (
+      e.key === '/' &&
+      !modKey &&
+      !e.altKey &&
+      !e.shiftKey &&
+      !isTypingTarget(e.target)
+    ) {
+      e.preventDefault();
+      handlers.onFocusSearch?.();
+    }
   };
 
   window.addEventListener('keydown', handleKeyDown);
@@ -61,4 +86,3 @@ export const setupKeyboardShortcuts = (handlers: KeyboardShortcutHandlers) => {
     window.removeEventListener('keydown', handleKeyDown);
   };
 };
-

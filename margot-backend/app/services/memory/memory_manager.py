@@ -1,4 +1,5 @@
 """Memory Manager - orchestrates all memory layers for Margot."""
+
 import logging
 from typing import List, Dict, Any, Optional
 
@@ -68,7 +69,7 @@ class MemoryManager:
         title: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
         conversation_type: str = "main",
-        conversation_id: Optional[str] = None
+        conversation_id: Optional[str] = None,
     ) -> str:
         """
         Create a new conversation session.
@@ -77,7 +78,7 @@ class MemoryManager:
             db: Database session
             title: Optional conversation title
             metadata: Optional metadata
-            conversation_type: Type of conversation ('main', 'coding', 'image')
+            conversation_type: Type of conversation ('main', 'coding', 'image', 'video', 'research', 'deep_research_v2')
             conversation_id: Optional client-generated UUID. If not provided,
                            backend generates one.
 
@@ -96,7 +97,7 @@ class MemoryManager:
         content: str,
         metadata: Optional[Dict[str, Any]] = None,
         tool_calls: Optional[Dict[str, Any]] = None,
-        tool_results: Optional[Dict[str, Any]] = None
+        tool_results: Optional[Dict[str, Any]] = None,
     ) -> str:
         """
         Add message to short-term memory.
@@ -130,7 +131,7 @@ class MemoryManager:
         include_procedural: bool = True,
         semantic_threshold: float = 0.7,
         episodic_threshold: float = 0.6,
-        procedural_threshold: float = 0.5
+        procedural_threshold: float = 0.5,
     ) -> Dict[str, Any]:
         """
         Get comprehensive context for LLM.
@@ -167,12 +168,11 @@ class MemoryManager:
 
         # 2. Get relevant semantic memories (if enabled) with threshold filtering
         if include_semantic:
-            semantic_results = await self.semantic.retrieve(
-                query, db, top_k=5
-            )
+            semantic_results = await self.semantic.retrieve(query, db, top_k=5)
             # Filter by similarity threshold
             context["semantic"] = [
-                mem for mem in semantic_results
+                mem
+                for mem in semantic_results
                 if mem.get("similarity", 0) >= semantic_threshold
             ]
         else:
@@ -180,12 +180,11 @@ class MemoryManager:
 
         # 3. Get relevant episodic memories (if enabled) with threshold filtering
         if include_episodic:
-            episodic_results = await self.episodic.retrieve(
-                query, db, top_k=3
-            )
+            episodic_results = await self.episodic.retrieve(query, db, top_k=3)
             # Filter by weighted_score threshold (similarity already weighted by importance)
             context["episodic"] = [
-                mem for mem in episodic_results
+                mem
+                for mem in episodic_results
                 if mem.get("similarity", 0) >= episodic_threshold
             ]
         else:
@@ -193,12 +192,11 @@ class MemoryManager:
 
         # 4. Get applicable workflows (if enabled) with threshold filtering
         if include_procedural:
-            procedural_results = await self.procedural.retrieve(
-                query, db, top_k=2
-            )
+            procedural_results = await self.procedural.retrieve(query, db, top_k=2)
             # Filter by similarity threshold
             context["procedural"] = [
-                mem for mem in procedural_results
+                mem
+                for mem in procedural_results
                 if mem.get("similarity", 0) >= procedural_threshold
             ]
         else:
@@ -206,10 +204,10 @@ class MemoryManager:
 
         # Add metadata
         context["total_items"] = (
-            len(context["short_term"]) +
-            len(context["semantic"]) +
-            len(context["episodic"]) +
-            len(context["procedural"])
+            len(context["short_term"])
+            + len(context["semantic"])
+            + len(context["episodic"])
+            + len(context["procedural"])
         )
 
         logger.debug(
@@ -227,7 +225,7 @@ class MemoryManager:
         self,
         db: AsyncSession,
         conversation_id: str,
-        messages: Optional[List[Dict[str, Any]]] = None
+        messages: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, int]:
         """
         Extract memories from conversation and store in appropriate layers.
@@ -265,17 +263,12 @@ class MemoryManager:
             f"({len(messages)} messages)"
         )
 
-        stats = {
-            "semantic_memories": 0,
-            "episodic_created": 0,
-            "procedural_created": 0
-        }
+        stats = {"semantic_memories": 0, "episodic_created": 0, "procedural_created": 0}
 
         # 1. Extract semantic memories (facts, preferences, context, entities)
         try:
             semantic_memories = await self.extractor.extract_semantic_memories(
-                messages,
-                conversation_id=conversation_id
+                messages, conversation_id=conversation_id
             )
 
             # Store each semantic memory
@@ -290,7 +283,7 @@ class MemoryManager:
                         content=memory["content"],
                         category=category,
                         confidence=memory.get("confidence", 0.8),
-                        source_conversation_id=conversation_id
+                        source_conversation_id=conversation_id,
                     )
                     stats["semantic_memories"] += 1
 
@@ -308,8 +301,7 @@ class MemoryManager:
         if len(messages) >= 5:
             try:
                 summary_data = await self.extractor.create_episodic_summary(
-                    messages,
-                    conversation_id=conversation_id
+                    messages, conversation_id=conversation_id
                 )
 
                 if summary_data:
@@ -318,7 +310,7 @@ class MemoryManager:
                         conversation_id=conversation_id,
                         summary=summary_data["summary"],
                         key_topics=summary_data.get("key_topics", []),
-                        importance_score=summary_data.get("importance", 0.5)
+                        importance_score=summary_data.get("importance", 0.5),
                     )
                     stats["episodic_created"] = 1
                     logger.info(
@@ -339,7 +331,7 @@ class MemoryManager:
                     name=workflow["name"],
                     description=workflow.get("description", ""),
                     workflow_template=workflow.get("workflow_template", {}),
-                    tags=workflow.get("tags", [])
+                    tags=workflow.get("tags", []),
                 )
                 stats["procedural_created"] = 1
                 logger.info(f"Created procedural workflow: {workflow['name']}")
@@ -358,9 +350,7 @@ class MemoryManager:
         return stats
 
     async def process_conversation(
-        self,
-        db: AsyncSession,
-        conversation_id: str
+        self, db: AsyncSession, conversation_id: str
     ) -> Dict[str, int]:
         """
         Background task to extract and store memories from a conversation.
@@ -380,9 +370,7 @@ class MemoryManager:
     # === Utility Methods ===
 
     async def format_context_for_llm(
-        self,
-        context: Dict[str, Any],
-        include_metadata: bool = False
+        self, context: Dict[str, Any], include_metadata: bool = False
     ) -> str:
         """
         Format assembled context for LLM prompt.
@@ -410,7 +398,9 @@ class MemoryManager:
         semantic = context.get("semantic", [])
         if semantic:
             parts.append("## User Facts & Preferences\n\n")
-            parts.append("The following information has been learned about the user:\n\n")
+            parts.append(
+                "The following information has been learned about the user:\n\n"
+            )
             for i, mem in enumerate(semantic, 1):
                 parts.append(f"{i}. {mem['content']}")
                 if include_metadata:
@@ -460,7 +450,7 @@ class MemoryManager:
         if short_term:
             parts.append("## Recent Conversation History\n\n")
             for msg in short_term:
-                role = msg['role'].capitalize()
+                role = msg["role"].capitalize()
                 parts.append(f"**{role}**: {msg['content']}\n\n")
 
         # Add summary if no context found
@@ -485,13 +475,15 @@ class MemoryManager:
             Message,
             SemanticMemory as SemanticMemoryModel,
             EpisodicMemory as EpisodicMemoryModel,
-            ProceduralMemory as ProceduralMemoryModel
+            ProceduralMemory as ProceduralMemoryModel,
         )
 
         stats = {}
 
         # Count conversations
-        stmt = select(func.count(Conversation.id)).where(Conversation.user_id == self.user_id)
+        stmt = select(func.count(Conversation.id)).where(
+            Conversation.user_id == self.user_id
+        )
         result = await db.execute(stmt)
         stats["conversations"] = result.scalar()
 

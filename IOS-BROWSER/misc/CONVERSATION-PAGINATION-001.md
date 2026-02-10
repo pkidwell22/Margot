@@ -4,7 +4,7 @@
 **Priority**: Medium  
 **Estimated Time**: 2-3 hours  
 **Assignee**: TBD  
-**Depends On**: CONVERSATION-LIMIT-001 (optional — can implement independently)
+**Depends On**: CONVERSATION-LIMIT-001 (optional — can implement independently), CONVERSATION-API-CONTRACT-001, CONVERSATION-DATABASE-INDEXING-001, CONVERSATION-PAGINATION-MIGRATION-001
 
 ---
 
@@ -382,9 +382,21 @@ The backend already fully supports: page (1-indexed), limit (1-100), sort, pinne
 4. **Infinite Scroll Option**: Add IntersectionObserver on top of this Load More foundation
 5. **"Showing X of Y" Counter**: Display total count from API response
 
+## Cross-Cutting Guardrails
+
+- Pagination response and sort semantics must align with `CONVERSATION-API-CONTRACT-001.md`
+- Query/index requirements must align with `CONVERSATION-DATABASE-INDEXING-001.md`
+- Offset->cursor rollout behavior must align with `CONVERSATION-PAGINATION-MIGRATION-001.md`
+- Cross-feature validation must align with `CONVERSATION-INTEGRATION-TEST-MATRIX-001.md`
+
 ---
 
 ## Related Tickets
 
 - `CONVERSATION-LIMIT-001.md` — Quick fix to increase limit to 100
 - `CONVERSATION-ACCORDION-001.md` — Monthly accordion groups (builds on top of this pagination)
+- `CONVERSATION-CURSOR-PAGINATION-001.md`
+- `CONVERSATION-API-CONTRACT-001.md`
+- `CONVERSATION-DATABASE-INDEXING-001.md`
+- `CONVERSATION-PAGINATION-MIGRATION-001.md`
+- `CONVERSATION-INTEGRATION-TEST-MATRIX-001.md`

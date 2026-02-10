@@ -4,7 +4,7 @@
 **Priority**: Medium  
 **Estimated Time**: 1-1.5 hours  
 **Assignee**: TBD  
-**Depends On**: None
+**Depends On**: CONVERSATION-DONE-AUDIT-001
 
 ---
 
@@ -107,6 +107,11 @@ if (loading && conversations.length === 0) {
 
 Use SwiftUI's `.redacted(reason: .placeholder)` modifier on conversation row views during loading states. This gives the native skeleton effect with zero custom code.
 
+### Cross-Cutting Guardrails
+
+- Run done-audit first so already-shipped skeleton behavior is not reimplemented
+- Validate skeleton states with pagination and accordion list paths in the integration matrix
+
 ---
 
 ## Testing Checklist
@@ -130,3 +135,5 @@ Use SwiftUI's `.redacted(reason: .placeholder)` modifier on conversation row vie
 
 - `CONVERSATION-PAGINATION-001.md` — Load More loading state
 - `CONVERSATION-PREVIEW-001.md` — Skeleton should include preview line placeholder
+- `CONVERSATION-DONE-AUDIT-001.md`
+- `CONVERSATION-INTEGRATION-TEST-MATRIX-001.md`

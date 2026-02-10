@@ -5,6 +5,10 @@ export interface ConversationMenuProps {
   onPin: () => void;
   onEdit: () => void;
   onExport?: () => void;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
   onDelete: () => void;
 }
 
@@ -13,6 +17,10 @@ export function ConversationMenu({
   onPin,
   onEdit,
   onExport,
+  canMoveUp = false,
+  canMoveDown = false,
+  onMoveUp,
+  onMoveDown,
   onDelete,
 }: ConversationMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -121,6 +129,30 @@ export function ConversationMenu({
             >
               <span className="conversation-menu-item-icon">↓</span>
               <span>Export</span>
+            </button>
+          )}
+
+          {isPinned && onMoveUp && (
+            <button
+              className="conversation-menu-item"
+              onClick={handleAction(onMoveUp)}
+              role="menuitem"
+              disabled={!canMoveUp}
+            >
+              <span className="conversation-menu-item-icon">↑</span>
+              <span>Move Up</span>
+            </button>
+          )}
+
+          {isPinned && onMoveDown && (
+            <button
+              className="conversation-menu-item"
+              onClick={handleAction(onMoveDown)}
+              role="menuitem"
+              disabled={!canMoveDown}
+            >
+              <span className="conversation-menu-item-icon">↓</span>
+              <span>Move Down</span>
             </button>
           )}
 

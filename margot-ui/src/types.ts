@@ -56,9 +56,11 @@ export interface Conversation {
   title: string;
   preview_text: string | null;
   is_pinned: boolean;
+  pin_order: number | null;
   last_message_at: string;
   message_count: number;
   created_at: string;
+  conversation_type: 'main' | 'coding' | 'image' | 'video' | 'research' | 'deep_research_v2';
 }
 
 export interface ConversationListResponse {
@@ -67,6 +69,7 @@ export interface ConversationListResponse {
   page: number;
   limit: number;
   has_more: boolean;
+  next_cursor?: string | null;
 }
 
 export interface GroupedConversations {
@@ -76,6 +79,24 @@ export interface GroupedConversations {
   lastWeek: Conversation[];
   lastMonth: Conversation[];
   older: Conversation[];
+}
+
+export interface AccordionState {
+  [key: string]: boolean;
+}
+
+export interface MonthGroup {
+  key: string;
+  label: string;
+  conversations: Conversation[];
+  isAlwaysExpanded: boolean;
+  defaultExpanded: boolean;
+}
+
+export interface GroupedConversationsByTime {
+  pinned: Conversation[];
+  last7Days: MonthGroup;
+  monthGroups: MonthGroup[];
 }
 
 // File attachment types
@@ -102,4 +123,3 @@ export interface FileUploadResponse {
   processing_status: string;
   created_at: string;
 }
-

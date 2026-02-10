@@ -4,7 +4,7 @@
 **Priority**: High  
 **Estimated Time**: 4-5 hours  
 **Assignee**: TBD  
-**Depends On**: CONVERSATION-PAGINATION-001 (pagination state in store)
+**Depends On**: CONVERSATION-PAGINATION-001 (pagination state in store), CONVERSATION-API-CONTRACT-001, CONVERSATION-STATE-CONSISTENCY-001
 
 ---
 
@@ -543,6 +543,12 @@ When `isSearching` is true, the accordion is bypassed entirely. Search results r
 
 If desired later, search could auto-expand sections containing matches — but that's a separate enhancement.
 
+## Cross-Cutting Guardrails
+
+- Ensure section/grouping logic consumes the shared list contract (`CONVERSATION-API-CONTRACT-001.md`)
+- Ensure local persisted accordion state follows shared consistency rules (`CONVERSATION-STATE-CONSISTENCY-001.md`)
+- Validate accordion interactions in the cross-feature integration matrix before release
+
 ---
 
 ## Keyboard Accessibility
@@ -652,3 +658,6 @@ The current `dateGrouping.ts` uses local `Date()` with no explicit timezone hand
 
 - `CONVERSATION-LIMIT-001.md` — Quick fix to increase limit to 100 (prerequisite)
 - `CONVERSATION-PAGINATION-001.md` — Load More button and pagination state (prerequisite for Load More within accordion)
+- `CONVERSATION-API-CONTRACT-001.md`
+- `CONVERSATION-STATE-CONSISTENCY-001.md`
+- `CONVERSATION-INTEGRATION-TEST-MATRIX-001.md`

@@ -1,4 +1,5 @@
 """Short-term memory service - working memory for current conversation."""
+
 import logging
 from typing import List, Dict, Any, Optional
 from datetime import datetime
@@ -34,7 +35,7 @@ class ShortTermMemory(BaseMemory):
         title: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
         conversation_type: str = "main",
-        conversation_id: Optional[str] = None
+        conversation_id: Optional[str] = None,
     ) -> str:
         """
         Get existing conversation or create a new one.
@@ -44,7 +45,7 @@ class ShortTermMemory(BaseMemory):
             user_id: User identifier
             title: Optional conversation title
             metadata: Optional metadata
-            conversation_type: Type of conversation ('main', 'coding', 'image')
+            conversation_type: Type of conversation ('main', 'coding', 'image', 'video', 'research', 'deep_research_v2')
             conversation_id: Optional client-generated UUID. If not provided,
                            backend generates one.
 
@@ -64,7 +65,9 @@ class ShortTermMemory(BaseMemory):
                     logger.debug(f"Found existing conversation {conversation_id}")
                     return str(existing.id)
             except ValueError:
-                logger.warning(f"Invalid UUID provided: {conversation_id}, generating new one")
+                logger.warning(
+                    f"Invalid UUID provided: {conversation_id}, generating new one"
+                )
                 conversation_id = None
 
         # Create new conversation
@@ -72,7 +75,7 @@ class ShortTermMemory(BaseMemory):
             "user_id": user_id,
             "title": title,
             "meta": metadata or {},
-            "conversation_type": conversation_type
+            "conversation_type": conversation_type,
         }
 
         if conversation_id:
@@ -83,7 +86,9 @@ class ShortTermMemory(BaseMemory):
         db.add(conversation)
         await db.flush()
 
-        logger.info(f"Created {conversation_type} conversation {conversation.id} for user {user_id}")
+        logger.info(
+            f"Created {conversation_type} conversation {conversation.id} for user {user_id}"
+        )
         return str(conversation.id)
 
     async def create_conversation(
@@ -93,7 +98,7 @@ class ShortTermMemory(BaseMemory):
         title: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
         conversation_type: str = "main",
-        conversation_id: Optional[str] = None
+        conversation_id: Optional[str] = None,
     ) -> str:
         """
         Create a new conversation session (alias for get_or_create_conversation).
@@ -103,7 +108,7 @@ class ShortTermMemory(BaseMemory):
             user_id: User identifier
             title: Optional conversation title
             metadata: Optional metadata
-            conversation_type: Type of conversation ('main', 'coding', 'image')
+            conversation_type: Type of conversation ('main', 'coding', 'image', 'video', 'research', 'deep_research_v2')
             conversation_id: Optional client-generated UUID. If not provided,
                            backend generates one.
 
@@ -122,7 +127,7 @@ class ShortTermMemory(BaseMemory):
         content: str,
         metadata: Optional[Dict[str, Any]] = None,
         tool_calls: Optional[Dict[str, Any]] = None,
-        tool_results: Optional[Dict[str, Any]] = None
+        tool_results: Optional[Dict[str, Any]] = None,
     ) -> str:
         """
         Add a message to a conversation.
@@ -145,7 +150,7 @@ class ShortTermMemory(BaseMemory):
             content=content,
             meta=metadata or {},
             tool_calls=tool_calls,
-            tool_results=tool_results
+            tool_results=tool_results,
         )
 
         db.add(message)
@@ -163,10 +168,7 @@ class ShortTermMemory(BaseMemory):
         return str(message.id)
 
     async def get_recent_messages(
-        self,
-        db: AsyncSession,
-        conversation_id: str,
-        limit: int = 20
+        self, db: AsyncSession, conversation_id: str, limit: int = 20
     ) -> List[Dict[str, Any]]:
         """
         Get recent messages from a conversation.
@@ -206,9 +208,7 @@ class ShortTermMemory(BaseMemory):
         ]
 
     async def get_conversation(
-        self,
-        db: AsyncSession,
-        conversation_id: str
+        self, db: AsyncSession, conversation_id: str
     ) -> Optional[Dict[str, Any]]:
         """
         Get conversation metadata.
@@ -237,11 +237,7 @@ class ShortTermMemory(BaseMemory):
         }
 
     async def list_conversations(
-        self,
-        db: AsyncSession,
-        user_id: str,
-        limit: int = 50,
-        offset: int = 0
+        self, db: AsyncSession, user_id: str, limit: int = 50, offset: int = 0
     ) -> List[Dict[str, Any]]:
         """
         List conversations for a user.
@@ -284,7 +280,7 @@ class ShortTermMemory(BaseMemory):
         query: str,
         db: AsyncSession,
         top_k: int = 5,
-        filters: Optional[Dict[str, Any]] = None
+        filters: Optional[Dict[str, Any]] = None,
     ) -> List[Dict[str, Any]]:
         """
         Retrieve messages (not typically used for short-term memory).
@@ -295,20 +291,11 @@ class ShortTermMemory(BaseMemory):
         # Short-term memory is retrieved by conversation_id
         return []
 
-    async def add(
-        self,
-        db: AsyncSession,
-        **kwargs
-    ) -> str:
+    async def add(self, db: AsyncSession, **kwargs) -> str:
         """Add a message (wrapper for add_message)."""
         return await self.add_message(db, **kwargs)
 
-    async def update(
-        self,
-        memory_id: str,
-        db: AsyncSession,
-        **kwargs
-    ) -> bool:
+    async def update(self, memory_id: str, db: AsyncSession, **kwargs) -> bool:
         """
         Update a message.
 
@@ -329,18 +316,18 @@ class ShortTermMemory(BaseMemory):
 
         # Update allowed fields
         for key, value in kwargs.items():
-            if hasattr(message, key) and key not in ['id', 'conversation_id', 'created_at']:
+            if hasattr(message, key) and key not in [
+                "id",
+                "conversation_id",
+                "created_at",
+            ]:
                 setattr(message, key, value)
 
         await db.flush()
         logger.info(f"Updated message {memory_id}")
         return True
 
-    async def delete(
-        self,
-        memory_id: str,
-        db: AsyncSession
-    ) -> bool:
+    async def delete(self, memory_id: str, db: AsyncSession) -> bool:
         """
         Delete a message.
 

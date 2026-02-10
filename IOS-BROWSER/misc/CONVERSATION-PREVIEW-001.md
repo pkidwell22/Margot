@@ -4,7 +4,7 @@
 **Priority**: High  
 **Estimated Time**: 1.5-2 hours  
 **Assignee**: TBD  
-**Depends On**: None (can be implemented independently)
+**Depends On**: CONVERSATION-API-CONTRACT-001 (field naming and sanitization contract)
 
 ---
 
@@ -173,6 +173,11 @@ The preview should strip:
 
 This can be done backend-side (preferred, once) or frontend-side (simpler initial implementation).
 
+### Cross-Cutting Guardrails
+
+- `last_message_preview` field name, shape, and truncation must follow `CONVERSATION-API-CONTRACT-001.md`
+- Validate desktop+iOS consistency with shared integration matrix coverage
+
 Simple regex approach:
 ```python
 import re
@@ -220,3 +225,6 @@ def sanitize_preview(content: str, max_length: int = 100) -> str:
 
 - `CONVERSATION-ACCORDION-001.md` — Accordion groups benefit greatly from previews for scanning collapsed sections
 - `iOS-048-conversation-pagination.md` — iOS-side pagination
+- `CONVERSATION-API-CONTRACT-001.md`
+- `CONVERSATION-INTEGRATION-TEST-MATRIX-001.md`
+- `CONVERSATION-DONE-AUDIT-001.md`

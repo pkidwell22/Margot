@@ -4,7 +4,7 @@
 **Priority**: Low  
 **Estimated Time**: 3-4 hours  
 **Assignee**: TBD  
-**Depends On**: CONVERSATION-PAGINATION-001 (offset-based pagination must be live first)
+**Depends On**: CONVERSATION-PAGINATION-001 (offset-based pagination must be live first), CONVERSATION-API-CONTRACT-001, CONVERSATION-DATABASE-INDEXING-001, CONVERSATION-PAGINATION-MIGRATION-001
 
 ---
 
@@ -43,6 +43,12 @@ Replace `currentPage` tracking with `nextCursor: string | null` in the Zustand s
 - Add `cursor` as optional alternative — if provided, `page` is ignored
 - Return both `has_more` and `next_cursor` in response
 
+### Cross-Cutting Guardrails
+
+- Contract fields and deterministic ordering must follow `CONVERSATION-API-CONTRACT-001.md`
+- Query plan/index requirements must follow `CONVERSATION-DATABASE-INDEXING-001.md`
+- Rollout and fallback behavior must follow `CONVERSATION-PAGINATION-MIGRATION-001.md`
+
 ---
 
 ## Testing Checklist
@@ -56,3 +62,7 @@ Replace `currentPage` tracking with `nextCursor: string | null` in the Zustand s
 ## Related Tickets
 
 - `CONVERSATION-PAGINATION-001.md` — Offset-based pagination (current implementation)
+- `CONVERSATION-API-CONTRACT-001.md`
+- `CONVERSATION-DATABASE-INDEXING-001.md`
+- `CONVERSATION-PAGINATION-MIGRATION-001.md`
+- `CONVERSATION-INTEGRATION-TEST-MATRIX-001.md`

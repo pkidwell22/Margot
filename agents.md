@@ -9,7 +9,7 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 │                    Coordinator Agent                         │
 │          (Grok 4.1 Fast via OpenRouter)                      │
 │                                                              │
-│  • ReAct loop orchestration (max 15 iterations)              │
+│  • ReAct loop orchestration (max 30 iterations)              │
 │  • Tool routing and execution                                │
 │  • Context assembly from memory layers                       │
 │  • Enhanced reasoning (2M token context)                     │
@@ -40,12 +40,11 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 
 **Key Specifications**:
 - Context window: 2,000,000 tokens (12x larger than previous - virtually unlimited conversations)
-- Input pricing: $0.30/M tokens
-- Output pricing: $0.60/M tokens
+- Pricing: Varies by OpenRouter/provider plan (check current dashboard rates)
 - Max tokens: 4096 (extended for detailed responses)
 - Temperature: 0.3 (optimized for tool calling accuracy)
 - Prompt caching: Enabled (additional optimization)
-- Reasoning: Automatically enabled for complex multi-step workflows
+- Reasoning: Optional via `enable_reasoning` request flag (default off)
 - Purpose-built: Agentic tool calling, deep research, customer support
 
 **Key Responsibilities**:
@@ -56,7 +55,7 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 - Handle tool calling with automatic retry logic
 
 **Configuration**:
-- Max tool iterations: 15 (prevents infinite loops while allowing very complex multi-step workflows)
+- Max tool iterations: 30 (prevents infinite loops while allowing very complex multi-step workflows)
 - Temperature: 0.3 (optimized for tool calling accuracy)
 - Max tokens: 4096 (significantly increased from baseline)
 - Context window: 2M tokens (handles extremely long conversations without truncation)
@@ -65,7 +64,7 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 **Performance Improvements** (2025-01-20 - Grok 4.1 Fast Upgrade):
 - **Significant cost reduction**: $0.30-0.60/M tokens vs $0.24/M blended previous cost
 - **12x larger context window**: 2M tokens vs 163K (virtually unlimited conversation length)
-- **Enhanced reasoning**: Automatically enabled for complex logic and multi-step workflows
+- **Enhanced reasoning**: Available via Grok reasoning mode when `enable_reasoning=true`
 - **Purpose-built for agents**: Optimized for tool calling and research tasks
 - **Memory system compatible**: Tested and verified with Mem0-inspired architecture
 - **Excellent tool calling accuracy**: >95% accuracy maintained in testing
@@ -1657,6 +1656,21 @@ recurring = gcal_create_recurring_event(
 - None-safety: Audits with `score: null` are filtered to prevent comparison errors
 - Wrapper functions use thread-local context (user_id/connection_id handled by MCP server)
 
+**Deterministic Backend Workflow (PageSpeed -> Sheets)**:
+- Chat router includes a fast-path for backend-only PageSpeed->Sheets runs (no browser loop) when query matches workflow intent and does not include `[BROWSER CONTROL MODE]`.
+- Entry points:
+  - `app/routers/chat.py`: `should_run_pagespeed_sheets_backend_workflow(...)` and `run_pagespeed_sheets_backend_workflow(...)`
+  - `app/mcp/tools/browser_control.py`: deterministic step runner with strict fail reporting
+- Strict execution steps:
+  1. Run PageSpeed mobile+desktop for all URLs
+  2. Save normalized payload JSON to `/tmp/...json`
+  3. Resolve spreadsheet + tab via Drive/Sheets metadata
+  4. Write rows via Sheets API
+  5. Verify exact readback via Sheets API
+- Failure format is standardized as: `FAIL_AT_STEP + exact reason + last successful step`.
+- Browser fallback is explicitly blocked for this workflow unless `[BROWSER CONTROL MODE]` is present.
+- If the destination tab uses Template v2 headers (`A1:V1`), range is auto-expanded to Template v2 width (e.g., `A2:G6` -> `A2:V6`) and rows are generated using Template v2 schema/reference style.
+
 **Core Methods** (2 tools):
 
 **Performance Analysis**:
@@ -2427,7 +2441,7 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 
 **Status**: ✅ **MAJOR REFACTOR** (2025-01-12) + **Deterministic Easy Apply** (2026-02-03) + **Modal-Only DOM Snapshot + Location Autofill** (2026-02-04)
 
-**Model**: `openai/gpt-4o-mini` (via OpenRouter) for loop iterations, `x-ai/grok-4.1-fast` for task decomposition
+**Model**: Browser loop model is runtime-configured via `settings.browser_model` (default `google/gemini-3-flash-preview`) with `settings.browser_model_fallback` (default `google/gemini-2.5-flash`), while orchestration/decomposition uses `x-ai/grok-4.1-fast`.
 
 **When to Use**:
 - User toggles "Browser Control" mode in chat input (globe icon)
@@ -2439,6 +2453,13 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 - Task requires native Mac apps (use `mac_control` instead)
 - An API tool exists for the task (use `gmail_send` instead of opening Gmail)
 - Simple information lookup (use `web_search`)
+
+**Backend-Only Fast-Path (PageSpeed -> Sheets)**:
+- For PageSpeed-to-Sheets tasks without `[BROWSER CONTROL MODE]`, chat routes to a deterministic backend workflow (no browser loop) via `run_pagespeed_sheets_backend_workflow`.
+- The workflow runs strict steps: PageSpeed fetch -> JSON save -> Drive/Sheet resolve -> Sheets write -> Sheets readback verification.
+- On failure it returns: `FAIL_AT_STEP + exact reason + last successful step`.
+- Browser fallback is disabled for this workflow unless `[BROWSER CONTROL MODE]` is explicitly present.
+- If target tab uses `Template v2` headers (`A1:V1`), write range auto-expands from `A2:G6` to `A2:V6` and uses `Template v2` row shape/reference (`'Template v2'!A2:V2`).
 
 **Architecture** - Ralph Wiggum Loop Pattern (BROWSER-015):
 ```
@@ -2516,7 +2537,8 @@ class LoopConfig:
     success_criteria: str        # How to verify success
     max_iterations: int = 15     # Loop limit
     timeout_seconds: int = 300   # Overall timeout
-    model: str = "openai/gpt-4o-mini"  # Fast, cheap
+    model: str = settings.browser_model
+    fallback_model: Optional[str] = settings.browser_model_fallback
     skill_context: Optional[str] = None
 ```
 - Fresh context each iteration (browser IS the memory)
@@ -2814,12 +2836,12 @@ Return: {"success": true, "completed": 1, "total": 1}
 **Model Selection Strategy**:
 | Component | Model | Reason |
 |-----------|-------|--------|
-| Loop iterations | gpt-4o-mini | Fast, cheap (~$0.10 per 10 apps) |
-| Success verification | gpt-4o-mini | Simple yes/no decision |
-| Task decomposition | grok-4.1-fast | Complex reasoning |
+| Loop iterations | `settings.browser_model` (default: `google/gemini-3-flash-preview`) | Runtime-configurable browser control model |
+| Success verification | `settings.browser_model` / fallback | Keeps verification aligned with loop model |
+| Task decomposition | `x-ai/grok-4.1-fast` | Complex reasoning |
 | Cover letter | claude-sonnet-4 | Quality matters |
 
-**Cost Estimate**: ~$0.15 for 1 LinkedIn job application (15-20 loop iterations)
+**Cost Estimate**: Variable by configured models and provider pricing; use OpenRouter usage logs for current cost.
 
 ---
 
@@ -2865,7 +2887,7 @@ Margot offers three research capabilities:
 
 ### 16. Deep Research V2 - Premium Multi-Agent Research System
 
-**Purpose**: Premium tier research (FREE with Grok 4.1 Fast) with 4 independent researcher agents, qualifying questions, dynamic angle assignment, cross-pollination between agents, and comprehensive synthesis with consensus/disagreement analysis.
+**Purpose**: Premium tier research with 4 independent researcher agents, qualifying questions, dynamic angle assignment, cross-pollination between agents, and comprehensive synthesis with consensus/disagreement analysis.
 
 **Status**: ✅ **IMPLEMENTED** (2025-11-30)
 
@@ -4059,11 +4081,9 @@ logger.info(f"[CACHE] Cache hit: {cached_tokens}/{prompt_tokens} tokens ({hit_ra
 ### Cost Savings (Future Models)
 
 **Current (Grok 4.1 Fast)**:
-- Input: $0/M tokens
-- Output: $0/M tokens
-- Cache read: $0/M tokens
-- **Total**: FREE! 💰
-- **Benefit**: Response time only
+- Pricing can vary by OpenRouter/provider plan.
+- If input is uncached, prompt caching still improves latency and may reduce billed tokens depending on provider policy.
+- **Benefit**: Response time improvement and potential cost reduction.
 
 **Future (Example: Claude Sonnet 3.5)**:
 - Input: $3/M tokens
@@ -4710,6 +4730,566 @@ html_email = format_email_html(markdown_content)
 
 ---
 
+## Recent Updates (2026-02-10)
+
+### Conversation History Foundation Closeout (Slices A-M)
+
+**Status**: ✅ **COMPLETED**
+
+**Overview**: Conversation history work is now closed out across backend, desktop, and iOS for planned foundation slices A-M, including automated validation gates and paired manual race-condition QA.
+
+#### Slice L: Jump-to-Date (Desktop)
+
+- Added month jump controls in the desktop chat library sidebar:
+  - loaded-month quick jump with per-month counts,
+  - explicit `type="month"` target input with "Load & Jump" for not-yet-loaded months.
+- Added pagination-aware jump flow that loads older pages until the target month appears (or history ends).
+- Added hardening for long-running jump flows:
+  - single-flight load guards,
+  - cancel pending jump,
+  - loop-stall detection for no-growth pagination responses,
+  - status feedback for found/not-found/error paths.
+
+#### Slice M: Matrix Closeout
+
+- Automated validation gates passed:
+  - Backend: `./venv/bin/pytest tests/test_conversation_metadata.py tests/test_conversation_service.py -q` -> **39 passed**
+  - Desktop: `npm run build` -> passed
+  - iOS: `xcodebuild ... build` -> **BUILD SUCCEEDED**
+- Added backend reconciliation coverage for closeout:
+  - cross-page bulk delete selection behavior,
+  - stale pinned reorder rejection after cross-client pin-state drift,
+  - deterministic append behavior for partial reorder requests.
+- Paired manual runbook sweep executed and passed:
+  - Scenario A (bulk selection across pagination + virtualization): PASS
+  - Scenario B (desktop/iOS reorder race reconciliation): PASS
+  - Scenario C (cross-client delete with stale desktop selection): PASS
+
+#### Desktop Stability and UX Follow-Ups
+
+- Fixed chat library flicker/scroll reset regression by isolating clock re-renders and stabilizing conversation list props in `margot-ui/src/App.tsx`.
+- Polished select-mode toolbar button alignment and wrapping behavior in `margot-ui/src/index.css`.
+- Updated Last 7 Days section accent to match green styling in `margot-ui/src/components/ConversationList.tsx`.
+- Enabled collapse/expand behavior for `Pinned` and `Last 7 Days` sections with persisted accordion state in `margot-ui/src/components/ConversationList.tsx`.
+
+#### Source-of-Truth Tracker Docs
+
+- Final matrix and audit closeout captured in:
+  - `IOS-BROWSER/misc/README.md`
+  - `IOS-BROWSER/misc/CONVERSATION-INTEGRATION-TEST-MATRIX-001.md`
+  - `IOS-BROWSER/misc/CONVERSATION-DONE-AUDIT-001.md`
+  - `IOS-BROWSER/misc/CONVERSATION-STATE-CONSISTENCY-001.md`
+  - `IOS-BROWSER/misc/CONVERSATION-MATRIX-MANUAL-QA-RUNBOOK-001.md`
+## Recent Updates (2026-02-05)
+
+### LinkedIn Recording Reliability (Browser Control)
+
+**Status**: ✅ **IMPLEMENTED**
+
+**Overview**: Fixed recorder start/stop reliability for LinkedIn by hardening Playwright MCP result parsing, verifying recorder activation, and keeping recording attached to the current tab.
+
+**Key Fixes**:
+- MCP `browser_evaluate` results can arrive wrapped in markdown (`### Result`) and/or double-encoded JSON. Parsing now unwraps and extracts JSON reliably.
+- Recorder verification now parses wrapped payloads, logs raw snippets on failure, and checks localStorage for active state.
+- `stop_recording` uses the same hardened parser, preventing false `not_active` when recording exists.
+- Recording now stays on the current tab (no `window.open`) to avoid tab-selection ambiguity.
+
+**Files Updated**:
+- `margot-backend/app/services/browser_control/recording.py`
+- `margot-backend/app/mcp/tools/browser_control.py`
+
+---
+
+## Recent Updates (2026-02-02)
+
+### Skills Metadata + Scaffolding
+
+**Status**: ✅ **IMPLEMENTED**
+
+**Highlights**:
+- New frontmatter fields: `homepage`, `primary_env`, `requires`, `install` (unknown keys now error).
+- Strict nested validation (no implicit string → list coercion for nested fields).
+- Connection requirements use `requires.connections`: `marketing`, `productivity`, `custom`.
+- Scaffolding scripts: `margot-backend/scripts/init_skill.py` and `margot-backend/scripts/package_skill.py`.
+- Template location: `margot-backend/scripts/templates/skill/SKILL.md`.
+- Backfilled metadata for high-impact skills (Firecrawl, GA4, email, and all AppleScript skills).
+
+---
+
+## Recent Updates (2026-01-29)
+
+### iOS Vega-Lite Chart Rendering (IOS-FEAT-002)
+
+**Status**: ✅ **IMPLEMENTED**
+
+**Location**: `IOS-BROWSER/Margot/Margot/`
+
+**Overview**: Detect Vega-Lite JSON specifications in message content and render them as interactive charts using WKWebView + Vega-Embed, instead of displaying raw JSON code blocks.
+
+#### New Files Created
+
+1. **`Utilities/VegaLiteDetector.swift`** - Detection and extraction utilities:
+   - `ContentSegment` enum for markdown/chart content
+   - `isVegaLiteSpec(_:)` - Detects Vega-Lite JSON by `$schema` or structure (data + mark/encoding)
+   - `splitContentByCharts(_:)` - Parses markdown to extract Vega-Lite code blocks
+   - `containsVegaLiteSpec(_:)` - Quick check if content has any charts
+
+2. **`Views/VegaLiteChartView.swift`** - Chart rendering component:
+   - `VegaLiteChartView` - SwiftUI wrapper with loading/error states
+   - `VegaLiteWebView` - UIViewRepresentable wrapping WKWebView
+   - HTML template loading Vega/Vega-Lite/Vega-Embed from CDN
+   - Dark theme config (white labels, brandGreen marks)
+   - JavaScript message handler for load completion and height detection
+
+#### Files Modified
+
+1. **`Views/MessageBubble.swift`**:
+   - Added `MessageContentView` component that splits content into segments
+   - Updated `MessageBubble` to use `MessageContentView` for assistant messages
+   - Updated `StreamingMessageBubble` to use `MessageContentView`
+   - User messages continue to render plain markdown (no chart detection)
+
+2. **`Info.plist`**:
+   - Added explicit `NSExceptionDomains` for Tailscale IP and localhost
+   - Fixes ATS policy blocking HTTP connections to backend
+
+#### How It Works
+
+1. When a message is rendered, `MessageContentView` parses the content
+2. `VegaLiteDetector.splitContentByCharts()` identifies JSON code blocks
+3. Valid Vega-Lite specs (detected by `$schema` or structure) become `VegaLiteChartView`
+4. Other content remains as standard `Markdown` rendering
+5. Charts load in WKWebView with dark theme, showing loading spinner then chart
+
+#### Dark Theme Colors
+
+| Element | Value |
+|---------|-------|
+| Background | transparent |
+| Axis labels | rgba(255,255,255,0.7) |
+| Grid lines | rgba(255,255,255,0.1) |
+| Mark color | #22c55e (brandGreen) |
+
+#### Chart Sizing
+
+- Width: container (responsive)
+- Height: from spec or default 300pt
+- Max height: 400pt
+
+---
+
+## Recent Updates (2026-01-27)
+
+### iOS App Rebuild & Advanced Settings (iOS-010)
+
+**Status**: ✅ **IMPLEMENTED**
+
+**Location**: `IOS-BROWSER/Margot/Margot/`
+
+**Overview**: The iOS app was rebuilt with improved architecture in `IOS-BROWSER/` directory. iOS-010 adds advanced settings for power users including specialized agent toggles, model parameters, and debug tools.
+
+#### iOS-010: Advanced Settings & Configuration
+
+**New File Created**:
+- `Views/AdvancedSettingsView.swift` - Advanced settings panel with three sections
+
+**Files Modified**:
+1. `ViewModels/AppSettings.swift` - Added new `@AppStorage` properties:
+   - Specialized agents: `useFreya`, `useNanoBanana`, `useVeo`, `useBrowserControl`
+   - Model parameters: `temperature` (Double), `maxTokens` (Int)
+   - Debug: `showDebugInfo`
+
+2. `Models/ChatRequest.swift` - Added agent mode fields:
+   - `useFreya`, `useNanoBanana`, `useVeo`, `useBrowserControl`
+   - Mapped to snake_case for API: `use_freya`, `use_nano_banana`, `use_veo`, `use_browser_control`
+
+3. `Views/SettingsView.swift` - Added NavigationLink to AdvancedSettingsView
+
+4. `ViewModels/ChatViewModel.swift` - Passes all advanced settings to ChatRequest
+
+#### Advanced Settings Features
+
+**Specialized Agents Section**:
+- Freya toggle - Code generation and debugging subagent
+- Nano Banana toggle - FLUX image generation
+- Veo toggle - Google Veo video generation
+- Browser Control toggle - Automated web browsing
+
+**Model Parameters Section**:
+- Temperature slider (0.0-1.0, step 0.1) - Controls response randomness
+- Max Tokens slider (1024-16384, step 1024) - Controls response length
+- Human-readable display (e.g., "4K", "8K", "16K")
+
+**Debug Section**:
+- Show Debug Info toggle - Display token usage and timing
+- Export Logs button - Share sheet with app diagnostics
+
+#### API Request Format
+
+```json
+{
+  "messages": [...],
+  "temperature": 0.3,
+  "max_tokens": 4096,
+  "use_freya": false,
+  "use_nano_banana": false,
+  "use_veo": false,
+  "use_browser_control": false,
+  "enable_memory": true,
+  "enable_reasoning": false,
+  "use_light_research": false,
+  "use_deep_research_v2": false
+}
+```
+
+---
+
+## Recent Updates (2026-01-13)
+
+### MCP Client Initialization Timeout Protection
+
+**Status**: ✅ **IMPLEMENTED**
+
+**Problem**: Backend server would hang indefinitely during startup if MCP subprocess clients (Desktop Commander, GitHub, Google Cloud) were slow to respond. The blocking `subprocess.Popen.stdout.readline()` calls inside async functions caused the entire server to freeze.
+
+**Solution**: Added `asyncio.wait_for()` timeouts (30 seconds) around each MCP client initialization in `main.py`. If an MCP client times out, the server continues starting and the client will initialize lazily on first use.
+
+**Files Modified**:
+- `app/main.py` - Added 30s timeouts to MCP initialization with `asyncio.wait_for()`
+
+**Configuration**:
+```python
+MCP_INIT_TIMEOUT = 30  # seconds
+
+# Desktop Commander with timeout
+dc_client = await asyncio.wait_for(get_desktop_commander_client(), timeout=MCP_INIT_TIMEOUT)
+
+# GitHub MCP with timeout
+github_client = await asyncio.wait_for(get_github_client(), timeout=MCP_INIT_TIMEOUT)
+
+# Google Cloud MCP with timeout
+gcloud_client = await asyncio.wait_for(get_google_cloud_client(), timeout=MCP_INIT_TIMEOUT)
+```
+
+**Behavior**:
+- If MCP client initializes within 30s: Normal operation, tools available immediately
+- If MCP client times out: Warning logged, server continues, client initializes on first tool use
+- Prevents server from hanging indefinitely during startup
+
+---
+
+## Recent Updates (2026-01-02)
+
+### Scout PSI Audit Agent Removed
+
+**Status**: ❌ **REMOVED**
+
+**Reason**: The Scout Agent's LLM-based ReAct loop was unreliable for the full 6-stage audit workflow. The coordinator would frequently stop after spreadsheet creation without completing the Google Doc generation, PDF attachment, and email delivery stages.
+
+**Files Deleted**:
+- `app/services/scout_agent/` - Scout agent directory
+- `app/routers/scout_agent.py` - Scout agent router
+- `app/routers/scout.py` - Scout API router
+- `app/services/scout_*.py` - All Scout services (service, state, validator, retry, history, logging, report_builder)
+- `skills/scout-audit/` - Scout audit skill
+- `skills/audit-mappings/` - Audit mappings skill
+- `skills/psi-report-format/` - PSI report format skill
+- `skills/gate-depot-config/` - Gate Depot config skill
+- `skills/light-exports-config/` - Light Exports config skill
+- `skills/client-config-template/` - Client config template skill
+
+**Files Modified**:
+- `app/main.py` - Removed scout router registration
+- `app/services/coordinator_prompts.py` - Removed Scout system prompt
+
+**Skills System**: Skills V2 is now active with intelligent skill selection via `skills_selector.py`. Skills in `skills/` are automatically discovered and selected based on task content, URL context, and agent type. See [Skills Framework V2](#skills-framework-v2-browser-006-skills-001) for details.
+
+---
+
+## Recent Updates (2025-12-07)
+
+### iOS App
+
+**Status**: ✅ **IMPLEMENTED**
+
+**Location**: `IOS-BROWSER/Margot/Margot/`
+
+**Overview**: Native iOS client for Margot built with SwiftUI for iOS 17+. Rebuilt in January 2026 with improved architecture.
+
+#### Key Features
+
+- ✅ **Glass UI Design**
+  - `.ultraThinMaterial` frosted glass effect on all input elements
+  - Floating circular buttons in header (sidebar, new chat)
+  - Black background with white text
+  - Margot green accent (#00D26A)
+
+- ✅ **Chat Interface**
+  - Real-time SSE streaming via `URLSessionDataDelegate`
+  - User messages right-aligned, assistant left-aligned
+  - Markdown rendering with MarkdownUI
+  - Code syntax highlighting
+  - Image and video attachment support
+  - Vega-Lite chart rendering (IOS-FEAT-002)
+
+- ✅ **Conversation Management**
+  - Sliding sidebar overlay with search
+  - Pinned conversations section
+  - Grouped by date (Today, Yesterday, This Week, etc.)
+  - Highlighted search results
+
+- ✅ **Input Components**
+  - Glass-effect text field (24pt rounded corners)
+  - Attachment menu (Photo Library, Camera, Files)
+  - Send/Stop button with conditional styling
+  - Multi-line input (1-6 lines)
+
+- ✅ **Status Indicator**
+  - Fixed 24pt height container (no layout shift)
+  - Opacity-based fade in/out animation
+  - Shows tool status during processing
+
+- ✅ **File Attachments** (iOS-009)
+  - Photo library, camera, and file picker integration
+  - Attachment preview bar with thumbnails
+  - Multi-file upload with progress tracking
+  - Image gallery view for assistant responses
+
+- ✅ **Advanced Settings** (iOS-010)
+  - Specialized agent toggles (Freya, Nano Banana, Veo, Browser Control)
+  - Temperature slider (0-1) for response randomness
+  - Max tokens slider (1024-16384) for response length
+  - Debug info toggle and export logs functionality
+
+#### Architecture
+
+```
+IOS-BROWSER/Margot/Margot/
+├── ContentView.swift              # Root view container
+├── MargotApp.swift                # App entry point
+├── Views/
+│   ├── ChatView.swift              # Main interface with floating buttons
+│   ├── ChatInputBar.swift          # Glass-effect input bar
+│   ├── MessageBubble.swift         # Message display with markdown
+│   ├── ConversationSidebar.swift   # Conversation list sidebar
+│   ├── SidebarContainer.swift      # Sidebar wrapper
+│   ├── SettingsView.swift          # Settings panel
+│   ├── AdvancedSettingsView.swift  # Advanced settings (iOS-010)
+│   ├── AttachmentButton.swift      # Attachment menu (iOS-009)
+│   ├── AttachmentPreviewBar.swift  # Attachment previews (iOS-009)
+│   ├── ImageGalleryView.swift      # Image gallery (iOS-009)
+│   ├── FileAttachmentRow.swift     # File display (iOS-009)
+│   ├── VideoPlayerView.swift       # Full-screen video player
+│   ├── SlashCommandSheet.swift     # Slash command menu (/)
+│   ├── StatusBadge.swift           # Status indicator
+│   ├── TypingIndicator.swift       # Typing animation
+│   ├── ConnectionBadge.swift       # Connection status
+│   └── VegaLiteChartView.swift     # Vega-Lite chart rendering (IOS-FEAT-002)
+├── ViewModels/
+│   ├── ChatViewModel.swift         # @Observable chat state
+│   ├── ConversationListViewModel.swift
+│   ├── AppSettings.swift           # Persisted settings (@AppStorage)
+│   └── AppState.swift              # App-wide state
+├── Services/
+│   ├── APIClient.swift             # SSE streaming client
+│   ├── SSEClient.swift             # SSE connection handler
+│   ├── SSEParser.swift             # Event parsing
+│   ├── ConnectionMonitor.swift     # Network monitoring
+│   └── AttachmentProcessor.swift   # Shared attachment processing (iOS-019)
+├── Models/
+│   ├── Message.swift               # Chat message model
+│   ├── Conversation.swift          # Conversation metadata
+│   ├── ChatRequest.swift           # API request model
+│   ├── SSEEvent.swift              # SSE event types
+│   ├── StreamingState.swift        # Streaming state
+│   ├── Attachments.swift           # Attachment models (iOS-009)
+│   ├── FileUpload.swift            # Upload response (iOS-009)
+│   └── ToolCall.swift              # Tool call model
+└── Utilities/
+    ├── Constants.swift             # API URLs, defaults
+    ├── Colors.swift                # Brand colors
+    ├── Haptics.swift               # Haptic feedback
+    └── VegaLiteDetector.swift      # Vega-Lite spec detection (IOS-FEAT-002)
+```
+
+#### Swift Patterns
+
+- `@Observable` macro (Swift 6)
+- `@MainActor` for UI-bound classes
+- `nonisolated` for delegate methods
+- `@Bindable` for observable bindings
+- `@AppStorage` for persisted settings
+
+#### Building
+
+```bash
+# Build and install
+xcodebuild -scheme Margot -sdk iphonesimulator \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' clean build
+xcrun simctl install "iPhone 17 Pro" \
+  ~/Library/Developer/Xcode/DerivedData/Margot-*/Build/Products/Debug-iphonesimulator/Margot.app
+xcrun simctl launch "iPhone 17 Pro" com.mountainmeadowsystems.margot
+```
+
+#### Files Location
+
+- `IOS-BROWSER/Margot/` - Complete iOS app codebase
+- `claude_tickets/` - Development tickets and specs
+
+---
+
+## Recent Updates (2025-12-05)
+
+### Markdown Tree Structure Rendering
+
+**Status**: ✅ **IMPLEMENTED**
+
+**Overview**: Tree structures in code blocks (├──, └──) are now rendered as styled React components with professional directory listing appearance.
+
+#### Features
+
+- ✅ **Tree Structure Detection** (`ChatMessage.tsx`)
+  - Detects tree characters (├──, └──) in code blocks
+  - Parses directory/file names and descriptions (after #)
+  - Renders as React components (not HTML strings)
+
+- ✅ **Styled Components**
+  - `.tree-list` - Flex container with vertical layout
+  - `.tree-item` - Row with name and description
+  - `.tree-name` - Green monospace badge (matches inline code style)
+  - `.tree-desc` - Muted gray description text
+
+#### Example Rendering
+
+**Input** (in code block):
+```
+├── data_pipeline/     # Real-time + historical data
+├── feature_engineer/  # ML features (TA, sentiment)
+└── backtester/        # Simulate years of trades
+```
+
+**Output**: Styled directory listing with green name badges and gray descriptions.
+
+#### CSS Styles
+
+```css
+.tree-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0;
+}
+
+.tree-name {
+  font-family: 'SF Mono', Monaco, Menlo, monospace;
+  color: #22c55e;
+  background: rgba(34, 197, 94, 0.1);
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(34, 197, 94, 0.2);
+}
+
+.tree-desc {
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 0.9em;
+}
+```
+
+#### Files Modified
+
+- `margot-ui/src/components/ChatMessage.tsx`
+  - Added tree structure detection in code block handler
+  - Renders tree items as React components directly
+
+- `margot-ui/src/index.css`
+  - Added `.tree-list`, `.tree-item`, `.tree-name`, `.tree-desc` styles
+
+---
+
+### Fullscreen Header Positioning
+
+**Status**: ✅ **IMPLEMENTED**
+
+**Overview**: Titlebar controls reposition to top-left corner when app is in fullscreen mode.
+
+#### Implementation
+
+- Fullscreen detection using Tauri's `getCurrentWindow().isFullscreen()`
+- Body class toggle: `is-fullscreen`
+- CSS repositions `.titlebar-controls` to `left: 12px; top: 12px`
+
+#### Files Modified
+
+- `margot-ui/src/App.tsx` - Added fullscreen detection effect
+- `margot-ui/src/index.css` - Added `.is-fullscreen .titlebar-controls` rule
+
+---
+
+## Recent Updates (2025-11-23)
+
+### UI Code Block Enhancements
+
+**Status**: ✅ **IMPLEMENTED**
+
+**Overview**: Improved code block rendering with syntax highlighting, copy functionality, and smart highlighting for file names and commands.
+
+#### Features
+
+- ✅ **Syntax Highlighting** (`ChatMessage.tsx`)
+  - Full multi-color syntax highlighting using `react-syntax-highlighter` with `oneDark` theme
+  - Automatically detects language from markdown code fence (```python, ```json, etc.)
+  - Plain code blocks (no language) render in white
+
+- ✅ **Copy Button** (`ChatMessage.tsx`, `index.css`)
+  - Positioned in bottom-right corner of code blocks
+  - Shows on hover only (clean UI)
+  - SVG icon changes to checkmark when copied
+  - 2-second feedback before resetting
+  - Transparent background, no visual clutter
+
+- ✅ **Smart Highlighting** (`ChatMessage.tsx`)
+  - File names with extensions highlighted in orange (#f97316)
+  - Supports 100+ file extensions (.json, .ts, .py, .yaml, .md, etc.)
+  - `pip` commands highlighted in orange
+  - Only applies to plain code blocks (syntax-highlighted blocks use theme colors)
+
+#### Implementation Details
+
+**CopyButton Component**:
+```tsx
+const CopyButton = ({ code }: { code: string }) => {
+  const [copied, setCopied] = useState(false);
+  // Uses navigator.clipboard.writeText()
+  // SVG icons for copy/checkmark states
+};
+```
+
+**highlightCodeElements Function**:
+- Parses plain code text for file patterns and commands
+- Returns array of strings and JSX elements with appropriate CSS classes
+- Handles overlapping matches by keeping first occurrence
+
+**CSS Classes**:
+- `.code-block-wrapper` - Container with relative positioning
+- `.code-copy-button` - Absolute positioned, opacity 0 by default
+- `.code-block-wrapper:hover .code-copy-button` - Shows on hover
+- `.code-filename` - Orange highlight for file names
+- `.code-command` - Orange highlight for commands (pip)
+
+#### Files Modified
+
+- `margot-ui/src/components/ChatMessage.tsx`
+  - Added `CopyButton` component
+  - Added `highlightCodeElements` function
+  - Updated code block rendering logic
+
+- `margot-ui/src/index.css`
+  - Added `.code-copy-button` styles
+  - Added `.code-filename` and `.code-command` styles
+  - Added `.code-block-content` and `.code-block-wrapper` styles
+
+---
+
 ## Recent Updates (2025-11-22)
 
 ### File Upload & Attachment System (chat-files-001)
@@ -4821,81 +5401,6 @@ html_email = format_email_html(markdown_content)
 - GA4/GSC/GMC reports now render with proper markdown formatting
 - Headers, bullet points, and bold metrics for better readability
 - Code blocks reserved for actual source code only
-
----
-
-## Recent Updates (2025-01-18)
-
-### Model Upgrade: DeepSeek Chat V3
-
-- ✅ **Switched Coordinator Model** (.env, agents.md)
-  - Changed from `qwen/qwen3-235b-a22b-2507` to `deepseek/deepseek-chat-v3-0324`
-  - Massive context window: 163K tokens (vs previous limitations)
-  - Cost-effective: $0.24/M input tokens, $1.10/M output tokens
-  - Strong reasoning capabilities for complex multi-step workflows
-  - Excellent tool calling reliability with OpenAI-compatible format
-
-### Prompt Caching Implementation
-
-- ✅ **Added In-Memory Prompt Caching** (llm_service.py)
-  - Reduces API costs by up to 90% for repeated queries
-  - 5-minute TTL (configurable via `PROMPT_CACHE_TTL`)
-  - SHA256-based cache keys (messages + model + temperature)
-  - Automatic expiration of stale entries
-  - Cache statistics tracking (hits, misses, hit rate)
-  - Only caches non-tool completions (simpler implementation)
-
-- ✅ **Cache Monitoring Endpoint** (admin.py)
-  - New endpoint: `GET /api/admin/cache-stats`
-  - Returns cache performance metrics:
-    - enabled: Whether caching is active
-    - total_entries: Total cached responses
-    - valid_entries: Non-expired entries
-    - ttl_seconds: Cache TTL
-    - cache_hits/misses: Request counters
-    - hit_rate_percent: Cache efficiency metric
-  - Useful for monitoring cost savings
-
-### Configuration Changes
-
-- ✅ **Updated Temperature** (.env)
-  - Changed from 0.3 to 0.8
-  - Optimal for DeepSeek V3's reasoning capabilities
-  - Better balance between creativity and accuracy
-
-- ✅ **Max Tokens** (.env)
-  - Confirmed at 4096 (no change needed)
-  - Enables detailed, comprehensive responses
-  - Takes advantage of DeepSeek V3's extended context
-
-- ✅ **New Environment Variables** (.env)
-  - `ENABLE_PROMPT_CACHING=true`
-  - `PROMPT_CACHE_TTL=300` (5 minutes)
-
-### Performance Improvements
-
-- **Extended Context Window**: 163K tokens allows much longer conversations without truncation
-- **Cost Reduction**: Prompt caching provides 30-50% cost savings for typical usage patterns
-- **Better Responses**: Larger max_tokens (4096) enables more detailed, thorough answers
-- **Improved Reasoning**: DeepSeek V3's strong multi-step reasoning improves complex task handling
-
-### Files Modified
-
-**Backend**:
-- `margot-backend/.env` - Model and caching configuration
-- `margot-backend/app/services/llm_service.py` - Prompt caching implementation
-- `margot-backend/app/routers/admin.py` - New cache monitoring endpoint
-- `margot-backend/app/main.py` - Registered admin router
-- `margot-backend/agents.md` - Updated documentation
-
-### Testing Recommendations
-
-1. **Basic Functionality**: Test simple queries to verify DeepSeek V3 works correctly
-2. **Tool Calling**: Verify web search and file operations still function properly
-3. **Multi-Step Workflows**: Test complex research tasks (3-6 tool calls)
-4. **Extended Context**: Test long conversations to verify 163K context handling
-5. **Prompt Caching**: Send duplicate queries and verify cache hits via `/api/admin/cache-stats`
-6. **Memory Integration**: Ensure semantic memory extraction continues to work
 
 ---
 
@@ -5180,12 +5685,12 @@ html_email = format_email_html(markdown_content)
 
 ### Change Summary
   - Changed from `deepseek/deepseek-chat-v3.1` to `x-ai/grok-4.1-fast`
-  - **Rationale**: 100% cost reduction + 12x context window increase + purpose-built for agentic workflows
+  - **Rationale**: Larger context window and improved agentic workflow quality
 
 ### Key Benefits
-  - **FREE inference**: $0/M tokens (was $0.24/M blended)
+  - **Cost profile**: Provider-dependent; verify active OpenRouter pricing in runtime environment
   - **2M token context**: 12x larger than DeepSeek V3.1 (163K)
-  - **Enhanced reasoning**: Automatically enabled for complex workflows
+  - **Enhanced reasoning**: Optional via `enable_reasoning` request flag
   - **Purpose-built**: Optimized for tool calling and research tasks (Margot's core use case)
   - **Memory compatible**: Tested and verified with Mem0-inspired architecture
 
@@ -5193,8 +5698,8 @@ html_email = format_email_html(markdown_content)
   - `.env`: Updated `COORDINATOR_MODEL=x-ai/grok-4.1-fast`
   - `.env`: Updated `DEFAULT_TEMPERATURE=0.3` (tool calling optimized)
   - `config.py`: Updated coordinator_model default
-  - `llm_service.py`: Added reasoning_enabled parameter (defaults to True)
-  - Note: reasoning_enabled parameter kept in method signatures for API compatibility, but not passed to OpenRouter (Grok enables reasoning automatically)
+  - `llm_service.py`: Added `reasoning_enabled` parameter (default False)
+  - Chat request exposes `enable_reasoning`; Grok receives explicit reasoning setting through `extra_body.reasoning.enabled`
 
 ### Testing Results
   **Phase 1 - Basic Functionality**: ✅ PASSED
@@ -5239,520 +5744,88 @@ html_email = format_email_html(markdown_content)
 ### Production Status
 
 - ✅ Backend server: Running stable on port 8000
-- ✅ Coordinator model: Grok 4.1 Fast active (FREE tier)
+- ✅ Coordinator model: Grok 4.1 Fast active
 - ✅ Memory system: **Fully functional** and compatible with Grok
 - ✅ Tool services: All 132+ tools loaded and operational (21 Desktop Commander + 26 GitHub + 84 Google Cloud [incl. 13 Calendar] + 1 Web Search)
 - ✅ Email Formatter: Professional HTML email generation
-- ✅ Cost efficiency: **100% cost reduction** (FREE inference)
+- ✅ Cost efficiency: Improved versus previous baseline (verify current provider pricing)
 - ✅ Context capacity: 12x improvement (2M tokens vs 163K)
 - ✅ Ready for production use
 
 ---
 
-## Recent Updates (2025-11-23)
+## Recent Updates (2025-01-18)
 
-### UI Code Block Enhancements
+### Model Upgrade: DeepSeek Chat V3
 
-**Status**: ✅ **IMPLEMENTED**
+- ✅ **Switched Coordinator Model** (.env, agents.md)
+  - Changed from `qwen/qwen3-235b-a22b-2507` to `deepseek/deepseek-chat-v3-0324`
+  - Massive context window: 163K tokens (vs previous limitations)
+  - Cost-effective: $0.24/M input tokens, $1.10/M output tokens
+  - Strong reasoning capabilities for complex multi-step workflows
+  - Excellent tool calling reliability with OpenAI-compatible format
 
-**Overview**: Improved code block rendering with syntax highlighting, copy functionality, and smart highlighting for file names and commands.
+### Prompt Caching Implementation
 
-#### Features
+- ✅ **Added In-Memory Prompt Caching** (llm_service.py)
+  - Reduces API costs by up to 90% for repeated queries
+  - 5-minute TTL (configurable via `PROMPT_CACHE_TTL`)
+  - SHA256-based cache keys (messages + model + temperature)
+  - Automatic expiration of stale entries
+  - Cache statistics tracking (hits, misses, hit rate)
+  - Only caches non-tool completions (simpler implementation)
 
-- ✅ **Syntax Highlighting** (`ChatMessage.tsx`)
-  - Full multi-color syntax highlighting using `react-syntax-highlighter` with `oneDark` theme
-  - Automatically detects language from markdown code fence (```python, ```json, etc.)
-  - Plain code blocks (no language) render in white
+- ✅ **Cache Monitoring Endpoint** (admin.py)
+  - New endpoint: `GET /api/admin/cache-stats`
+  - Returns cache performance metrics:
+    - enabled: Whether caching is active
+    - total_entries: Total cached responses
+    - valid_entries: Non-expired entries
+    - ttl_seconds: Cache TTL
+    - cache_hits/misses: Request counters
+    - hit_rate_percent: Cache efficiency metric
+  - Useful for monitoring cost savings
 
-- ✅ **Copy Button** (`ChatMessage.tsx`, `index.css`)
-  - Positioned in bottom-right corner of code blocks
-  - Shows on hover only (clean UI)
-  - SVG icon changes to checkmark when copied
-  - 2-second feedback before resetting
-  - Transparent background, no visual clutter
+### Configuration Changes
 
-- ✅ **Smart Highlighting** (`ChatMessage.tsx`)
-  - File names with extensions highlighted in orange (#f97316)
-  - Supports 100+ file extensions (.json, .ts, .py, .yaml, .md, etc.)
-  - `pip` commands highlighted in orange
-  - Only applies to plain code blocks (syntax-highlighted blocks use theme colors)
+- ✅ **Updated Temperature** (.env)
+  - Changed from 0.3 to 0.8
+  - Optimal for DeepSeek V3's reasoning capabilities
+  - Better balance between creativity and accuracy
 
-#### Implementation Details
+- ✅ **Max Tokens** (.env)
+  - Confirmed at 4096 (no change needed)
+  - Enables detailed, comprehensive responses
+  - Takes advantage of DeepSeek V3's extended context
 
-**CopyButton Component**:
-```tsx
-const CopyButton = ({ code }: { code: string }) => {
-  const [copied, setCopied] = useState(false);
-  // Uses navigator.clipboard.writeText()
-  // SVG icons for copy/checkmark states
-};
-```
+- ✅ **New Environment Variables** (.env)
+  - `ENABLE_PROMPT_CACHING=true`
+  - `PROMPT_CACHE_TTL=300` (5 minutes)
 
-**highlightCodeElements Function**:
-- Parses plain code text for file patterns and commands
-- Returns array of strings and JSX elements with appropriate CSS classes
-- Handles overlapping matches by keeping first occurrence
+### Performance Improvements
 
-**CSS Classes**:
-- `.code-block-wrapper` - Container with relative positioning
-- `.code-copy-button` - Absolute positioned, opacity 0 by default
-- `.code-block-wrapper:hover .code-copy-button` - Shows on hover
-- `.code-filename` - Orange highlight for file names
-- `.code-command` - Orange highlight for commands (pip)
+- **Extended Context Window**: 163K tokens allows much longer conversations without truncation
+- **Cost Reduction**: Prompt caching provides 30-50% cost savings for typical usage patterns
+- **Better Responses**: Larger max_tokens (4096) enables more detailed, thorough answers
+- **Improved Reasoning**: DeepSeek V3's strong multi-step reasoning improves complex task handling
 
-#### Files Modified
+### Files Modified
 
-- `margot-ui/src/components/ChatMessage.tsx`
-  - Added `CopyButton` component
-  - Added `highlightCodeElements` function
-  - Updated code block rendering logic
+**Backend**:
+- `margot-backend/.env` - Model and caching configuration
+- `margot-backend/app/services/llm_service.py` - Prompt caching implementation
+- `margot-backend/app/routers/admin.py` - New cache monitoring endpoint
+- `margot-backend/app/main.py` - Registered admin router
+- `margot-backend/agents.md` - Updated documentation
 
-- `margot-ui/src/index.css`
-  - Added `.code-copy-button` styles
-  - Added `.code-filename` and `.code-command` styles
-  - Added `.code-block-content` and `.code-block-wrapper` styles
+### Testing Recommendations
 
----
-
-## Recent Updates (2025-12-05)
-
-### Markdown Tree Structure Rendering
-
-**Status**: ✅ **IMPLEMENTED**
-
-**Overview**: Tree structures in code blocks (├──, └──) are now rendered as styled React components with professional directory listing appearance.
-
-#### Features
-
-- ✅ **Tree Structure Detection** (`ChatMessage.tsx`)
-  - Detects tree characters (├──, └──) in code blocks
-  - Parses directory/file names and descriptions (after #)
-  - Renders as React components (not HTML strings)
-
-- ✅ **Styled Components**
-  - `.tree-list` - Flex container with vertical layout
-  - `.tree-item` - Row with name and description
-  - `.tree-name` - Green monospace badge (matches inline code style)
-  - `.tree-desc` - Muted gray description text
-
-#### Example Rendering
-
-**Input** (in code block):
-```
-├── data_pipeline/     # Real-time + historical data
-├── feature_engineer/  # ML features (TA, sentiment)
-└── backtester/        # Simulate years of trades
-```
-
-**Output**: Styled directory listing with green name badges and gray descriptions.
-
-#### CSS Styles
-
-```css
-.tree-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 12px 0;
-}
-
-.tree-name {
-  font-family: 'SF Mono', Monaco, Menlo, monospace;
-  color: #22c55e;
-  background: rgba(34, 197, 94, 0.1);
-  padding: 2px 8px;
-  border-radius: 4px;
-  border: 1px solid rgba(34, 197, 94, 0.2);
-}
-
-.tree-desc {
-  color: rgba(255, 255, 255, 0.6);
-  font-size: 0.9em;
-}
-```
-
-#### Files Modified
-
-- `margot-ui/src/components/ChatMessage.tsx`
-  - Added tree structure detection in code block handler
-  - Renders tree items as React components directly
-
-- `margot-ui/src/index.css`
-  - Added `.tree-list`, `.tree-item`, `.tree-name`, `.tree-desc` styles
+1. **Basic Functionality**: Test simple queries to verify DeepSeek V3 works correctly
+2. **Tool Calling**: Verify web search and file operations still function properly
+3. **Multi-Step Workflows**: Test complex research tasks (3-6 tool calls)
+4. **Extended Context**: Test long conversations to verify 163K context handling
+5. **Prompt Caching**: Send duplicate queries and verify cache hits via `/api/admin/cache-stats`
+6. **Memory Integration**: Ensure semantic memory extraction continues to work
 
 ---
 
-### Fullscreen Header Positioning
-
-**Status**: ✅ **IMPLEMENTED**
-
-**Overview**: Titlebar controls reposition to top-left corner when app is in fullscreen mode.
-
-#### Implementation
-
-- Fullscreen detection using Tauri's `getCurrentWindow().isFullscreen()`
-- Body class toggle: `is-fullscreen`
-- CSS repositions `.titlebar-controls` to `left: 12px; top: 12px`
-
-#### Files Modified
-
-- `margot-ui/src/App.tsx` - Added fullscreen detection effect
-- `margot-ui/src/index.css` - Added `.is-fullscreen .titlebar-controls` rule
-
----
-
-## Recent Updates (2025-12-07)
-
-### iOS App
-
-**Status**: ✅ **IMPLEMENTED**
-
-**Location**: `IOS-BROWSER/Margot/Margot/`
-
-**Overview**: Native iOS client for Margot built with SwiftUI for iOS 17+. Rebuilt in January 2026 with improved architecture.
-
-#### Key Features
-
-- ✅ **Glass UI Design**
-  - `.ultraThinMaterial` frosted glass effect on all input elements
-  - Floating circular buttons in header (sidebar, new chat)
-  - Black background with white text
-  - Margot green accent (#00D26A)
-
-- ✅ **Chat Interface**
-  - Real-time SSE streaming via `URLSessionDataDelegate`
-  - User messages right-aligned, assistant left-aligned
-  - Markdown rendering with MarkdownUI
-  - Code syntax highlighting
-  - Image and video attachment support
-  - Vega-Lite chart rendering (IOS-FEAT-002)
-
-- ✅ **Conversation Management**
-  - Sliding sidebar overlay with search
-  - Pinned conversations section
-  - Grouped by date (Today, Yesterday, This Week, etc.)
-  - Highlighted search results
-
-- ✅ **Input Components**
-  - Glass-effect text field (24pt rounded corners)
-  - Attachment menu (Photo Library, Camera, Files)
-  - Send/Stop button with conditional styling
-  - Multi-line input (1-6 lines)
-
-- ✅ **Status Indicator**
-  - Fixed 24pt height container (no layout shift)
-  - Opacity-based fade in/out animation
-  - Shows tool status during processing
-
-- ✅ **File Attachments** (iOS-009)
-  - Photo library, camera, and file picker integration
-  - Attachment preview bar with thumbnails
-  - Multi-file upload with progress tracking
-  - Image gallery view for assistant responses
-
-- ✅ **Advanced Settings** (iOS-010)
-  - Specialized agent toggles (Freya, Nano Banana, Veo, Browser Control)
-  - Temperature slider (0-1) for response randomness
-  - Max tokens slider (1024-16384) for response length
-  - Debug info toggle and export logs functionality
-
-#### Architecture
-
-```
-IOS-BROWSER/Margot/Margot/
-├── ContentView.swift              # Root view container
-├── MargotApp.swift                # App entry point
-├── Views/
-│   ├── ChatView.swift              # Main interface with floating buttons
-│   ├── ChatInputBar.swift          # Glass-effect input bar
-│   ├── MessageBubble.swift         # Message display with markdown
-│   ├── ConversationSidebar.swift   # Conversation list sidebar
-│   ├── SidebarContainer.swift      # Sidebar wrapper
-│   ├── SettingsView.swift          # Settings panel
-│   ├── AdvancedSettingsView.swift  # Advanced settings (iOS-010)
-│   ├── AttachmentButton.swift      # Attachment menu (iOS-009)
-│   ├── AttachmentPreviewBar.swift  # Attachment previews (iOS-009)
-│   ├── ImageGalleryView.swift      # Image gallery (iOS-009)
-│   ├── FileAttachmentRow.swift     # File display (iOS-009)
-│   ├── VideoPlayerView.swift       # Full-screen video player
-│   ├── SlashCommandSheet.swift     # Slash command menu (/)
-│   ├── StatusBadge.swift           # Status indicator
-│   ├── TypingIndicator.swift       # Typing animation
-│   ├── ConnectionBadge.swift       # Connection status
-│   └── VegaLiteChartView.swift     # Vega-Lite chart rendering (IOS-FEAT-002)
-├── ViewModels/
-│   ├── ChatViewModel.swift         # @Observable chat state
-│   ├── ConversationListViewModel.swift
-│   ├── AppSettings.swift           # Persisted settings (@AppStorage)
-│   └── AppState.swift              # App-wide state
-├── Services/
-│   ├── APIClient.swift             # SSE streaming client
-│   ├── SSEClient.swift             # SSE connection handler
-│   ├── SSEParser.swift             # Event parsing
-│   ├── ConnectionMonitor.swift     # Network monitoring
-│   └── AttachmentProcessor.swift   # Shared attachment processing (iOS-019)
-├── Models/
-│   ├── Message.swift               # Chat message model
-│   ├── Conversation.swift          # Conversation metadata
-│   ├── ChatRequest.swift           # API request model
-│   ├── SSEEvent.swift              # SSE event types
-│   ├── StreamingState.swift        # Streaming state
-│   ├── Attachments.swift           # Attachment models (iOS-009)
-│   ├── FileUpload.swift            # Upload response (iOS-009)
-│   └── ToolCall.swift              # Tool call model
-└── Utilities/
-    ├── Constants.swift             # API URLs, defaults
-    ├── Colors.swift                # Brand colors
-    ├── Haptics.swift               # Haptic feedback
-    └── VegaLiteDetector.swift      # Vega-Lite spec detection (IOS-FEAT-002)
-```
-
-#### Swift Patterns
-
-- `@Observable` macro (Swift 6)
-- `@MainActor` for UI-bound classes
-- `nonisolated` for delegate methods
-- `@Bindable` for observable bindings
-- `@AppStorage` for persisted settings
-
-#### Building
-
-```bash
-# Build and install
-xcodebuild -scheme Margot -sdk iphonesimulator \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' clean build
-xcrun simctl install "iPhone 17 Pro" \
-  ~/Library/Developer/Xcode/DerivedData/Margot-*/Build/Products/Debug-iphonesimulator/Margot.app
-xcrun simctl launch "iPhone 17 Pro" com.mountainmeadowsystems.margot
-```
-
-#### Files Location
-
-- `IOS-BROWSER/Margot/` - Complete iOS app codebase
-- `claude_tickets/` - Development tickets and specs
-
----
-
-## Recent Updates (2026-01-02)
-
-### Scout PSI Audit Agent Removed
-
-**Status**: ❌ **REMOVED**
-
-**Reason**: The Scout Agent's LLM-based ReAct loop was unreliable for the full 6-stage audit workflow. The coordinator would frequently stop after spreadsheet creation without completing the Google Doc generation, PDF attachment, and email delivery stages.
-
-**Files Deleted**:
-- `app/services/scout_agent/` - Scout agent directory
-- `app/routers/scout_agent.py` - Scout agent router
-- `app/routers/scout.py` - Scout API router
-- `app/services/scout_*.py` - All Scout services (service, state, validator, retry, history, logging, report_builder)
-- `skills/scout-audit/` - Scout audit skill
-- `skills/audit-mappings/` - Audit mappings skill
-- `skills/psi-report-format/` - PSI report format skill
-- `skills/gate-depot-config/` - Gate Depot config skill
-- `skills/light-exports-config/` - Light Exports config skill
-- `skills/client-config-template/` - Client config template skill
-
-**Files Modified**:
-- `app/main.py` - Removed scout router registration
-- `app/services/coordinator_prompts.py` - Removed Scout system prompt
-
-**Skills System**: Skills V2 is now active with intelligent skill selection via `skills_selector.py`. Skills in `skills/` are automatically discovered and selected based on task content, URL context, and agent type. See [Skills Framework V2](#skills-framework-v2-browser-006-skills-001) for details.
-
----
-
-## Recent Updates (2026-01-13)
-
-### MCP Client Initialization Timeout Protection
-
-**Status**: ✅ **IMPLEMENTED**
-
-**Problem**: Backend server would hang indefinitely during startup if MCP subprocess clients (Desktop Commander, GitHub, Google Cloud) were slow to respond. The blocking `subprocess.Popen.stdout.readline()` calls inside async functions caused the entire server to freeze.
-
-**Solution**: Added `asyncio.wait_for()` timeouts (30 seconds) around each MCP client initialization in `main.py`. If an MCP client times out, the server continues starting and the client will initialize lazily on first use.
-
-**Files Modified**:
-- `app/main.py` - Added 30s timeouts to MCP initialization with `asyncio.wait_for()`
-
-**Configuration**:
-```python
-MCP_INIT_TIMEOUT = 30  # seconds
-
-# Desktop Commander with timeout
-dc_client = await asyncio.wait_for(get_desktop_commander_client(), timeout=MCP_INIT_TIMEOUT)
-
-# GitHub MCP with timeout
-github_client = await asyncio.wait_for(get_github_client(), timeout=MCP_INIT_TIMEOUT)
-
-# Google Cloud MCP with timeout
-gcloud_client = await asyncio.wait_for(get_google_cloud_client(), timeout=MCP_INIT_TIMEOUT)
-```
-
-**Behavior**:
-- If MCP client initializes within 30s: Normal operation, tools available immediately
-- If MCP client times out: Warning logged, server continues, client initializes on first tool use
-- Prevents server from hanging indefinitely during startup
-
----
-
-## Recent Updates (2026-01-29)
-
-### iOS Vega-Lite Chart Rendering (IOS-FEAT-002)
-
-**Status**: ✅ **IMPLEMENTED**
-
-**Location**: `IOS-BROWSER/Margot/Margot/`
-
-**Overview**: Detect Vega-Lite JSON specifications in message content and render them as interactive charts using WKWebView + Vega-Embed, instead of displaying raw JSON code blocks.
-
-#### New Files Created
-
-1. **`Utilities/VegaLiteDetector.swift`** - Detection and extraction utilities:
-   - `ContentSegment` enum for markdown/chart content
-   - `isVegaLiteSpec(_:)` - Detects Vega-Lite JSON by `$schema` or structure (data + mark/encoding)
-   - `splitContentByCharts(_:)` - Parses markdown to extract Vega-Lite code blocks
-   - `containsVegaLiteSpec(_:)` - Quick check if content has any charts
-
-2. **`Views/VegaLiteChartView.swift`** - Chart rendering component:
-   - `VegaLiteChartView` - SwiftUI wrapper with loading/error states
-   - `VegaLiteWebView` - UIViewRepresentable wrapping WKWebView
-   - HTML template loading Vega/Vega-Lite/Vega-Embed from CDN
-   - Dark theme config (white labels, brandGreen marks)
-   - JavaScript message handler for load completion and height detection
-
-#### Files Modified
-
-1. **`Views/MessageBubble.swift`**:
-   - Added `MessageContentView` component that splits content into segments
-   - Updated `MessageBubble` to use `MessageContentView` for assistant messages
-   - Updated `StreamingMessageBubble` to use `MessageContentView`
-   - User messages continue to render plain markdown (no chart detection)
-
-2. **`Info.plist`**:
-   - Added explicit `NSExceptionDomains` for Tailscale IP and localhost
-   - Fixes ATS policy blocking HTTP connections to backend
-
-#### How It Works
-
-1. When a message is rendered, `MessageContentView` parses the content
-2. `VegaLiteDetector.splitContentByCharts()` identifies JSON code blocks
-3. Valid Vega-Lite specs (detected by `$schema` or structure) become `VegaLiteChartView`
-4. Other content remains as standard `Markdown` rendering
-5. Charts load in WKWebView with dark theme, showing loading spinner then chart
-
-#### Dark Theme Colors
-
-| Element | Value |
-|---------|-------|
-| Background | transparent |
-| Axis labels | rgba(255,255,255,0.7) |
-| Grid lines | rgba(255,255,255,0.1) |
-| Mark color | #22c55e (brandGreen) |
-
-#### Chart Sizing
-
-- Width: container (responsive)
-- Height: from spec or default 300pt
-- Max height: 400pt
-
----
-
-## Recent Updates (2026-01-27)
-
-### iOS App Rebuild & Advanced Settings (iOS-010)
-
-**Status**: ✅ **IMPLEMENTED**
-
-**Location**: `IOS-BROWSER/Margot/Margot/`
-
-**Overview**: The iOS app was rebuilt with improved architecture in `IOS-BROWSER/` directory. iOS-010 adds advanced settings for power users including specialized agent toggles, model parameters, and debug tools.
-
-#### iOS-010: Advanced Settings & Configuration
-
-**New File Created**:
-- `Views/AdvancedSettingsView.swift` - Advanced settings panel with three sections
-
-**Files Modified**:
-1. `ViewModels/AppSettings.swift` - Added new `@AppStorage` properties:
-   - Specialized agents: `useFreya`, `useNanoBanana`, `useVeo`, `useBrowserControl`
-   - Model parameters: `temperature` (Double), `maxTokens` (Int)
-   - Debug: `showDebugInfo`
-
-2. `Models/ChatRequest.swift` - Added agent mode fields:
-   - `useFreya`, `useNanoBanana`, `useVeo`, `useBrowserControl`
-   - Mapped to snake_case for API: `use_freya`, `use_nano_banana`, `use_veo`, `use_browser_control`
-
-3. `Views/SettingsView.swift` - Added NavigationLink to AdvancedSettingsView
-
-4. `ViewModels/ChatViewModel.swift` - Passes all advanced settings to ChatRequest
-
-#### Advanced Settings Features
-
-**Specialized Agents Section**:
-- Freya toggle - Code generation and debugging subagent
-- Nano Banana toggle - FLUX image generation
-- Veo toggle - Google Veo video generation
-- Browser Control toggle - Automated web browsing
-
-**Model Parameters Section**:
-- Temperature slider (0.0-1.0, step 0.1) - Controls response randomness
-- Max Tokens slider (1024-16384, step 1024) - Controls response length
-- Human-readable display (e.g., "4K", "8K", "16K")
-
-**Debug Section**:
-- Show Debug Info toggle - Display token usage and timing
-- Export Logs button - Share sheet with app diagnostics
-
-#### API Request Format
-
-```json
-{
-  "messages": [...],
-  "temperature": 0.3,
-  "max_tokens": 4096,
-  "use_freya": false,
-  "use_nano_banana": false,
-  "use_veo": false,
-  "use_browser_control": false,
-  "enable_memory": true,
-  "enable_reasoning": false,
-  "use_light_research": false,
-  "use_deep_research_v2": false
-}
-```
-
----
-
-## Recent Updates (2026-02-02)
-
-### Skills Metadata + Scaffolding
-
-**Status**: ✅ **IMPLEMENTED**
-
-**Highlights**:
-- New frontmatter fields: `homepage`, `primary_env`, `requires`, `install` (unknown keys now error).
-- Strict nested validation (no implicit string → list coercion for nested fields).
-- Connection requirements use `requires.connections`: `marketing`, `productivity`, `custom`.
-- Scaffolding scripts: `margot-backend/scripts/init_skill.py` and `margot-backend/scripts/package_skill.py`.
-- Template location: `margot-backend/scripts/templates/skill/SKILL.md`.
-- Backfilled metadata for high-impact skills (Firecrawl, GA4, email, and all AppleScript skills).
-
----
-
-## Recent Updates (2026-02-05)
-
-### LinkedIn Recording Reliability (Browser Control)
-
-**Status**: ✅ **IMPLEMENTED**
-
-**Overview**: Fixed recorder start/stop reliability for LinkedIn by hardening Playwright MCP result parsing, verifying recorder activation, and keeping recording attached to the current tab.
-
-**Key Fixes**:
-- MCP `browser_evaluate` results can arrive wrapped in markdown (`### Result`) and/or double-encoded JSON. Parsing now unwraps and extracts JSON reliably.
-- Recorder verification now parses wrapped payloads, logs raw snippets on failure, and checks localStorage for active state.
-- `stop_recording` uses the same hardened parser, preventing false `not_active` when recording exists.
-- Recording now stays on the current tab (no `window.open`) to avoid tab-selection ambiguity.
-
-**Files Updated**:
-- `margot-backend/app/services/browser_control/recording.py`
-- `margot-backend/app/mcp/tools/browser_control.py`

@@ -46,6 +46,24 @@ export function groupConversationsByDate(conversations: Conversation[]): Grouped
     }
   });
 
+  // Pinned conversations honor explicit pin_order first, then recency.
+  grouped.pinned.sort((a, b) => {
+    const aOrder = a.pin_order;
+    const bOrder = b.pin_order;
+
+    if (aOrder !== null && bOrder !== null && aOrder !== bOrder) {
+      return aOrder - bOrder;
+    }
+    if (aOrder !== null && bOrder === null) {
+      return -1;
+    }
+    if (aOrder === null && bOrder !== null) {
+      return 1;
+    }
+
+    return new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime();
+  });
+
   return grouped;
 }
 

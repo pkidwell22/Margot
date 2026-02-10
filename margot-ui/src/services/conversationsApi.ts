@@ -3,23 +3,97 @@ import { getUserId } from '../utils/userManager';
 
 const API_BASE_URL = 'http://127.0.0.1:8000/api';
 
+export type PaginationMode = 'cursor' | 'offset';
+
+export interface ConversationFetchOptions {
+  cursor?: string | null;
+  paginationMode?: PaginationMode;
+}
+
+type HttpError = Error & { status?: number };
+
+export interface ReorderPinnedConversationsResponse {
+  ordered_ids: string[];
+  updated_count: number;
+}
+
+export interface BulkDeleteConversationsResponse {
+  deleted_ids: string[];
+  deleted_count: number;
+}
+
+async function getErrorDetail(response: Response): Promise<string> {
+  let detail = response.statusText;
+
+  try {
+    const payload = await response.json();
+    if (payload?.detail && typeof payload.detail === 'string') {
+      detail = payload.detail;
+    }
+  } catch {
+    // Ignore JSON parse errors and fallback to status text.
+  }
+
+  return detail;
+}
+
+function getFilenameFromContentDisposition(
+  contentDisposition: string | null,
+  fallbackFilename: string
+): string {
+  if (!contentDisposition) {
+    return fallbackFilename;
+  }
+
+  const filenameMatch = contentDisposition.match(/filename="?([^";]+)"?/i);
+  return filenameMatch?.[1] ?? fallbackFilename;
+}
+
+async function downloadAttachment(
+  response: Response,
+  fallbackFilename: string
+): Promise<void> {
+  const filename = getFilenameFromContentDisposition(
+    response.headers.get('Content-Disposition'),
+    fallbackFilename
+  );
+
+  const blob = await response.blob();
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  window.URL.revokeObjectURL(url);
+  document.body.removeChild(a);
+}
+
 /**
  * Fetch conversations for the current user
  */
 export async function fetchConversations(
   page: number = 1,
-  limit: number = 50,
+  limit: number = 100,
   sort: 'recent' | 'created' | 'pinned' = 'recent',
-  pinnedOnly: boolean = false
+  pinnedOnly: boolean = false,
+  options: ConversationFetchOptions = {}
 ): Promise<ConversationListResponse> {
   const userId = getUserId();
+  const { cursor = null, paginationMode = 'cursor' } = options;
+
   const params = new URLSearchParams({
     user_id: userId,
-    page: page.toString(),
     limit: limit.toString(),
     sort,
     pinned_only: pinnedOnly.toString(),
   });
+
+  if (paginationMode === 'cursor' && cursor) {
+    params.set('cursor', cursor);
+  } else {
+    params.set('page', page.toString());
+  }
 
   const response = await fetch(`${API_BASE_URL}/conversations?${params}`, {
     method: 'GET',
@@ -29,7 +103,22 @@ export async function fetchConversations(
   });
 
   if (!response.ok) {
-    throw new Error(`Failed to fetch conversations: ${response.statusText}`);
+    let detail = response.statusText;
+
+    try {
+      const payload = await response.json();
+      if (payload?.detail && typeof payload.detail === 'string') {
+        detail = payload.detail;
+      }
+    } catch {
+      // Ignore JSON parse errors and fallback to status text.
+    }
+
+    const error = new Error(
+      `Failed to fetch conversations (${response.status}): ${detail}`
+    ) as HttpError;
+    error.status = response.status;
+    throw error;
   }
 
   return response.json();
@@ -61,6 +150,30 @@ export async function updateConversation(
 }
 
 /**
+ * Reorder pinned conversations by explicit ID order.
+ */
+export async function reorderPinnedConversations(
+  orderedIds: string[]
+): Promise<ReorderPinnedConversationsResponse> {
+  const userId = getUserId();
+  const params = new URLSearchParams({ user_id: userId });
+
+  const response = await fetch(`${API_BASE_URL}/conversations/reorder-pins?${params}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ ordered_ids: orderedIds }),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Failed to reorder pinned conversations: ${response.statusText}`);
+  }
+
+  return response.json();
+}
+
+/**
  * Delete conversation
  */
 export async function deleteConversation(conversationId: string): Promise<void> {
@@ -74,6 +187,38 @@ export async function deleteConversation(conversationId: string): Promise<void> 
   if (!response.ok) {
     throw new Error(`Failed to delete conversation: ${response.statusText}`);
   }
+}
+
+/**
+ * Bulk delete conversations.
+ */
+export async function bulkDeleteConversations(
+  ids: string[]
+): Promise<BulkDeleteConversationsResponse> {
+  if (ids.length === 0) {
+    return {
+      deleted_ids: [],
+      deleted_count: 0,
+    };
+  }
+
+  const userId = getUserId();
+  const params = new URLSearchParams({ user_id: userId });
+
+  const response = await fetch(`${API_BASE_URL}/conversations/bulk?${params}`, {
+    method: 'DELETE',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ ids }),
+  });
+
+  if (!response.ok) {
+    const detail = await getErrorDetail(response);
+    throw new Error(`Failed to bulk delete conversations (${response.status}): ${detail}`);
+  }
+
+  return response.json();
 }
 
 /**
@@ -163,28 +308,42 @@ export async function exportConversation(
   });
 
   if (!response.ok) {
-    throw new Error(`Failed to export conversation: ${response.statusText}`);
+    const detail = await getErrorDetail(response);
+    throw new Error(`Failed to export conversation (${response.status}): ${detail}`);
   }
 
-  // Get filename from Content-Disposition header or use default
-  const contentDisposition = response.headers.get('Content-Disposition');
-  let filename = `conversation-${conversationId}.${format === 'json' ? 'json' : 'md'}`;
+  await downloadAttachment(
+    response,
+    `conversation-${conversationId}.${format === 'json' ? 'json' : 'md'}`
+  );
+}
 
-  if (contentDisposition) {
-    const filenameMatch = contentDisposition.match(/filename="?(.+)"?/);
-    if (filenameMatch) {
-      filename = filenameMatch[1];
-    }
+/**
+ * Bulk export conversations as zip archive.
+ */
+export async function bulkExportConversations(
+  ids: string[],
+  format: 'json' | 'markdown' = 'json'
+): Promise<void> {
+  if (ids.length === 0) {
+    return;
   }
 
-  // Download file
-  const blob = await response.blob();
-  const url = window.URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  window.URL.revokeObjectURL(url);
-  document.body.removeChild(a);
+  const userId = getUserId();
+  const params = new URLSearchParams({ user_id: userId });
+
+  const response = await fetch(`${API_BASE_URL}/conversations/bulk-export?${params}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ ids, format }),
+  });
+
+  if (!response.ok) {
+    const detail = await getErrorDetail(response);
+    throw new Error(`Failed to bulk export conversations (${response.status}): ${detail}`);
+  }
+
+  await downloadAttachment(response, `conversations-export-${ids.length}.zip`);
 }
