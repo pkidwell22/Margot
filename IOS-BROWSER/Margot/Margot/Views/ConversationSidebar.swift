@@ -5,6 +5,7 @@ struct ConversationSidebar: View {
     @Environment(AppState.self) private var appState
     @Environment(ChatViewModel.self) private var chatViewModel
     @Environment(AppSettings.self) private var appSettings
+    @Environment(NotificationReplyHandler.self) private var replyHandler
     @State private var listViewModel = ConversationListViewModel()
     @State private var editMode: EditMode = .inactive
     @State private var isBulkSelectMode = false
@@ -99,6 +100,12 @@ struct ConversationSidebar: View {
         .onChange(of: isBulkSelectMode) { _, isEnabled in
             if isEnabled {
                 editMode = .inactive
+            }
+        }
+        .onChange(of: replyHandler.pendingNavigationConversationId) { _, conversationId in
+            guard let conversationId else { return }
+            Task {
+                await navigateToConversationFromNotification(conversationId)
             }
         }
         .alert(
@@ -260,6 +267,25 @@ struct ConversationSidebar: View {
                 Haptics.error()
             }
         }
+    }
+
+    @MainActor
+    private func navigateToConversationFromNotification(_ conversationId: String) async {
+        defer { replyHandler.pendingNavigationConversationId = nil }
+
+        if let conversation = listViewModel.conversations.first(where: { $0.id == conversationId }) {
+            selectConversation(conversation)
+            return
+        }
+
+        await listViewModel.refresh()
+
+        if let conversation = listViewModel.conversations.first(where: { $0.id == conversationId }) {
+            selectConversation(conversation)
+            return
+        }
+
+        sidebarAlertMessage = "Could not find conversation for this notification."
     }
 }
 
@@ -655,4 +681,5 @@ struct EmptySidebarView: View {
         .environment(AppState())
         .environment(ChatViewModel())
         .environment(AppSettings())
+        .environment(NotificationReplyHandler.shared)
 }

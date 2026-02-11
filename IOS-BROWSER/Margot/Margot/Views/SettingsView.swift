@@ -114,9 +114,19 @@ struct SettingsView: View {
                     Text("These settings affect how Margot processes your messages. Changes apply to the next message you send.")
                 }
 
+                // Notifications
+                Section {
+                    NotificationPermissionRow()
+                } header: {
+                    Text("Notifications")
+                } footer: {
+                    Text("Receive alerts when Margot has updates, even when the app is in the background.")
+                }
+
                 // Connection Status
                 Section {
                     ConnectionStatusRow()
+                    NotificationStreamRow()
                 } header: {
                     Text("Status")
                 }
@@ -353,8 +363,133 @@ struct UserIdRow: View {
     }
 }
 
+struct NotificationPermissionRow: View {
+    @Environment(NotificationManager.self) private var notificationManager
+
+    var body: some View {
+        HStack {
+            HStack(spacing: 12) {
+                Image(systemName: "bell.badge")
+                    .font(.system(size: 20))
+                    .foregroundStyle(.brandGreen)
+                    .frame(width: 28)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Push Notifications")
+                        .font(.body)
+                        .foregroundStyle(.white)
+
+                    Text(statusText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Spacer()
+
+            if notificationManager.authorizationStatus == .denied {
+                Button("Open Settings") {
+                    Haptics.light()
+                    notificationManager.openSystemSettings()
+                }
+                .font(.caption)
+                .foregroundStyle(.brandGreen)
+            } else if notificationManager.authorizationStatus == .notDetermined {
+                Button("Enable") {
+                    Haptics.light()
+                    Task { await notificationManager.requestAuthorization() }
+                }
+                .font(.caption)
+                .foregroundStyle(.brandGreen)
+            }
+        }
+        .listRowBackground(Color.white.opacity(0.05))
+    }
+
+    private var statusText: String {
+        switch notificationManager.authorizationStatus {
+        case .authorized, .provisional, .ephemeral:
+            return "Enabled"
+        case .denied:
+            return "Disabled"
+        case .notDetermined:
+            return "Not Determined"
+        @unknown default:
+            return "Unknown"
+        }
+    }
+}
+
+struct NotificationStreamRow: View {
+    @Environment(WebSocketManager.self) private var webSocketManager
+
+    var body: some View {
+        HStack {
+            HStack(spacing: 12) {
+                Image(systemName: statusIcon)
+                    .font(.system(size: 20))
+                    .foregroundStyle(statusColor)
+                    .frame(width: 28)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Notification Stream")
+                        .font(.body)
+                        .foregroundStyle(.white)
+
+                    Text(statusText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Spacer()
+
+            if !webSocketManager.isConnected {
+                Button(action: {
+                    Haptics.light()
+                    webSocketManager.connect()
+                }) {
+                    Image(systemName: "arrow.clockwise")
+                        .foregroundStyle(.brandGreen)
+                }
+            }
+        }
+        .listRowBackground(Color.white.opacity(0.05))
+    }
+
+    private var statusIcon: String {
+        webSocketManager.isConnected ? "checkmark.circle.fill" : "xmark.circle.fill"
+    }
+
+    private var statusColor: Color {
+        switch webSocketManager.connectionState {
+        case .connected:
+            return .green
+        case .reconnecting:
+            return .orange
+        default:
+            return .red
+        }
+    }
+
+    private var statusText: String {
+        switch webSocketManager.connectionState {
+        case .connected:
+            return "Connected"
+        case .connecting:
+            return "Connecting..."
+        case .reconnecting:
+            return "Reconnecting..."
+        case .disconnected:
+            return "Disconnected"
+        }
+    }
+}
+
 #Preview {
     SettingsView()
         .environment(AppSettings())
         .environment(AppState())
+        .environment(NotificationManager.shared)
+        .environment(WebSocketManager.shared)
 }

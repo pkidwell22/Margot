@@ -762,6 +762,41 @@ async def initialize_tools_cache():
         except Exception as e:
             logger.warning(f"Could not load read_skill tool: {e}")
 
+    # Add send_notification tool (iOS push notifications)
+    tools.append(
+        {
+            "type": "function",
+            "function": {
+                "name": "send_notification",
+                "description": "Send a push notification to the user's iPhone",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "title": {
+                            "type": "string",
+                            "description": "Short title (1-5 words)",
+                        },
+                        "body": {
+                            "type": "string",
+                            "description": "Message body (1-3 sentences)",
+                        },
+                        "priority": {
+                            "type": "string",
+                            "enum": ["low", "normal", "high", "critical"],
+                            "description": "Defaults to normal if omitted",
+                        },
+                        "conversation_id": {
+                            "type": "string",
+                            "description": "Optional conversation ID for reply continuity",
+                        },
+                    },
+                    "required": ["title", "body"],
+                },
+            },
+        }
+    )
+    logger.info("   - Loaded: 1 send_notification tool (iOS push)")
+
     _TOOLS_CACHE = tools
     _TOOLS_CACHE_LOADED = True
 
@@ -1604,6 +1639,48 @@ Found {len(results)} results from {function_name.replace("_", " ").replace("look
         except Exception as e:
             logger.error(f"AppleScript execution error: {e}")
             return {"success": False, "content": f"AppleScript error: {str(e)}"}
+
+    # Route to Notification Service (iOS push notifications)
+    elif function_name == "send_notification":
+        logger.info(f"Notification tool call: {summarize_tool_arguments(arguments)}")
+
+        try:
+            from app.services.notification_service import get_notification_service
+
+            if not user_id:
+                return {
+                    "success": False,
+                    "content": "send_notification requires user_id on ChatRequest.",
+                }
+
+            service = get_notification_service()
+            title = arguments.get("title", "")
+            body = arguments.get("body", "")
+            priority = arguments.get("priority", "normal")
+            conversation_id = arguments.get("conversation_id")
+
+            if not title or not body:
+                return {
+                    "success": False,
+                    "content": "Missing required 'title' and 'body' for send_notification.",
+                }
+
+            notification_id = await service.queue_notification(
+                user_id=user_id,
+                title=title,
+                body=body,
+                priority=priority,
+                conversation_id=conversation_id,
+            )
+
+            return {
+                "success": True,
+                "content": f"Notification sent successfully (id: {notification_id})",
+            }
+
+        except Exception as e:
+            logger.error(f"Notification error: {e}")
+            return {"success": False, "content": f"Notification error: {str(e)}"}
 
     # Route all other tools to Desktop Commander
     else:

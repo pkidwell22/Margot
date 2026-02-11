@@ -39,6 +39,7 @@ from app.routers import (
     devices,
     skills,
     browser,
+    notifications_ws,
 )
 
 # Configure logging
@@ -357,6 +358,9 @@ app.include_router(
 app.include_router(
     browser.router, prefix="/api", tags=["browser"]
 )  # Browser control status
+app.include_router(
+    notifications_ws.router, tags=["notifications-ws"]
+)  # WebSocket notifications (no prefix — path includes /api/ws/)
 
 
 # Log all registered routes for debugging
