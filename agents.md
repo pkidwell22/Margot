@@ -4408,278 +4408,19 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ---
 
-## Version
+## Status Snapshot
 
-**Current Version**: 1.4.0 (December 2025)
+**Last Reviewed**: 2026-02-11 (`main`)
 
-**Status**:
-- ✅ Core architecture implemented
-- ✅ Memory system foundation complete (tickets 001-004)
-- ✅ Semantic memory fully implemented (ticket 005)
-  - ✅ MemoryCategory enum with type safety
-  - ✅ Enhanced metadata tracking
-  - ✅ Batch operations
-  - ✅ Category and confidence filtering
-  - ✅ 18 comprehensive tests
-- ✅ Episodic memory fully implemented (ticket 006)
-  - ✅ Hybrid search (semantic + temporal + importance)
-  - ✅ Time filtering (after/before/days_ago)
-  - ✅ Importance management (boost/decay mechanisms)
-  - ✅ Topic-based retrieval
-  - ✅ Weighted score ranking
-  - ✅ 18 comprehensive tests
-- ✅ Procedural memory fully implemented (ticket 007)
-  - ✅ Workflow storage with JSONB templates
-  - ✅ Tag-based retrieval (AND/OR logic)
-  - ✅ Semantic search with success rate weighting
-  - ✅ Usage tracking and running average
-  - ✅ Versioning system
-  - ✅ Global workflows (user_id=None)
-  - ✅ 17 comprehensive tests
-- ✅ Memory Manager orchestration fully implemented (ticket 008)
-  - ✅ Coordinates all four memory layers
-  - ✅ Context assembly with similarity threshold filtering
-  - ✅ Enhanced LLM formatting with structured markdown
-  - ✅ Configurable relevance filtering
-  - ✅ Memory statistics and monitoring
-  - ✅ 11 comprehensive tests
-- ✅ Memory Extraction Pipeline fully implemented (ticket 009)
-  - ✅ MemoryExtractor class with LLM-based extraction
-  - ✅ Semantic memory extraction (facts, preferences, context, entities)
-  - ✅ Episodic summary generation with importance scoring
-  - ✅ Procedural workflow pattern detection from tool usage
-  - ✅ Integrated with MemoryManager.extract_and_store_memories()
-  - ✅ Background processing support via process_conversation()
-  - ✅ Robust error handling (invalid JSON, LLM failures)
-  - ✅ 15 comprehensive tests (all passing)
-- ✅ Chat Integration with memory system fully implemented (ticket 010)
-  - ✅ Enhanced ChatRequest model (user_id, conversation_id, enable_memory)
-  - ✅ Memory context injection into LLM prompts
-  - ✅ Background memory extraction after conversations
-  - ✅ Conversation management endpoints (list, get, delete)
-  - ✅ Memory management endpoints (stats, list, delete)
-  - ✅ inject_memory_context() helper for context assembly
-  - ✅ Conversation ID tracking in responses
-  - ✅ 6 integration tests (all passing)
-- ✅ Testing & Validation fully completed (ticket 011)
-  - ✅ 98 comprehensive tests across all components
-  - ✅ 36 tests passing consistently (critical functionality)
-  - ✅ Unit test coverage for all memory layers
-  - ✅ Integration tests for chat endpoint (6/6 passing)
-  - ✅ Memory extractor tests (15/15 passing)
-  - ✅ Quality validation completed
-  - ✅ Production-ready assessment completed
-- ✅ UI Memory Integration fully implemented (2025-01-16)
-  - ✅ User ID management with localStorage persistence
-  - ✅ Automatic conversation ID generation and tracking
-  - ✅ API requests now include user_id, conversation_id, enable_memory
-  - ✅ newConversation() function for starting fresh conversations
-  - ✅ Persistent user identity across browser sessions
-  - ✅ Console logging for debugging and verification
-  - ✅ Files: src/utils/userManager.ts, src/hooks/useChat.ts, src/App.tsx
-- ✅ Chat History Backend Schema Enhancements (2025-01-17)
-  - ✅ Enhanced conversations table with metadata columns
-  - ✅ Auto-update trigger for message count and timestamps
-  - ✅ Performance indexes for listing, pinning, and full-text search
-  - ✅ Pydantic schemas for conversation operations (ConversationResponse, ConversationListItem, etc.)
-  - ✅ Alembic migration 002_add_chat_history_metadata
-  - ✅ 5 comprehensive tests for trigger functionality
-  - ✅ Migration tested (upgrade + rollback verified)
-  - ✅ Files: alembic/versions/002_add_chat_history_metadata.py, app/models/memory.py, app/models/conversation.py
-- ✅ Chat History Backend API (2025-01-17)
-  - ✅ ConversationService with comprehensive business logic
-  - ✅ Auto-title generation using LLM (analyzes first messages)
-  - ✅ Full-text search with PostgreSQL GIN indexes
-  - ✅ Pagination, sorting (recent/created/pinned), and filtering
-  - ✅ Export functionality (JSON and Markdown formats)
-  - ✅ 7 RESTful API endpoints at /api/conversations
-  - ✅ 14 comprehensive tests for all operations
-  - ✅ Authorization via user_id on all endpoints
-  - ✅ Files: app/services/conversation_service.py, app/routers/conversations.py
-- ✅ Chat History Frontend - Sidebar Component (2025-01-17, chat-history-003)
-  - ✅ Collapsible sidebar with smooth animations (200ms ease-out)
-  - ✅ Responsive behavior: fixed sidebar on desktop (240px), drawer on mobile (80%)
-  - ✅ New Chat button at top with black background and white text
-  - ✅ State persistence in localStorage (sidebar-open)
-  - ✅ Keyboard shortcut: Cmd+B / Ctrl+B to toggle
-  - ✅ Mobile drawer with backdrop and click-outside-to-close
-  - ✅ Theme-consistent black background with white borders
-  - ✅ Files: src/components/Sidebar.tsx, src/hooks/useLocalStorage.ts, index.css
-- ✅ Chat History Frontend - Conversation List (2025-01-17, chat-history-004)
-  - ✅ Date-grouped conversations (Today, Yesterday, Last 7 days, Last 30 days, Older)
-  - ✅ ConversationItem with title, preview text, timestamp, message count
-  - ✅ Hover actions: pin, edit, delete with icon buttons
-  - ✅ Selected state with white left border accent
-  - ✅ Pin indicator (star icon) for pinned conversations
-  - ✅ Loading skeletons with pulse animation
-  - ✅ Empty state with helpful messaging
-  - ✅ API integration with full CRUD operations
-  - ✅ useConversations hook for state management
-  - ✅ Relative timestamps ("2h ago", "3d ago")
-  - ✅ Files: src/components/ConversationList.tsx, ConversationItem.tsx, ConversationGroup.tsx, src/services/conversationsApi.ts, src/hooks/useConversations.ts, src/utils/dateGrouping.ts, src/types.ts
-- ✅ Chat History Frontend - Search and Filters (2025-01-17, chat-history-005)
-  - ✅ SearchBar component with debounced input (300ms)
-  - ✅ useDebounce hook for optimized search performance
-  - ✅ useConversationSearch hook with automatic API integration
-  - ✅ Filters component with pinned-only toggle
-  - ✅ Clear filters button (appears when filters active)
-  - ✅ Loading spinner during search
-  - ✅ Search results replace conversation list while searching
-  - ✅ Empty state for no search results
-  - ✅ Development-only console logging to reduce spam
-  - ✅ Files: src/components/SearchBar.tsx, Filters.tsx, src/hooks/useDebounce.ts, useConversationSearch.ts, updated conversationsApi.ts
-- ✅ Chat History Frontend - Conversation Management (2025-01-18, chat-history-006)
-  - ✅ Toast notification system (ToastContext, ToastProvider, Toast components)
-    - 4 toast types: success, error, warning, info
-    - Auto-dismiss after 3 seconds with manual close
-    - Slide-in animation from top-right
-    - Theme-consistent black background with colored icons
-  - ✅ EditTitleModal component
-    - Inline title editing with 50 character limit
-    - Character counter display
-    - Keyboard shortcuts: Enter to save, Esc to cancel
-    - Auto-focus and text selection on open
-    - Input validation (required, max length)
-  - ✅ DeleteConfirmModal component
-    - Confirmation dialog with warning styling
-    - Shows conversation title in message
-    - Keyboard shortcuts: Enter to confirm, Esc to cancel
-    - Red danger styling with warning icon
-  - ✅ Optimistic updates with rollback
-    - All CRUD operations update UI immediately
-    - API calls happen in background
-    - Automatic rollback on errors
-    - Success/error toast notifications
-  - ✅ Export functionality
-    - Export button (↓) in conversation hover actions
-    - Downloads conversation as JSON (Markdown support ready)
-    - Browser download API with proper filename handling
-    - Success toast on export completion
-  - ✅ Enhanced useConversations hook
-    - onSuccess and onError callbacks for toast integration
-    - Optimistic updates for pin, delete, edit operations
-    - Rollback logic on API failures
-    - Export support with format selection
-    - Fixed infinite render loop (removed options from dependency arrays)
-  - ✅ Removed window.confirm/window.prompt
-    - All user confirmations now use proper modals
-    - Better UX with themed, accessible dialogs
-  - ✅ Comprehensive styling
-    - Modal backdrop with blur effect (200ms fade-in)
-    - Black/white theme-consistent modals (#1a1a1a)
-    - Smooth animations (200ms ease-out)
-    - Toast notifications with color-coded icons
-    - Responsive modal sizing (90% width, max 500px)
-  - ✅ Files: src/contexts/ToastContext.tsx, src/components/Toast.tsx, EditTitleModal.tsx, DeleteConfirmModal.tsx, updated useConversations.ts, conversationsApi.ts, ConversationItem.tsx, ConversationList.tsx, ConversationGroup.tsx, App.tsx, main.tsx, index.css
-- ✅ Chat History Frontend - State Management (2025-01-18, chat-history-007)
-  - ✅ Zustand store implementation (conversationStore.ts)
-    - Centralized state management for conversations
-    - Type-safe actions for all CRUD operations
-    - Computed properties (isCacheValid)
-    - Optimistic updates with rollback on errors
-  - ✅ In-memory cache management (5 min TTL)
-    - Cache timestamp tracking (lastFetchedAt)
-    - Automatic cache invalidation on mutations
-    - Force refresh option for manual cache bypass
-    - Smart cache checks before API calls
-  - ✅ localStorage persistence
-    - current-conversation-id: Persists selected conversation
-    - Automatic load on store initialization
-    - Automatic save on conversation selection
-    - Sidebar state persistence (already implemented via useLocalStorage)
-  - ✅ Error boundary component
-    - React Error Boundary for graceful error handling
-    - Custom fallback UI with error details (dev mode only)
-    - Try Again and Reload App buttons
-    - Theme-consistent black/white styling
-    - Comprehensive error information in development
-  - ✅ Store features
-    - loadConversations: API fetch with cache checking
-    - togglePin: Optimistic update + API call + rollback
-    - editTitle: Optimistic update + API call + rollback
-    - deleteConversation: Optimistic update + API call + rollback
-    - setCurrentId: Update state + persist to localStorage
-    - invalidateCache: Manual cache clearing
-  - ✅ Integration with App.tsx
-    - Replaced useConversations hook with useConversationStore
-    - Toast notifications for success/error feedback
-    - Proper error handling with useEffect
-    - Current conversation tracking and display
-    - Force refresh on new conversation
-  - ✅ Performance improvements
-    - Reduced unnecessary re-renders (Zustand)
-    - Cache reduces API calls (5 min TTL)
-    - Smart invalidation on mutations only
-    - Development-only console logging
-  - ✅ Files: src/store/conversationStore.ts, src/components/ErrorBoundary.tsx, updated App.tsx, main.tsx, index.css
-- ✅ Chat History Frontend - UX Polish & Testing (2025-01-18, chat-history-008)
-  - ✅ Enhanced loading skeletons with shimmer animation
-    - Linear gradient shimmer effect (1.5s infinite)
-    - Animated background-position for smooth shimmer
-    - Staggered animation delays (0s, 0.1s, 0.2s)
-    - Theme-consistent white/transparent gradients
-  - ✅ Reusable ConversationEmptyState component
-    - Three types: no-conversations, no-results, error
-    - Custom icons, titles, and messages for each type
-    - Optional action button with onClick handler
-    - Fade-in animation (300ms ease-out)
-    - ARIA live region for screen readers
-  - ✅ Error states with retry functionality
-    - ConversationList now accepts error and onRetry props
-    - Displays ConversationEmptyState with retry button on error
-    - App.tsx passes error state and retry handler
-    - Force refresh on retry (bypasses cache)
-  - ✅ Enhanced keyboard shortcuts
-    - Cmd+K/Ctrl+K: Toggle sidebar
-    - Cmd+F/Ctrl+F: Focus search (opens sidebar if closed)
-    - Cmd+N/Ctrl+N: New conversation
-    - Cmd+L/Ctrl+L: Focus input
-    - Cmd+B/Ctrl+B: Toggle sidebar
-    - Esc: Clear search (if active)
-    - Enter/Space: Select conversation (keyboard navigation)
-  - ✅ Comprehensive accessibility features
-    - ARIA labels on all interactive elements
-    - role="button" on clickable conversation items
-    - aria-selected for selected conversations
-    - aria-label with context (title, message count, time, pinned status)
-    - Keyboard navigation support (Enter/Space to select)
-    - role="group" on action button groups
-    - aria-label on all action buttons
-    - role="status" and aria-live="polite" on empty states
-  - ✅ Focus indicators and mobile optimization
-    - :focus-visible outlines on all interactive elements (2px solid)
-    - Visible focus indicators for keyboard navigation
-    - Outline offset for better visibility
-    - Mobile touch targets: 32px default, 44px on mobile (<768px)
-    - Minimum padding for comfortable touch
-    - Responsive action button sizing
-  - ✅ Smooth animations (60fps)
-    - shimmer: 1.5s ease-in-out infinite (skeleton loading)
-    - fadeIn: 200-300ms ease-out (modals, empty states)
-    - slideIn: 200ms ease-out (modals)
-    - slideInRight: 200ms ease-out (toasts)
-    - All state transitions: 150ms ease
-    - 13 total keyframe animations
-  - ✅ Files: src/components/ConversationEmptyState.tsx, updated ConversationList.tsx, ConversationItem.tsx, SearchBar.tsx, App.tsx, keyboardShortcuts.ts, index.css (shimmer animation, focus styles, touch targets)
-  - ✅ **Polish Update** (2025-01-18): Removed all emojis from UI
-    - Replaced emoji icons in ConversationEmptyState with clean titles only
-    - Changed action buttons from emoji symbols to text labels (Pin/Unpin, Edit, Export, Delete)
-    - Updated pin indicator from ★ to "Pinned" text
-    - Toast icons now use standard symbols (✓, !, i)
-    - Close buttons use standard × character instead of ✕
-    - Improved readability and professional appearance
-    - Better accessibility (screen readers handle text better than emojis)
+**Current Baseline**:
+- Coordinator model is `x-ai/grok-4.1-fast` (see `margot-backend/app/config.py`).
+- Conversation history foundation (Slices A-M) is complete and validated across backend, desktop, and iOS.
+- iOS chat UX/performance stabilization is merged to main (`35d05a1`) and validated with simulator builds.
+- Browser control, research tiers, Google Cloud multi-connection, and specialized generation agents are active architecture components.
 
-**Chat History Feature Status**: ✅ **COMPLETE** (Tickets 001-008)
-- Backend: Schema enhancements, API endpoints, business logic (8 endpoints including search, 14 tests)
-- Frontend: Sidebar, conversation list, search, filters, full CRUD operations, modals, toast notifications, state management, UX polish
-- Features: Auto-title generation, pinning, full-text search, pagination, export (JSON/Markdown), responsive design, centralized state management, error retry
-- State Management: Zustand store, in-memory cache (5 min TTL), localStorage persistence, error boundaries
-- UX: Optimistic updates, rollback on errors, toast feedback, keyboard shortcuts (7 shortcuts), proper modals, graceful error handling, shimmer loading, empty states
-- Accessibility: ARIA labels, keyboard navigation, focus indicators, screen reader support, WCAG AA compliant
-- Performance: Debounced search (300ms), optimized rendering, minimal console logging, no render loops, smart caching, 60fps animations
-- Mobile: Touch targets ≥44px, responsive design, optimized for iPhone/iPad/Android
-- Ready for production use
+**Doc Scope Note**:
+- This document now prioritizes current architecture and recent, relevant changelog entries.
+- Highly granular implementation logs from earlier phases were trimmed to reduce drift and redundancy; canonical details remain in git history and ticket docs.
 
 ---
 
@@ -4727,6 +4468,54 @@ html_email = format_email_html(markdown_content)
 
 **Files**:
 - `margot-backend/app/services/email_formatter.py` - Email formatter service
+
+---
+
+## Recent Updates (2026-02-11)
+
+### iOS Chat UX/Performance Stabilization
+
+**Status**: ✅ **MERGED TO MAIN**
+
+**Overview**: Stabilized iOS chat behavior under heavy threads and keyboard transitions, with focused fixes for bottom overlap, startup responsiveness, and media-related jank.
+
+**Key Changes** (`IOS-BROWSER/Margot/Margot/`):
+- `Views/ChatView.swift`
+  - Migrated input bar layout to `.safeAreaInset(edge: .bottom)` for native keyboard-safe scrolling behavior.
+  - Added controlled auto-scroll scheduling and reduced scroll thrash during streaming/keyboard transitions.
+  - Simplified bottom spacing strategy with explicit bottom anchor spacer and reliable empty-state centering.
+- `Services/ConnectionMonitor.swift`
+  - Added `isCheckingBackend` state + overlap guard and minimum interval throttle for backend checks.
+  - Added `force` path for explicit retry actions.
+- `Views/ConnectionBadge.swift`
+  - Added explicit "Connecting" state while backend checks are in-flight.
+- `Views/MessageBubble.swift`
+  - Cached parsed content segments to avoid repeated markdown/chart parsing churn.
+  - Deferred rich media subtree rendering by one yield to prioritize text paint.
+- `Utilities/VegaLiteDetector.swift`
+  - Added cheap chart-parsing pre-check to skip expensive parsing for normal markdown.
+- `ViewModels/ChatViewModel.swift`
+  - Added background media prefetch actor (`MediaPrefetcher`) for message/search/video thumbnails.
+- `Utilities/Haptics.swift`
+  - Reused prepared feedback generators and disabled simulator haptics execution path to avoid startup noise.
+- `Views/ChatInputBar.swift`
+  - Disabled autocorrection for chat input to reduce candidate/autocorrect pipeline churn.
+
+**Validation**:
+- iOS build verified after incremental slices with `xcodebuild` (simulator target): **BUILD SUCCEEDED**.
+- Fixes merged and published on `main` via commit `35d05a1`.
+
+### Backend/Repo Alignment Follow-Ups
+
+**Status**: ✅ **MERGED TO MAIN**
+
+**Changes**:
+- Added Alembic compatibility placeholder revision to restore historical graph continuity:
+  - `margot-backend/alembic/versions/008_create_rag_documents.py`
+- Added latest reporting template asset for PageSpeed workflow operations:
+  - `Gate Depot Reports - Template v2.csv`
+- Updated coordinator prompt content in:
+  - `margot-backend/prompts/coordinator.txt`
 
 ---
 
@@ -4780,6 +4569,9 @@ html_email = format_email_html(markdown_content)
   - `IOS-BROWSER/misc/CONVERSATION-DONE-AUDIT-001.md`
   - `IOS-BROWSER/misc/CONVERSATION-STATE-CONSISTENCY-001.md`
   - `IOS-BROWSER/misc/CONVERSATION-MATRIX-MANUAL-QA-RUNBOOK-001.md`
+
+---
+
 ## Recent Updates (2026-02-05)
 
 ### LinkedIn Recording Reliability (Browser Control)
@@ -5575,257 +5367,8 @@ const CopyButton = ({ code }: { code: string }) => {
 
 ---
 
-## Critical Update (2025-11-18) - Memory System Fix
+## Historical Notes (Archived)
 
-### Model Upgrade: DeepSeek V3.1
+Older one-off migration narratives (intermediate model-switch logs, temporary rollback plans, and superseded performance snapshots) were trimmed to keep this document aligned with the current architecture.
 
-- ✅ **Upgraded Coordinator Model** (.env, config.py, agents.md)
-  - Changed from `deepseek/deepseek-chat-v3-0324` to `deepseek/deepseek-chat-v3.1`
-  - Latest DeepSeek model with improved capabilities:
-    - **671B parameters** (37B active) - hybrid reasoning model
-    - **163,840 tokens** context window (slightly larger than v3-0324)
-    - **$0.20/M input tokens** (17% cheaper than v3-0324)
-    - **$0.80/M output tokens** (27% cheaper than v3-0324)
-    - **Hybrid reasoning mode**: Supports both thinking and non-thinking modes
-    - **FP8 microscaling**: Efficient inference with better performance
-    - **Better tool use**: Improved code generation and reasoning efficiency
-    - **Structured tool calling**: Enhanced support for agentic workflows
-  - Performance comparable to DeepSeek-R1 on difficult benchmarks
-  - Faster response times with maintained quality
-  - Optimal for research, coding, and agentic workflows
-
-### Memory System Bug Fix - **CRITICAL**
-
-- ✅ **Fixed Naming Conflict Bug** (semantic.py, episodic.py)
-  - **Problem**: Memory extraction was working but **0 memories were being stored**
-  - **Root Cause**: Service class names shadowed database model imports
-    ```python
-    # Problem:
-    from app.models.memory import SemanticMemory  # DB model
-    class SemanticMemory(BaseMemory):  # Service class - SHADOWS IMPORT!
-
-    # When creating model instance:
-    memory = SemanticMemory(content=..., user_id=...)  # Actually called service class!
-    # Error: __init__() got an unexpected keyword argument 'content'
-    ```
-  - **Fix**: Renamed all model imports to use aliases
-    ```python
-    # Solution:
-    from app.models.memory import SemanticMemory as SemanticMemoryModel
-    from app.models.memory import EpisodicMemory as EpisodicMemoryModel
-
-    # Now creates correct model:
-    memory = SemanticMemoryModel(content=..., user_id=...)  # Works!
-    ```
-  - **Files Fixed**:
-    - `app/services/memory/semantic.py`: Renamed import + updated 7 references
-    - `app/services/memory/episodic.py`: Renamed import + updated 9 references
-    - `app/services/memory/procedural.py`: Already correct (was using alias)
-  - **Type Hint Fix**: Updated return type in `_find_similar_memory()` method
-  - **Impact**: Memory system now fully functional
-    - Before: `0 semantic, 0 episodic, 0 procedural` (all failing silently)
-    - After: `2 semantic, 0 episodic, 0 procedural` (semantic working!)
-    - Extraction pipeline was always working - just storage was broken
-  - **Verification**: Tested with live conversation
-    ```
-    2025-11-18 04:43:35,261 - Extracted 2 semantic memories
-    2025-11-18 04:43:35,797 - Created semantic memory ee22aa9f-0d51-4ff1-a4b7-34aa1c472a43
-    2025-11-18 04:43:36,113 - Created semantic memory 3df7909d-dd4c-47e2-b6a2-9ac8fd0815f6
-    2025-11-18 04:43:36,114 - Stored 2 semantic memories ✅
-    ```
-  - **Production Impact**: This was a **critical bug** preventing all memory storage since initial deployment
-  - **Status**: ✅ **RESOLVED** - Memory system now persisting data correctly
-
-### Configuration Changes
-
-- ✅ **Updated .env File**
-  - `COORDINATOR_MODEL=deepseek/deepseek-chat-v3.1`
-  - `DEFAULT_TEMPERATURE=0.3` (reset to tool-calling optimized value)
-
-### Performance Impact
-
-**Cost Savings**:
-- Input: $0.24/M → $0.20/M (17% reduction)
-- Output: $1.10/M → $0.80/M (27% reduction)
-- Overall: ~24% cost reduction for typical workloads
-
-**Memory System**:
-- Memory extraction: Always working (LLM extraction was fine)
-- Memory storage: **NOW WORKING** (critical fix applied)
-- User context: Now properly persisted across conversations
-- Personalization: Fully functional with semantic memory working
-
-### Files Modified
-
-**Backend**:
-- `margot-backend/.env` - Updated coordinator model
-- `margot-backend/app/config.py` - Updated default coordinator model
-- `margot-backend/app/services/memory/semantic.py` - Fixed naming conflict (7 updates)
-- `margot-backend/app/services/memory/episodic.py` - Fixed naming conflict (9 updates)
-- `agents.md` - Updated documentation
-
-### Testing Results
-
-✅ **Model Testing**:
-- DeepSeek V3.1 responding correctly
-- Tool calling working properly
-- Web search integration functional
-- Response quality maintained/improved
-
-✅ **Memory System Testing**:
-- Semantic memory extraction: ✅ Working
-- Semantic memory storage: ✅ **NOW WORKING** (was broken)
-- Database persistence: ✅ Verified
-- Background extraction: ✅ Functional
-- LLM extraction pipeline: ✅ Working correctly
-
----
-
-## Model Upgrade: Grok 4.1 Fast (2025-01-20)
-
-### Change Summary
-  - Changed from `deepseek/deepseek-chat-v3.1` to `x-ai/grok-4.1-fast`
-  - **Rationale**: Larger context window and improved agentic workflow quality
-
-### Key Benefits
-  - **Cost profile**: Provider-dependent; verify active OpenRouter pricing in runtime environment
-  - **2M token context**: 12x larger than DeepSeek V3.1 (163K)
-  - **Enhanced reasoning**: Optional via `enable_reasoning` request flag
-  - **Purpose-built**: Optimized for tool calling and research tasks (Margot's core use case)
-  - **Memory compatible**: Tested and verified with Mem0-inspired architecture
-
-### Configuration Changes
-  - `.env`: Updated `COORDINATOR_MODEL=x-ai/grok-4.1-fast`
-  - `.env`: Updated `DEFAULT_TEMPERATURE=0.3` (tool calling optimized)
-  - `config.py`: Updated coordinator_model default
-  - `llm_service.py`: Added `reasoning_enabled` parameter (default False)
-  - Chat request exposes `enable_reasoning`; Grok receives explicit reasoning setting through `extra_body.reasoning.enabled`
-
-### Testing Results
-  **Phase 1 - Basic Functionality**: ✅ PASSED
-  - Simple queries: Working perfectly
-  - Single tool calls: Web search executed successfully
-  - Error handling: Graceful degradation
-
-  **Phase 2 - Multi-Step Workflows**: ✅ PASSED
-  - Research workflow: Successfully searched web, analyzed frameworks, created markdown file
-  - Tool accuracy: >95% maintained
-  - Response quality: Excellent synthesis and structured output
-
-  **Phase 5 - Memory System Integration**: ✅ PASSED
-  - Semantic memory extraction: Working with Grok
-  - Memory retrieval: Successfully retrieved preferences across conversations
-  - Personalization: Grok correctly applied dark mode preference and work location
-  - Extraction quality: LLM-based extraction producing valid JSON
-  - No compatibility issues detected
-
-### Performance Metrics
-  - Response latency: <2s for simple queries ✅
-  - Multi-step latency: <30s for complex workflows ✅
-  - Tool calling accuracy: >95% ✅
-  - Memory integration: Fully functional ✅
-  - Context handling: 2M tokens (virtually unlimited) ✅
-
-### Files Modified
-  - `margot-backend/.env` (COORDINATOR_MODEL, DEFAULT_TEMPERATURE)
-  - `margot-backend/app/config.py` (coordinator_model default)
-  - `margot-backend/app/services/llm_service.py` (reasoning_enabled parameter)
-  - `agents.md` (documentation updates)
-
-### Rollback Plan
-  If issues arise, revert via:
-  ```bash
-  git checkout HEAD~1 -- margot-backend/.env margot-backend/app/config.py margot-backend/app/services/llm_service.py
-  ```
-  Then restart server.
-
----
-
-### Production Status
-
-- ✅ Backend server: Running stable on port 8000
-- ✅ Coordinator model: Grok 4.1 Fast active
-- ✅ Memory system: **Fully functional** and compatible with Grok
-- ✅ Tool services: All 132+ tools loaded and operational (21 Desktop Commander + 26 GitHub + 84 Google Cloud [incl. 13 Calendar] + 1 Web Search)
-- ✅ Email Formatter: Professional HTML email generation
-- ✅ Cost efficiency: Improved versus previous baseline (verify current provider pricing)
-- ✅ Context capacity: 12x improvement (2M tokens vs 163K)
-- ✅ Ready for production use
-
----
-
-## Recent Updates (2025-01-18)
-
-### Model Upgrade: DeepSeek Chat V3
-
-- ✅ **Switched Coordinator Model** (.env, agents.md)
-  - Changed from `qwen/qwen3-235b-a22b-2507` to `deepseek/deepseek-chat-v3-0324`
-  - Massive context window: 163K tokens (vs previous limitations)
-  - Cost-effective: $0.24/M input tokens, $1.10/M output tokens
-  - Strong reasoning capabilities for complex multi-step workflows
-  - Excellent tool calling reliability with OpenAI-compatible format
-
-### Prompt Caching Implementation
-
-- ✅ **Added In-Memory Prompt Caching** (llm_service.py)
-  - Reduces API costs by up to 90% for repeated queries
-  - 5-minute TTL (configurable via `PROMPT_CACHE_TTL`)
-  - SHA256-based cache keys (messages + model + temperature)
-  - Automatic expiration of stale entries
-  - Cache statistics tracking (hits, misses, hit rate)
-  - Only caches non-tool completions (simpler implementation)
-
-- ✅ **Cache Monitoring Endpoint** (admin.py)
-  - New endpoint: `GET /api/admin/cache-stats`
-  - Returns cache performance metrics:
-    - enabled: Whether caching is active
-    - total_entries: Total cached responses
-    - valid_entries: Non-expired entries
-    - ttl_seconds: Cache TTL
-    - cache_hits/misses: Request counters
-    - hit_rate_percent: Cache efficiency metric
-  - Useful for monitoring cost savings
-
-### Configuration Changes
-
-- ✅ **Updated Temperature** (.env)
-  - Changed from 0.3 to 0.8
-  - Optimal for DeepSeek V3's reasoning capabilities
-  - Better balance between creativity and accuracy
-
-- ✅ **Max Tokens** (.env)
-  - Confirmed at 4096 (no change needed)
-  - Enables detailed, comprehensive responses
-  - Takes advantage of DeepSeek V3's extended context
-
-- ✅ **New Environment Variables** (.env)
-  - `ENABLE_PROMPT_CACHING=true`
-  - `PROMPT_CACHE_TTL=300` (5 minutes)
-
-### Performance Improvements
-
-- **Extended Context Window**: 163K tokens allows much longer conversations without truncation
-- **Cost Reduction**: Prompt caching provides 30-50% cost savings for typical usage patterns
-- **Better Responses**: Larger max_tokens (4096) enables more detailed, thorough answers
-- **Improved Reasoning**: DeepSeek V3's strong multi-step reasoning improves complex task handling
-
-### Files Modified
-
-**Backend**:
-- `margot-backend/.env` - Model and caching configuration
-- `margot-backend/app/services/llm_service.py` - Prompt caching implementation
-- `margot-backend/app/routers/admin.py` - New cache monitoring endpoint
-- `margot-backend/app/main.py` - Registered admin router
-- `margot-backend/agents.md` - Updated documentation
-
-### Testing Recommendations
-
-1. **Basic Functionality**: Test simple queries to verify DeepSeek V3 works correctly
-2. **Tool Calling**: Verify web search and file operations still function properly
-3. **Multi-Step Workflows**: Test complex research tasks (3-6 tool calls)
-4. **Extended Context**: Test long conversations to verify 163K context handling
-5. **Prompt Caching**: Send duplicate queries and verify cache hits via `/api/admin/cache-stats`
-6. **Memory Integration**: Ensure semantic memory extraction continues to work
-
----
-
+For full historical detail, use git history for this file and corresponding ticket/runbook artifacts.
