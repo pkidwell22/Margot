@@ -87,7 +87,7 @@ final class SSEClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
             // Skip keepalive in stream output
             if case .keepalive = event { continue }
 
-            stateLock.withLock {
+            _ = stateLock.withLock {
                 continuation?.yield(event)
             }
 

@@ -25,8 +25,18 @@ final class NotificationReplyHandler {
             object: nil,
             queue: .main
         ) { [weak self] notification in
+            let userInfo = notification.userInfo
+            let replyText = userInfo?["reply_text"] as? String
+            let notificationId = userInfo?["notification_id"] as? String
+            let conversationId = userInfo?["conversation_id"] as? String
+            let eventId = userInfo?["event_id"] as? String
             Task { @MainActor in
-                self?.handleReply(notification: notification)
+                self?.handleReply(
+                    replyText: replyText,
+                    notificationId: notificationId,
+                    conversationId: conversationId,
+                    eventId: eventId
+                )
             }
         }
 
@@ -35,8 +45,16 @@ final class NotificationReplyHandler {
             object: nil,
             queue: .main
         ) { [weak self] notification in
+            let userInfo = notification.userInfo
+            let conversationId = userInfo?["conversation_id"] as? String
+            let notificationId = userInfo?["notification_id"] as? String
+            let eventId = userInfo?["event_id"] as? String
             Task { @MainActor in
-                self?.handleTap(notification: notification)
+                self?.handleTap(
+                    conversationId: conversationId,
+                    notificationId: notificationId,
+                    eventId: eventId
+                )
             }
         }
     }
@@ -54,21 +72,27 @@ final class NotificationReplyHandler {
 
     // MARK: - Handlers
 
-    private func handleReply(notification: Notification) {
-        guard let userInfo = notification.userInfo,
-              let replyTextRaw = userInfo["reply_text"] as? String
+    private func handleReply(
+        replyText: String?,
+        notificationId: String?,
+        conversationId: String?,
+        eventId: String?
+    ) {
+        guard let replyTextRaw = replyText
         else { return }
 
         let replyText = replyTextRaw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !replyText.isEmpty else { return }
 
-        let notificationId = userInfo["notification_id"] as? String ?? ""
-        let conversationId = userInfo["conversation_id"] as? String
+        let notificationId = notificationId ?? ""
 
         // Use existing conversation or generate new one
-        let targetConversationId = (conversationId?.isEmpty == false)
-            ? conversationId!
-            : UUID().uuidString
+        let targetConversationId: String
+        if let conversationId, !conversationId.isEmpty {
+            targetConversationId = conversationId
+        } else {
+            targetConversationId = UUID().uuidString
+        }
 
         Task {
             let success = await sendReplyToBackend(
@@ -92,25 +116,25 @@ final class NotificationReplyHandler {
                 )
             }
 
-            // Mark the notification as read
-            if !notificationId.isEmpty {
-                WebSocketManager.shared.sendRead(notificationId: notificationId)
+            // Mark the notification as read (either ID suffices for backend)
+            if !notificationId.isEmpty || eventId != nil {
+                WebSocketManager.shared.sendRead(notificationId: notificationId, eventId: eventId)
             }
         }
     }
 
-    private func handleTap(notification: Notification) {
-        guard let userInfo = notification.userInfo else { return }
-
-        let conversationId = userInfo["conversation_id"] as? String
-        let notificationId = userInfo["notification_id"] as? String
+    private func handleTap(
+        conversationId: String?,
+        notificationId: String?,
+        eventId: String?
+    ) {
 
         // Clear badge
         NotificationManager.shared.clearBadge()
 
-        // Mark as read via WebSocket
-        if let notificationId, !notificationId.isEmpty {
-            WebSocketManager.shared.sendRead(notificationId: notificationId)
+        // Mark as read via WebSocket (either ID suffices for backend)
+        if (notificationId?.isEmpty == false) || eventId != nil {
+            WebSocketManager.shared.sendRead(notificationId: notificationId ?? "", eventId: eventId)
         }
 
         // Navigate to conversation if we have an ID

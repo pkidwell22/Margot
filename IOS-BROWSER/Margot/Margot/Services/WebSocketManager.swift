@@ -135,17 +135,19 @@ final class WebSocketManager {
             let body = json["body"] as? String ?? ""
             let priority = json["priority"] as? String ?? "normal"
             let conversationId = json["conversation_id"] as? String
+            let eventId = json["event_id"] as? String
 
             NotificationManager.shared.showNotification(
                 id: id,
                 title: title,
                 body: body,
                 priority: priority,
-                conversationId: conversationId
+                conversationId: conversationId,
+                eventId: eventId
             )
 
             // Acknowledge receipt
-            sendAck(notificationId: id)
+            sendAck(notificationId: id, eventId: eventId)
 
         case "flush_complete":
             let count = json["count"] as? Int ?? 0
@@ -167,8 +169,11 @@ final class WebSocketManager {
         }
     }
 
-    private func sendAck(notificationId: String) {
-        let payload = "{\"type\":\"ack\",\"notification_id\":\"\(notificationId)\"}"
+    func sendAck(notificationId: String, eventId: String? = nil) {
+        var dict: [String: Any] = ["type": "ack", "notification_id": notificationId]
+        if let eventId { dict["event_id"] = eventId }
+        guard let data = try? JSONSerialization.data(withJSONObject: dict),
+              let payload = String(data: data, encoding: .utf8) else { return }
         let message = URLSessionWebSocketTask.Message.string(payload)
         webSocketTask?.send(message) { error in
             if let error {
@@ -177,8 +182,11 @@ final class WebSocketManager {
         }
     }
 
-    func sendRead(notificationId: String) {
-        let payload = "{\"type\":\"read\",\"notification_id\":\"\(notificationId)\"}"
+    func sendRead(notificationId: String, eventId: String? = nil) {
+        var dict: [String: Any] = ["type": "read", "notification_id": notificationId]
+        if let eventId { dict["event_id"] = eventId }
+        guard let data = try? JSONSerialization.data(withJSONObject: dict),
+              let payload = String(data: data, encoding: .utf8) else { return }
         let message = URLSessionWebSocketTask.Message.string(payload)
         webSocketTask?.send(message) { error in
             if let error {
@@ -218,7 +226,10 @@ final class WebSocketManager {
     // MARK: - Device Registration
 
     private func registerCurrentDevice(baseURLString: String, userId: String) async {
-        guard let url = URL(string: "\(baseURLString)\(Constants.API.deviceRegisterEndpoint)") else {
+        guard
+            let encodedUserId = userId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+            let url = URL(string: "\(baseURLString)\(Constants.API.deviceRegisterEndpoint)?user_id=\(encodedUserId)")
+        else {
             return
         }
 
@@ -236,6 +247,7 @@ final class WebSocketManager {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(userId, forHTTPHeaderField: "X-User-Id")
 
         do {
             request.httpBody = try JSONSerialization.data(withJSONObject: payload)

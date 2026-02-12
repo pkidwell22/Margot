@@ -129,6 +129,24 @@ class Settings(BaseSettings):
     coding_agent_sandbox_enabled: bool = True
     coding_agent_allowed_paths: list[str] = ["/Users/user/Desktop/Freya"]
 
+    # Reminder Worker Configuration
+    # "off" = no worker, "colocated" = runs inside uvicorn, "dedicated" = external process only
+    worker_mode: str = "off"
+    worker_batch_size: int = 100
+    worker_lease_seconds: int = 30
+
+    # APNs Configuration
+    apns_enabled: bool = False
+    apns_key_id: str = ""
+    apns_team_id: str = ""
+    apns_bundle_id: str = "com.mountainmeadowsystems.margot"
+    apns_private_key_path: str = ""
+    apns_environment: str = "sandbox"  # "sandbox" or "production"
+
+    # Notification Orchestrator Feature Flags
+    notification_orchestrator_enabled: bool = False
+    dual_send_critical_enabled: bool = False
+
     # Skills V2 Configuration
     # Enable unified skills framework with intelligent skill selection
     enable_skills_v2: bool = False  # Set to True to enable V2 skill selector

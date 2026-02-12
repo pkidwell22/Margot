@@ -77,6 +77,8 @@ class NotificationService:
         return sent
 
     # ── Device Registration (DB-backed) ──
+    # Legacy: writes to device_registrations (WS tracking).
+    # APNs tokens use device_push_tokens (see routers/devices.py).
 
     async def register_device(
         self,
@@ -109,15 +111,34 @@ class NotificationService:
             logger.info(f"[NOTIFY] Registered device {device_id} for user {user_id}")
             return device_id
 
-    async def unregister_device(self, device_token: str) -> int:
-        """Deactivate device by token. Returns count of deactivated devices."""
+    async def unregister_device(
+        self, device_token: str, user_id: Optional[str] = None
+    ) -> int:
+        """Deactivate device by token.
+
+        If user_id is provided, deactivation is scoped to that user.
+        Returns count of deactivated devices.
+        """
         async with get_db_session() as db:
-            result = await db.execute(
-                text(
-                    "UPDATE device_registrations SET is_active = false WHERE device_token = :token"
-                ),
-                {"token": device_token},
-            )
+            if user_id:
+                result = await db.execute(
+                    text(
+                        """
+                        UPDATE device_registrations
+                        SET is_active = false
+                        WHERE device_token = :token
+                          AND user_id = :user_id
+                        """
+                    ),
+                    {"token": device_token, "user_id": user_id},
+                )
+            else:
+                result = await db.execute(
+                    text(
+                        "UPDATE device_registrations SET is_active = false WHERE device_token = :token"
+                    ),
+                    {"token": device_token},
+                )
             count = int(getattr(result, "rowcount", 0) or 0)
             logger.info(
                 f"[NOTIFY] Deactivated {count} device(s) with token {device_token[:20]}..."
@@ -208,7 +229,7 @@ class NotificationService:
             }
             sent = await self.broadcast_to_user(user_id, message)
             if sent > 0:
-                await self.mark_delivered(notification_id)
+                await self.mark_delivered(notification_id, user_id=user_id)
                 logger.info(
                     f"[NOTIFY] Immediately delivered notification {notification_id} via WebSocket"
                 )
@@ -247,30 +268,66 @@ class NotificationService:
                 )
             return notifications
 
-    async def mark_delivered(self, notification_id: str) -> bool:
-        """Mark a notification as delivered. Idempotent: no-op if already delivered or read."""
+    async def mark_delivered(
+        self, notification_id: str, user_id: Optional[str] = None
+    ) -> bool:
+        """Mark a notification as delivered.
+
+        Idempotent: no-op if already delivered or read.
+        If user_id is provided, the update is scoped to that user.
+        """
         async with get_db_session() as db:
-            result = await db.execute(
-                text("""
-                    UPDATE notification_queue
-                    SET status = 'delivered', delivered_at = now()
-                    WHERE id = CAST(:id AS uuid) AND status = 'pending'
-                """),
-                {"id": notification_id},
-            )
+            if user_id:
+                result = await db.execute(
+                    text("""
+                        UPDATE notification_queue
+                        SET status = 'delivered', delivered_at = now()
+                        WHERE id = CAST(:id AS uuid)
+                          AND user_id = :user_id
+                          AND status = 'pending'
+                    """),
+                    {"id": notification_id, "user_id": user_id},
+                )
+            else:
+                result = await db.execute(
+                    text("""
+                        UPDATE notification_queue
+                        SET status = 'delivered', delivered_at = now()
+                        WHERE id = CAST(:id AS uuid) AND status = 'pending'
+                    """),
+                    {"id": notification_id},
+                )
             return int(getattr(result, "rowcount", 0) or 0) > 0
 
-    async def mark_read(self, notification_id: str) -> bool:
-        """Mark a notification as read. Idempotent: no-op if already read."""
+    async def mark_read(
+        self, notification_id: str, user_id: Optional[str] = None
+    ) -> bool:
+        """Mark a notification as read.
+
+        Idempotent: no-op if already read.
+        If user_id is provided, the update is scoped to that user.
+        """
         async with get_db_session() as db:
-            result = await db.execute(
-                text("""
-                    UPDATE notification_queue
-                    SET status = 'read', read_at = now()
-                    WHERE id = CAST(:id AS uuid) AND status IN ('pending', 'delivered')
-                """),
-                {"id": notification_id},
-            )
+            if user_id:
+                result = await db.execute(
+                    text("""
+                        UPDATE notification_queue
+                        SET status = 'read', read_at = now()
+                        WHERE id = CAST(:id AS uuid)
+                          AND user_id = :user_id
+                          AND status IN ('pending', 'delivered')
+                    """),
+                    {"id": notification_id, "user_id": user_id},
+                )
+            else:
+                result = await db.execute(
+                    text("""
+                        UPDATE notification_queue
+                        SET status = 'read', read_at = now()
+                        WHERE id = CAST(:id AS uuid) AND status IN ('pending', 'delivered')
+                    """),
+                    {"id": notification_id},
+                )
             return int(getattr(result, "rowcount", 0) or 0) > 0
 
     async def mark_batch_delivered(self, notification_ids: List[str]) -> int:

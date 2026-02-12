@@ -27,6 +27,7 @@ TEST_USER_ID = "e2e_test_user"
 # FIXTURES
 # =============================================================================
 
+
 @pytest.fixture
 def api_client():
     """Create async HTTP client."""
@@ -36,6 +37,7 @@ def api_client():
 # =============================================================================
 # E2E TESTS - API ENDPOINTS
 # =============================================================================
+
 
 class TestDeepResearchV2API:
     """E2E tests for Deep Research V2 API endpoints."""
@@ -49,7 +51,7 @@ class TestDeepResearchV2API:
                 "query": "What are the implications of quantum computing for cybersecurity?",
                 "user_id": TEST_USER_ID,
                 "skip_clarification": True,
-            }
+            },
         )
 
         assert response.status_code == 200
@@ -71,7 +73,7 @@ class TestDeepResearchV2API:
                 "query": "tell me about technology",
                 "user_id": TEST_USER_ID,
                 "skip_clarification": False,
-            }
+            },
         )
 
         assert response.status_code == 200
@@ -91,7 +93,7 @@ class TestDeepResearchV2API:
                 "query": "Test query for status check",
                 "user_id": TEST_USER_ID,
                 "skip_clarification": True,
-            }
+            },
         )
         research_id = start_response.json().get("research_id")
 
@@ -132,7 +134,7 @@ class TestSSEStream:
                 "query": "What are the latest developments in renewable energy?",
                 "user_id": TEST_USER_ID,
                 "skip_clarification": True,
-            }
+            },
         )
 
         data = start_response.json()
@@ -149,7 +151,7 @@ class TestSSEStream:
         ) as response:
             assert response.status_code == 200
             # Just verify we can connect - don't wait for full stream
-            break
+            return
 
 
 class TestContinueResearch:
@@ -165,7 +167,7 @@ class TestContinueResearch:
                 "query": "help with AI",
                 "user_id": TEST_USER_ID,
                 "skip_clarification": False,
-            }
+            },
         )
 
         data = start_response.json()
@@ -177,7 +179,7 @@ class TestContinueResearch:
                 json={
                     "research_id": data["research_id"],
                     "user_response": "I want to learn about AI in healthcare diagnosis",
-                }
+                },
             )
 
             assert continue_response.status_code == 200
@@ -188,6 +190,7 @@ class TestContinueResearch:
 # =============================================================================
 # E2E TESTS - FULL FLOW (Longer running)
 # =============================================================================
+
 
 class TestFullResearchFlow:
     """Full E2E test of complete research flow."""
@@ -208,7 +211,7 @@ class TestFullResearchFlow:
                 "query": "What are the environmental impacts of cryptocurrency mining?",
                 "user_id": TEST_USER_ID,
                 "skip_clarification": True,
-            }
+            },
         )
 
         assert start_response.status_code == 200

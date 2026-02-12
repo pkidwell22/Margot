@@ -225,9 +225,47 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"[SKILLS] Failed to initialize: {e}")
 
+    # Start reminder worker based on worker_mode config
+    if settings.worker_mode == "colocated":
+        try:
+            from app.workers.reminder_worker import ReminderWorker
+
+            reminder_worker = ReminderWorker()
+            await reminder_worker.recover_expired_leases()
+            await reminder_worker.start()
+            app.state.reminder_worker = reminder_worker
+            logger.info("[WORKER] Reminder worker started (co-located)")
+            print("[WORKER] Reminder worker started (co-located)")
+        except Exception as e:
+            logger.error(f"[WORKER] Failed to start reminder worker: {e}")
+            print(f"[WORKER] Failed to start reminder worker: {e}")
+    elif settings.worker_mode == "dedicated":
+        logger.info("[WORKER] Worker mode=dedicated; use: python -m app.workers.reminder_worker")
+        print("[WORKER] Worker mode=dedicated; use: python -m app.workers.reminder_worker")
+    elif settings.worker_mode != "off":
+        logger.warning(f"[WORKER] Unknown worker_mode={settings.worker_mode!r}, expected off|colocated|dedicated")
+        print(f"[WORKER] Unknown worker_mode={settings.worker_mode!r}")
+
     yield
 
     # Cleanup on shutdown
+
+    # Stop reminder worker
+    if hasattr(app.state, "reminder_worker"):
+        try:
+            await app.state.reminder_worker.stop()
+            logger.info("[WORKER] Reminder worker stopped")
+        except Exception as e:
+            logger.warning(f"[WORKER] Reminder worker cleanup error: {e}")
+
+    # Close APNs HTTP client
+    if settings.apns_enabled:
+        try:
+            from app.services.apns_service import ApnsService
+            await ApnsService.get_instance().close()
+        except Exception as e:
+            logger.warning(f"[APNS] Cleanup error: {e}")
+
     logger.info("Shutting down Margot backend server...")
 
     # Close MCP connections

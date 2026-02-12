@@ -95,7 +95,8 @@ final class NotificationManager {
         title: String,
         body: String,
         priority: String = "normal",
-        conversationId: String? = nil
+        conversationId: String? = nil,
+        eventId: String? = nil
     ) {
         let content = UNMutableNotificationContent()
         content.title = title
@@ -119,6 +120,9 @@ final class NotificationManager {
         var userInfo: [String: String] = ["notification_id": id]
         if let conversationId {
             userInfo["conversation_id"] = conversationId
+        }
+        if let eventId {
+            userInfo["event_id"] = eventId
         }
         content.userInfo = userInfo
 

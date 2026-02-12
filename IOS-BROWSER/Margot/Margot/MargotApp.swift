@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct MargotApp: App {
@@ -33,6 +34,11 @@ struct MargotApp: App {
                     await notificationManager.checkAuthorizationStatus()
                     if notificationManager.authorizationStatus == .notDetermined {
                         await notificationManager.requestAuthorization()
+                    }
+
+                    // Register for APNs remote notifications if authorized
+                    if notificationManager.authorizationStatus == .authorized {
+                        UIApplication.shared.registerForRemoteNotifications()
                     }
 
                     // Connect WebSocket for notifications
