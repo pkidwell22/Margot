@@ -2066,7 +2066,7 @@ GIT_WORKFLOW, CI_CD
 - ✅ Ticket 001: RAG Foundation (coding_practices table, vector search, API)
 - ✅ Ticket 002: Subagent Core (MiniMax-M2 integration, reasoning preservation, ReAct loop)
 - ✅ Ticket 003: Direct UI (coding mode toggle, SSE streaming, reasoning block display)
-- ✅ Ticket 004: Coordinator Integration (auto-delegation from Grok to Freya)
+- ✅ Ticket 004: Coordinator Integration (historical); routing later standardized to explicit user-selected Freya mode
 - ✅ Ticket 005: Best Practices Corpus (20 curated docs, ingestion scripts)
 - ✅ Ticket 006: End-to-End Testing (automated test suite, manual checklist)
 - ✅ Sandbox Configuration (path validation, security hardening)
@@ -2104,7 +2104,7 @@ GIT_WORKFLOW, CI_CD
 
 The Freya Harness is a series of upgrades to transform Freya from a chat-bot with file access to an autonomous software engineer with professional-grade capabilities.
 
-**Roadmap**: `/coding-subagent/harness-roadmap/freya-harness-roadmap.md`
+**Roadmap**: `claude_tickets/coding-subagent/harness-roadmap/freya-harness-roadmap.md`
 
 | Phase | Feature | Status | ROI |
 |-------|---------|--------|-----|
@@ -2267,57 +2267,21 @@ python scripts/ingest_practices.py --clear
 python scripts/validate_practices.py --verbose
 ```
 
-**Ticket 006 Details (End-to-End Testing)**:
-- **Automated Test Suite**: `tests/e2e/test_coding_subagent.py`
-- **Test Scenarios**: 5 core scenarios automated (direct mode, delegation, reasoning, RAG, performance)
-- **Manual Checklist**: `tests/e2e/MANUAL_TEST_CHECKLIST.md`
-- **Test Fixtures**: Shared fixtures in `tests/e2e/conftest.py`
-- **Documentation**: README with debugging guide
-
-**Test Coverage**:
-```python
-# Scenario 1: Direct Coding Mode
-test_simple_component_creation()
-- Validates reasoning blocks (>=2)
-- Checks response time (<15s)
-- Verifies conversation created
-
-# Scenario 2: Coordinator Delegation
-test_automatic_coding_delegation()
-- Validates delegation detection
-- Checks tool call to execute_coding_task
-- Verifies file mentions in response
-
-# Scenario 6: Reasoning Preservation
-test_reasoning_across_tool_calls()
-- Validates reasoning before tool calls
-- Checks conversation history storage
-- Verifies no corruption
-
-# Scenario 7: RAG Effectiveness
-test_rag_improves_code_quality()
-- Validates practice retrieval
-- Checks patterns in generated code
-- Verifies usage tracking
-
-# Performance Benchmarks
-test_simple_task_latency()
-- Target: <15s for simple tasks
-```
+**Ticket 006 Details (Testing Status)**:
+- Current automated coverage is maintained primarily in unit-level suites:
+  - `tests/test_coding_agent.py`
+  - `tests/test_coding_rag.py`
+- Existing manual validation checklist remains at:
+  - `tests/e2e/MANUAL_TEST_CHECKLIST.md`
+- Legacy coding-subagent e2e test module (`tests/e2e/test_coding_subagent.py`) was removed during test-suite cleanup and is no longer the source of truth.
 
 **Running Tests**:
 ```bash
-# All E2E tests
-pytest tests/e2e/ -v -m e2e
-
-# Single scenario
-pytest tests/e2e/test_coding_subagent.py::TestDirectCodingMode -v
-
-# With coverage
-pytest tests/e2e/ -v -m e2e --cov=app
+# Core coding-agent coverage
+./venv/bin/pytest tests/test_coding_agent.py tests/test_coding_rag.py -q
 ```
 
-**Implementation Plan**: See `coding-subagent/README.md`
+**Implementation Plan**: See `claude_tickets/coding-subagent/README.md`
 
 ---
 
@@ -3742,7 +3706,7 @@ if context_manager.should_prune(messages):
 **Tool Result Summarization** (after each tool execution):
 ```python
 if len(result_json) > threshold:  # 3K-10K chars depending on tool
-    # Summarize using GPT-3.5 Turbo
+    # Summarize using configured fast_model (default: gpt-4o-mini)
     summary = await summarizer.summarize(tool_name, result)
     # Add summary instead of full result to context
 ```
@@ -3847,8 +3811,8 @@ Keep under 300 words.
 - Fallback: 1 token ≈ 4 characters
 
 **Summarizer Configuration**:
-- Model: openai/gpt-3.5-turbo
-- Cost: $0.50/$1.50 per M tokens
+- Model: `settings.fast_model` (default: `openai/gpt-4o-mini`)
+- Cost: Provider/model dependent (check current OpenRouter pricing)
 - Temperature: 0.3 (factual, deterministic)
 - Max summary tokens: 500
 - Truncation limit: 20K chars (before summarization)
@@ -3868,15 +3832,15 @@ Keep under 300 words.
 - **Long conversations**: 40-60% reduction (75K → 30-45K tokens)
 
 **Cost Savings**:
-- **Input tokens** (DeepSeek V3: $0.27/M): ~$0.012 saved per large tool result
-- **Summarization cost** (GPT-3.5: $0.50/M): ~$0.001 per summary
-- **Net savings**: ~10-20x cost reduction on large results
+- Prompt-token savings remain substantial for large tool outputs.
+- Exact net savings depend on active coordinator + fast model pricing in OpenRouter.
+- Operationally, summarization still reduces context bloat and improves response consistency on long workflows.
 
 **Latency Impact**:
 - Context pruning: <50ms (token counting + filtering)
-- Summarization: 200-500ms (GPT-3.5 Turbo streaming)
+- Summarization: low-latency fast-model call (typically sub-second)
 - Database update: <20ms (async, non-blocking)
-- **Total overhead**: 250-600ms (only when summarizing)
+- **Total overhead**: modest and only incurred for large tool payloads
 
 ### Technical Notes
 
@@ -4410,12 +4374,13 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Status Snapshot
 
-**Last Reviewed**: 2026-02-11 (`main`)
+**Last Reviewed**: 2026-02-12 (`main`)
 
 **Current Baseline**:
 - Coordinator model is `x-ai/grok-4.1-fast` (see `margot-backend/app/config.py`).
 - Conversation history foundation (Slices A-M) is complete and validated across backend, desktop, and iOS.
 - iOS chat UX/performance stabilization is merged to main (`35d05a1`) and validated with simulator builds.
+- Reminder/notification pipeline is validated end-to-end with APNs production delivery acceptance and dedicated worker mode.
 - Browser control, research tiers, Google Cloud multi-connection, and specialized generation agents are active architecture components.
 
 **Doc Scope Note**:
@@ -4468,6 +4433,58 @@ html_email = format_email_html(markdown_content)
 
 **Files**:
 - `margot-backend/app/services/email_formatter.py` - Email formatter service
+
+---
+
+## Recent Updates (2026-02-12)
+
+### Reminder + Notification Production Hardening
+
+**Status**: ✅ **IMPLEMENTED AND VERIFIED**
+
+**Backend** (`margot-backend/`):
+- Notification/reminder runtime now validated in production-style mode:
+  - `WORKER_MODE=dedicated`
+  - `NOTIFICATION_ORCHESTRATOR_ENABLED=true`
+  - `APNS_ENABLED=true`
+- APNs credential path and environment wiring validated with live delivery attempts.
+- Reminder smoke tests repeatedly verified:
+  - `scheduled_reminders` insert
+  - worker dispatch
+  - `notification_events` creation
+  - APNs provider acceptance (`200`)
+- Added service templates/docs for long-running worker operation:
+  - `margot-backend/deploy/notifications/margot-reminder-worker.launchd.plist`
+  - `margot-backend/deploy/notifications/margot-reminder-worker.service`
+  - `margot-backend/deploy/notifications/README.md`
+
+**iOS + APNs Setup Alignment** (`IOS-BROWSER/Margot/Margot/`):
+- Added explicit push entitlements per build configuration:
+  - `Margot.Debug.entitlements` (`aps-environment=development`)
+  - `Margot.Release.entitlements` (`aps-environment=production`)
+- Wired `CODE_SIGN_ENTITLEMENTS` for Debug/Release in Xcode project settings.
+- Added upload compliance key in `Info.plist`:
+  - `ITSAppUsesNonExemptEncryption=false`
+
+### Notification Tap Crash Regression Note (Critical)
+
+**Status**: ✅ **FIXED**
+
+**Issue**:
+- TestFlight crash on tapping push notifications in `NotificationDelegate.userNotificationCenter(_:didReceive:)`.
+
+**Root Cause Pattern**:
+- Async delegate bridge path was unstable for this callback pattern in production builds.
+
+**Fix Implemented**:
+- Use completion-handler delegate signatures (non-async) in `NotificationDelegate`:
+  - `userNotificationCenter(_:willPresent:withCompletionHandler:)`
+  - `userNotificationCenter(_:didReceive:withCompletionHandler:)`
+- Always call completion handler (`defer { completionHandler() }`).
+- Post app-navigation/reply notifications on main queue (`DispatchQueue.main.async`).
+
+**Regression Guard**:
+- Do not reintroduce async-only `UNUserNotificationCenterDelegate` handlers for tap/reply flow without TestFlight validation.
 
 ---
 
@@ -4908,7 +4925,7 @@ IOS-BROWSER/Margot/Margot/
 
 - `@Observable` macro (Swift 6)
 - `@MainActor` for UI-bound classes
-- `nonisolated` for delegate methods
+- Completion-handler `UNUserNotificationCenterDelegate` methods for push tap/reply handling (stability-tested on TestFlight)
 - `@Bindable` for observable bindings
 - `@AppStorage` for persisted settings
 
