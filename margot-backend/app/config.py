@@ -147,6 +147,11 @@ class Settings(BaseSettings):
     notification_orchestrator_enabled: bool = False
     dual_send_critical_enabled: bool = False
 
+    # Heartbeat Service
+    heartbeat_enabled: bool = False
+    heartbeat_user_id: str = "c1d707fd-3cee-4ad4-a20d-3ba4eda2258e"
+    admin_api_key: str = ""
+
     # Skills V2 Configuration
     # Enable unified skills framework with intelligent skill selection
     enable_skills_v2: bool = False  # Set to True to enable V2 skill selector

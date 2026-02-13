@@ -246,9 +246,31 @@ async def lifespan(app: FastAPI):
         logger.warning(f"[WORKER] Unknown worker_mode={settings.worker_mode!r}, expected off|colocated|dedicated")
         print(f"[WORKER] Unknown worker_mode={settings.worker_mode!r}")
 
+    # Start heartbeat service if enabled
+    if settings.heartbeat_enabled:
+        try:
+            from app.services.heartbeat_service import get_heartbeat_service
+
+            heartbeat_svc = get_heartbeat_service()
+            await heartbeat_svc.start()
+            app.state.heartbeat_service = heartbeat_svc
+            logger.info("[HEARTBEAT] Heartbeat service started")
+            print("[HEARTBEAT] Heartbeat service started")
+        except Exception as e:
+            logger.error(f"[HEARTBEAT] Failed to start: {e}")
+            print(f"[HEARTBEAT] Failed to start: {e}")
+
     yield
 
     # Cleanup on shutdown
+
+    # Stop heartbeat service
+    if hasattr(app.state, "heartbeat_service"):
+        try:
+            await app.state.heartbeat_service.stop()
+            logger.info("[HEARTBEAT] Heartbeat service stopped")
+        except Exception as e:
+            logger.warning(f"[HEARTBEAT] Cleanup error: {e}")
 
     # Stop reminder worker
     if hasattr(app.state, "reminder_worker"):
