@@ -1,97 +1,90 @@
-# System Prompts (`margot-backend/prompts/`)
+# Prompt Layer (`margot-backend/prompts/`)
 
-System prompts for all LLM agents.
+Authoritative prompt files used by chat, deep-research, and heartbeat runtime.
 
-## Directory Structure
+## Current Directory
 
 ```
 prompts/
-├── coordinator.txt              # Main Margot assistant prompt (48KB)
-├── writer.txt                   # Writing/formatting agent
-├── deep_research_agent.txt      # Deep Research V2 researcher prompt
-├── deep_research_orchestrator.txt # Deep Research V2 orchestrator
-├── deep_research_synthesis.txt  # Deep Research V2 synthesis
-└── README.md                    # Prompt documentation
+├── coordinator.txt
+├── HEARTBEAT.md
+├── writer.txt
+├── deep_research_agent.txt
+├── deep_research_orchestrator.txt
+├── deep_research_synthesis.txt
+├── agents.md
+└── README.md
 ```
 
-## Prompt Files
+## Runtime Usage Map
 
-### `coordinator.txt` (48KB)
-Main system prompt for Margot assistant:
-- Identity and personality
-- Tool usage guidelines
-- MCP tool instructions
-- Memory system integration
-- Research mode selection
-- Safety guidelines
+### `coordinator.txt`
+- **Used by**: main chat coordinator (`app/routers/chat.py`)
+- **Load behavior**: loaded once at module import into `SYSTEM_PROMPT`
+- **Impact**: governs normal `/api/chat` coordinator behavior
+- **Reload note**: requires process reload (or dev `--reload`) to take effect
 
-### `writer.txt` (1.3KB)
-Writing and formatting agent:
-- Clear, concise output
-- Markdown formatting
-- Code block handling
+### `HEARTBEAT.md`
+- **Used by**: heartbeat scheduler (`app/services/heartbeat_service.py`)
+- **Load behavior**: read from disk each heartbeat run via `_load_checklist()`
+- **Impact**: controls proactive checks and what is considered actionable
+- **Reload note**: file edits take effect on next heartbeat run; no restart required
 
-### `deep_research_agent.txt` (10KB)
-Individual researcher prompt for Deep Research V2:
-- Research methodology
-- Source credibility assessment
-- Finding extraction
-- Report structure
-- Criticism search requirements
+### `deep_research_orchestrator.txt`
+- **Used by**: Deep Research V2 prompt manager (`PromptManager.get_orchestrator_prompt`)
+- **Impact**: angle generation, clarification flow, orchestration rules
 
-### `deep_research_orchestrator.txt` (10KB)
-Orchestrator prompt for Deep Research V2:
-- Query analysis
-- Angle generation
-- Qualifying question detection
-- Agent coordination
+### `deep_research_agent.txt`
+- **Used by**: Deep Research V2 researchers (`PromptManager.get_researcher_prompt`)
+- **Impact**: per-agent research behavior, source handling, report style
 
-### `deep_research_synthesis.txt` (3KB)
-Synthesis prompt for Deep Research V2:
-- Report merging
-- Conflict resolution
-- Citation formatting
-- Executive summary generation
+### `deep_research_synthesis.txt`
+- **Used by**:
+  - Deep Research V2 prompt manager (`PromptManager.get_synthesis_prompt`)
+  - Synthesis service direct template load (`app/services/deep_research_v2/synthesis_service.py`)
+- **Impact**: final report merge and synthesis format
 
-## Loading Prompts
+### `writer.txt`
+- **Status**: present in prompt set, but not a primary active runtime prompt path in chat router
+- **Note**: model is configured in `app/config.py`; keep prompt synced for future/auxiliary use
 
-```python
-from app.services.deep_research_v2.prompt_manager import load_prompt
+## Loading Details
 
-# Load coordinator prompt
-coordinator_prompt = load_prompt("coordinator")
+- **Chat coordinator prompt path**: `app/routers/chat.py`
+  - `COORDINATOR_PROMPT_FILE = prompts/coordinator.txt`
+  - `SYSTEM_PROMPT` cached at import time
+- **Deep Research prompt paths**: `app/services/deep_research_v2/prompt_manager.py`
+  - keys: `coordinator`, `orchestrator`, `researcher`, `synthesis`
+  - `PromptManager` caches loaded prompts in memory
+- **Heartbeat checklist path**: `app/services/heartbeat_service.py`
+  - `HEARTBEAT_CHECKLIST_FILE = prompts/HEARTBEAT.md`
 
-# Load with variable substitution
-researcher_prompt = load_prompt(
-    "deep_research_agent",
-    angle_title="Economic Impact",
-    min_searches=5,
-    max_searches=12
-)
-```
+## Important Constraints
 
-## Prompt Variables
+- Do not assume prompt variable substitution is automatic.
+  - `load_prompt(prompt_name)` returns file contents as-is.
+  - Dynamic context is assembled in service code, not prompt file templating.
+- Keep prompt files UTF-8 text.
+- Prefer additive edits over full rewrites for easier diff review.
 
-Prompts support `{variable}` substitution:
+## Validation Checklist After Prompt Changes
 
-```text
-You are researching: {angle_title}
+1. **Coordinator changes**
+   - Restart backend (or use `uvicorn --reload`).
+   - Run a simple `/api/chat` request and verify tool behavior matches intent.
+2. **Heartbeat changes**
+   - Run authenticated dry-run: `POST /api/admin/heartbeat/dry-run`.
+   - Confirm expected tool calls/status without side effects.
+3. **Deep Research changes**
+   - Trigger a Deep Research V2 run and verify:
+     - angle generation,
+     - researcher reports,
+     - synthesis output shape.
 
-Requirements:
-- Minimum {min_searches} searches
-- Maximum {max_searches} searches
-- Focus on {focus_area}
-```
+## Related Code
 
-## Best Practices
-
-1. **Keep prompts in files** - Easier to version control and edit
-2. **Use variables** - Avoid hardcoding dynamic values
-3. **Test changes** - Prompt changes can significantly affect behavior
-4. **Document purpose** - Add comments at top of prompt files
-
-## Related Files
-
-- `app/services/deep_research_v2/prompt_manager.py` - Prompt loading
-- `app/routers/chat.py` - Coordinator prompt usage
-- `app/config.py` - Prompt directory configuration
+- `app/routers/chat.py`
+- `app/services/heartbeat_service.py`
+- `app/services/deep_research_v2/prompt_manager.py`
+- `app/services/deep_research_v2/researcher_agent.py`
+- `app/services/deep_research_v2/synthesis_service.py`
