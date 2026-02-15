@@ -79,3 +79,10 @@ openclaw-main/
 # Backup archives
 *-backup-*.tar.gz
 *.tar.gz
+
+# Xcode user-specific state
+IOS-BROWSER/**/xcuserdata/
+**/*.xcuserstate
+
+# Generated browser traces
+margot-backend/browser_traces/browser-trace-*.json
