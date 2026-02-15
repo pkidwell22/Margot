@@ -14,11 +14,12 @@ import asyncio
 import json
 import logging
 import uuid
-from typing import Dict, List, Optional, Any, Callable, Awaitable
+from typing import Dict, List, Optional, Any, Callable, Awaitable, Tuple
 from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from app.config import settings
 from app.services.llm_service import get_llm_service
 from app.services.deep_research_v2.config import (
     DEEP_RESEARCH_V2_CONFIG,
@@ -160,6 +161,9 @@ class MainOrchestrator:
         Returns:
             ResearchStartResult with status and next steps
         """
+        # Run maintenance before creating new session
+        self._run_maintenance("start", reserve_slots=1)
+
         research_id = str(uuid.uuid4())
 
         logger.info(f"[MAIN_ORCH] Starting research {research_id}: {query[:100]}...")
@@ -209,6 +213,7 @@ class MainOrchestrator:
         except Exception as e:
             logger.error(f"[MAIN_ORCH] Error starting research: {e}", exc_info=True)
             state.current_phase = ResearchPhase.ERROR
+            state.completed_at = datetime.utcnow()
             state.error = str(e)
 
             return ResearchStartResult(
@@ -287,6 +292,7 @@ class MainOrchestrator:
         except Exception as e:
             logger.error(f"[MAIN_ORCH] Error continuing research: {e}", exc_info=True)
             state.current_phase = ResearchPhase.ERROR
+            state.completed_at = datetime.utcnow()
             state.error = str(e)
 
             return ResearchContinueResult(
@@ -584,6 +590,7 @@ class MainOrchestrator:
                 exc_info=True
             )
             state.current_phase = ResearchPhase.ERROR
+            state.completed_at = datetime.utcnow()
             state.error = str(e)
 
             await self._emit_event({
@@ -910,6 +917,7 @@ class MainOrchestrator:
                 if research_id not in self._event_buffers:
                     self._event_buffers[research_id] = []
                 self._event_buffers[research_id].append(event)
+                self._cap_event_buffer(research_id)
                 logger.info(f"[MAIN_ORCH] Event BUFFERED: {event_type} (total buffered: {len(self._event_buffers[research_id])})")
             else:
                 logger.warning(f"[MAIN_ORCH] Event DROPPED (no research_id): {event_type}")
@@ -926,6 +934,7 @@ class MainOrchestrator:
 
     def get_state(self, research_id: str) -> Optional[DeepResearchState]:
         """Get current state of a research session."""
+        self._run_maintenance("get_state")
         return self.active_research.get(research_id)
 
     def drain_event_buffer(self, research_id: str) -> List[dict]:
@@ -948,6 +957,8 @@ class MainOrchestrator:
 
     def get_state_snapshot(self, research_id: str) -> Optional[ResearchStateSnapshot]:
         """Get a snapshot of research state for API responses."""
+        self._run_maintenance("status_snapshot")
+
         state = self.active_research.get(research_id)
         if not state:
             return None
@@ -1005,6 +1016,7 @@ class MainOrchestrator:
         Returns:
             Full research report or None if not complete
         """
+        self._run_maintenance("report")
         state = self.active_research.get(research_id)
         if not state or state.current_phase != ResearchPhase.COMPLETE:
             return None
@@ -1051,21 +1063,80 @@ class MainOrchestrator:
             ],
         }
 
-    def cleanup_old_sessions(self, max_age_hours: int = 24):
-        """Remove old research sessions from memory."""
+    # =========================================================================
+    # LIFECYCLE & MAINTENANCE
+    # =========================================================================
+
+    def _is_terminal(self, state: DeepResearchState) -> bool:
+        """Check if a research session is in a terminal phase."""
+        return state.current_phase in (ResearchPhase.COMPLETE, ResearchPhase.ERROR)
+
+    def _cap_event_buffer(self, research_id: str) -> int:
+        """Trim buffer to max_buffered_events, preserving terminal events at the tail."""
+        buf = self._event_buffers.get(research_id)
+        if not buf or len(buf) <= settings.deep_v2_max_buffered_events:
+            return 0
+        excess = len(buf) - settings.deep_v2_max_buffered_events
+        self._event_buffers[research_id] = buf[excess:]
+        return excess
+
+    def cleanup_old_sessions(self, max_age_hours: Optional[int] = None) -> Tuple[int, int]:
+        """TTL prune + max-size enforce for active_research AND _event_buffers."""
         now = datetime.utcnow()
-        to_remove = []
+        if max_age_hours is not None:
+            ttl_hours = max_age_hours
+        else:
+            ttl_hours = max(1, settings.deep_v2_registry_ttl_hours)
+        cutoff = now.timestamp() - (ttl_hours * 3600)
 
-        for research_id, state in self.active_research.items():
-            age = (now - state.created_at).total_seconds() / 3600
-            if age > max_age_hours:
-                to_remove.append(research_id)
+        # Phase 1: TTL prune terminal sessions
+        expired_ids = [
+            rid for rid, state in self.active_research.items()
+            if self._is_terminal(state)
+            and (state.completed_at or state.created_at).timestamp() < cutoff
+        ]
+        for rid in expired_ids:
+            self.active_research.pop(rid, None)
+            self._event_buffers.pop(rid, None)
 
-        for research_id in to_remove:
-            del self.active_research[research_id]
+        # Phase 2: Max-size enforce (evict oldest terminal first)
+        max_entries = max(1, settings.deep_v2_registry_max_entries)
+        evicted = 0
+        while len(self.active_research) > max_entries:
+            terminal = [
+                (rid, s) for rid, s in self.active_research.items()
+                if self._is_terminal(s)
+            ]
+            if not terminal:
+                break
+            oldest_id, _ = min(
+                terminal,
+                key=lambda x: (x[1].completed_at or x[1].created_at),
+            )
+            self.active_research.pop(oldest_id, None)
+            self._event_buffers.pop(oldest_id, None)
+            evicted += 1
 
-        if to_remove:
-            logger.info(f"[MAIN_ORCH] Cleaned up {len(to_remove)} old sessions")
+        # Phase 3: Clean orphaned event buffers
+        orphaned = [rid for rid in self._event_buffers if rid not in self.active_research]
+        for rid in orphaned:
+            self._event_buffers.pop(rid, None)
+
+        total_removed = len(expired_ids) + evicted + len(orphaned)
+        if total_removed:
+            logger.info(
+                "[DEEP_V2_REGISTRY_PRUNE] expired=%d evicted=%d orphaned_buffers=%d "
+                "active_research_size=%d event_buffers_size=%d",
+                len(expired_ids), evicted, len(orphaned),
+                len(self.active_research), len(self._event_buffers),
+            )
+        return len(expired_ids), evicted
+
+    def _run_maintenance(self, context: str, reserve_slots: int = 0):
+        """Run cleanup and cap all event buffers."""
+        self.cleanup_old_sessions()
+        for rid in list(self._event_buffers):
+            self._cap_event_buffer(rid)
 
 
 # =============================================================================

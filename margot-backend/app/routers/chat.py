@@ -10,6 +10,7 @@ from app.services.llm_service import get_llm_service
 from app.services.firecrawl_service import FirecrawlService
 from app.services.memory import MemoryManager
 from app.services.context_manager import get_context_manager
+from app.utils.sse_helpers import safe_queue_put
 from app.services.tool_summarizer import get_tool_summarizer
 from app.database import get_db_session
 from app.mcp.desktop_commander_client import get_desktop_commander_client
@@ -3626,7 +3627,7 @@ async def create_completion(request: ChatRequest, background_tasks: BackgroundTa
                 # The orchestrator emits events DURING start_deep_research(), not just after.
                 # We need to capture events from the very beginning.
                 orchestrator = get_main_orchestrator()
-                event_queue = asyncio.Queue()
+                event_queue = asyncio.Queue(maxsize=settings.sse_queue_maxsize)
                 research_id_holder: Dict[str, Optional[str]] = {
                     "id": None
                 }  # Will be set after start_deep_research returns
@@ -3639,7 +3640,7 @@ async def create_completion(request: ChatRequest, background_tasks: BackgroundTa
                     rid = research_id_holder.get("id")
                     event_rid = event.get("research_id")
                     if rid is None or event_rid is None or event_rid == rid:
-                        await event_queue.put(event)
+                        await safe_queue_put(event_queue, event, "chat_deep_v2")
                         logger.debug(
                             f"[DEEP_V2_STREAM] Event queued: {event.get('type')}"
                         )
@@ -4016,11 +4017,11 @@ Write the essay:"""
             nonlocal lr_memory_manager, lr_conv_id
 
             # Event queue for SSE streaming
-            event_queue: asyncio.Queue = asyncio.Queue()
+            event_queue: asyncio.Queue = asyncio.Queue(maxsize=settings.sse_queue_maxsize)
 
             # Create event emitter for progress updates
             async def emit_event(event: dict) -> None:
-                await event_queue.put(event)
+                await safe_queue_put(event_queue, event, "chat_light_research")
 
             # Initialize V2 orchestrator
             orchestrator = LightResearchOrchestrator(

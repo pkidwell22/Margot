@@ -1,6 +1,9 @@
 """Admin endpoints for monitoring and management."""
 
 import logging
+import os
+import resource
+import sys
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -22,6 +25,88 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 # In-memory cache stats tracking (last 1000 requests)
 # Shared across all endpoints for OpenRouter cache performance monitoring
 cache_stats_history: Deque[Dict[str, Any]] = deque(maxlen=1000)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Memory observability (Ticket 06)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def _get_current_rss_mb() -> float:
+    """Get current RSS in MB (platform-aware, no external deps)."""
+    try:
+        if sys.platform == "linux":
+            with open("/proc/self/statm") as f:
+                rss_pages = int(f.read().split()[1])
+            return (rss_pages * os.sysconf("SC_PAGE_SIZE")) / (1024 * 1024)
+        elif sys.platform == "darwin":
+            import subprocess
+            output = subprocess.check_output(
+                ["ps", "-o", "rss=", "-p", str(os.getpid())],
+                text=True,
+            ).strip()
+            return int(output) / 1024  # ps reports KB on macOS
+    except Exception:
+        pass
+    return 0.0
+
+
+@router.get("/memory-stats")
+async def get_memory_stats():
+    """Return runtime memory metrics for all bounded registries and caches."""
+    from app.routers import light_research, specialized_research, uploads
+    from app.services.deep_research_v2.main_orchestrator import get_main_orchestrator
+    from app.utils.sse_helpers import get_dropped_events_count, get_coalesced_events_count, get_queue_high_water_mark
+
+    orchestrator = get_main_orchestrator()
+
+    # Process memory (RSS)
+    rusage = resource.getrusage(resource.RUSAGE_SELF)
+    if sys.platform == "darwin":
+        rss_mb = rusage.ru_maxrss / (1024 * 1024)  # macOS: bytes
+    else:
+        rss_mb = rusage.ru_maxrss / 1024  # Linux: KB
+
+    # Context cache stats
+    context_cache_stats = {}
+    try:
+        from app.services.context_manager import get_context_manager
+        cm = get_context_manager()
+        context_cache_stats = cm.get_cache_stats()
+    except (ImportError, AttributeError):
+        pass
+
+    return {
+        "process": {
+            "current_rss_mb": round(_get_current_rss_mb(), 2),
+            "peak_rss_mb": round(rss_mb, 2),
+        },
+        "registries": {
+            "light_research": {
+                "active_count": len(light_research.active_research),
+            },
+            "specialized_research": {
+                "active_count": len(specialized_research.active_research),
+            },
+            "deep_research_v2": {
+                "active_sessions": len(orchestrator.active_research),
+                "event_buffer_sessions": len(orchestrator._event_buffers),
+                "total_buffered_events": sum(
+                    len(buf) for buf in orchestrator._event_buffers.values()
+                ),
+            },
+            "uploads": {
+                "file_count": len(uploads._file_storage),
+            },
+        },
+        "queues": {
+            "dropped_progress_events": get_dropped_events_count(),
+            "coalesced_events": get_coalesced_events_count(),
+            "high_water_mark": get_queue_high_water_mark(),
+        },
+        "caches": context_cache_stats,
+        "timestamp": datetime.utcnow().isoformat(),
+    }
 
 
 # ─────────────────────────────────────────────────────────────────────────────

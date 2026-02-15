@@ -293,4 +293,5 @@ def get_llm_service() -> LLMService:
     global _llm_service_instance
     if _llm_service_instance is None:
         _llm_service_instance = LLMService()
+        logger.debug("[LLM_SERVICE] Singleton instance created")
     return _llm_service_instance

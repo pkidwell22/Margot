@@ -246,6 +246,30 @@ async def lifespan(app: FastAPI):
         logger.warning(f"[WORKER] Unknown worker_mode={settings.worker_mode!r}, expected off|colocated|dedicated")
         print(f"[WORKER] Unknown worker_mode={settings.worker_mode!r}")
 
+    # Start periodic maintenance if enabled (Ticket 06)
+    maintenance_task = None
+    if settings.enable_periodic_maintenance:
+        async def _periodic_maintenance():
+            """Run registry maintenance on a timer."""
+            while True:
+                await asyncio.sleep(settings.periodic_maintenance_interval_seconds)
+                try:
+                    from app.services.deep_research_v2.main_orchestrator import get_main_orchestrator
+                    orchestrator = get_main_orchestrator()
+                    orchestrator._run_maintenance("periodic")
+                    light_research._run_registry_maintenance("periodic")
+                    specialized_research._run_registry_maintenance("periodic")
+                    logger.info("[MAINTENANCE] Periodic cleanup completed")
+                except Exception as e:
+                    logger.warning(f"[MAINTENANCE] Periodic cleanup error: {e}")
+
+        maintenance_task = asyncio.create_task(_periodic_maintenance())
+        logger.info(
+            "[MAINTENANCE] Periodic cleanup enabled (interval=%ds)",
+            settings.periodic_maintenance_interval_seconds,
+        )
+        print(f"[MAINTENANCE] Periodic cleanup enabled (interval={settings.periodic_maintenance_interval_seconds}s)")
+
     # Start heartbeat service if enabled
     if settings.heartbeat_enabled:
         try:
@@ -263,6 +287,11 @@ async def lifespan(app: FastAPI):
     yield
 
     # Cleanup on shutdown
+
+    # Stop periodic maintenance
+    if maintenance_task:
+        maintenance_task.cancel()
+        logger.info("[MAINTENANCE] Periodic cleanup stopped")
 
     # Stop heartbeat service
     if hasattr(app.state, "heartbeat_service"):

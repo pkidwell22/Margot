@@ -19,7 +19,7 @@ from app.models.conversation import (
     ConversationResponse,
     ConversationUpdate,
 )
-from app.services.llm_service import LLMService
+from app.services.llm_service import LLMService, get_llm_service
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +38,7 @@ class ConversationService:
 
     def __init__(self, llm_service: Optional[LLMService] = None):
         """Initialize conversation service."""
-        self.llm_service = llm_service or LLMService()
+        self.llm_service = llm_service or get_llm_service()
 
     async def generate_title(
         self, db: AsyncSession, conversation_id: uuid.UUID, max_length: int = 50

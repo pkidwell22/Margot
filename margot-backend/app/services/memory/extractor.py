@@ -4,7 +4,7 @@ import json
 from typing import List, Dict, Any, Optional
 import uuid
 
-from app.services.llm_service import LLMService
+from app.services.llm_service import LLMService, get_llm_service
 from .types import MemoryCategory
 
 logger = logging.getLogger(__name__)
@@ -29,7 +29,7 @@ class MemoryExtractor:
         Args:
             llm_service: Optional LLM service instance (creates new one if not provided)
         """
-        self.llm_service = llm_service or LLMService()
+        self.llm_service = llm_service or get_llm_service()
         logger.info("MemoryExtractor initialized")
 
     def _format_messages(self, messages: List[Dict[str, Any]]) -> str:

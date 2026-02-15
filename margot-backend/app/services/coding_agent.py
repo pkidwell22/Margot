@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.services.coding_rag import CodingRAGSystem
-from app.services.llm_service import LLMService
+from app.services.llm_service import LLMService, get_llm_service
 from app.mcp.desktop_commander_client import get_desktop_commander_client
 from app.models.coding_task import (
     CodingTaskRequest,
@@ -62,9 +62,9 @@ class CodingAgent:
     # Maximum tokens for response
     MAX_TOKENS = 8192
 
-    def __init__(self):
+    def __init__(self, llm_service=None):
         self.rag_system = CodingRAGSystem()
-        self.llm_service = LLMService()
+        self.llm_service = llm_service or get_llm_service()
         self._desktop_commander = None
 
         # Tool definitions for the coding agent

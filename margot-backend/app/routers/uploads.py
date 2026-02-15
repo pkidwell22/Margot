@@ -1,17 +1,27 @@
 """API routes for file upload management."""
+
 import logging
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Optional, List
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, BackgroundTasks
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    UploadFile,
+    File,
+    BackgroundTasks,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete
 
 from app.database import get_db
 from app.services.file_processor import FileProcessor, FileValidator, file_processor
 from app.models.file_attachment import FileUploadResponse, FileListResponse
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +31,89 @@ router = APIRouter(prefix="/files", tags=["files"])
 # In-memory storage for file metadata (simple approach - files expire in 24 hours)
 # In production, this would be stored in the database
 _file_storage: dict[str, dict] = {}
+
+
+def _safe_datetime(value: Optional[datetime]) -> datetime:
+    if isinstance(value, datetime):
+        return value
+    return datetime.now(timezone.utc)
+
+
+def _entry_created_at(entry: dict) -> datetime:
+    response = entry.get("response") or {}
+    created_at = response.get("created_at") if isinstance(response, dict) else None
+    return _safe_datetime(created_at)
+
+
+def _entry_expires_at(entry: dict) -> datetime:
+    expires_at = entry.get("expires_at")
+    return _safe_datetime(expires_at)
+
+
+async def prune_expired_entries(
+    processor: FileProcessor,
+    now: Optional[datetime] = None,
+) -> int:
+    now = now or datetime.now(timezone.utc)
+    expired_ids = [
+        file_id
+        for file_id, entry in _file_storage.items()
+        if _entry_expires_at(entry) < now
+    ]
+
+    for file_id in expired_ids:
+        entry = _file_storage.pop(file_id, None)
+        if not entry:
+            continue
+        file_path = Path(entry.get("file_path", ""))
+        if file_path.exists():
+            await processor.delete_file(file_path)
+
+    return len(expired_ids)
+
+
+async def enforce_max_entries(
+    processor: FileProcessor,
+    reserve_slots: int = 0,
+) -> int:
+    max_entries = max(1, settings.upload_registry_max_entries)
+    target_size = max(max_entries - max(0, reserve_slots), 0)
+    removed = 0
+
+    while len(_file_storage) > target_size:
+        oldest_file_id, oldest_entry = min(
+            _file_storage.items(),
+            key=lambda item: _entry_created_at(item[1]),
+        )
+        _file_storage.pop(oldest_file_id, None)
+        removed += 1
+
+        file_path = Path(oldest_entry.get("file_path", ""))
+        if file_path.exists():
+            await processor.delete_file(file_path)
+
+    return removed
+
+
+async def _run_upload_registry_maintenance(
+    context: str,
+    processor: FileProcessor,
+    reserve_slots: int = 0,
+) -> None:
+    expired_removed = await prune_expired_entries(processor=processor)
+    max_removed = await enforce_max_entries(
+        processor=processor,
+        reserve_slots=reserve_slots,
+    )
+
+    if expired_removed or max_removed:
+        logger.info(
+            "[UPLOAD_REGISTRY_PRUNE] context=%s expired_removed=%s max_removed=%s size=%s",
+            context,
+            expired_removed,
+            max_removed,
+            len(_file_storage),
+        )
 
 
 def get_file_processor() -> FileProcessor:
@@ -50,6 +143,17 @@ async def upload_file(
     - Images: .png, .jpg, .jpeg, .gif, .webp
     - Archives: .zip
     """
+    await _run_upload_registry_maintenance(
+        context="upload",
+        processor=processor,
+        reserve_slots=1,
+    )
+    if len(_file_storage) >= max(1, settings.upload_registry_max_entries):
+        raise HTTPException(
+            status_code=503,
+            detail="Upload capacity reached. Please retry shortly.",
+        )
+
     # Get file info
     filename = file.filename or "unnamed"
 
@@ -90,7 +194,8 @@ async def upload_file(
         "file_path": str(file_path),
         "user_id": user_id,
         "conversation_id": conversation_id,
-        "expires_at": datetime.now(timezone.utc) + timedelta(hours=24),
+        "expires_at": datetime.now(timezone.utc)
+        + timedelta(hours=max(1, settings.upload_registry_ttl_hours)),
     }
 
     logger.info(f"[FILE_UPLOAD] User {user_id} uploaded {filename} ({file_size} bytes)")
@@ -114,8 +219,24 @@ async def upload_files(
     results = []
     errors = []
 
+    await _run_upload_registry_maintenance(
+        context="batch_upload_start",
+        processor=processor,
+    )
+
     for file in files:
         try:
+            await _run_upload_registry_maintenance(
+                context="batch_upload_item",
+                processor=processor,
+                reserve_slots=1,
+            )
+            if len(_file_storage) >= max(1, settings.upload_registry_max_entries):
+                raise HTTPException(
+                    status_code=503,
+                    detail="Upload capacity reached. Please retry shortly.",
+                )
+
             filename = file.filename or "unnamed"
 
             # Read file content to get size
@@ -155,11 +276,14 @@ async def upload_files(
                 "file_path": str(file_path),
                 "user_id": user_id,
                 "conversation_id": conversation_id,
-                "expires_at": datetime.now(timezone.utc) + timedelta(hours=24),
+                "expires_at": datetime.now(timezone.utc)
+                + timedelta(hours=max(1, settings.upload_registry_ttl_hours)),
             }
 
             results.append(response)
-            logger.info(f"[FILE_UPLOAD] User {user_id} uploaded {filename} ({file_size} bytes)")
+            logger.info(
+                f"[FILE_UPLOAD] User {user_id} uploaded {filename} ({file_size} bytes)"
+            )
 
         except HTTPException as e:
             errors.append({"filename": file.filename, "error": e.detail})
@@ -171,7 +295,7 @@ async def upload_files(
     if errors and not results:
         raise HTTPException(
             status_code=400,
-            detail={"message": "All files failed to upload", "errors": errors}
+            detail={"message": "All files failed to upload", "errors": errors},
         )
 
     return results
@@ -187,15 +311,11 @@ async def list_files(
 
     Optionally filter by conversation_id.
     """
-    now = datetime.now(timezone.utc)
+    await _run_upload_registry_maintenance(context="list", processor=file_processor)
+
     files = []
 
-    for file_id, data in list(_file_storage.items()):
-        # Check expiration
-        if data.get("expires_at") and data["expires_at"] < now:
-            del _file_storage[file_id]
-            continue
-
+    for _, data in list(_file_storage.items()):
         # Check user
         if data.get("user_id") != user_id:
             continue
@@ -215,6 +335,8 @@ async def get_file(
     user_id: str = Query(..., description="User ID"),
 ):
     """Get details of a specific uploaded file."""
+    await _run_upload_registry_maintenance(context="get", processor=file_processor)
+
     data = _file_storage.get(file_id)
 
     if not data:
@@ -222,12 +344,6 @@ async def get_file(
 
     if data.get("user_id") != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
-
-    # Check expiration
-    now = datetime.now(timezone.utc)
-    if data.get("expires_at") and data["expires_at"] < now:
-        del _file_storage[file_id]
-        raise HTTPException(status_code=404, detail="File expired")
 
     return FileUploadResponse(**data["response"])
 
@@ -276,21 +392,22 @@ async def cleanup_files(
     Runs in background for quick response.
     """
     # Clean memory storage immediately
-    now = datetime.now(timezone.utc)
-    expired_count = 0
-
-    for file_id, data in list(_file_storage.items()):
-        if data.get("expires_at") and data["expires_at"] < now:
-            del _file_storage[file_id]
-            expired_count += 1
+    expired_count = await prune_expired_entries(processor=processor)
+    max_pruned_count = await enforce_max_entries(processor=processor)
 
     # Schedule disk cleanup in background
     background_tasks.add_task(processor.cleanup_expired_files, hours)
 
-    logger.info(f"[FILE_CLEANUP] Cleared {expired_count} expired entries from memory")
+    logger.info(
+        "[UPLOAD_REGISTRY_PRUNE] context=cleanup expired_removed=%s max_removed=%s size=%s",
+        expired_count,
+        max_pruned_count,
+        len(_file_storage),
+    )
 
     return {
         "status": "cleanup_started",
         "memory_entries_cleared": expired_count,
-        "message": f"Disk cleanup running in background for files older than {hours} hours"
+        "max_entries_cleared": max_pruned_count,
+        "message": f"Disk cleanup running in background for files older than {hours} hours",
     }

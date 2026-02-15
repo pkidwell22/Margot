@@ -27,9 +27,7 @@ class Settings(BaseSettings):
     github_token: str = ""
 
     # Google Cloud Configuration - Marketing (GA4, GSC, GMC) - default path
-    google_client_secret_path: str = (
-        "/Users/user/Projects/Margot/margot/margot-backend/secrets/marketing/marketing.json"
-    )
+    google_client_secret_path: str = "/Users/user/Projects/Margot/margot/margot-backend/secrets/marketing/marketing.json"
 
     # Google Programmable Search Engine (for Deep Research)
     programmable_search_engine: str = ""  # Google Custom Search Engine ID
@@ -89,6 +87,27 @@ class Settings(BaseSettings):
     # Prompt Caching Configuration
     enable_prompt_caching: bool = False
     prompt_cache_ttl: int = 300  # 5 minutes
+
+    # Runtime registry retention (in-memory maps)
+    runtime_registry_max_entries: int = 500
+    runtime_registry_ttl_hours: int = 24
+    upload_registry_max_entries: int = 1000
+    upload_registry_ttl_hours: int = 24
+
+    # Deep Research V2 registry retention
+    deep_v2_registry_max_entries: int = 500
+    deep_v2_registry_ttl_hours: int = 24
+    deep_v2_max_buffered_events: int = 200
+
+    # SSE queue backpressure
+    sse_queue_maxsize: int = 200
+
+    # Context token cache bounds
+    context_token_cache_maxsize: int = 20000
+
+    # Periodic maintenance (opt-in)
+    enable_periodic_maintenance: bool = False
+    periodic_maintenance_interval_seconds: int = 600
 
     # Server Configuration
     debug: bool = False

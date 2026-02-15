@@ -29,6 +29,8 @@ from app.services.deep_research.specialized_synthesis import (
     ResearchSynthesizer,
     SynthesisResult,
 )
+from app.config import settings
+from app.utils.sse_helpers import safe_queue_put
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/specialized-research", tags=["specialized-research"])
@@ -36,21 +38,98 @@ router = APIRouter(prefix="/api/specialized-research", tags=["specialized-resear
 # In-memory storage for active research (in production, use Redis)
 active_research: Dict[str, Dict[str, Any]] = {}
 
+_TERMINAL_STATES = {
+    SpecializedResearchState.COMPLETE.value,
+    SpecializedResearchState.ERROR.value,
+}
+
+
+def _is_terminal_state(entry: Dict[str, Any]) -> bool:
+    return entry.get("state") in _TERMINAL_STATES
+
+
+def _entry_completed_at(entry: Dict[str, Any]) -> datetime:
+    return entry.get("completed_at") or entry.get("started_at") or datetime.utcnow()
+
+
+def _entry_started_at(entry: Dict[str, Any]) -> datetime:
+    return entry.get("started_at") or datetime.utcnow()
+
+
+def prune_expired_entries(now: Optional[datetime] = None) -> int:
+    now = now or datetime.utcnow()
+    ttl_hours = max(1, settings.runtime_registry_ttl_hours)
+    cutoff = now.timestamp() - (ttl_hours * 3600)
+
+    expired_ids = []
+    for research_id, entry in active_research.items():
+        if not _is_terminal_state(entry):
+            continue
+        if _entry_completed_at(entry).timestamp() < cutoff:
+            expired_ids.append(research_id)
+
+    for research_id in expired_ids:
+        active_research.pop(research_id, None)
+
+    return len(expired_ids)
+
+
+def enforce_max_entries(reserve_slots: int = 0) -> int:
+    max_entries = max(1, settings.runtime_registry_max_entries)
+    target_size = max(max_entries - max(0, reserve_slots), 0)
+    removed = 0
+
+    while len(active_research) > target_size:
+        terminal_entries = [
+            (research_id, entry)
+            for research_id, entry in active_research.items()
+            if _is_terminal_state(entry)
+        ]
+        if not terminal_entries:
+            break
+
+        oldest_research_id, _ = min(
+            terminal_entries,
+            key=lambda item: (_entry_completed_at(item[1]), _entry_started_at(item[1])),
+        )
+        active_research.pop(oldest_research_id, None)
+        removed += 1
+
+    return removed
+
+
+def _run_registry_maintenance(context: str, reserve_slots: int = 0) -> None:
+    expired_removed = prune_expired_entries()
+    max_removed = enforce_max_entries(reserve_slots=reserve_slots)
+    if expired_removed or max_removed:
+        logger.info(
+            "[SPECIALIZED_RESEARCH_REGISTRY_PRUNE] context=%s expired_removed=%s max_removed=%s size=%s",
+            context,
+            expired_removed,
+            max_removed,
+            len(active_research),
+        )
+
 
 # =============================================================================
 # REQUEST/RESPONSE MODELS
 # =============================================================================
 
+
 class StartResearchRequest(BaseModel):
     """Request to start specialized research"""
+
     query: str = Field(..., min_length=5, max_length=2000, description="Research query")
     user_id: str = Field(..., description="User ID for authorization")
     connection_id: Optional[str] = Field(None, description="Google Cloud connection ID")
-    options: Optional[dict] = Field(default_factory=dict, description="Additional options")
+    options: Optional[dict] = Field(
+        default_factory=dict, description="Additional options"
+    )
 
 
 class StartResearchResponse(BaseModel):
     """Response when research is started"""
+
     research_id: str
     status: str
     stream_url: str
@@ -60,6 +139,7 @@ class StartResearchResponse(BaseModel):
 
 class ResearchStatusResponse(BaseModel):
     """Response with research status"""
+
     research_id: str
     query: str
     state: str
@@ -74,6 +154,7 @@ class ResearchStatusResponse(BaseModel):
 
 class ResearchHistoryItem(BaseModel):
     """Item in research history"""
+
     research_id: str
     query: str
     state: str
@@ -87,6 +168,7 @@ class ResearchHistoryItem(BaseModel):
 # =============================================================================
 # ENDPOINTS
 # =============================================================================
+
 
 @router.post("/start", response_model=StartResearchResponse)
 async def start_research(
@@ -106,7 +188,16 @@ async def start_research(
     """
     research_id = str(uuid4())
 
-    logger.info(f"[SPECIALIZED RESEARCH] Starting research {research_id}: {request.query[:50]}...")
+    logger.info(
+        f"[SPECIALIZED RESEARCH] Starting research {research_id}: {request.query[:50]}..."
+    )
+
+    _run_registry_maintenance(context="start", reserve_slots=1)
+    if len(active_research) >= max(1, settings.runtime_registry_max_entries):
+        raise HTTPException(
+            status_code=503,
+            detail="Research capacity reached. Please retry shortly.",
+        )
 
     # Initialize research state
     active_research[research_id] = {
@@ -125,7 +216,7 @@ async def start_research(
         "knowledge_graph": None,
         "orchestration_result": None,
         "error": None,
-        "event_queue": asyncio.Queue(),
+        "event_queue": asyncio.Queue(maxsize=settings.sse_queue_maxsize),
     }
 
     # Start research in background
@@ -166,15 +257,21 @@ async def run_research_background(
     try:
         # Create event emitter for SSE
         async def emit_event(event: dict) -> None:
-            await event_queue.put(event)
+            await safe_queue_put(event_queue, event, "specialized_research")
 
             # Update research state from progress events
             if event.get("type") == "research_progress":
                 data = event.get("data", {})
                 research["state"] = data.get("state", research["state"])
-                research["progress_percent"] = data.get("progress_percent", research["progress_percent"])
-                research["sources_found"] = data.get("sources_found", research["sources_found"])
-                research["facts_extracted"] = data.get("facts_extracted", research["facts_extracted"])
+                research["progress_percent"] = data.get(
+                    "progress_percent", research["progress_percent"]
+                )
+                research["sources_found"] = data.get(
+                    "sources_found", research["sources_found"]
+                )
+                research["facts_extracted"] = data.get(
+                    "facts_extracted", research["facts_extracted"]
+                )
 
         # Create orchestrator with progress callback
         orchestrator = SpecializedResearchOrchestrator(
@@ -188,44 +285,56 @@ async def run_research_background(
         research["orchestration_result"] = orchestration_result
 
         # Emit orchestration complete
-        await event_queue.put({
-            "type": "orchestration_complete",
-            "data": {
-                "success_count": orchestration_result.success_count,
-                "sources_count": len(orchestration_result.all_sources),
-                "facts_count": len(orchestration_result.all_facts),
-                "entities_count": len(orchestration_result.all_entities),
-                "total_time": orchestration_result.total_time,
-            }
-        })
+        await safe_queue_put(
+            event_queue,
+            {
+                "type": "orchestration_complete",
+                "data": {
+                    "success_count": orchestration_result.success_count,
+                    "sources_count": len(orchestration_result.all_sources),
+                    "facts_count": len(orchestration_result.all_facts),
+                    "entities_count": len(orchestration_result.all_entities),
+                    "total_time": orchestration_result.total_time,
+                },
+            },
+            "specialized_research",
+        )
 
         # Emit agent results
         for ar in orchestration_result.agent_results:
-            await event_queue.put({
-                "type": "agent_complete",
-                "data": {
-                    "agent": ar.agent_type.value,
-                    "success": ar.success,
-                    "sources_count": len(ar.output.sources) if ar.output else 0,
-                    "facts_count": len(ar.output.facts) if ar.output else 0,
-                    "execution_time": ar.execution_time,
-                    "error": ar.error,
-                }
-            })
+            await safe_queue_put(
+                event_queue,
+                {
+                    "type": "agent_complete",
+                    "data": {
+                        "agent": ar.agent_type.value,
+                        "success": ar.success,
+                        "sources_count": len(ar.output.sources) if ar.output else 0,
+                        "facts_count": len(ar.output.facts) if ar.output else 0,
+                        "execution_time": ar.execution_time,
+                        "error": ar.error,
+                    },
+                },
+                "specialized_research",
+            )
 
         # Update progress for synthesis
         research["state"] = SpecializedResearchState.GENERATING_REPORT.value
         research["progress_percent"] = 75
-        await event_queue.put({
-            "type": "progress",
-            "data": {
-                "state": "generating_report",
-                "progress_percent": 75,
-                "message": "Generating final report with Grok...",
-                "sources_found": len(orchestration_result.all_sources),
-                "facts_extracted": len(orchestration_result.all_facts),
-            }
-        })
+        await safe_queue_put(
+            event_queue,
+            {
+                "type": "progress",
+                "data": {
+                    "state": "generating_report",
+                    "progress_percent": 75,
+                    "message": "Generating final report with Grok...",
+                    "sources_found": len(orchestration_result.all_sources),
+                    "facts_extracted": len(orchestration_result.all_facts),
+                },
+            },
+            "specialized_research",
+        )
 
         # Synthesize report with Grok
         synthesizer = ResearchSynthesizer()
@@ -242,39 +351,58 @@ async def run_research_background(
         research["entities_found"] = len(synthesis_result.report.entities)
 
         # Emit complete event
-        await event_queue.put({
-            "type": "complete",
-            "data": {
-                "research_id": research_id,
-                "sources_count": len(synthesis_result.report.sources),
-                "facts_count": len(synthesis_result.report.facts),
-                "entities_count": len(synthesis_result.report.entities),
-                "sections_count": len(synthesis_result.report.sections),
-                "total_time": synthesis_result.report.execution_time_seconds,
-                "report_ready": True,
-            }
-        })
+        await safe_queue_put(
+            event_queue,
+            {
+                "type": "complete",
+                "data": {
+                    "research_id": research_id,
+                    "sources_count": len(synthesis_result.report.sources),
+                    "facts_count": len(synthesis_result.report.facts),
+                    "entities_count": len(synthesis_result.report.entities),
+                    "sections_count": len(synthesis_result.report.sections),
+                    "total_time": synthesis_result.report.execution_time_seconds,
+                    "report_ready": True,
+                },
+            },
+            "specialized_research_complete",
+        )
 
-        logger.info(f"[SPECIALIZED RESEARCH] Research {research_id} completed successfully")
+        logger.info(
+            f"[SPECIALIZED RESEARCH] Research {research_id} completed successfully"
+        )
 
     except Exception as e:
         logger.error(f"[SPECIALIZED RESEARCH] Research {research_id} failed: {e}")
 
         research["state"] = SpecializedResearchState.ERROR.value
         research["error"] = str(e)
+        research["completed_at"] = datetime.utcnow()
 
-        await event_queue.put({
-            "type": "error",
-            "data": {
-                "code": "research_failed",
-                "message": str(e),
-                "recoverable": False,
-            }
-        })
+        await safe_queue_put(
+            event_queue,
+            {
+                "type": "error",
+                "data": {
+                    "code": "research_failed",
+                    "message": str(e),
+                    "recoverable": False,
+                },
+            },
+            "specialized_research_error",
+        )
 
     finally:
-        # Signal end of stream
-        await event_queue.put(None)
+        # Signal end of stream (None sentinel — always force through)
+        try:
+            event_queue.put_nowait(None)
+        except asyncio.QueueFull:
+            try:
+                event_queue.get_nowait()
+                event_queue.put_nowait(None)
+            except (asyncio.QueueEmpty, asyncio.QueueFull):
+                pass
+        _run_registry_maintenance(context="background_finally")
 
 
 @router.get("/{research_id}/stream")
@@ -309,6 +437,10 @@ async def stream_research(research_id: str):
 
                 yield f"event: {event_type}\ndata: {event_data}\n\n"
 
+                # Break on terminal events (belt-and-suspenders with None sentinel)
+                if event_type in ("error", "complete", "research_complete", "research_error"):
+                    break
+
             except asyncio.TimeoutError:
                 # Send keepalive
                 yield f"event: keepalive\ndata: {json.dumps({'timestamp': datetime.utcnow().isoformat()})}\n\n"
@@ -320,13 +452,15 @@ async def stream_research(research_id: str):
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
-        }
+        },
     )
 
 
 @router.get("/{research_id}/status", response_model=ResearchStatusResponse)
 async def get_research_status(research_id: str) -> ResearchStatusResponse:
     """Get current status of a research task."""
+    _run_registry_maintenance(context="status")
+
     research = active_research.get(research_id)
     if not research:
         raise HTTPException(status_code=404, detail="Research not found")
@@ -363,7 +497,7 @@ async def get_research_report(research_id: str) -> dict:
     if research["state"] != SpecializedResearchState.COMPLETE.value:
         raise HTTPException(
             status_code=400,
-            detail=f"Research not complete. Current state: {research['state']}"
+            detail=f"Research not complete. Current state: {research['state']}",
         )
 
     report = research.get("report")
@@ -388,7 +522,7 @@ async def get_knowledge_graph(research_id: str) -> dict:
     if research["state"] != SpecializedResearchState.COMPLETE.value:
         raise HTTPException(
             status_code=400,
-            detail=f"Research not complete. Current state: {research['state']}"
+            detail=f"Research not complete. Current state: {research['state']}",
         )
 
     kg = research.get("knowledge_graph")
@@ -412,7 +546,7 @@ async def get_knowledge_graph_mermaid(research_id: str) -> dict:
     if research["state"] != SpecializedResearchState.COMPLETE.value:
         raise HTTPException(
             status_code=400,
-            detail=f"Research not complete. Current state: {research['state']}"
+            detail=f"Research not complete. Current state: {research['state']}",
         )
 
     kg = research.get("knowledge_graph")
@@ -425,6 +559,8 @@ async def get_knowledge_graph_mermaid(research_id: str) -> dict:
 @router.delete("/{research_id}")
 async def cancel_research(research_id: str) -> dict:
     """Cancel or delete a research task."""
+    _run_registry_maintenance(context="cancel_pre")
+
     if research_id not in active_research:
         raise HTTPException(status_code=404, detail="Research not found")
 
@@ -433,26 +569,31 @@ async def cancel_research(research_id: str) -> dict:
     # If still running, mark as cancelled
     if research["state"] not in [
         SpecializedResearchState.COMPLETE.value,
-        SpecializedResearchState.ERROR.value
+        SpecializedResearchState.ERROR.value,
     ]:
         research["state"] = SpecializedResearchState.ERROR.value
         research["error"] = "Cancelled by user"
+        research["completed_at"] = datetime.utcnow()
 
         # Signal end of stream
         event_queue = research.get("event_queue")
         if event_queue:
-            await event_queue.put({
+            await safe_queue_put(event_queue, {
                 "type": "error",
                 "data": {
                     "code": "cancelled",
                     "message": "Cancelled by user",
-                    "recoverable": False
-                }
-            })
-            await event_queue.put(None)
+                    "recoverable": False,
+                },
+            }, "cancel")
+            try:
+                event_queue.put_nowait(None)
+            except asyncio.QueueFull:
+                pass
 
     # Remove from active research
     del active_research[research_id]
+    _run_registry_maintenance(context="cancel_post")
 
     return {"status": "deleted", "research_id": research_id}
 
@@ -464,17 +605,16 @@ async def get_research_history(
     offset: int = Query(default=0, ge=0, description="Offset for pagination"),
 ) -> list[ResearchHistoryItem]:
     """Get research history for a user."""
+    _run_registry_maintenance(context="history")
+
     # Filter by user_id
-    user_research = [
-        r for r in active_research.values()
-        if r.get("user_id") == user_id
-    ]
+    user_research = [r for r in active_research.values() if r.get("user_id") == user_id]
 
     # Sort by started_at descending
     user_research.sort(key=lambda r: r["started_at"], reverse=True)
 
     # Paginate
-    paginated = user_research[offset:offset + limit]
+    paginated = user_research[offset : offset + limit]
 
     return [
         ResearchHistoryItem(
@@ -486,9 +626,7 @@ async def get_research_history(
             started_at=r["started_at"],
             completed_at=r.get("completed_at"),
             execution_time_seconds=(
-                r["report"].execution_time_seconds
-                if r.get("report")
-                else None
+                r["report"].execution_time_seconds if r.get("report") else None
             ),
         )
         for r in paginated
@@ -498,6 +636,7 @@ async def get_research_history(
 # =============================================================================
 # HEALTH CHECK
 # =============================================================================
+
 
 @router.get("/health")
 async def health_check() -> dict:

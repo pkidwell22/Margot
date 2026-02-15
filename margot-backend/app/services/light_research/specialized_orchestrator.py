@@ -383,7 +383,9 @@ class SpecializedResearchOrchestrator:
         )
 
     async def run_streaming(self, query: str) -> AsyncGenerator[dict, None]:
-        """
+        """DEPRECATED: Not used by any router. Active SSE paths use bounded queues
+        created in routers with safe_queue_put(). Retained for potential direct usage.
+
         Run research with streaming progress updates.
 
         Yields progress events suitable for SSE streaming.

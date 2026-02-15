@@ -3,11 +3,50 @@ Context Window Manager for intelligent conversation history management.
 
 Implements sliding window strategy to keep context within token and message limits.
 """
+from collections import OrderedDict
 from typing import List, Dict, Optional, Any, Tuple
 import tiktoken
 import logging
 
+from app.config import settings
+
 logger = logging.getLogger(__name__)
+
+
+class _BoundedTokenCache:
+    """LRU cache for message token counts with fixed max size."""
+
+    def __init__(self, maxsize: int):
+        self._data: OrderedDict[int, int] = OrderedDict()
+        self._maxsize = max(1, maxsize)
+        self.hits = 0
+        self.misses = 0
+
+    def get(self, key: int) -> Optional[int]:
+        if key in self._data:
+            self._data.move_to_end(key)
+            self.hits += 1
+            return self._data[key]
+        self.misses += 1
+        return None
+
+    def put(self, key: int, value: int):
+        if key in self._data:
+            self._data.move_to_end(key)
+            self._data[key] = value
+        else:
+            if len(self._data) >= self._maxsize:
+                self._data.popitem(last=False)  # Evict LRU
+            self._data[key] = value
+
+    def __len__(self):
+        return len(self._data)
+
+    def __contains__(self, key: int) -> bool:
+        return key in self._data
+
+    def clear(self):
+        self._data.clear()
 
 
 class ContextWindowManager:
@@ -18,7 +57,7 @@ class ContextWindowManager:
     - Sliding window: Keep last N messages or T tokens
     - System prompt preservation (always included)
     - Recent message prioritization
-    - Token counting with caching for performance
+    - Token counting with bounded LRU caching for performance
     """
 
     def __init__(
@@ -38,8 +77,8 @@ class ContextWindowManager:
         self.max_tokens = max_tokens
         self.max_messages = max_messages
 
-        # Token counting cache: message content hash -> token count
-        self._message_token_cache: Dict[int, int] = {}
+        # Bounded LRU token counting cache: message content hash -> token count
+        self._cache = _BoundedTokenCache(settings.context_token_cache_maxsize)
         # Total tokens cache: (list_id, len, last_content_hash) -> total tokens
         self._total_cache: Optional[Tuple[int, int, int, int]] = None  # (list_id, len, hash, total)
 
@@ -123,7 +162,7 @@ class ContextWindowManager:
         Count total tokens in message list with caching.
 
         Uses two levels of caching:
-        1. Per-message cache: avoids re-tokenizing the same message content
+        1. Per-message LRU cache: avoids re-tokenizing the same message content
         2. Total cache: avoids iterating when message list hasn't changed
 
         Args:
@@ -146,11 +185,12 @@ class ContextWindowManager:
         total = 0
         for msg in messages:
             msg_hash = self._get_message_hash(msg)
-            if msg_hash in self._message_token_cache:
-                total += self._message_token_cache[msg_hash]
+            cached = self._cache.get(msg_hash)
+            if cached is not None:
+                total += cached
             else:
                 msg_tokens = self._count_single_message_tokens(msg)
-                self._message_token_cache[msg_hash] = msg_tokens
+                self._cache.put(msg_hash, msg_tokens)
                 total += msg_tokens
 
         # Cache the total
@@ -201,21 +241,23 @@ class ContextWindowManager:
         current_tokens = 0
         if system_msg:
             msg_hash = self._get_message_hash(system_msg)
-            if msg_hash in self._message_token_cache:
-                current_tokens = self._message_token_cache[msg_hash]
+            cached = self._cache.get(msg_hash)
+            if cached is not None:
+                current_tokens = cached
             else:
                 current_tokens = self._count_single_message_tokens(system_msg)
-                self._message_token_cache[msg_hash] = current_tokens
+                self._cache.put(msg_hash, current_tokens)
 
         # Add messages from newest to oldest until token limit
         for msg in reversed(conversation_msgs):
             # Use cached per-message token count
             msg_hash = self._get_message_hash(msg)
-            if msg_hash in self._message_token_cache:
-                msg_tokens = self._message_token_cache[msg_hash]
+            cached = self._cache.get(msg_hash)
+            if cached is not None:
+                msg_tokens = cached
             else:
                 msg_tokens = self._count_single_message_tokens(msg)
-                self._message_token_cache[msg_hash] = msg_tokens
+                self._cache.put(msg_hash, msg_tokens)
 
             if current_tokens + msg_tokens <= self.max_tokens:
                 # Insert after system message (if exists) or at start
@@ -258,6 +300,15 @@ class ContextWindowManager:
             "utilization_pct": round((total_tokens / max(self.max_tokens, 1)) * 100, 2),
             "tokens_available": max(0, self.max_tokens - total_tokens),
             "messages_available": max(0, self.max_messages - len(messages)),
+        }
+
+    def get_cache_stats(self) -> dict:
+        """Get token cache statistics for observability."""
+        return {
+            "token_cache_size": len(self._cache),
+            "token_cache_maxsize": self._cache._maxsize,
+            "token_cache_hits": self._cache.hits,
+            "token_cache_misses": self._cache.misses,
         }
 
     def should_prune(self, messages: List[Dict]) -> bool:

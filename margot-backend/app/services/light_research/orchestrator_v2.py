@@ -37,8 +37,8 @@ class LightResearchOrchestrator:
         self.user_id, self.connection_id, self.emit_event = user_id, connection_id, emit_event
         self.config = config or LightResearchConfig()
         if llm_service is None:
-            from app.services.llm_service import LLMService
-            llm_service = LLMService()
+            from app.services.llm_service import get_llm_service
+            llm_service = get_llm_service()
         if firecrawl_service is None:
             from app.services.firecrawl_service import FirecrawlService
             firecrawl_service = FirecrawlService()
