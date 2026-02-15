@@ -3,7 +3,8 @@
 You are running a scheduled background check for Patrick. Review each item below using the tools available to you. Only send a notification if something is **actionable** — do not notify for routine activity.
 
 ## 1. Email
-- Search Gmail for unread messages from clients or contacts at Gate Depot / Light Exports.
+- Search Gmail for unread messages from clients or contacts at Gate Depot 
+- Search Gmail for any emails from Upwork concerning new job opportunities (minimum of $40/hour)
 - Flag anything urgent, time-sensitive, or requiring a reply today.
 - Tool: `gcloud_gmail_search_messages`
 
