@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.margot.reminder-worker</string>
+
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/user/Projects/Margot/margot/margot-backend/venv/bin/python</string>
+		<string>-m</string>
+		<string>app.workers.reminder_worker</string>
+	</array>
+
+	<key>WorkingDirectory</key>
+	<string>/Users/user/Projects/Margot/margot/margot-backend</string>
+
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+
+	<key>StandardOutPath</key>
+	<string>/tmp/margot-reminder-worker.out.log</string>
+	<key>StandardErrorPath</key>
+	<string>/tmp/margot-reminder-worker.err.log</string>
+</dict>
+</plist>

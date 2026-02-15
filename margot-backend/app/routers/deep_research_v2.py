@@ -15,6 +15,8 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from app.config import settings
+from app.utils.sse_helpers import safe_queue_put
 from app.services.deep_research_v2.main_orchestrator import (
     get_main_orchestrator,
     start_deep_research,
@@ -172,11 +174,11 @@ async def stream_research(research_id: str):
                 return
 
         # Subscribe to events for this research
-        event_queue = asyncio.Queue()
+        event_queue = asyncio.Queue(maxsize=settings.sse_queue_maxsize)
 
         async def event_handler(event: dict):
             if event.get("research_id") == research_id:
-                await event_queue.put(event)
+                await safe_queue_put(event_queue, event, "deep_v2_stream")
 
         # Register handler
         original_emit = orchestrator.emit_event

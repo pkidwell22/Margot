@@ -27,9 +27,7 @@ class Settings(BaseSettings):
     github_token: str = ""
 
     # Google Cloud Configuration - Marketing (GA4, GSC, GMC) - default path
-    google_client_secret_path: str = (
-        "/Users/user/Projects/Margot/margot/margot-backend/secrets/marketing/marketing.json"
-    )
+    google_client_secret_path: str = "/Users/user/Projects/Margot/margot/margot-backend/secrets/marketing/marketing.json"
 
     # Google Programmable Search Engine (for Deep Research)
     programmable_search_engine: str = ""  # Google Custom Search Engine ID
@@ -90,6 +88,27 @@ class Settings(BaseSettings):
     enable_prompt_caching: bool = False
     prompt_cache_ttl: int = 300  # 5 minutes
 
+    # Runtime registry retention (in-memory maps)
+    runtime_registry_max_entries: int = 500
+    runtime_registry_ttl_hours: int = 24
+    upload_registry_max_entries: int = 1000
+    upload_registry_ttl_hours: int = 24
+
+    # Deep Research V2 registry retention
+    deep_v2_registry_max_entries: int = 500
+    deep_v2_registry_ttl_hours: int = 24
+    deep_v2_max_buffered_events: int = 200
+
+    # SSE queue backpressure
+    sse_queue_maxsize: int = 200
+
+    # Context token cache bounds
+    context_token_cache_maxsize: int = 20000
+
+    # Periodic maintenance (opt-in)
+    enable_periodic_maintenance: bool = False
+    periodic_maintenance_interval_seconds: int = 600
+
     # Server Configuration
     debug: bool = False
     debug_verbose: bool = (
@@ -128,6 +147,29 @@ class Settings(BaseSettings):
     # Restricts file system access to specified directories only
     coding_agent_sandbox_enabled: bool = True
     coding_agent_allowed_paths: list[str] = ["/Users/user/Desktop/Freya"]
+
+    # Reminder Worker Configuration
+    # "off" = no worker, "colocated" = runs inside uvicorn, "dedicated" = external process only
+    worker_mode: str = "off"
+    worker_batch_size: int = 100
+    worker_lease_seconds: int = 30
+
+    # APNs Configuration
+    apns_enabled: bool = False
+    apns_key_id: str = ""
+    apns_team_id: str = ""
+    apns_bundle_id: str = "com.mountainmeadowsystems.margot"
+    apns_private_key_path: str = ""
+    apns_environment: str = "sandbox"  # "sandbox" or "production"
+
+    # Notification Orchestrator Feature Flags
+    notification_orchestrator_enabled: bool = False
+    dual_send_critical_enabled: bool = False
+
+    # Heartbeat Service
+    heartbeat_enabled: bool = False
+    heartbeat_user_id: str = "c1d707fd-3cee-4ad4-a20d-3ba4eda2258e"
+    admin_api_key: str = ""
 
     # Skills V2 Configuration
     # Enable unified skills framework with intelligent skill selection

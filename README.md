@@ -1,20 +1,27 @@
 # Margot
 
-**Intelligent AI Desktop Assistant** - A multi-agent system with advanced memory, tool calling, and creative generation capabilities.
+Margot is a multi-agent AI desktop assistant with a Mem0-inspired four-layer memory system, 132+ tools spanning Google Cloud, GitHub, file operations, and specialized services, and a Coordinator agent (Grok 4.1 Fast, 2M token context) that orchestrates everything through a ReAct reasoning loop. Clients include a React/Tauri desktop app and a native iOS app.
 
-## Overview
+## Repository Map
 
-Margot is a sophisticated AI assistant built on a multi-agent architecture with a Mem0-inspired memory system. It combines the power of multiple AI models with local file operations, web search, Google Cloud integrations, and creative generation capabilities.
+```
+margot-backend/          FastAPI backend — agents, tools, memory, prompts, DB migrations
+margot-ui/               React + TypeScript desktop UI (Tauri shell)
+IOS-BROWSER/Margot/      Native iOS client (SwiftUI, iOS 17+)
+agents.md                Full architecture reference (~4000 lines)
+```
+
+## Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │                    Coordinator Agent                         │
-│              (Grok 4.1 Fast via OpenRouter)                  │
+│          (Grok 4.1 Fast via OpenRouter)                      │
 │                                                              │
-│  • ReAct loop orchestration (max 15 iterations)              │
+│  • ReAct loop orchestration (max 30 iterations)              │
 │  • Tool routing and execution                                │
 │  • Context assembly from memory layers                       │
-│  • 2M token context window                                   │
+│  • Enhanced reasoning (2M token context)                     │
 └──────────────────┬──────────────────────────────────────────┘
                    │
        ┌───────────┼───────────────────────────────────┐
@@ -22,241 +29,184 @@ Margot is a sophisticated AI assistant built on a multi-agent architecture with 
 ┌──────▼─────┐ ┌───▼────────────┐ ┌────────────────────▼─────┐
 │  Memory    │ │ Tool Services  │ │  Specialized Subagents   │
 │  Manager   │ │                │ │                          │
-│            │ │ • Web Search   │ │  • Light Research V2     │
-│ • Short    │ │ • File Ops     │ │  • Deep Research V2      │
-│ • Semantic │ │ • GitHub       │ │  • Nano Banana (Images)  │
-│ • Episodic │ │ • Google Cloud │ │  • Veo 3.1 (Video)       │
-│ • Procedur │ │ • Voice TTS    │ │  • Freya (Coding)        │
+│            │ │ • Web Search   │ │  • Nano Banana (Images)  │
+│ • Short    │ │ • File Ops     │ │  • Veo 3.1 (Video)       │
+│ • Semantic │ │ • GitHub       │ │  • Freya (Coding)        │
+│ • Episodic │ │ • Google Cloud │ │  • Browser Agent (Web)   │
+│ • Procedur │ │ • Voice TTS    │ │  • Light Research V2     │
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
 
-## Features
+## Core Agents
 
-### Core Capabilities
-- **Multi-Agent Architecture** - Coordinator agent orchestrates specialized subagents
-- **Advanced Memory System** - 4-layer memory (short-term, semantic, episodic, procedural)
-- **Tool Calling** - 30+ tools including web search, file operations, and cloud integrations
-- **Parallel Execution** - Concurrent tool calls for 30-50% faster responses
+### Coordinator
 
-### Creative Generation
-- **Nano Banana** - AI image generation, editing, and blending (Gemini 3 Pro)
-- **Veo 3.1** - AI video generation with native audio (Google Veo 3.1)
-  - Text-to-video (up to 1080p, 8 seconds)
-  - Image-to-video animation
-  - Frame interpolation
+**Model**: xAI Grok 4.1 Fast (`x-ai/grok-4.1-fast`) via OpenRouter
 
-### Integrations
-- **Web Search** - Real-time information via Firecrawl
-- **Desktop Commander** - Local file system operations
-- **GitHub** - Repository operations via MCP
-- **Google Cloud** - GA4, Search Console, Gmail, Drive, Sheets
-- **Voice** - Text-to-speech via ElevenLabs
+Primary orchestrator with a 2,000,000-token context window. Runs a ReAct loop (Reason → Act → Observe → Repeat) for up to 30 iterations, routing queries to 132+ tools with parallel execution where safe. Independent tools run concurrently via `asyncio.gather()` for 30-50% faster multi-tool workflows. Prompt loaded from `margot-backend/prompts/coordinator.txt`.
 
-### Research Tiers
-Two research modes for different needs:
+### Freya — Coding Subagent
 
-**Light Research V2** (~$0.01/query, 30-90s)
-- Subtopic-based pipeline: Planning → Research → Synthesis
-- Query decomposition into 2-4 focused subtopics
-- Parallel research with granular progress events
-- Automatic report formatting via `to_markdown()`
+**Model**: MiniMax-M2 (`minimaxai/minimax-m2`) — 230B params, 10B active (MoE), 128K context
 
-**Deep Research V2** (~$0.016/query, 90-180s)
-- 4 independent researchers with dynamic angle assignment
-- Qualifying questions for ambiguous queries
-- Cross-pollination between agents
-- Required criticism searches and source credibility assessment
+RAG-enhanced coding agent with a pgvector-backed best-practices corpus (18 categories). Features lint-on-save middleware (auto-linting with self-correction), git integration, sandboxed file access, and interleaved `<think>` reasoning. User-selected via toggle — bypasses the Coordinator entirely.
 
-```
-Light Research V2:
-Query → Planning → [Subtopic 1] → Synthesis → Cited Report
-                   [Subtopic 2]
-                   [Subtopic N]
+### Browser Agent
 
-Deep Research V2:
-Query → Qualifying Qs → [Researcher 1] → Cross-Pollination → Synthesis
-                        [Researcher 2]
-                        [Researcher 3]
-                        [Researcher 4]
-```
+**Model**: Gemini 3 Flash (loop) / Grok 4.1 Fast (orchestration)
 
-### Coding Assistant
-- **Freya** - Specialized coding subagent with RAG-enhanced best practices
-- Code generation, refactoring, debugging, and test writing
-- Powered by MiniMax-M2 (128K context)
+Intelligent browser automation using the **Ralph Loop** pattern — a stateless observe-verify-decide-execute loop with fresh DOM context each iteration. Controls Chrome via Playwright MCP. Multi-step workflows are decomposed by a `BrowserOrchestrator` into cycles of `RalphLoop` executions. Features include modal-aware DOM snapshots, element blacklisting, loop detection, fallback strategies, and a skills framework for recorded flows.
 
-## Tech Stack
+### Nano Banana Pro — Image Generation
 
-### Backend
-- **Framework**: FastAPI (Python 3.9+)
-- **Database**: PostgreSQL with pgvector
-- **AI Models**:
-  - Grok 4.1 Fast (Coordinator) - FREE via OpenRouter
-  - Gemini 3 Pro Image (Nano Banana)
-  - Veo 3.1 (Video Generation)
-  - MiniMax-M2 (Freya Coding)
-- **Embeddings**: OpenAI text-embedding-3-small
+**Model**: Gemini 3 Pro Image (`gemini-3-pro-image-preview`) via Google AI Studio
 
-### Frontend
-- **Framework**: React 18 + TypeScript
-- **Build**: Vite
-- **Desktop**: Tauri (Rust-based)
-- **Styling**: CSS with custom design system
-- **Icons**: Lucide React
+Text-to-image generation, image editing, and multi-image blending. Supports resolutions up to 4K, multiple aspect ratios, text rendering, Google Search grounding, and professional camera controls. One-shot chat integration — toggle enables, image generates, toggle resets.
 
-## Getting Started
+### Veo 3.1 — Video Generation
 
-### Prerequisites
-- Python 3.9+
-- Node.js 18+
-- PostgreSQL 15+ with pgvector extension
-- Rust (for Tauri desktop builds)
+**Model**: Veo 3.1 (`veo-3.1-generate-preview`) via Google AI Studio
 
-### Backend Setup
+Text-to-video, image-to-video, and frame interpolation. Generates 4-8 second clips at 720p or 1080p with native AI-generated audio. Supports video extension up to 148 seconds total.
+
+### Light Research V2
+
+Subtopic-based research pipeline: Planning → Parallel Research → Synthesis. Decomposes queries into 2-4 focused subtopics, researches them concurrently, and produces a formatted report with citations. ~$0.01 per query, 30-90 seconds.
+
+### Deep Research V2
+
+Premium 4-agent research system with cross-pollination. Generates 4 distinct research angles, assigns them to independent agents, extracts summaries, then runs a second round where agents review each other's findings. Produces a synthesis with consensus/disagreement analysis. ~$0.016 per query, 2-3 minutes.
+
+## Memory System
+
+Mem0-inspired four-layer architecture achieving 26% accuracy improvement over baseline. All layers use PostgreSQL with pgvector for vector similarity search.
+
+| Layer | Purpose | Storage | Key Feature |
+|-------|---------|---------|-------------|
+| **Short-Term** | Current conversation context | PostgreSQL | Auto-updating metadata, pinning, pagination |
+| **Semantic** | Long-term facts, preferences, entities | pgvector (HNSW) | Deduplication at >0.95 similarity, confidence scoring |
+| **Episodic** | Conversation summaries | pgvector (HNSW) | Importance scoring with boost/decay, hybrid search |
+| **Procedural** | Learned workflows and patterns | pgvector + GIN | Success-rate weighted scoring, versioning |
+
+Context retrieval target: <150ms. Embedding model: OpenAI `text-embedding-3-small` (1536 dims).
+
+## Tool Services
+
+| Category | Count | Includes |
+|----------|-------|----------|
+| **Google Cloud** | 68 | GA4 analytics, Search Console, Merchant Center, Gmail, Drive, Sheets, Calendar, PageSpeed |
+| **GitHub MCP** | 26 | Repos, branches, commits, issues, PRs, code search |
+| **Desktop Commander** | 21 | File read/write/search, directory listing, terminal processes |
+| **Web Search** | — | Firecrawl (scraping, search, content extraction) |
+| **Knowledge Sources** | 5 | arXiv, PubMed, Wikipedia, Stack Exchange, NewsAPI |
+| **ElevenLabs TTS** | — | Text-to-speech with multiple voices and streaming |
+| **Nano Banana Pro** | 3 | Image generation, editing, blending |
+| **Veo 3.1** | 3 | Text-to-video, image-to-video, frame interpolation |
+| **Browser Control** | — | Playwright MCP, skills framework, Ralph Loop |
+| **Freya Coding** | 7 | read/write/search files, execute commands, git tools |
+
+Google Cloud uses two OAuth connections: **Mountain Meadow** (productivity — Gmail, Drive, Sheets, Calendar) and **Gate Depot** (marketing — GA4, GSC, GMC).
+
+## Research Tiers
+
+| | Standard Chat | Light Research V2 | Deep Research V2 |
+|---|---|---|---|
+| **Architecture** | Single Grok call | Subtopic pipeline | 4 independent researchers |
+| **Depth** | Single perspective | Subtopic decomposition | Angle-based with cross-pollination |
+| **Criticism search** | Optional | Optional | Required |
+| **Source credibility** | Basic | Basic | 4-tier assessment |
+| **Report format** | Varies | Built-in `to_markdown()` | Structured with consensus |
+| **Est. time** | 5-15s | 30-90s | 90-180s |
+| **Est. cost** | ~$0.001 | ~$0.01 | ~$0.016 |
+
+## Quick Start
+
+### 1) Backend
 
 ```bash
 cd margot-backend
 
-# Create virtual environment
-python -m venv venv
-source venv/bin/activate  # or `venv\Scripts\activate` on Windows
+python3 -m venv venv
+source venv/bin/activate
 
-# Install dependencies
 pip install -r requirements.txt
-
-# Set up environment variables
 cp .env.example .env
-# Edit .env with your API keys
 
-# Run database migrations
+# Run migrations
 alembic upgrade head
 
-# Start server
+# Start API
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-### Frontend Setup
+### 2) Web/Desktop UI
 
 ```bash
 cd margot-ui
-
-# Install dependencies
 npm install
-
-# Start development server
 npm run dev
-
-# Or build for production
-npm run build
 ```
 
-### Desktop App (Tauri)
+### 3) Tauri Desktop App (optional)
 
 ```bash
 cd margot-ui
-
-# Development
 npm run tauri dev
-
-# Build
-npm run tauri build
 ```
 
-## Configuration
+### 4) iOS App (optional)
 
-Create a `.env` file in `margot-backend/` with:
+Open `IOS-BROWSER/Margot/Margot.xcodeproj` in Xcode and run the `Margot` scheme.
+
+## Environment Variables
+
+Start with `margot-backend/.env.example`, then set at least:
 
 ```bash
-# Required
-OPENROUTER_API_KEY=your_openrouter_key
-GOOGLE_AI_STUDIO_API_KEY=your_google_ai_key
-DATABASE_URL=postgresql://user:pass@localhost:5432/margot
+OPENROUTER_API_KEY=...
 
-# Optional - Additional Features
-ELEVENLABS_API_KEY=your_elevenlabs_key
-FIRECRAWL_API_KEY=your_firecrawl_key
-GITHUB_TOKEN=your_github_token
+# PostgreSQL
+POSTGRES_HOST=localhost
+POSTGRES_PORT=5432
+POSTGRES_DB=margot
+POSTGRES_USER=margot
+POSTGRES_PASSWORD=...
 ```
 
-## Project Structure
+Common optional integrations:
 
-```
-Margot/
-├── margot-backend/          # FastAPI backend
-│   ├── app/
-│   │   ├── routers/         # API endpoints
-│   │   ├── services/        # Business logic
-│   │   │   ├── memory/      # Memory system
-│   │   │   ├── light_research/  # Light Research V2
-│   │   │   ├── deep_research/   # Deep Research V2
-│   │   │   ├── image_service.py
-│   │   │   └── video_service.py
-│   │   ├── mcp/             # MCP tool clients
-│   │   └── models/          # Data models
-│   ├── prompts/             # System prompts
-│   ├── alembic/             # Database migrations
-│   └── tests/
-│
-├── margot-ui/               # React + Tauri frontend
-│   ├── src/
-│   │   ├── components/      # React components
-│   │   ├── hooks/           # Custom hooks
-│   │   └── types.ts         # TypeScript types
-│   └── src-tauri/           # Tauri (Rust) code
-│
-├── agents.md                # Detailed architecture docs
-└── README.md
-```
+- `OPENAI_API_KEY` — embeddings (text-embedding-3-small)
+- `FIRECRAWL_API_KEY` — web search and scraping
+- `GOOGLE_AI_STUDIO_API_KEY` — Nano Banana image gen, Veo 3.1 video gen
+- `ELEVENLABS_API_KEY` — text-to-speech
+- `GITHUB_TOKEN` — GitHub MCP tooling
+- `REPLICATE_API_TOKEN` — legacy image generation
 
-## API Endpoints
+## Core API Routes
 
-### Chat
-- `POST /api/chat/completions` - Main chat endpoint (SSE streaming)
-- `POST /api/chat/coding` - Freya coding mode
+| Method | Route | Description |
+|--------|-------|-------------|
+| `GET` | `/api/health` | Health check |
+| `POST` | `/api/chat/completions` | Main chat (Coordinator, research, browser, image, video modes) |
+| `POST` | `/api/chat/coding` | Freya coding subagent |
+| `POST` | `/api/images/generate` | Nano Banana image generation |
+| `POST` | `/api/images/edit` | Nano Banana image editing |
+| `POST` | `/api/images/blend` | Nano Banana image blending |
+| `GET` | `/api/conversations` | Conversation list and history |
+| `POST` | `/api/files/upload` | File uploads |
+| `POST` | `/api/light-research/start` | Light Research V2 |
+| `POST` | `/api/deep-research-v2/start` | Deep Research V2 |
+| `POST` | `/api/tts/synthesize` | ElevenLabs text-to-speech |
+| `GET` | `/api/browser/status` | Browser control connection status |
+| `POST` | `/api/devices/register` | iOS device registration (APNs) |
+| `GET` | `/api/skills` | Browser skill definitions |
 
-### Images (Nano Banana)
-- `POST /api/images/generate` - Generate images
-- `POST /api/images/edit` - Edit existing images
-- `POST /api/images/blend` - Blend multiple images
+## Additional Documentation
 
-### Conversations
-- `GET /api/chat/conversations` - List conversations
-- `GET /api/chat/conversations/{id}` - Get conversation details
-
-### Health
-- `GET /api/health` - Health check
-
-## Memory System
-
-Margot uses a 4-layer memory architecture inspired by Mem0:
-
-| Layer | Purpose | Storage | Retention |
-|-------|---------|---------|-----------|
-| **Short-Term** | Current conversation | PostgreSQL | Session |
-| **Semantic** | Facts & preferences | PostgreSQL + pgvector | Persistent |
-| **Episodic** | Conversation summaries | PostgreSQL + pgvector | Persistent |
-| **Procedural** | Workflows & patterns | PostgreSQL + pgvector | Persistent |
-
-## Models & Pricing
-
-| Model | Use Case | Cost |
-|-------|----------|------|
-| Grok 4.1 Fast | Coordinator | FREE |
-| Gemini 3 Pro Image | Image Generation | $0.139-0.240/image |
-| Veo 3.1 | Video Generation | $0.35-0.50/video |
-| MiniMax-M2 | Coding (Freya) | ~$0.003/task |
-| text-embedding-3-small | Embeddings | $0.02/1M tokens |
-
-## Documentation
-
-- **[agents.md](./agents.md)** - Complete architecture documentation
-- **[deep-research/README.md](./deep-research/README.md)** - Deep Research system documentation
-- **[margot-backend/MODEL_CONFIGURATION.md](./margot-backend/MODEL_CONFIGURATION.md)** - Model configuration guide
+- [`agents.md`](agents.md) — full architecture, services, and update history
+- [`margot-backend/prompts/README.md`](margot-backend/prompts/README.md) — prompt loading behavior and validation
+- [`margot-backend/MODEL_CONFIGURATION.md`](margot-backend/MODEL_CONFIGURATION.md) — model configuration notes
 
 ## License
 
-Private project - All rights reserved.
-
----
-
-Built with Claude Code
+Private project. All rights reserved.

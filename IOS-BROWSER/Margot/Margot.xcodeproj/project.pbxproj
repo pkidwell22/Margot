@@ -49,6 +49,10 @@
 		001AAA001AAA0052 /* VegaLiteDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0053 /* VegaLiteDetector.swift */; };
 		001AAA001AAA0054 /* VegaLiteChartView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0055 /* VegaLiteChartView.swift */; };
 		001AAA001AAA0056 /* Logger+Margot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0057 /* Logger+Margot.swift */; };
+		001AAA001AAA0068 /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0069 /* NotificationManager.swift */; };
+		001AAA001AAA006A /* NotificationDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA006B /* NotificationDelegate.swift */; };
+		001AAA001AAA006C /* WebSocketManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA006D /* WebSocketManager.swift */; };
+		001AAA001AAA006E /* NotificationReplyHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA006F /* NotificationReplyHandler.swift */; };
 		001AAA001AAA0064 /* BricolageGrotesque-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0060 /* BricolageGrotesque-Regular.ttf */; };
 		001AAA001AAA0065 /* BricolageGrotesque-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0061 /* BricolageGrotesque-Medium.ttf */; };
 		001AAA001AAA0066 /* BricolageGrotesque-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0062 /* BricolageGrotesque-SemiBold.ttf */; };
@@ -98,6 +102,10 @@
 		001AAA001AAA0053 /* VegaLiteDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VegaLiteDetector.swift; sourceTree = "<group>"; };
 		001AAA001AAA0055 /* VegaLiteChartView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VegaLiteChartView.swift; sourceTree = "<group>"; };
 		001AAA001AAA0057 /* Logger+Margot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Logger+Margot.swift"; sourceTree = "<group>"; };
+		001AAA001AAA0069 /* NotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationManager.swift; sourceTree = "<group>"; };
+		001AAA001AAA006B /* NotificationDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationDelegate.swift; sourceTree = "<group>"; };
+		001AAA001AAA006D /* WebSocketManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSocketManager.swift; sourceTree = "<group>"; };
+		001AAA001AAA006F /* NotificationReplyHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationReplyHandler.swift; sourceTree = "<group>"; };
 		001AAA001AAA0060 /* BricolageGrotesque-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BricolageGrotesque-Regular.ttf"; sourceTree = "<group>"; };
 		001AAA001AAA0061 /* BricolageGrotesque-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BricolageGrotesque-Medium.ttf"; sourceTree = "<group>"; };
 		001AAA001AAA0062 /* BricolageGrotesque-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BricolageGrotesque-SemiBold.ttf"; sourceTree = "<group>"; };
@@ -173,6 +181,10 @@
 				001AAA001AAA001E /* APIClient.swift */,
 				001AAA001AAA0020 /* ConnectionMonitor.swift */,
 				001AAA001AAA0051 /* AttachmentProcessor.swift */,
+				001AAA001AAA0069 /* NotificationManager.swift */,
+				001AAA001AAA006B /* NotificationDelegate.swift */,
+				001AAA001AAA006D /* WebSocketManager.swift */,
+				001AAA001AAA006F /* NotificationReplyHandler.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -350,6 +362,10 @@
 				001AAA001AAA004C /* VideoPlayerView.swift in Sources */,
 				001AAA001AAA004E /* SlashCommandSheet.swift in Sources */,
 				001AAA001AAA0050 /* AttachmentProcessor.swift in Sources */,
+				001AAA001AAA0068 /* NotificationManager.swift in Sources */,
+				001AAA001AAA006A /* NotificationDelegate.swift in Sources */,
+				001AAA001AAA006C /* WebSocketManager.swift in Sources */,
+				001AAA001AAA006E /* NotificationReplyHandler.swift in Sources */,
 				001AAA001AAA0052 /* VegaLiteDetector.swift in Sources */,
 				001AAA001AAA0054 /* VegaLiteChartView.swift in Sources */,
 				001AAA001AAA0056 /* Logger+Margot.swift in Sources */,
@@ -364,12 +380,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Margot/Margot.Debug.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = FXBK5T9GY2;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Margot/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Margot AI";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -393,12 +411,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Margot/Margot.Release.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = FXBK5T9GY2;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Margot/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Margot AI";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

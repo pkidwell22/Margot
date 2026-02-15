@@ -10,6 +10,7 @@ from app.services.llm_service import get_llm_service
 from app.services.firecrawl_service import FirecrawlService
 from app.services.memory import MemoryManager
 from app.services.context_manager import get_context_manager
+from app.utils.sse_helpers import safe_queue_put
 from app.services.tool_summarizer import get_tool_summarizer
 from app.database import get_db_session
 from app.mcp.desktop_commander_client import get_desktop_commander_client
@@ -761,6 +762,110 @@ async def initialize_tools_cache():
             logger.info("   - Loaded: 1 read_skill tool (Skills V2)")
         except Exception as e:
             logger.warning(f"Could not load read_skill tool: {e}")
+
+    # Add send_notification tool (iOS push notifications)
+    tools.append(
+        {
+            "type": "function",
+            "function": {
+                "name": "send_notification",
+                "description": "Send a push notification to the user's iPhone",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "title": {
+                            "type": "string",
+                            "description": "Short title (1-5 words)",
+                        },
+                        "body": {
+                            "type": "string",
+                            "description": "Message body (1-3 sentences)",
+                        },
+                        "priority": {
+                            "type": "string",
+                            "enum": ["low", "normal", "high", "critical"],
+                            "description": "Defaults to normal if omitted",
+                        },
+                        "conversation_id": {
+                            "type": "string",
+                            "description": "Optional conversation ID for reply continuity",
+                        },
+                    },
+                    "required": ["title", "body"],
+                },
+            },
+        }
+    )
+    logger.info("   - Loaded: 1 send_notification tool (iOS push)")
+
+    # Add create_reminder tool (scheduled/delayed notifications)
+    tools.append(
+        {
+            "type": "function",
+            "function": {
+                "name": "create_reminder",
+                "description": "Schedule a delayed reminder notification. Delivered at the specified time even if user is offline.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "title": {
+                            "type": "string",
+                            "description": "Short title for the reminder (1-5 words)",
+                        },
+                        "body": {
+                            "type": "string",
+                            "description": "Reminder message body (1-3 sentences)",
+                        },
+                        "due_at": {
+                            "type": "string",
+                            "description": "ISO 8601 UTC datetime for delivery (e.g. '2025-01-15T14:30:00Z'). Mutually exclusive with delay_minutes.",
+                        },
+                        "delay_minutes": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "Minutes from now to deliver. Mutually exclusive with due_at.",
+                        },
+                        "conversation_id": {
+                            "type": "string",
+                            "description": "Optional conversation ID for reply continuity",
+                        },
+                        "priority": {
+                            "type": "string",
+                            "enum": ["low", "normal", "high", "critical"],
+                            "description": "Defaults to normal if omitted",
+                        },
+                        "idempotency_key": {
+                            "type": "string",
+                            "description": "Optional dedup key to prevent duplicate reminders",
+                        },
+                    },
+                    "required": ["title", "body"],
+                },
+            },
+        }
+    )
+
+    # Add cancel_reminder tool
+    tools.append(
+        {
+            "type": "function",
+            "function": {
+                "name": "cancel_reminder",
+                "description": "Cancel a previously scheduled reminder by its ID.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "reminder_id": {
+                            "type": "string",
+                            "description": "The reminder ID returned by create_reminder",
+                        },
+                    },
+                    "required": ["reminder_id"],
+                },
+            },
+        }
+    )
+    logger.info("   - Loaded: 2 reminder tools (create_reminder, cancel_reminder)")
 
     _TOOLS_CACHE = tools
     _TOOLS_CACHE_LOADED = True
@@ -1604,6 +1709,201 @@ Found {len(results)} results from {function_name.replace("_", " ").replace("look
         except Exception as e:
             logger.error(f"AppleScript execution error: {e}")
             return {"success": False, "content": f"AppleScript error: {str(e)}"}
+
+    # Route to Notification Service (iOS push notifications)
+    elif function_name == "send_notification":
+        logger.info(f"Notification tool call: {summarize_tool_arguments(arguments)}")
+
+        try:
+            if not user_id:
+                return {
+                    "success": False,
+                    "content": "send_notification requires user_id on ChatRequest.",
+                }
+
+            title = arguments.get("title", "")
+            body = arguments.get("body", "")
+            priority = arguments.get("priority", "normal")
+            conversation_id = arguments.get("conversation_id")
+
+            if not title or not body:
+                return {
+                    "success": False,
+                    "content": "Missing required 'title' and 'body' for send_notification.",
+                }
+
+            if settings.notification_orchestrator_enabled:
+                from app.services.notification_orchestrator import NotificationOrchestrator
+
+                orchestrator = NotificationOrchestrator.get_instance()
+                result = await orchestrator.dispatch(
+                    user_id=user_id,
+                    title=title,
+                    body=body,
+                    event_type="immediate",
+                    priority=priority,
+                    conversation_id=conversation_id,
+                )
+                return {
+                    "success": True,
+                    "content": f"Notification sent successfully (event_id: {result.event_id})",
+                }
+            else:
+                from app.services.notification_service import get_notification_service
+
+                service = get_notification_service()
+                notification_id = await service.queue_notification(
+                    user_id=user_id,
+                    title=title,
+                    body=body,
+                    priority=priority,
+                    conversation_id=conversation_id,
+                )
+                return {
+                    "success": True,
+                    "content": f"Notification sent successfully (id: {notification_id})",
+                }
+
+        except Exception as e:
+            logger.error(f"Notification error: {e}")
+            return {"success": False, "content": f"Notification error: {str(e)}"}
+
+    # Route to Reminder Scheduler (create_reminder)
+    elif function_name == "create_reminder":
+        logger.info(f"Create reminder tool call: {summarize_tool_arguments(arguments)}")
+
+        try:
+            from app.services.reminder_scheduler import ReminderScheduler
+            from datetime import datetime, timedelta, timezone as tz
+
+            if not user_id:
+                return {
+                    "success": False,
+                    "content": "create_reminder requires user_id on ChatRequest.",
+                }
+
+            title = arguments.get("title", "")
+            body = arguments.get("body", "")
+            due_at_str = arguments.get("due_at")
+            delay_minutes = arguments.get("delay_minutes")
+            priority = arguments.get("priority", "normal")
+            conversation_id = arguments.get("conversation_id")
+            idempotency_key = arguments.get("idempotency_key")
+
+            if not title or not body:
+                return {
+                    "success": False,
+                    "content": "Missing required 'title' and 'body' for create_reminder.",
+                }
+
+            # Validate: exactly one of due_at / delay_minutes
+            if due_at_str and delay_minutes:
+                return {
+                    "success": False,
+                    "content": "Provide either 'due_at' or 'delay_minutes', not both.",
+                }
+            if not due_at_str and not delay_minutes:
+                return {
+                    "success": False,
+                    "content": "Provide either 'due_at' (ISO 8601 UTC) or 'delay_minutes'.",
+                }
+
+            if delay_minutes is not None:
+                if delay_minutes <= 0:
+                    return {
+                        "success": False,
+                        "content": "delay_minutes must be >= 1.",
+                    }
+                due_at = datetime.now(tz.utc) + timedelta(minutes=delay_minutes)
+            else:
+                try:
+                    due_at = datetime.fromisoformat(due_at_str.replace("Z", "+00:00"))
+                except (ValueError, AttributeError) as e:
+                    return {
+                        "success": False,
+                        "content": f"Invalid due_at format: {e}. Use ISO 8601 (e.g. '2025-01-15T14:30:00Z').",
+                    }
+                if due_at.tzinfo is None:
+                    return {
+                        "success": False,
+                        "content": "due_at must include timezone (use UTC with Z or +00:00 suffix).",
+                    }
+
+            scheduler = ReminderScheduler()
+            result = await scheduler.create_reminder(
+                user_id=user_id,
+                title=title,
+                body=body,
+                due_at=due_at,
+                priority=priority,
+                conversation_id=conversation_id,
+                idempotency_key=idempotency_key,
+            )
+
+            import json as _json
+            return {
+                "success": True,
+                "content": _json.dumps({
+                    "success": True,
+                    "reminder_id": result["reminder_id"],
+                    "status": result["status"],
+                    "due_at": result["due_at"],
+                    "idempotency_key": result["idempotency_key"],
+                }),
+            }
+
+        except ValueError as e:
+            return {"success": False, "content": f"Reminder error: {str(e)}"}
+        except Exception as e:
+            logger.error(f"Create reminder error: {e}")
+            return {"success": False, "content": f"Reminder error: {str(e)}"}
+
+    # Route to Reminder Scheduler (cancel_reminder)
+    elif function_name == "cancel_reminder":
+        logger.info(f"Cancel reminder tool call: {summarize_tool_arguments(arguments)}")
+
+        try:
+            from app.services.reminder_scheduler import ReminderScheduler
+
+            if not user_id:
+                return {
+                    "success": False,
+                    "content": "cancel_reminder requires user_id on ChatRequest.",
+                }
+
+            reminder_id = arguments.get("reminder_id")
+            if not reminder_id:
+                return {
+                    "success": False,
+                    "content": "Missing required 'reminder_id' for cancel_reminder.",
+                }
+
+            scheduler = ReminderScheduler()
+            cancelled = await scheduler.cancel_reminder(reminder_id, user_id)
+
+            import json as _json
+            if cancelled:
+                return {
+                    "success": True,
+                    "content": _json.dumps({
+                        "success": True,
+                        "reminder_id": reminder_id,
+                        "message": "Reminder cancelled successfully.",
+                    }),
+                }
+            else:
+                return {
+                    "success": False,
+                    "content": _json.dumps({
+                        "success": False,
+                        "reminder_id": reminder_id,
+                        "message": "Reminder not found or not in cancellable state.",
+                    }),
+                }
+
+        except Exception as e:
+            logger.error(f"Cancel reminder error: {e}")
+            return {"success": False, "content": f"Cancel reminder error: {str(e)}"}
 
     # Route all other tools to Desktop Commander
     else:
@@ -3327,7 +3627,7 @@ async def create_completion(request: ChatRequest, background_tasks: BackgroundTa
                 # The orchestrator emits events DURING start_deep_research(), not just after.
                 # We need to capture events from the very beginning.
                 orchestrator = get_main_orchestrator()
-                event_queue = asyncio.Queue()
+                event_queue = asyncio.Queue(maxsize=settings.sse_queue_maxsize)
                 research_id_holder: Dict[str, Optional[str]] = {
                     "id": None
                 }  # Will be set after start_deep_research returns
@@ -3340,7 +3640,7 @@ async def create_completion(request: ChatRequest, background_tasks: BackgroundTa
                     rid = research_id_holder.get("id")
                     event_rid = event.get("research_id")
                     if rid is None or event_rid is None or event_rid == rid:
-                        await event_queue.put(event)
+                        await safe_queue_put(event_queue, event, "chat_deep_v2")
                         logger.debug(
                             f"[DEEP_V2_STREAM] Event queued: {event.get('type')}"
                         )
@@ -3717,11 +4017,11 @@ Write the essay:"""
             nonlocal lr_memory_manager, lr_conv_id
 
             # Event queue for SSE streaming
-            event_queue: asyncio.Queue = asyncio.Queue()
+            event_queue: asyncio.Queue = asyncio.Queue(maxsize=settings.sse_queue_maxsize)
 
             # Create event emitter for progress updates
             async def emit_event(event: dict) -> None:
-                await event_queue.put(event)
+                await safe_queue_put(event_queue, event, "chat_light_research")
 
             # Initialize V2 orchestrator
             orchestrator = LightResearchOrchestrator(

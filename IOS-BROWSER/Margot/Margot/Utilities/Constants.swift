@@ -19,6 +19,8 @@ enum Constants {
         static let filesEndpoint = "/api/files"
         static let filesUploadEndpoint = "/api/files/upload"
         static let healthEndpoint = "/api/health"
+        static let deviceRegisterEndpoint = "/api/devices/register"
+        static let apnsTokenEndpoint = "/api/devices/apns-token"
     }
 
     enum UI {

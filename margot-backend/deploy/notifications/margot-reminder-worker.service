@@ -1,0 +1,14 @@
+[Unit]
+Description=Margot Reminder Worker
+After=network.target
+
+[Service]
+Type=simple
+User=patrickkidwell
+WorkingDirectory=/Users/user/Projects/Margot/margot/margot-backend
+ExecStart=/Users/user/Projects/Margot/margot/margot-backend/venv/bin/python -m app.workers.reminder_worker
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
