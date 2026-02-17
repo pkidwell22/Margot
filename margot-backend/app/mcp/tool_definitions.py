@@ -342,17 +342,16 @@ def get_desktop_commander_tools() -> List[Dict[str, Any]]:
     """
     Desktop Commander fallback definitions.
 
-    NOTE: These use dc_ prefixed names for tool_router.py compatibility,
-    but tool_access.py expects unprefixed names (read_file, list_directory).
-    Until naming is unified, these are effectively filtered out by
-    ReadOnlyToolFilter in Deep Research. See CLEANUP-07-FOLLOWUP-dc-naming.md.
+    Uses unprefixed names matching the DC MCP server's native naming
+    convention and the tool_access.py allowlist. tool_router.py handles
+    routing both unprefixed and dc_-prefixed names to the DC client.
     """
-    # Fallback: define commonly used tools
+    # Fallback: define commonly used read-only tools (matches tool_access.py allowlist)
     return [
         {
             "type": "function",
             "function": {
-                "name": "dc_read_file",
+                "name": "read_file",
                 "description": "Read the contents of a local file",
                 "parameters": {
                     "type": "object",
@@ -369,7 +368,7 @@ def get_desktop_commander_tools() -> List[Dict[str, Any]]:
         {
             "type": "function",
             "function": {
-                "name": "dc_list_directory",
+                "name": "list_directory",
                 "description": "List contents of a directory",
                 "parameters": {
                     "type": "object",
@@ -386,7 +385,7 @@ def get_desktop_commander_tools() -> List[Dict[str, Any]]:
         {
             "type": "function",
             "function": {
-                "name": "dc_search_files",
+                "name": "search_files",
                 "description": "Search for files matching a pattern",
                 "parameters": {
                     "type": "object",
@@ -401,6 +400,45 @@ def get_desktop_commander_tools() -> List[Dict[str, Any]]:
                         }
                     },
                     "required": ["path", "pattern"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "get_file_info",
+                "description": "Get metadata about a file (size, permissions, timestamps)",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {
+                            "type": "string",
+                            "description": "Path to the file"
+                        }
+                    },
+                    "required": ["path"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "directory_tree",
+                "description": "Get a tree view of directory structure",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {
+                            "type": "string",
+                            "description": "Path to the root directory"
+                        },
+                        "depth": {
+                            "type": "integer",
+                            "description": "Maximum depth to traverse (default: 3)",
+                            "default": 3
+                        }
+                    },
+                    "required": ["path"]
                 }
             }
         },

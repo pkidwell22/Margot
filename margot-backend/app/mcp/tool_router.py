@@ -33,7 +33,13 @@ TOOL_PREFIXES = {
     "get_ga4_top_pages": "google_cloud",
     # GitHub tools
     "github_": "github",
-    # Desktop Commander tools
+    # Desktop Commander tools - exact names (MCP server uses these names)
+    "read_file": "desktop_commander",
+    "list_directory": "desktop_commander",
+    "search_files": "desktop_commander",
+    "get_file_info": "desktop_commander",
+    "directory_tree": "desktop_commander",
+    # Desktop Commander tools - prefix (backward compat)
     "dc_": "desktop_commander",
     # Memory tools
     "memory_": "memory",
@@ -193,6 +199,10 @@ async def _execute_desktop_commander_tool(tool_name: str, arguments: dict) -> An
     from app.mcp.desktop_commander_client import DesktopCommanderClient
 
     client = DesktopCommanderClient()
+
+    # Strip dc_ prefix if present — MCP server expects unprefixed names
+    if tool_name.startswith("dc_"):
+        tool_name = tool_name[3:]
 
     return await client.call_tool(
         tool_name=tool_name,
