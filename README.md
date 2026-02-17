@@ -7,7 +7,7 @@ Margot is a multi-agent AI desktop assistant with a Mem0-inspired four-layer mem
 ```
 margot-backend/          FastAPI backend — agents, tools, memory, prompts, DB migrations
 margot-ui/               React + TypeScript desktop UI (Tauri shell)
-IOS-BROWSER/Margot/      Native iOS client (SwiftUI, iOS 17+)
+Margot/                  Native iOS client (SwiftUI, iOS 17+)
 agents.md                Full architecture reference (~4000 lines)
 ```
 
@@ -156,7 +156,7 @@ npm run tauri dev
 
 ### 4) iOS App (optional)
 
-Open `IOS-BROWSER/Margot/Margot.xcodeproj` in Xcode and run the `Margot` scheme.
+Open `Margot/Margot.xcodeproj` in Xcode and run the `Margot` scheme.
 
 ## Environment Variables
 

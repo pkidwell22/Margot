@@ -29,6 +29,13 @@ Build a focused test matrix and execute staged rollout for browser-skill integra
 6. **Regression check for LinkedIn + Google Sheets workflows**
    - Core browser paths still complete or fail with expected controlled errors.
 
+Prefer adding/updating tests in existing suites first:
+
+- `margot-backend/tests/test_skills_manager.py`
+- `margot-backend/tests/test_skills_selector.py`
+- `margot-backend/tests/test_browser_planner_v2.py`
+- `margot-backend/tests/integration/test_skills_integration.py`
+
 ---
 
 ## Rollout Plan
@@ -41,12 +48,23 @@ Build a focused test matrix and execute staged rollout for browser-skill integra
 
 ---
 
+## Staging Checklist (Evidence Required)
+
+- [ ] `ENABLE_SKILLS_V2=true` set in staging environment.
+- [ ] Backend startup log confirms skills loaded from canonical backend `skills/`.
+- [ ] At least 3 browser tasks executed (LinkedIn, Google task, generic web task).
+- [ ] Each run captured selected-skill log lines.
+- [ ] Any no-skill fallbacks reviewed and accepted.
+
+---
+
 ## Acceptance Criteria
 
 - [ ] Automated tests added/updated for discovery, mode gating, and selection behavior.
 - [ ] Staging rollout checklist completed with evidence.
 - [ ] Production activation steps documented and repeatable.
 - [ ] Rollback plan documented (`enable_skills_v2=false`).
+- [ ] Post-rollout smoke verifies legacy-off and V2-on scenarios in non-prod.
 
 ---
 
@@ -63,3 +81,11 @@ cd /Users/user/Projects/Margot/margot/margot-backend
 
 - Set `ENABLE_SKILLS_V2=false` in environment and restart backend.
 - Browser-control path returns to legacy loading behavior.
+
+---
+
+## Coding-Agent Tripwires
+
+1. Do not mark rollout complete without log evidence from staging.
+2. Do not skip regression checks for LinkedIn and Google browser flows.
+3. Do not remove rollback instructions during cleanup.

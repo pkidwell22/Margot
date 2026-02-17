@@ -34,11 +34,30 @@ Ensure Ralph browser-control execution path uses Skills V2 selection/injection w
 
 ---
 
+## Exact Integration Points (Do Not Improvise)
+
+- `BrowserAgent._load_skill_for_task(...)`
+  - V2 path when flag is enabled.
+  - Legacy keyword path when flag is disabled.
+- `BrowserAgent.initialize_for_task(...)`
+  - Must preserve existing fallback behavior when V2 is disabled.
+- `BrowserAgent.run(...)`
+  - Ensure selected skill context is still passed to Ralph orchestrator/loop.
+- `app/config.py`
+  - Keep `enable_skills_v2` default false.
+
+Optional hardening during this ticket:
+- `app/services/browser_control/skills/registry.py`
+  - Avoid relying on import-time `_ENABLE_SKILLS_V2` snapshots in tests; read `settings.enable_skills_v2` at call time.
+
+---
+
 ## Implementation Notes
 
 - Use backend `skills/` directory as canonical source.
 - Do not require code-default flip to activate in environments.
 - Add explicit logging at browser run start to show whether V2 or legacy skill path is being used.
+- Do not change BrowserAgentV2 behavior in this ticket.
 
 ---
 
@@ -48,6 +67,16 @@ Ensure Ralph browser-control execution path uses Skills V2 selection/injection w
 - [ ] With `enable_skills_v2=true`, Ralph path uses Skills V2 selection and injects context.
 - [ ] Selected skill context includes moved browser skills when task relevance matches.
 - [ ] Activation is controllable only via env/config change (no code edit needed per environment).
+- [ ] Startup/runtime logs make mode selection explicit (`legacy` vs `v2`).
+
+---
+
+## Required Tests
+
+1. Flag off -> legacy path test.
+2. Flag on -> V2 path test.
+3. V2 selection returns content for a moved skill task (for example `linkedin` or `job-boards`).
+4. No regression in baseline browser task startup (agent initializes, no exceptions).
 
 ---
 
@@ -64,3 +93,11 @@ cd /Users/user/Projects/Margot/margot/margot-backend
 
 - Broad refactor of browser orchestration flow.
 - Removing legacy skills files from `app/services/browser_control/skills/`.
+
+---
+
+## Coding-Agent Tripwires
+
+1. Do not flip code default to `enable_skills_v2=True`.
+2. Do not remove legacy fallback path while rollout is flag-gated.
+3. Do not inject raw full skills unbounded; continue using current builder path and budget controls.

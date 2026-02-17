@@ -1,6 +1,6 @@
 """Configuration management for Margot backend."""
 
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import field_validator, ValidationInfo
 from typing import Literal
 import logging
@@ -8,6 +8,8 @@ import logging
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
+
+    model_config = SettingsConfigDict(env_file=".env", case_sensitive=False)
 
     # Environment
     environment: Literal["development", "production", "test"] = "development"
@@ -216,10 +218,6 @@ class Settings(BaseSettings):
                 "This may cause errors with some models."
             )
         return v
-
-    class Config:
-        env_file = ".env"
-        case_sensitive = False
 
 
 settings = Settings()

@@ -14,6 +14,14 @@ This plan uses a **single source of truth** for browser skills:
 2. Keep discovery rooted in backend `skills/` (no permanent dual-directory runtime support required for this sprint).
 3. Activate browser runtime usage through Skills V2 for Ralph/browser-control flows with feature-flag rollout.
 
+### Architecture Constraints (Source-of-Truth)
+
+- Browser automation has multiple paths; this sprint targets **Ralph browser-control** wiring first:
+  - `margot-backend/app/services/browser_control/agent.py`
+  - `margot-backend/app/services/browser_control/ralph_loop.py`
+- Legacy markdown skills under `app/services/browser_control/skills/*.md` remain as fallback while V2 is disabled.
+- `margot-backend/skills/` is the canonical Skills V2 root used by `SkillsManager`.
+
 ---
 
 ## Why This Sprint
@@ -34,6 +42,8 @@ This plan uses a **single source of truth** for browser skills:
 | 04 | Observability and Safety Guardrails | 60m | 02, 03 |
 | 05 | Test Matrix and Rollout Plan | 120m | 01-04 |
 
+Execution rule: do not begin ticket N+1 until ticket N acceptance criteria pass.
+
 ---
 
 ## Existing Files in Scope
@@ -50,6 +60,14 @@ This plan uses a **single source of truth** for browser skills:
 
 ---
 
+## Non-Goals
+
+- No permanent multi-directory runtime skill discovery for this sprint.
+- No scoring-weight retune unless required to restore behavior parity.
+- No removal of legacy browser skill files during initial rollout.
+
+---
+
 ## Guardrails
 
 - Keep `enable_skills_v2` default **false** in code for safe rollout; enable via environment per deployment.
@@ -57,6 +75,16 @@ This plan uses a **single source of truth** for browser skills:
 - Do not break legacy fallback path while V2 flag is off.
 - Skill metadata must not widen tool permissions beyond existing browser-control safety controls.
 - Treat backend `skills/` as the canonical runtime source after migration.
+
+---
+
+## Implementation Handoff Checklist
+
+- [ ] Ticket 01: move complete + validation evidence captured.
+- [ ] Ticket 02: flag-gated V2 activation verified in code and logs.
+- [ ] Ticket 03: selection/injection hardening and no-skill fallback verified.
+- [ ] Ticket 04: startup/runtime logs reviewed for safe observability.
+- [ ] Ticket 05: tests green + staging rollout checklist complete.
 
 ---
 

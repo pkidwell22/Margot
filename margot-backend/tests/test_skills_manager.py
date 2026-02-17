@@ -342,6 +342,36 @@ description: {max_description}
         assert "max-desc" in skills
 
 
+class TestBrowserSkillsDiscovery:
+    """Tests for browser skills after migration from february-sprint."""
+
+    def test_browser_skills_discoverable(self):
+        """All moved browser skills are discovered and valid."""
+        m = SkillsManager('skills')
+        s = m.discover_skills(validate=True)
+        browser = {
+            n for n, meta in s.items()
+            if meta.agent_types and 'browser' in meta.agent_types
+        }
+        required = {
+            'job-boards', 'wait-strategies', 'form-filling',
+            'modal-dialog', 'error-recovery', 'authentication-login',
+            'navigation-tabs',
+        }
+        missing = required - browser
+        assert not missing, f'Missing browser skills: {missing}'
+
+    def test_post_migration_skill_count(self):
+        """At least 31 browser skills present after migration."""
+        m = SkillsManager('skills')
+        s = m.discover_skills(validate=True)
+        browser = {
+            n for n, meta in s.items()
+            if meta.agent_types and 'browser' in meta.agent_types
+        }
+        assert len(browser) >= 31, f'Expected >=31 browser skills, got {len(browser)}'
+
+
 class TestEmptySkillsDirectory:
     def test_creates_directory_if_missing(self, temp_skills_dir):
         nonexistent = temp_skills_dir / "does-not-exist"

@@ -1,4 +1,10 @@
-<!-- d77cfc66-59d7-41e0-a562-4c1cce29e3a5 2ad6e89f-a75e-4351-95b7-0c2b50441ffd -->
+---
+name: "01-memory-005: Semantic Memory Implementation Plan"
+overview: ""
+todos: []
+isProject: false
+---
+
 # 01-memory-005: Semantic Memory Implementation Plan
 
 ## Current Status
@@ -38,53 +44,40 @@ The `SemanticMemory` class is already implemented in `app/services/memory/semant
 **Test Cases**:
 
 1. **Memory Creation with Embeddings**
-
-   - Test `upsert()` creates new memory with embedding
-   - Verify embedding is generated and stored
-   - Verify category is stored correctly
-   - Verify confidence score defaults to 1.0
-
+  - Test `upsert()` creates new memory with embedding
+  - Verify embedding is generated and stored
+  - Verify category is stored correctly
+  - Verify confidence score defaults to 1.0
 2. **Retrieval Tests**
-
-   - Test `retrieve()` with various queries
-   - Verify similarity scores are returned
-   - Test with different `top_k` values
-   - Verify results are ranked by similarity
-
+  - Test `retrieve()` with various queries
+  - Verify similarity scores are returned
+  - Test with different `top_k` values
+  - Verify results are ranked by similarity
 3. **Deduplication Tests**
-
-   - Test adding similar fact (>0.95 similarity) updates existing
-   - Test adding different fact creates new memory
-   - Verify confidence is updated (max of old and new)
-   - Test deduplication across different categories
-
+  - Test adding similar fact (>0.95 similarity) updates existing
+  - Test adding different fact creates new memory
+  - Verify confidence is updated (max of old and new)
+  - Test deduplication across different categories
 4. **Category Filtering**
-
-   - Test filtering by `MemoryCategory.PREFERENCE`
-   - Test filtering by `MemoryCategory.FACT`
-   - Test filtering by `MemoryCategory.CONTEXT`
-   - Test filtering by `MemoryCategory.ENTITY`
-   - Verify only matching category results returned
-
+  - Test filtering by `MemoryCategory.PREFERENCE`
+  - Test filtering by `MemoryCategory.FACT`
+  - Test filtering by `MemoryCategory.CONTEXT`
+  - Test filtering by `MemoryCategory.ENTITY`
+  - Verify only matching category results returned
 5. **Confidence Filtering**
-
-   - Test `min_confidence` filter in `retrieve()`
-   - Verify only memories above threshold returned
-   - Test with various confidence values (0.3, 0.5, 0.7, 0.9)
-
+  - Test `min_confidence` filter in `retrieve()`
+  - Verify only memories above threshold returned
+  - Test with various confidence values (0.3, 0.5, 0.7, 0.9)
 6. **Update and Delete**
-
-   - Test `update()` modifies content and regenerates embedding
-   - Test `update()` modifies confidence without regenerating embedding
-   - Test `delete()` removes memory
-   - Test `delete()` returns False for non-existent memory
-
+  - Test `update()` modifies content and regenerates embedding
+  - Test `update()` modifies confidence without regenerating embedding
+  - Test `delete()` removes memory
+  - Test `delete()` returns False for non-existent memory
 7. **Edge Cases**
-
-   - Test empty query handling
-   - Test invalid category handling
-   - Test very low similarity threshold
-   - Test user_id isolation (memories from different users don't interfere)
+  - Test empty query handling
+  - Test invalid category handling
+  - Test very low similarity threshold
+  - Test user_id isolation (memories from different users don't interfere)
 
 ### 3. Verify Method Signatures Match Ticket
 
@@ -168,22 +161,22 @@ Verify indexes are properly created:
 
 ## Success Criteria
 
-- [ ] SemanticMemory uses MemoryCategory enum
-- [ ] All core methods implemented and tested
-- [ ] Deduplication prevents redundant facts (>0.95 similarity)
-- [ ] Category filtering works for all categories
-- [ ] Confidence filtering works correctly
-- [ ] Memory extraction from conversations works (basic implementation)
-- [ ] Source conversation tracking implemented
-- [ ] Batch upsert operations tested and working
-- [ ] Error handling tested (embedding failures, DB errors)
-- [ ] Metadata filtering works correctly
-- [ ] Memory statistics method implemented
-- [ ] All tests passing (unit + integration)
-- [ ] Performance targets met (<100ms retrieval)
-- [ ] Database indexes verified and optimized
-- [ ] Documentation updated with usage examples
-- [ ] Code follows existing patterns and style
+- SemanticMemory uses MemoryCategory enum
+- All core methods implemented and tested
+- Deduplication prevents redundant facts (>0.95 similarity)
+- Category filtering works for all categories
+- Confidence filtering works correctly
+- Memory extraction from conversations works (basic implementation)
+- Source conversation tracking implemented
+- Batch upsert operations tested and working
+- Error handling tested (embedding failures, DB errors)
+- Metadata filtering works correctly
+- Memory statistics method implemented
+- All tests passing (unit + integration)
+- Performance targets met (<100ms retrieval)
+- Database indexes verified and optimized
+- Documentation updated with usage examples
+- Code follows existing patterns and style
 
 ## Files to Modify
 
@@ -198,3 +191,4 @@ Verify indexes are properly created:
 - Integration testing: 1 hour
 - Performance verification: 30 minutes
 - **Total: 4-5 hours** (matches ticket estimate)
+

@@ -36,6 +36,23 @@ Add clear observability around skill discovery and browser runtime selection, an
 
 ---
 
+## Logging Schema (Recommended)
+
+- Startup (`[SKILLS][STARTUP]`):
+  - `skills_dir`
+  - `discovered_total`
+  - `browser_skill_count` (if available)
+- Runtime (`[BROWSER][SKILLS]`):
+  - `mode` = `legacy` | `v2`
+  - `selected` = `[skill_name,...]`
+  - `selected_count`
+  - `fallback_no_skill` = `true|false`
+  - `reason` on failure/fallback
+
+Keep logs concise and structured. Never log full `SKILL.md` body text.
+
+---
+
 ## Suggested Log Prefixes
 
 - `[SKILLS][STARTUP]`
@@ -50,6 +67,15 @@ Add clear observability around skill discovery and browser runtime selection, an
 - [ ] Browser runs log selected skills and mode (legacy vs V2).
 - [ ] Selection/load failures are visible in logs but do not crash browser task.
 - [ ] No raw skill markdown bodies are emitted in logs.
+- [ ] Log messages are stable enough for grep-based operational checks.
+
+---
+
+## Required Tests
+
+1. Startup path emits skills startup log once.
+2. V2 runtime path emits selected skill names and count.
+3. Failure path emits warning/error and continues execution.
 
 ---
 

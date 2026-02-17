@@ -2,6 +2,7 @@
 Integration tests for the complete skills system.
 
 Tests the flow from discovery to system prompt generation to tool execution.
+Includes V2 browser skill selection integration tests (Tickets 02-05).
 """
 
 import pytest
@@ -13,6 +14,8 @@ from unittest.mock import patch
 from app.services.skills_manager import SkillsManager
 from app.services.coordinator_prompts import build_coordinator_system_prompt
 from app.mcp.tools.skill_tools import load_skill, list_skills
+from app.services.skills_selector import select_skills
+from app.services.skills.types import AgentType
 
 
 @pytest.fixture
@@ -277,3 +280,67 @@ class TestCacheBehavior:
             # Now should have new content
             result3 = await load_skill("scout-audit")
             assert "Generate prioritized tasks" in result3["content"]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# V2 Browser Skill Selection Integration Tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+class TestV2BrowserSkillIntegration:
+    """Integration tests for V2 browser skill selection with real skills."""
+
+    def test_v2_linkedin_selection(self):
+        """V2 mode selects linkedin skills for LinkedIn tasks."""
+        r = select_skills(
+            task="apply to linkedin jobs",
+            url="https://linkedin.com/jobs/",
+            agent_type=AgentType.BROWSER,
+            include_content=False,
+        )
+        names = [s.name for s in r.selected]
+        assert any("linkedin" in n for n in names), f"No linkedin skill: {names}"
+
+    def test_v2_indeed_selection(self):
+        """V2 mode selects job-boards for Indeed tasks."""
+        r = select_skills(
+            task="search jobs on indeed",
+            url="https://indeed.com/jobs/",
+            agent_type=AgentType.BROWSER,
+            include_content=False,
+        )
+        names = [s.name for s in r.selected]
+        assert "job-boards" in names, f"job-boards not selected: {names}"
+
+    def test_v2_generic_no_crash(self):
+        """Generic tasks complete without error."""
+        r = select_skills(
+            task="check the weather",
+            url="https://weather.com",
+            agent_type=AgentType.BROWSER,
+            include_content=False,
+        )
+        assert isinstance(r.selected, list)
+
+    def test_v2_budget_enforcement(self):
+        """Token budget is respected across selections."""
+        r = select_skills(
+            task="apply for job on linkedin",
+            url="https://linkedin.com/jobs/",
+            agent_type=AgentType.BROWSER,
+            budget_tokens=3000,
+            include_content=True,
+        )
+        total = sum(s.token_estimate for s in r.selected)
+        assert total <= 3000, f"Budget exceeded: {total} > 3000"
+
+    def test_v2_selection_with_content(self):
+        """V2 selection with include_content=True returns skill markdown."""
+        r = select_skills(
+            task="fill out a form on a website",
+            agent_type=AgentType.BROWSER,
+            include_content=True,
+        )
+        if r.has_skills:
+            for s in r.selected:
+                assert s.content, f"Skill {s.name} has empty content"
+                assert len(s.content) > 10, f"Skill {s.name} content too short"

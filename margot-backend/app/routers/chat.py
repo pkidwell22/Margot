@@ -1733,7 +1733,9 @@ Found {len(results)} results from {function_name.replace("_", " ").replace("look
                 }
 
             if settings.notification_orchestrator_enabled:
-                from app.services.notification_orchestrator import NotificationOrchestrator
+                from app.services.notification_orchestrator import (
+                    NotificationOrchestrator,
+                )
 
                 orchestrator = NotificationOrchestrator.get_instance()
                 result = await orchestrator.dispatch(
@@ -1841,15 +1843,18 @@ Found {len(results)} results from {function_name.replace("_", " ").replace("look
             )
 
             import json as _json
+
             return {
                 "success": True,
-                "content": _json.dumps({
-                    "success": True,
-                    "reminder_id": result["reminder_id"],
-                    "status": result["status"],
-                    "due_at": result["due_at"],
-                    "idempotency_key": result["idempotency_key"],
-                }),
+                "content": _json.dumps(
+                    {
+                        "success": True,
+                        "reminder_id": result["reminder_id"],
+                        "status": result["status"],
+                        "due_at": result["due_at"],
+                        "idempotency_key": result["idempotency_key"],
+                    }
+                ),
             }
 
         except ValueError as e:
@@ -1882,23 +1887,28 @@ Found {len(results)} results from {function_name.replace("_", " ").replace("look
             cancelled = await scheduler.cancel_reminder(reminder_id, user_id)
 
             import json as _json
+
             if cancelled:
                 return {
                     "success": True,
-                    "content": _json.dumps({
-                        "success": True,
-                        "reminder_id": reminder_id,
-                        "message": "Reminder cancelled successfully.",
-                    }),
+                    "content": _json.dumps(
+                        {
+                            "success": True,
+                            "reminder_id": reminder_id,
+                            "message": "Reminder cancelled successfully.",
+                        }
+                    ),
                 }
             else:
                 return {
                     "success": False,
-                    "content": _json.dumps({
-                        "success": False,
-                        "reminder_id": reminder_id,
-                        "message": "Reminder not found or not in cancellable state.",
-                    }),
+                    "content": _json.dumps(
+                        {
+                            "success": False,
+                            "reminder_id": reminder_id,
+                            "message": "Reminder not found or not in cancellable state.",
+                        }
+                    ),
                 }
 
         except Exception as e:
@@ -4017,7 +4027,9 @@ Write the essay:"""
             nonlocal lr_memory_manager, lr_conv_id
 
             # Event queue for SSE streaming
-            event_queue: asyncio.Queue = asyncio.Queue(maxsize=settings.sse_queue_maxsize)
+            event_queue: asyncio.Queue = asyncio.Queue(
+                maxsize=settings.sse_queue_maxsize
+            )
 
             # Create event emitter for progress updates
             async def emit_event(event: dict) -> None:
@@ -4634,7 +4646,7 @@ async def list_conversations(user_id: str, limit: int = 50):
                         "updated_at": updated_at.isoformat()
                         if updated_at is not None
                         else None,
-                        "metadata": conv.metadata,
+                        "metadata": conv.meta,
                     }
                 )
 
@@ -4700,7 +4712,7 @@ async def get_conversation(conversation_id: str, user_id: str):
                     "updated_at": updated_at.isoformat()
                     if updated_at is not None
                     else None,
-                    "metadata": conversation.metadata,
+                    "metadata": conversation.meta,
                 },
                 "messages": messages,
                 "message_count": len(messages),
@@ -4832,7 +4844,7 @@ async def get_semantic_memories(
                         "created_at": created_at.isoformat()
                         if created_at is not None
                         else None,
-                        "metadata": mem.metadata,
+                        "metadata": mem.meta,
                     }
                 )
 

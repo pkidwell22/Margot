@@ -1,4 +1,5 @@
 """Episodic memory service - summaries of past conversations."""
+
 import logging
 from typing import List, Dict, Any, Optional
 from datetime import datetime, timedelta
@@ -44,7 +45,7 @@ class EpisodicMemory(BaseMemory):
         summary: str,
         key_topics: Optional[List[str]] = None,
         importance_score: float = 0.5,
-        metadata: Optional[Dict[str, Any]] = None
+        metadata: Optional[Dict[str, Any]] = None,
     ) -> str:
         """
         Create an episodic memory (conversation summary).
@@ -70,7 +71,7 @@ class EpisodicMemory(BaseMemory):
             embedding=embedding,
             key_topics=key_topics or [],
             importance_score=importance_score,
-            meta=metadata or {}
+            meta=metadata or {},
         )
 
         db.add(memory)
@@ -89,7 +90,9 @@ class EpisodicMemory(BaseMemory):
         top_k: int = 5,
         time_filter: Optional[Dict[str, Any]] = None,
         min_importance: float = 0.3,
-        filters: Optional[Dict[str, Any]] = None  # Deprecated, for backward compatibility
+        filters: Optional[
+            Dict[str, Any]
+        ] = None,  # Deprecated, for backward compatibility
     ) -> List[Dict[str, Any]]:
         """
         Retrieve relevant episodic memories using hybrid search.
@@ -130,7 +133,9 @@ class EpisodicMemory(BaseMemory):
                 params["before_date"] = time_filter["before"]
 
             if "days_ago" in time_filter:
-                cutoff_date = datetime.utcnow() - timedelta(days=time_filter["days_ago"])
+                cutoff_date = datetime.utcnow() - timedelta(
+                    days=time_filter["days_ago"]
+                )
                 filter_conditions.append("created_at >= :cutoff_date")
                 params["cutoff_date"] = cutoff_date
 
@@ -192,7 +197,7 @@ class EpisodicMemory(BaseMemory):
         db: AsyncSession,
         days_ago: int = 7,
         min_importance: float = 0.3,
-        limit: int = 10
+        limit: int = 10,
     ) -> List[Dict[str, Any]]:
         """
         Retrieve recent important conversations.
@@ -214,10 +219,13 @@ class EpisodicMemory(BaseMemory):
                 and_(
                     EpisodicMemoryModel.user_id == self.user_id,
                     EpisodicMemoryModel.created_at >= cutoff_date,
-                    EpisodicMemoryModel.importance_score >= min_importance
+                    EpisodicMemoryModel.importance_score >= min_importance,
                 )
             )
-            .order_by(EpisodicMemoryModel.importance_score.desc(), EpisodicMemoryModel.created_at.desc())
+            .order_by(
+                EpisodicMemoryModel.importance_score.desc(),
+                EpisodicMemoryModel.created_at.desc(),
+            )
             .limit(limit)
         )
 
@@ -232,25 +240,16 @@ class EpisodicMemory(BaseMemory):
                 "key_topics": mem.key_topics,
                 "importance_score": mem.importance_score,
                 "created_at": mem.created_at.isoformat(),
-                "metadata": mem.metadata,
+                "metadata": mem.meta,
             }
             for mem in memories
         ]
 
-    async def add(
-        self,
-        db: AsyncSession,
-        **kwargs
-    ) -> str:
+    async def add(self, db: AsyncSession, **kwargs) -> str:
         """Add episodic memory (wrapper for create_summary)."""
         return await self.create_summary(db, **kwargs)
 
-    async def update(
-        self,
-        memory_id: str,
-        db: AsyncSession,
-        **kwargs
-    ) -> bool:
+    async def update(self, memory_id: str, db: AsyncSession, **kwargs) -> bool:
         """
         Update an episodic memory.
 
@@ -262,7 +261,9 @@ class EpisodicMemory(BaseMemory):
         Returns:
             True if successful
         """
-        stmt = select(EpisodicMemoryModel).where(EpisodicMemoryModel.id == uuid.UUID(memory_id))
+        stmt = select(EpisodicMemoryModel).where(
+            EpisodicMemoryModel.id == uuid.UUID(memory_id)
+        )
         result = await db.execute(stmt)
         memory = result.scalar_one_or_none()
 
@@ -275,18 +276,19 @@ class EpisodicMemory(BaseMemory):
                 # Regenerate embedding if summary changes
                 memory.summary = value
                 memory.embedding = await generate_embedding(value)
-            elif hasattr(memory, key) and key not in ['id', 'user_id', 'conversation_id', 'created_at']:
+            elif hasattr(memory, key) and key not in [
+                "id",
+                "user_id",
+                "conversation_id",
+                "created_at",
+            ]:
                 setattr(memory, key, value)
 
         await db.flush()
         logger.info(f"Updated episodic memory {memory_id}")
         return True
 
-    async def delete(
-        self,
-        memory_id: str,
-        db: AsyncSession
-    ) -> bool:
+    async def delete(self, memory_id: str, db: AsyncSession) -> bool:
         """
         Delete an episodic memory.
 
@@ -297,7 +299,9 @@ class EpisodicMemory(BaseMemory):
         Returns:
             True if successful
         """
-        stmt = select(EpisodicMemoryModel).where(EpisodicMemoryModel.id == uuid.UUID(memory_id))
+        stmt = select(EpisodicMemoryModel).where(
+            EpisodicMemoryModel.id == uuid.UUID(memory_id)
+        )
         result = await db.execute(stmt)
         memory = result.scalar_one_or_none()
 
@@ -311,10 +315,7 @@ class EpisodicMemory(BaseMemory):
         return True
 
     async def get_by_topic(
-        self,
-        db: AsyncSession,
-        topic: str,
-        limit: int = 10
+        self, db: AsyncSession, topic: str, limit: int = 10
     ) -> List[Dict[str, Any]]:
         """
         Get episodic memories that include a specific topic.
@@ -339,8 +340,7 @@ class EpisodicMemory(BaseMemory):
         """)
 
         result = await db.execute(
-            query_sql,
-            {"user_id": self.user_id, "topic": topic, "limit": limit}
+            query_sql, {"user_id": self.user_id, "topic": topic, "limit": limit}
         )
         rows = result.fetchall()
 
@@ -358,10 +358,7 @@ class EpisodicMemory(BaseMemory):
         ]
 
     async def retrieve_by_topic(
-        self,
-        topic: str,
-        db: AsyncSession,
-        limit: int = 5
+        self, topic: str, db: AsyncSession, limit: int = 5
     ) -> List[Dict[str, Any]]:
         """
         Find conversations by topic tag (alias for get_by_topic).
@@ -377,10 +374,7 @@ class EpisodicMemory(BaseMemory):
         return await self.get_by_topic(db, topic, limit)
 
     async def update_importance(
-        self,
-        memory_id: str,
-        db: AsyncSession,
-        new_importance: float
+        self, memory_id: str, db: AsyncSession, new_importance: float
     ) -> bool:
         """
         Update importance score for an episodic memory.
@@ -397,16 +391,11 @@ class EpisodicMemory(BaseMemory):
         clamped_importance = max(0.1, min(1.0, new_importance))
 
         return await self.update(
-            memory_id=memory_id,
-            db=db,
-            importance_score=clamped_importance
+            memory_id=memory_id, db=db, importance_score=clamped_importance
         )
 
     async def boost_importance(
-        self,
-        memory_id: str,
-        db: AsyncSession,
-        boost: float = 0.2
+        self, memory_id: str, db: AsyncSession, boost: float = 0.2
     ) -> bool:
         """
         Boost importance score (e.g., when user references past conversation).
@@ -419,7 +408,9 @@ class EpisodicMemory(BaseMemory):
         Returns:
             True if successful
         """
-        stmt = select(EpisodicMemoryModel).where(EpisodicMemoryModel.id == uuid.UUID(memory_id))
+        stmt = select(EpisodicMemoryModel).where(
+            EpisodicMemoryModel.id == uuid.UUID(memory_id)
+        )
         result = await db.execute(stmt)
         memory = result.scalar_one_or_none()
 
@@ -431,14 +422,13 @@ class EpisodicMemory(BaseMemory):
         memory.importance_score = new_importance
 
         await db.flush()
-        logger.info(f"Boosted episodic memory {memory_id} importance to {new_importance}")
+        logger.info(
+            f"Boosted episodic memory {memory_id} importance to {new_importance}"
+        )
         return True
 
     async def decay_importance(
-        self,
-        db: AsyncSession,
-        days_threshold: int = 30,
-        decay_amount: float = 0.1
+        self, db: AsyncSession, days_threshold: int = 30, decay_amount: float = 0.1
     ) -> int:
         """
         Decay importance scores for old, unused conversations.
@@ -456,14 +446,11 @@ class EpisodicMemory(BaseMemory):
         cutoff_date = datetime.utcnow() - timedelta(days=days_threshold)
 
         # Find old memories with importance > 0.1
-        stmt = (
-            select(EpisodicMemoryModel)
-            .where(
-                and_(
-                    EpisodicMemoryModel.user_id == self.user_id,
-                    EpisodicMemoryModel.created_at < cutoff_date,
-                    EpisodicMemoryModel.importance_score > 0.1
-                )
+        stmt = select(EpisodicMemoryModel).where(
+            and_(
+                EpisodicMemoryModel.user_id == self.user_id,
+                EpisodicMemoryModel.created_at < cutoff_date,
+                EpisodicMemoryModel.importance_score > 0.1,
             )
         )
 

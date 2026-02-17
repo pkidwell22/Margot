@@ -219,11 +219,20 @@ async def lifespan(app: FastAPI):
         from app.services.skills_manager import get_skills_manager
 
         skills_manager = get_skills_manager()
-        skill_names = list(skills_manager.skills.keys())
-        logger.info(f"[SKILLS] Loaded {len(skill_names)} skills: {skill_names}")
-        print(f"[SKILLS] Loaded {len(skill_names)} skills: {skill_names}")
+        all_names = list(skills_manager.skills.keys())
+        browser_skills = [
+            n for n, m in skills_manager.skills.items()
+            if m.agent_types and "browser" in m.agent_types
+        ]
+        msg = (
+            f"[SKILLS][STARTUP] skills_dir={settings.skills_dir} "
+            f"discovered_total={len(all_names)} "
+            f"browser_skill_count={len(browser_skills)}"
+        )
+        logger.info(msg)
+        print(msg)
     except Exception as e:
-        logger.warning(f"[SKILLS] Failed to initialize: {e}")
+        logger.warning(f"[SKILLS][STARTUP] Failed to initialize: {e}")
 
     # Start reminder worker based on worker_mode config
     if settings.worker_mode == "colocated":

@@ -35,6 +35,28 @@ Harden browser skill selection so the moved skill pack is reliably considered an
 
 ---
 
+## Baseline Config Expectations
+
+- `skill_coordinator_high_threshold=120`
+- `skill_coordinator_low_threshold=60`
+- `skill_inject_budget_tokens=3000`
+
+Use current defaults unless a test proves they break expected selection behavior.
+
+---
+
+## Exact Integration Points (Do Not Improvise)
+
+- `BrowserAgent._select_skills_for_task(...)`
+- `BrowserAgent._build_skill_context(...)`
+- `BrowserAgent.should_reeval_skills(...)`
+- `BrowserAgent.reeval_skills(...)`
+- `select_skills(...)` callsite args for browser agent (`AgentType.BROWSER`, budget, max_skills)
+
+Maintain current permissive behavior for `allowed_tools` checks unless explicitly changing policy in a separate ticket.
+
+---
+
 ## Exact Files in Scope
 
 - `margot-backend/app/services/browser_control/agent.py`
@@ -50,6 +72,17 @@ Harden browser skill selection so the moved skill pack is reliably considered an
 - [ ] Injection stays within configured token budget.
 - [ ] Skill selection failures degrade gracefully to execution without injected skills.
 - [ ] Re-evaluation behavior remains functional after the expanded skill catalog move.
+- [ ] Logs include selected skill names and count for each browser run.
+
+---
+
+## Required Tests
+
+1. Task+URL positive match (LinkedIn jobs URL and task).
+2. Task-only positive match (no URL provided).
+3. No-match returns empty/low-impact selection and run remains healthy.
+4. Re-eval trigger on domain change updates selected set.
+5. Injected content remains within budget.
 
 ---
 
@@ -66,3 +99,11 @@ cd /Users/user/Projects/Margot/margot/margot-backend
 
 - New scoring algorithm design.
 - UI changes for manual skill selection.
+
+---
+
+## Coding-Agent Tripwires
+
+1. Do not make skill selection failures fatal.
+2. Do not silently disable re-evaluation triggers.
+3. Do not expand injection budget defaults in this ticket unless justified by failing tests.

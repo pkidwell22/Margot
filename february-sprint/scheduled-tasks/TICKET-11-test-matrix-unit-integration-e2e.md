@@ -86,7 +86,7 @@ iOS:
 iOS build + run sanity:
 
 ```bash
-cd /Users/user/Projects/Margot/margot/IOS-BROWSER/Margot
+cd /Users/user/Projects/Margot/margot/Margot/
 xcodebuild -scheme Margot -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
 ```
 

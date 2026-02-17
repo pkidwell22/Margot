@@ -412,3 +412,112 @@ class TestAgentType:
     def test_from_string_invalid(self):
         assert AgentType.from_string("invalid") is None
         assert AgentType.from_string("") is None
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Browser Skill Selection Tests (T02-T05)
+# ─────────────────────────────────────────────────────────────────────────────
+
+class TestBrowserSkillSelection:
+    """Tests for browser skill selection with real (migrated) skills."""
+
+    def test_linkedin_selects_linkedin_skill(self):
+        """LinkedIn tasks select at least one linkedin-* skill."""
+        r = select_skills(
+            task="apply to linkedin jobs",
+            url="https://linkedin.com/jobs/",
+            agent_type=AgentType.BROWSER,
+            include_content=False,
+        )
+        names = [s.name for s in r.selected]
+        assert any("linkedin" in n for n in names), f"No linkedin skill: {names}"
+
+    def test_indeed_selects_job_boards(self):
+        """Indeed tasks select job-boards skill."""
+        r = select_skills(
+            task="search jobs on indeed",
+            url="https://indeed.com/jobs/",
+            agent_type=AgentType.BROWSER,
+            include_content=False,
+        )
+        names = [s.name for s in r.selected]
+        assert "job-boards" in names, f"job-boards not selected: {names}"
+
+    def test_no_match_no_exception(self):
+        """Tasks with no skill match return empty selection, no error."""
+        r = select_skills(
+            task="random unrelated task xyz",
+            agent_type=AgentType.BROWSER,
+            include_content=False,
+        )
+        # May be empty or low-score; either is acceptable
+        # Assert no exception was raised (implicit)
+        assert isinstance(r, SkillSelectionResult)
+
+    def test_token_budget_respected(self):
+        """Selection stays within configured token budget."""
+        r = select_skills(
+            task="apply for job",
+            agent_type=AgentType.BROWSER,
+            budget_tokens=3000,
+            include_content=True,
+        )
+        total = sum(s.token_estimate for s in r.selected)
+        assert total <= 3000, f"Token budget exceeded: {total} > 3000"
+
+    def test_v2_selection_returns_content(self):
+        """V2 selection returns non-empty content for matching tasks."""
+        r = select_skills(
+            task="apply for job on indeed",
+            url="https://indeed.com",
+            agent_type=AgentType.BROWSER,
+            include_content=True,
+        )
+        if r.has_skills:
+            assert all(s.content for s in r.selected), "Selected skill has empty content"
+
+
+class TestRegistryRuntimeFlag:
+    """Verify registry reads enable_skills_v2 at call time, not import time."""
+
+    def test_registry_reads_flag_at_call_time(self):
+        """registry.load_skill() checks settings at call time, not import time."""
+        from app.services.browser_control.skills.registry import SkillRegistry
+
+        registry = SkillRegistry()
+        # Patching settings at call time should be respected
+        with patch("app.services.browser_control.skills.registry.settings") as mock_settings:
+            mock_settings.enable_skills_v2 = True
+            # The V2 branch will try to import get_skills_manager -- we mock it
+            with patch(
+                "app.services.skills_manager.get_skills_manager"
+            ) as mock_mgr:
+                mock_mgr.return_value.skills = {"test-skill": MagicMock()}
+                mock_mgr.return_value.get_skill_content.return_value = "V2 content"
+                result = registry.load_skill("test-skill")
+                # V2 path was actually used and returned its content
+                mock_mgr.assert_called_once()
+                assert result == "V2 content"
+
+
+class TestV2FailureDegradation:
+    """Verify V2 selection failure degrades gracefully."""
+
+    def test_initialize_for_task_catches_exception(self):
+        """V2 selection failure returns empty string, no exception."""
+        from app.services.browser_control.agent import BrowserAgent
+
+        agent = BrowserAgent.__new__(BrowserAgent)
+        agent._current_skill_selection = None
+        agent._last_domain = None
+        agent._consecutive_failures = 0
+
+        with patch.object(
+            agent, "_select_skills_for_task", side_effect=RuntimeError("boom")
+        ):
+            with patch(
+                "app.services.browser_control.agent.settings"
+            ) as mock_settings:
+                mock_settings.enable_skills_v2 = True
+                result = agent.initialize_for_task("apply for job")
+                assert result == ""

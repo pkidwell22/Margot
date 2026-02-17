@@ -1,0 +1,35 @@
+# Cleanup Sprint — Pre-LOBSTER Housekeeping
+
+**Goal**: Remove dead code, wire up orphaned infrastructure, and reduce confusion in the codebase before the LOBSTER sprint adds 13 tickets worth of new code.
+
+**Context**: During the LOBSTER fact-check audit, we discovered significant dead code, an orphaned prompt builder that three LOBSTER tickets need, and a 198KB God File (`chat.py`) that every LOBSTER ticket will modify. Cleaning this up first prevents compounding technical debt.
+
+**Relationship to LOBSTER**: CLEANUP-01 and CLEANUP-02 should run before LOBSTER-01. CLEANUP-03 is a design document that can inform future refactoring but doesn't block LOBSTER.
+
+---
+
+## Tickets
+
+| ID | Title | Priority | Est. Time | Blocks |
+|----|-------|----------|-----------|--------|
+| CLEANUP-01 | Dead Code Audit & Removal | P0 | 1-2 hours | CLEANUP-02 |
+| CLEANUP-02 | Wire Coordinator Prompt Builder | P0 | 2-3 hours | LOBSTER-01, 06, 09 |
+| CLEANUP-03 | chat.py Decomposition Plan | P1 | Design only | Post-LOBSTER refactor |
+| CLEANUP-04 | LOBSTER Heartbeat Reconciliation | P0 | 2-3 hours | LOBSTER-07, 08, 09 |
+| CLEANUP-05 | Execution Hardening + Loose Wires Audit | P0 | 2-3 hours | LOBSTER-01 |
+| CLEANUP-06 | High-Confidence Dead Code Removal (Phase 2) | P0 | 1-2 hours | LOBSTER-01 |
+| CLEANUP-07 | Loose-Wire and Drift Rewiring | P0 | 2-4 hours | LOBSTER-01 |
+
+---
+
+## Key Discovery: Heartbeat/Watch System Exists
+
+During filesystem inspection we confirmed that `heartbeat_service.py`, `watch_registry.py`, and `watch_evaluators.py` are **fully implemented production code** — not specs or stubs. The watch registry has full CRUD against a `heartbeat_watches` DB table, cooldown/hysteresis logic, and per-watch evaluation with timeouts. The heartbeat service runs on a schedule (09:00, 12:00, 17:00, 21:00 ET) with quiet hours, tool restrictions, and notification budgets.
+
+This was undocumented in agents.md, which is why LOBSTER-07/08/09 were written as greenfield tickets. **Those tickets need to be re-evaluated** — they may be extending existing code rather than building from scratch. This should happen after CLEANUP-01 verifies the full scope of what's already implemented.
+
+---
+
+## Backend Codebase
+
+`/Users/user/Projects/Margot/margot/margot-backend/`

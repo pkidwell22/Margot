@@ -18,7 +18,7 @@ The connection must survive app backgrounding and automatically reconnect on net
 
 ## iOS App Context
 
-**App location**: `IOS-BROWSER/Margot/Margot/`
+**App location**: `Margot/Margot/`
 
 **Current structure** (relevant files):
 - `MargotApp.swift` — Pure SwiftUI `@main` entry point, uses `@State` + `.environment()` injection

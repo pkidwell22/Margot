@@ -18,9 +18,6 @@ logger = logging.getLogger(__name__)
 
 SKILLS_DIR = Path(__file__).parent
 
-# Flag to check if V2 skills are enabled
-_ENABLE_SKILLS_V2 = getattr(settings, 'enable_skills_v2', False)
-
 
 class SkillRegistry:
     """
@@ -125,7 +122,7 @@ class SkillRegistry:
             Skill content as string, or None if not found
         """
         # V2 delegation: Try global SkillsManager first if enabled
-        if _ENABLE_SKILLS_V2:
+        if getattr(settings, 'enable_skills_v2', False):
             try:
                 from app.services.skills_manager import get_skills_manager
                 manager = get_skills_manager()

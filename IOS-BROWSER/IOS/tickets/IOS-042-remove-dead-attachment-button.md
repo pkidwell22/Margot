@@ -30,7 +30,7 @@
 ### Delete File
 
 ```bash
-rm IOS-BROWSER/Margot/Margot/Views/AttachmentButton.swift
+rm Margot/Margot/Views/AttachmentButton.swift
 ```
 
 ### Verify No References
@@ -38,7 +38,7 @@ rm IOS-BROWSER/Margot/Margot/Views/AttachmentButton.swift
 After deletion, build the project to confirm no compilation errors:
 
 ```bash
-cd IOS-BROWSER/Margot
+cd Margot/
 xcodebuild -scheme Margot -destination 'platform=iOS Simulator,name=iPhone 16 Pro' build
 ```
 

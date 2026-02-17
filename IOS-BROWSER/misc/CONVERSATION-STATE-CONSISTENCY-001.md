@@ -47,11 +47,11 @@ Define source-of-truth and reconciliation rules for conversation state, includin
 - Desktop sidebar scroll position is preserved across rerenders:
   - `margot-ui/src/components/Sidebar.tsx:34`
 - iOS list refreshes when app returns to foreground:
-  - `IOS-BROWSER/Margot/Margot/ViewModels/ConversationListViewModel.swift:29`
+  - `Margot/Margot/ViewModels/ConversationListViewModel.swift:29`
 - iOS pagination append now deduplicates IDs to prevent duplicate rows:
-  - `IOS-BROWSER/Margot/Margot/ViewModels/ConversationListViewModel.swift:91`
+  - `Margot/Margot/ViewModels/ConversationListViewModel.swift:91`
 - iOS now prefers cursor pagination and falls back to offset when cursor tokens are unavailable:
-  - `IOS-BROWSER/Margot/Margot/ViewModels/ConversationListViewModel.swift:10`
+  - `Margot/Margot/ViewModels/ConversationListViewModel.swift:10`
 
 ### Slice G consistency updates (2026-02-10)
 
@@ -113,8 +113,8 @@ Define source-of-truth and reconciliation rules for conversation state, includin
   - `margot-ui/src/components/ConversationItem.tsx:83`
   - `margot-ui/src/store/conversationStore.ts:369`
 - iOS pinned section now supports native reorder (`.onMove`) and immediately refreshes from server after reorder mutation:
-  - `IOS-BROWSER/Margot/Margot/Views/ConversationSidebar.swift:103`
-  - `IOS-BROWSER/Margot/Margot/ViewModels/ConversationListViewModel.swift:149`
+  - `Margot/Margot/Views/ConversationSidebar.swift:103`
+  - `Margot/Margot/ViewModels/ConversationListViewModel.swift:149`
 
 ### Slice K consistency updates (K1 + K2 + K3 + K4 + K5 + K6, 2026-02-10)
 
@@ -139,10 +139,10 @@ Define source-of-truth and reconciliation rules for conversation state, includin
   - `margot-ui/src/components/BulkDeleteConfirmModal.tsx`
   - `margot-ui/src/App.tsx`
 - iOS client now mirrors backend bulk contract at API + view-model layers (`bulkDeleteConversations`, `bulkExportConversations`) and surfaces those mutations in sidebar bulk UI.
-  - `IOS-BROWSER/Margot/Margot/Services/APIClient.swift`
-  - `IOS-BROWSER/Margot/Margot/ViewModels/ConversationListViewModel.swift`
+  - `Margot/Margot/Services/APIClient.swift`
+  - `Margot/Margot/ViewModels/ConversationListViewModel.swift`
 - iOS sidebar now supports selection mode with row multi-select plus bulk export/delete actions with pinned/max safeguards aligned to backend policy.
-  - `IOS-BROWSER/Margot/Margot/Views/ConversationSidebar.swift`
+  - `Margot/Margot/Views/ConversationSidebar.swift`
 - Desktop accordion headers now support deterministic group-level select/clear operations in select mode, including collapsed groups, without disturbing virtualization or roving focus behavior.
   - `margot-ui/src/components/ConversationList.tsx`
   - `margot-ui/src/store/conversationStore.ts`
@@ -185,7 +185,7 @@ Define source-of-truth and reconciliation rules for conversation state, includin
   - `margot-backend/tests/test_conversation_metadata.py`
   - `margot-backend/tests/test_conversation_service.py`
   - `margot-ui/src/components/ConversationList.tsx`
-  - `IOS-BROWSER/Margot/Margot/ViewModels/ConversationListViewModel.swift`
+  - `Margot/Margot/ViewModels/ConversationListViewModel.swift`
 - Added backend closeout tests for reconciliation edge cases: cross-page bulk delete selection and stale pinned reorder rejection after cross-client pin-state drift.
   - `margot-backend/tests/test_conversation_service.py`
 - Paired manual race-condition sweep (simultaneous desktop+iOS reorder/delete interactions) passed across all runbook scenarios (A/B/C), clearing the final Slice M matrix risk gate.

@@ -476,9 +476,14 @@ class BrowserAgent:
         """Load relevant skill if task matches a known domain."""
         # If SKILLS_V2 is enabled, use the unified skill selector
         if settings.enable_skills_v2:
-            return self.initialize_for_task(task, initial_url=None)
+            logger.info("[BROWSER][SKILLS] mode=v2")
+            result = self.initialize_for_task(task, initial_url=None)
+            if not result:
+                logger.info("[BROWSER][SKILLS] fallback_no_skill=true reason=no_injected_skill")
+            return result
 
         # Legacy: Simple keyword matching
+        logger.info("[BROWSER][SKILLS] mode=legacy")
         task_lower = task.lower()
         if "linkedin" in task_lower:
             return self.skill_registry.load_skill("linkedin_jobs")
@@ -1029,7 +1034,16 @@ class BrowserAgent:
             Concatenated skill content with headers
         """
         if not selection.has_skills:
+            logger.info("[BROWSER][SKILLS] selected=[] selected_count=0")
             return ""
+
+        skill_names = [s.name for s in selection.selected]
+        total_tokens = sum(s.token_estimate for s in selection.selected)
+        logger.info(
+            f"[BROWSER][SKILLS] selected={skill_names} "
+            f"selected_count={len(skill_names)} "
+            f"inject_tokens={total_tokens}"
+        )
 
         parts = []
         for skill in selection.selected:
@@ -1175,13 +1189,17 @@ class BrowserAgent:
             # Fall back to legacy skill loading
             return self._legacy_load_skill(task, initial_url) or ""
 
-        self._current_skill_selection = self._select_skills_for_task(task, initial_url)
-        self._last_domain = extract_domain(initial_url) if initial_url else None
-        self._consecutive_failures = 0
+        try:
+            self._current_skill_selection = self._select_skills_for_task(task, initial_url)
+            self._last_domain = extract_domain(initial_url) if initial_url else None
+            self._consecutive_failures = 0
 
-        log_skill_selection(self._current_skill_selection, context="task_init")
+            log_skill_selection(self._current_skill_selection, context="task_init")
 
-        return self._build_skill_context(self._current_skill_selection)
+            return self._build_skill_context(self._current_skill_selection)
+        except Exception as e:
+            logger.error(f"[BROWSER][SKILLS] V2 selection failed, continuing without skills: {e}")
+            return ""
 
     def _extract_job_count(self, task: str) -> int:
         """Extract job count from task text like 'apply to one job' or 'apply to 5 jobs'."""

@@ -1,153 +1,88 @@
 # Light Research (`margot-backend/app/services/light_research/`)
 
-Fast, cost-effective multi-perspective research with 4 specialized subagents.
+> **Note**: The v1 multi-agent files (orchestrator, subagent, perspective, synthesis, citation,
+> memory_integration, hybrid_sources, config, base_subagent, model_client, explorer, analyst,
+> synthesizer, specialist, specialized_orchestrator, specialized_synthesis, knowledge_graph)
+> were removed in CLEANUP-01. This module now contains only v2 code.
 
-## Architecture
+Fast, cost-effective research (~$0.01 per query) using a planning → parallel subtopic research → synthesis pipeline.
+
+## Architecture (v2)
 
 ```
-                    ┌─────────────────────────┐
-                    │      Orchestrator       │
-                    │     (Coordinates)       │
-                    └───────────┬─────────────┘
+                    ┌──────────────────────────┐
+                    │   LightResearchOrchestrator  │
+                    │   (orchestrator_v2.py)    │
+                    └───────────┬──────────────┘
                                 │
-        ┌───────────┬───────────┼───────────┬───────────┐
-        │           │           │           │           │
-        ▼           ▼           ▼           ▼           │
-   ┌─────────┐ ┌─────────┐ ┌─────────┐ ┌─────────┐     │
-   │Explorer │ │ Analyst │ │Synthesize│ │Specialist│    │
-   │  Agent  │ │  Agent  │ │  Agent  │ │  Agent  │     │
-   └────┬────┘ └────┬────┘ └────┬────┘ └────┬────┘     │
-        │           │           │           │           │
-        └───────────┴───────────┴───────────┴───────────┘
+                    ┌───────────▼──────────────┐
+                    │   ResearchCoordinator     │
+                    │  (research_agents_v2.py)  │
+                    └───────────┬──────────────┘
                                 │
-                    ┌───────────▼───────────┐
-                    │    Knowledge Graph    │
-                    │   + Final Synthesis   │
-                    └───────────────────────┘
+               ┌────────────────┼────────────────┐
+               ▼                ▼                ▼
+        ┌────────────┐  ┌────────────┐   ┌────────────┐
+        │ Subtopic 1 │  │ Subtopic 2 │   │ Subtopic N │
+        │ (parallel) │  │ (parallel) │   │ (parallel) │
+        └────────────┘  └────────────┘   └────────────┘
+                                │
+                    ┌───────────▼──────────────┐
+                    │   ReportSynthesizer       │
+                    │   (synthesis_v2.py)       │
+                    └──────────────────────────┘
 ```
-
-## Specialized Agents
-
-| Agent | Role | Focus |
-|-------|------|-------|
-| **Explorer** | Broad Discovery | Diverse sources, wide coverage |
-| **Analyst** | Fact Verification | Credibility assessment, data accuracy |
-| **Synthesizer** | Pattern Recognition | Connections, contradictions |
-| **Specialist** | Domain Expert | Technical depth, specialized knowledge |
 
 ## Directory Structure
 
 ```
 light_research/
-├── config.py                  # Agent configs, model settings
-├── base_subagent.py           # Base class for all agents
-├── model_client.py            # Multi-model LLM client
-├── explorer.py                # Explorer agent
-├── analyst.py                 # Analyst agent
-├── synthesizer.py             # Synthesizer agent
-├── specialist.py              # Specialist agent
-├── specialized_orchestrator.py # Parallel execution coordinator
-├── knowledge_graph.py         # Entity relationship graph
-├── specialized_synthesis.py   # Final synthesis generation
-├── orchestrator.py            # Legacy orchestrator
-├── subagent.py                # Legacy subagent
-├── perspective.py             # Perspective discovery
-├── synthesis.py               # Legacy synthesis
-├── citation.py                # Citation formatting
-├── memory_integration.py      # Memory system integration
-└── hybrid_sources.py          # Source provider
+├── __init__.py            # Re-exports v2 public API
+├── orchestrator_v2.py     # Entry point, config, orchestration
+├── models_v2.py           # Data models, events, state
+├── research_agents_v2.py  # Planner, subtopic researcher, coordinator
+├── synthesis_v2.py        # Final report synthesis
+└── agents.md              # This file
 ```
 
 ## Key Components
 
-### Base Subagent (`base_subagent.py`)
-Abstract base for all 4 agents:
-- ReAct loop implementation
-- Tool execution
-- Progress callbacks
-- Timeout handling
+### Orchestrator (`orchestrator_v2.py`)
+- `LightResearchOrchestrator` — main entry point
+- `LightResearchConfig` — timeout, model, and budget settings
+- `create_light_research()` — factory function
 
-### Model Client (`model_client.py`)
-Multi-model LLM wrapper:
-- OpenRouter API integration
-- Cost estimation
-- Streaming support
+### Models (`models_v2.py`)
+- `ResearchState`, `ResearchEvent` — SSE streaming state
+- `ResearchPlan`, `Subtopic`, `Source`, `SubtopicFindings` — data models
+- `FinalReport`, `Citation`, `OrchestrationResult` — output types
+- Event factory functions for SSE streaming
 
-### Specialized Orchestrator (`specialized_orchestrator.py`)
-Parallel execution coordinator:
-```python
-async def run_research_parallel(query: str) -> OrchestrationResult:
-    results = await asyncio.gather(
-        run_explorer(query),
-        run_analyst(query),
-        run_synthesizer(query),
-        run_specialist(query),
-        return_exceptions=True
-    )
-    return OrchestrationResult(agent_results=results)
-```
+### Research Agents (`research_agents_v2.py`)
+- `ResearchPlanner` — decomposes query into subtopics
+- `SubtopicResearcher` — searches and compresses per subtopic
+- `ResearchCoordinator` — runs subtopics in parallel
+- `ResearchConfig` — per-agent settings
 
-### Knowledge Graph (`knowledge_graph.py`)
-Entity relationship tracking:
-- Node deduplication by name
-- Relationship inference
-- Export to Mermaid/Cytoscape
-
-### Specialized Synthesis (`specialized_synthesis.py`)
-Final synthesis generation:
-- Combines all agent findings
-- Structured JSON output
-- Citation formatting
-
-## Research Flow
-
-1. **Query received** - User submits research query
-2. **Parallel execution** - All 4 agents run simultaneously
-3. **Source discovery** - Each agent searches independently
-4. **Fact extraction** - Extract key findings
-5. **Knowledge graph** - Build entity relationships
-6. **Synthesis** - Generate unified report
-
-## Configuration (`config.py`)
-
-```python
-LIGHT_RESEARCH_CONFIG = {
-    "name": "Light Research",
-    "description": "Fast 4-agent parallel research",
-    "max_total_time_seconds": 60,
-    "per_agent_timeout_seconds": 45,
-    "min_searches": 2,
-    "max_searches": 4,
-}
-```
+### Synthesis (`synthesis_v2.py`)
+- `ReportSynthesizer` — generates final markdown report with citations
+- `SynthesisConfig` — model and token settings
 
 ## SSE Events
 
 | Event | Description |
 |-------|-------------|
-| `light_research_started` | Research began |
-| `agent_started` | Agent began work |
-| `search_complete` | Search finished |
-| `source_found` | Source discovered |
-| `fact_extracted` | Fact found |
-| `agent_complete` | Agent finished |
-| `synthesis_started` | Synthesis began |
-| `research_complete` | All done |
+| `planning_started` | Query decomposition began |
+| `planning_complete` | Subtopics identified |
+| `subtopic_started` | Subtopic research began |
+| `subtopic_search_complete` | Search results received |
+| `subtopic_scrape_complete` | Page content scraped |
+| `subtopic_compress_complete` | Content compressed |
+| `subtopic_complete` | Subtopic research done |
+| `synthesis_started` | Report generation began |
+| `research_complete` | Final report ready |
 
 ## Estimated Performance
 
 - **Time**: ~30 seconds
 - **Cost**: ~$0.01 per query
-- **Searches**: 8-16 total (2-4 per agent)
-- **Sources**: 16-32 assessed
-
-## Comparison with Deep Research V2
-
-| Feature | Light Research | Deep Research V2 |
-|---------|---------------|------------------|
-| Time | ~30 seconds | ~2-3 minutes |
-| Cost | ~$0.01 | ~$0.02 (FREE) |
-| Searches | 8-16 | 20-48 |
-| Cross-pollination | No | Yes |
-| Qualifying questions | No | Yes |
-| Source credibility | Basic | 4-tier system |

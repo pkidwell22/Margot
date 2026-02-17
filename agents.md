@@ -2418,6 +2418,10 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 - An API tool exists for the task (use `gmail_send` instead of opening Gmail)
 - Simple information lookup (use `web_search`)
 
+**Runtime Routing**:
+- `app/mcp/tools/browser_control.py` routes LinkedIn and Google Drive/Sheets tasks to `RalphBrowserAgent`.
+- Non-LinkedIn/non-Google browser tasks route to `BrowserAgentV2`.
+
 **Backend-Only Fast-Path (PageSpeed -> Sheets)**:
 - For PageSpeed-to-Sheets tasks without `[BROWSER CONTROL MODE]`, chat routes to a deterministic backend workflow (no browser loop) via `run_pagespeed_sheets_backend_workflow`.
 - The workflow runs strict steps: PageSpeed fetch -> JSON save -> Drive/Sheet resolve -> Sheets write -> Sheets readback verification.
@@ -2585,6 +2589,11 @@ def _extract_job_count(self, task: str) -> int:
 
 A unified, intelligent skill selection system with weighted scoring, token budget management, and agent-aware filtering. Skills provide site-specific knowledge (selectors, workflows, gotchas) that are automatically selected based on task content and URL context.
 
+**Current Runtime Notes**:
+- Canonical skill root is `margot-backend/skills/` (configured by `settings.skills_dir`, default `"skills"`).
+- February browser skills were migrated into backend canonical `skills/` (31 added skill folders).
+- Skills V2 remains feature-flagged for Ralph browser-control flows via `enable_skills_v2` (default: `False` in code).
+
 **Architecture**:
 - **Types**: `app/services/skills/types.py` - Core dataclasses and enums
 - **Selector**: `app/services/skills_selector.py` - Weighted scoring and selection
@@ -2667,7 +2676,8 @@ available_only: false
 - Package for sharing: `python scripts/package_skill.py skills/my-skill --out dist`
 
 **Token Budget Management**:
-- Default budget: 2000 tokens
+- Selector default budget constant: 2000 tokens
+- Backend configured injection budget (`skill_inject_budget_tokens`): 3000 tokens
 - Max per skill: 1500 tokens (configurable via `max_context_tokens`)
 - Automatic truncation at paragraph/sentence boundaries
 - Skills selected in score order until budget exhausted
@@ -3436,13 +3446,13 @@ json_export = await conversation_service.export_conversation(
 
 The Coordinator uses a ReAct (Reasoning + Acting) loop for complex multi-step tasks:
 
-**Max Iterations**: 15 iterations total
+**Max Iterations**: 30 iterations total
 
 **Pattern Examples**:
 - Simple: 1-2 tool calls + response = 2-3 iterations
 - Medium: 3-5 tool calls + response = 4-6 iterations
 - Complex: 6-10 tool calls + response = 7-11 iterations
-- Very Complex: 11-14 tool calls + response = 12-15 iterations
+- Very Complex: 11-29 tool calls + response = up to 30 iterations
 
 **Workflow**:
 ```
@@ -3451,7 +3461,7 @@ The Coordinator uses a ReAct (Reasoning + Acting) loop for complex multi-step ta
 3. If data exists → Calculate/synthesize directly
 4. If data missing → Call appropriate tool
 5. Receive tool result
-6. If more info needed → Call next tool (up to 7 times)
+6. If more info needed → Call next tool (up to configured iteration limit)
 7. Synthesize final response
 8. Return to user
 ```
@@ -3471,7 +3481,7 @@ The Coordinator uses a ReAct (Reasoning + Acting) loop for complex multi-step ta
 **Purpose**: Execute multiple independent tool calls simultaneously to reduce latency and improve response times.
 
 **Architecture**:
-- **LLM Service**: Enhanced with `parallel_tool_calls=True` parameter (Grok 4.1 Fast natively supports this)
+- **LLM Service**: Accepts multiple tool calls in one model turn (no explicit `parallel_tool_calls` request parameter)
 - **Dependency Detection**: Heuristic-based analysis to identify tool dependencies
 - **Execution Engine**: asyncio.gather() for concurrent execution
 - **Metrics Tracking**: ToolExecutionMetrics class for monitoring performance
@@ -3542,7 +3552,7 @@ Query: "Read config.yaml, modify timeout to 30, and save it"
   - `time_saved_estimate`: Estimated time saved
 
 **Implementation Notes**:
-- Grok 4.1 Fast supports `parallel_tool_calls` natively (OpenAI-compatible)
+- OpenRouter path does not require or accept a `parallel_tool_calls` request parameter
 - Dependency detection uses path-based heuristics
 - Write operations always checked for read conflicts
 - Execution metrics logged for each tool batch
@@ -4458,7 +4468,7 @@ html_email = format_email_html(markdown_content)
   - `margot-backend/deploy/notifications/margot-reminder-worker.service`
   - `margot-backend/deploy/notifications/README.md`
 
-**iOS + APNs Setup Alignment** (`IOS-BROWSER/Margot/Margot/`):
+**iOS + APNs Setup Alignment** (`Margot/Margot/`):
 - Added explicit push entitlements per build configuration:
   - `Margot.Debug.entitlements` (`aps-environment=development`)
   - `Margot.Release.entitlements` (`aps-environment=production`)
@@ -4496,7 +4506,7 @@ html_email = format_email_html(markdown_content)
 
 **Overview**: Stabilized iOS chat behavior under heavy threads and keyboard transitions, with focused fixes for bottom overlap, startup responsiveness, and media-related jank.
 
-**Key Changes** (`IOS-BROWSER/Margot/Margot/`):
+**Key Changes** (`Margot/Margot/`):
 - `Views/ChatView.swift`
   - Migrated input bar layout to `.safeAreaInset(edge: .bottom)` for native keyboard-safe scrolling behavior.
   - Added controlled auto-scroll scheduling and reduced scroll thrash during streaming/keyboard transitions.
@@ -4631,7 +4641,7 @@ html_email = format_email_html(markdown_content)
 
 **Status**: ✅ **IMPLEMENTED**
 
-**Location**: `IOS-BROWSER/Margot/Margot/`
+**Location**: `Margot/Margot/`
 
 **Overview**: Detect Vega-Lite JSON specifications in message content and render them as interactive charts using WKWebView + Vega-Embed, instead of displaying raw JSON code blocks.
 
@@ -4693,7 +4703,7 @@ html_email = format_email_html(markdown_content)
 
 **Status**: ✅ **IMPLEMENTED**
 
-**Location**: `IOS-BROWSER/Margot/Margot/`
+**Location**: `Margot/Margot/`
 
 **Overview**: The iOS app was rebuilt with improved architecture in `IOS-BROWSER/` directory. iOS-010 adds advanced settings for power users including specialized agent toggles, model parameters, and debug tools.
 
@@ -4811,7 +4821,7 @@ gcloud_client = await asyncio.wait_for(get_google_cloud_client(), timeout=MCP_IN
 - `app/main.py` - Removed scout router registration
 - `app/services/coordinator_prompts.py` - Removed Scout system prompt
 
-**Skills System**: Skills V2 is now active with intelligent skill selection via `skills_selector.py`. Skills in `skills/` are automatically discovered and selected based on task content, URL context, and agent type. See [Skills Framework V2](#skills-framework-v2-browser-006-skills-001) for details.
+**Skills System**: Skills V2 is available via `skills_selector.py` and is feature-flagged in browser-control (`enable_skills_v2`, default `False`). Skills under backend `skills/` are discovered automatically and selected by task/url/agent-type relevance. See [Skills Framework V2](#skills-framework-v2-browser-006-skills-001) for details.
 
 ---
 
@@ -4821,7 +4831,7 @@ gcloud_client = await asyncio.wait_for(get_google_cloud_client(), timeout=MCP_IN
 
 **Status**: ✅ **IMPLEMENTED**
 
-**Location**: `IOS-BROWSER/Margot/Margot/`
+**Location**: `Margot/Margot/`
 
 **Overview**: Native iOS client for Margot built with SwiftUI for iOS 17+. Rebuilt in January 2026 with improved architecture.
 
@@ -4873,7 +4883,7 @@ gcloud_client = await asyncio.wait_for(get_google_cloud_client(), timeout=MCP_IN
 #### Architecture
 
 ```
-IOS-BROWSER/Margot/Margot/
+Margot/Margot/
 ├── ContentView.swift              # Root view container
 ├── MargotApp.swift                # App entry point
 ├── Views/
@@ -4942,7 +4952,7 @@ xcrun simctl launch "iPhone 17 Pro" com.mountainmeadowsystems.margot
 
 #### Files Location
 
-- `IOS-BROWSER/Margot/` - Complete iOS app codebase
+- `Margot/` - Complete iOS app codebase
 - `claude_tickets/` - Development tickets and specs
 
 ---
@@ -5265,11 +5275,12 @@ const CopyButton = ({ code }: { code: string }) => {
 ### Configuration Changes
 
 - ✅ **Increased Max Tool Iterations** (chat.py:63)
+  - Current code default: 30 iterations
   - Updated 2025-11-19: Changed from 10 to 15 iterations
   - Previous: Changed from 7 to 10 iterations (2025-11-18)
   - Allows very complex multi-step workflows
   - Especially useful for research tasks requiring multiple web searches
-  - Supports workflows with 11-14 tool calls before final response
+  - Supports workflows with up to 29 tool calls before final text response
 
 - ✅ **Web Search Limits Updated** (prompts/coordinator.txt:520-527)
   - Simple queries: 1-2 searches maximum

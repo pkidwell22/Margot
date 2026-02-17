@@ -54,9 +54,9 @@ Backend:
 - `margot-backend/app/routers/chat.py`
 
 iOS:
-- `IOS-BROWSER/Margot/Margot/Services/WebSocketManager.swift`
-- `IOS-BROWSER/Margot/Margot/Services/NotificationManager.swift`
-- `IOS-BROWSER/Margot/Margot/Services/NotificationDelegate.swift`
+- `Margot/Margot/Services/WebSocketManager.swift`
+- `Margot/Margot/Services/NotificationManager.swift`
+- `Margot/Margot/Services/NotificationDelegate.swift`
 
 ---
 
@@ -91,7 +91,7 @@ uvicorn app.main:app --reload --port 8000
 iOS build sanity check:
 
 ```bash
-cd /Users/user/Projects/Margot/margot/IOS-BROWSER/Margot
+cd /Users/user/Projects/Margot/margot/Margot/
 xcodebuild -scheme Margot -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
 ```
 

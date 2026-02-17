@@ -1,8 +1,13 @@
 """Integration tests for chat endpoint with memory."""
 
 import pytest
+import httpx
+from sqlalchemy import delete
+from uuid import uuid4
 from fastapi.testclient import TestClient
 from app.main import app
+from app.database import get_db_session
+from app.models.memory import Conversation, SemanticMemory as SemanticMemoryModel
 
 client = TestClient(app)
 
@@ -94,6 +99,79 @@ def test_semantic_memories_endpoint():
 
     assert "memories" in data or "error" in data
     print("✓ Semantic memories endpoint is functional")
+
+
+@pytest.mark.asyncio
+async def test_metadata_serialization_regression_for_chat_endpoints():
+    """Ensure chat endpoints serialize JSONB meta field, not SQLAlchemy metadata."""
+    user_id = f"test_user_meta_regression_{uuid4().hex}"
+
+    async with get_db_session() as db:
+        conversation = Conversation(
+            user_id=user_id,
+            title="Metadata Regression Test",
+            meta={"source": "chat_integration_test"},
+        )
+        db.add(conversation)
+        await db.flush()
+
+        semantic = SemanticMemoryModel(
+            user_id=user_id,
+            content="Regression semantic memory",
+            category="fact",
+            confidence=0.9,
+            source_conversation_id=conversation.id,
+            meta={"origin": "chat_integration_test"},
+        )
+        db.add(semantic)
+        await db.commit()
+
+        conversation_id = str(conversation.id)
+        semantic_id = str(semantic.id)
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as async_client:
+            conversations_response = await async_client.get(
+                f"/api/chat/conversations?user_id={user_id}"
+            )
+        assert conversations_response.status_code == 200
+        conversations_payload = conversations_response.json()
+        target_conversation = next(
+            item
+            for item in conversations_payload.get("conversations", [])
+            if item.get("id") == conversation_id
+        )
+        assert target_conversation["metadata"] == {"source": "chat_integration_test"}
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as async_client:
+            semantic_response = await async_client.get(
+                f"/api/chat/memory/semantic?user_id={user_id}"
+            )
+        assert semantic_response.status_code == 200
+        semantic_payload = semantic_response.json()
+        target_memory = next(
+            item
+            for item in semantic_payload.get("memories", [])
+            if item.get("id") == semantic_id
+        )
+        assert target_memory["metadata"] == {"origin": "chat_integration_test"}
+    finally:
+        async with get_db_session() as db:
+            await db.execute(
+                delete(SemanticMemoryModel).where(
+                    SemanticMemoryModel.user_id == user_id
+                )
+            )
+            await db.execute(
+                delete(Conversation).where(Conversation.user_id == user_id)
+            )
+            await db.commit()
 
 
 if __name__ == "__main__":
