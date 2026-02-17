@@ -19,6 +19,21 @@
 | CLEANUP-05 | Execution Hardening + Loose Wires Audit | P0 | 2-3 hours | LOBSTER-01 |
 | CLEANUP-06 | High-Confidence Dead Code Removal (Phase 2) | P0 | 1-2 hours | LOBSTER-01 |
 | CLEANUP-07 | Loose-Wire and Drift Rewiring | P0 | 2-4 hours | LOBSTER-01 |
+| CLEANUP-08 | Modernization Quick Wins (Warnings Hygiene) | P1 | 2-5 hours | CLEANUP-09 |
+| CLEANUP-09 | Pydantic V2 Config Modernization | P1 | 0.5-1.5 days | CLEANUP-10 |
+| CLEANUP-10 | Google GenAI SDK Migration | P1 | 1-3 days | CLEANUP-11 |
+| CLEANUP-11 | Python Runtime Upgrade (3.9 -> 3.11) | P1 | 1-2 days | — |
+
+---
+
+## Modernization Execution Order (Strict)
+
+Run these in exact sequence; do not reorder:
+
+1. `CLEANUP-08`
+2. `CLEANUP-09`
+3. `CLEANUP-10`
+4. `CLEANUP-11`
 
 ---
 

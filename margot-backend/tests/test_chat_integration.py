@@ -4,18 +4,24 @@ import pytest
 import httpx
 from sqlalchemy import delete
 from uuid import uuid4
-from fastapi.testclient import TestClient
 from app.main import app
 from app.database import get_db_session
 from app.models.memory import Conversation, SemanticMemory as SemanticMemoryModel
 
-client = TestClient(app)
+
+@pytest.fixture
+async def client():
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as c:
+        yield c
 
 
-def test_chat_endpoint_exists():
+async def test_chat_endpoint_exists(client):
     """Test that the chat endpoint is accessible."""
     # This is a basic smoke test
-    response = client.post(
+    response = await client.post(
         "/api/chat/completions",
         json={
             "messages": [{"role": "user", "content": "Hello"}],
@@ -29,27 +35,27 @@ def test_chat_endpoint_exists():
     print("✓ Chat endpoint is accessible")
 
 
-def test_conversation_endpoints_exist():
+async def test_conversation_endpoints_exist(client):
     """Test that conversation management endpoints exist."""
     # List conversations
-    response = client.get("/api/chat/conversations?user_id=test_user")
+    response = await client.get("/api/chat/conversations?user_id=test_user")
     assert response.status_code != 404
     print("✓ List conversations endpoint exists")
 
     # Get memory stats
-    response = client.get("/api/chat/memory/stats?user_id=test_user")
+    response = await client.get("/api/chat/memory/stats?user_id=test_user")
     assert response.status_code != 404
     print("✓ Memory stats endpoint exists")
 
     # Get semantic memories
-    response = client.get("/api/chat/memory/semantic?user_id=test_user")
+    response = await client.get("/api/chat/memory/semantic?user_id=test_user")
     assert response.status_code != 404
     print("✓ Semantic memories endpoint exists")
 
 
-def test_chat_with_memory_disabled():
+async def test_chat_with_memory_disabled(client):
     """Test chat without memory integration."""
-    response = client.post(
+    response = await client.post(
         "/api/chat/completions",
         json={
             "messages": [{"role": "user", "content": "What is 2+2?"}],
@@ -63,9 +69,11 @@ def test_chat_with_memory_disabled():
     print("✓ Chat works without memory")
 
 
-def test_conversation_list_empty():
+async def test_conversation_list_empty(client):
     """Test listing conversations for user with no conversations."""
-    response = client.get("/api/chat/conversations?user_id=nonexistent_user_12345")
+    response = await client.get(
+        "/api/chat/conversations?user_id=nonexistent_user_12345"
+    )
 
     assert response.status_code == 200
     data = response.json()
@@ -74,9 +82,9 @@ def test_conversation_list_empty():
     print("✓ Conversation list returns empty for new user")
 
 
-def test_memory_stats():
+async def test_memory_stats(client):
     """Test getting memory stats."""
-    response = client.get("/api/chat/memory/stats?user_id=test_user_stats")
+    response = await client.get("/api/chat/memory/stats?user_id=test_user_stats")
 
     assert response.status_code == 200
     data = response.json()
@@ -90,9 +98,9 @@ def test_memory_stats():
         print("✓ Memory stats endpoint is functional (DB not configured)")
 
 
-def test_semantic_memories_endpoint():
+async def test_semantic_memories_endpoint(client):
     """Test getting semantic memories."""
-    response = client.get("/api/chat/memory/semantic?user_id=test_user_sem")
+    response = await client.get("/api/chat/memory/semantic?user_id=test_user_sem")
 
     assert response.status_code == 200
     data = response.json()
