@@ -12,6 +12,7 @@ from app.services.memory import MemoryManager
 from app.services.context_manager import get_context_manager
 from app.utils.sse_helpers import safe_queue_put
 from app.services.tool_summarizer import get_tool_summarizer
+from app.services.coordinator_prompts import build_system_prompt
 from app.database import get_db_session
 from app.mcp.desktop_commander_client import get_desktop_commander_client
 from app.services.image_service import get_image_service, ImageGenerationError
@@ -29,7 +30,6 @@ import logging
 import re
 import time
 import uuid
-from pathlib import Path
 
 # Skills V2 imports
 from app.services.skills import AgentType
@@ -250,37 +250,8 @@ def get_tool_semaphore() -> asyncio.Semaphore:
     return _tool_semaphore
 
 
-# Load system prompt from external file
-PROMPTS_DIR = (
-    Path(__file__).parent.parent.parent / "prompts"
-)  # Go up to margot-backend/
-COORDINATOR_PROMPT_FILE = PROMPTS_DIR / "coordinator.txt"
-
-
-def load_system_prompt(prompt_file: Path) -> str:
-    """Load system prompt from file with error handling."""
-    try:
-        with open(prompt_file, "r", encoding="utf-8") as f:
-            prompt = f.read().strip()
-        logger.info(
-            f"Loaded system prompt from {prompt_file.name} ({len(prompt)} chars)"
-        )
-        return prompt
-    except FileNotFoundError:
-        logger.error(f"System prompt file not found: {prompt_file}")
-        # Fallback to minimal prompt
-        return (
-            "You are Margot, an intelligent AI assistant with web search capabilities."
-        )
-    except Exception as e:
-        logger.error(f"Error loading system prompt: {e}")
-        return (
-            "You are Margot, an intelligent AI assistant with web search capabilities."
-        )
-
-
 # Load prompt once at startup
-SYSTEM_PROMPT = load_system_prompt(COORDINATOR_PROMPT_FILE)
+SYSTEM_PROMPT = build_system_prompt()
 logger.info(f"System prompt ready: {len(SYSTEM_PROMPT)} characters")
 
 

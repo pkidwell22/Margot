@@ -12,7 +12,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app.services.skills_manager import SkillsManager
-from app.services.coordinator_prompts import build_coordinator_system_prompt
+from app.services.coordinator_prompts import build_system_prompt, register_section
+import app.services.coordinator_prompts as coordinator_prompts_mod
 from app.mcp.tools.skill_tools import load_skill, list_skills
 from app.services.skills_selector import select_skills
 from app.services.skills.types import AgentType
@@ -96,17 +97,23 @@ class TestSkillsIntegration:
         assert "gate-depot-config" in prompt_section
 
     def test_full_system_prompt_assembly(self, skills_directory):
-        """Complete system prompt includes skills."""
-        with patch('app.services.coordinator_prompts.get_skills_manager') as mock:
-            manager = SkillsManager(skills_directory)
-            manager.discover_skills()
-            mock.return_value = manager
+        """Complete system prompt includes registered sections."""
+        manager = SkillsManager(skills_directory)
+        manager.discover_skills()
 
-            prompt = build_coordinator_system_prompt("Base prompt")
+        # Save and restore registry state around this test
+        original_registry = dict(coordinator_prompts_mod._section_registry)
+        try:
+            register_section(
+                "test-skills", 20,
+                lambda: manager.generate_system_prompt_section(),
+            )
+            prompt = build_system_prompt()
 
-            assert "Base prompt" in prompt
-            assert "<skills_system>" in prompt
-            assert "scout-audit" in prompt
+            assert "Margot" in prompt  # base prompt from disk
+            assert "scout-audit" in prompt  # registered section content
+        finally:
+            coordinator_prompts_mod._section_registry = original_registry
 
     @pytest.mark.asyncio
     async def test_skill_loading_via_tool(self, skills_directory):

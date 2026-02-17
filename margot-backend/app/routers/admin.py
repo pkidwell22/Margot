@@ -1,10 +1,12 @@
 """Admin endpoints for monitoring and management."""
 
+import asyncio
 import logging
 import os
 import resource
 import sys
 from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi.responses import JSONResponse
 from collections import deque
 from datetime import datetime, date
 from typing import Deque, Dict, Any, List, Optional
@@ -23,6 +25,8 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 # In-memory cache stats tracking (last 1000 requests)
 # Shared across all endpoints for OpenRouter cache performance monitoring
 cache_stats_history: Deque[Dict[str, Any]] = deque(maxlen=1000)
+
+_reload_lock = asyncio.Lock()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -279,6 +283,53 @@ async def get_cache_performance():
         "overall_cache_hit_rate": round(overall_cache_hit_rate, 2),
         "avg_cache_hit_rate": round(avg_cache_hit_rate, 2),
         "last_10_requests": list(cache_stats_history)[-10:],
+    }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Prompt management endpoints (auth required)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+@router.post("/reload-prompt", dependencies=[Depends(require_admin_key)])
+async def reload_prompt():
+    """Force-reload coordinator system prompt from disk. Atomic swap."""
+    async with _reload_lock:
+        from app.services.coordinator_prompts import reload_base_prompt, get_registered_sections
+        from app.routers import chat as chat_module
+
+        old_len = len(chat_module.SYSTEM_PROMPT)
+        try:
+            new_prompt = reload_base_prompt()
+        except Exception as e:
+            logger.error(f"Prompt reload failed: {e}")
+            return JSONResponse(
+                status_code=500,
+                content={
+                    "status": "error",
+                    "detail": str(e),
+                    "prompt_length": old_len,
+                },
+            )
+        chat_module.SYSTEM_PROMPT = new_prompt
+
+        return {
+            "status": "reloaded",
+            "old_length": old_len,
+            "new_length": len(new_prompt),
+            "sections": get_registered_sections(),
+        }
+
+
+@router.get("/prompt-sections", dependencies=[Depends(require_admin_key)])
+async def get_prompt_sections():
+    """List registered prompt sections and current prompt length."""
+    from app.services.coordinator_prompts import get_registered_sections
+    from app.routers import chat as chat_module
+
+    return {
+        "sections": get_registered_sections(),
+        "prompt_length": len(chat_module.SYSTEM_PROMPT),
     }
 
 
