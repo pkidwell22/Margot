@@ -32,14 +32,17 @@ All 26 pre-existing failures have been resolved by TEST-DEBT-01.
 
 ## Known Warnings Baseline
 
-After CLEANUP-09, the following non-actionable warnings remain in the test suite (4 total):
+After CLEANUP-10, the following non-actionable warnings remain in the test suite (4 total):
 
 | Warning | Source | Addressed By |
 |---------|--------|--------------|
 | `PendingDeprecationWarning: Please use import python_multipart` | `starlette/formparsers.py` | Starlette upgrade (external) |
 | `FutureWarning: non-supported Python version (3.9.6)` | `google/api_core` | CLEANUP-11 (Python 3.11) |
 | `NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+` | `urllib3` | CLEANUP-11 (Python 3.11) |
-| `FutureWarning: google.generativeai package deprecated` | `app/services/image_service.py` | CLEANUP-10 (GenAI SDK migration) |
+| `PydanticDeprecatedSince212: @model_validator(mode='after') on classmethod` | `google/genai/types.py` | External SDK fix (track under CLEANUP-10 follow-up) |
+
+### Warnings Eliminated by CLEANUP-10
+- `FutureWarning: google.generativeai package deprecated` from `app/services/image_service.py` — migrated service to `google.genai` and removed `google-generativeai` dependency.
 
 ### Warnings Eliminated by CLEANUP-09
 - `PydanticDeprecatedSince20: class-based config` ×4 from `conversation.py`, `coding_practice.py`, `google_cloud.py`, `base.py` — replaced `class Config:` with `model_config = ConfigDict(...)` (4 instances → 0)

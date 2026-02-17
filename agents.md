@@ -30,6 +30,15 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 
 ---
 
+## Runtime Dependency Note (2026-02-17)
+
+- Backend `pydantic` is intentionally pinned to `<3.0.0` in `margot-backend/requirements.txt`.
+- Reason: current `google-genai` (`1.47.0`) emits an upstream `PydanticDeprecatedSince212` warning from SDK internals on import.
+- This is not an app-code bug; pinning `<3` prevents future breakage if Pydantic v3 removes deprecated behavior before Google ships a compatible SDK update.
+- Do not remove the `<3` pin until `google-genai` release notes confirm Pydantic v3 compatibility and the full backend unit baseline is re-validated.
+
+---
+
 ## Core Agents
 
 ### 1. Coordinator Agent
