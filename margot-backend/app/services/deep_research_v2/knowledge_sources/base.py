@@ -9,7 +9,7 @@ import logging
 from abc import ABC, abstractmethod
 from enum import IntEnum
 from typing import Optional, List
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 logger = logging.getLogger(__name__)
 
@@ -33,8 +33,7 @@ class KnowledgeResult(BaseModel):
     authors: Optional[List[str]] = None
     metadata: dict = {}                  # Source-specific extra data
 
-    class Config:
-        extra = "allow"
+    model_config = ConfigDict(extra="allow")
 
 
 class KnowledgeSource(ABC):

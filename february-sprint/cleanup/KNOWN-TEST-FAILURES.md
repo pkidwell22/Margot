@@ -1,6 +1,6 @@
 # Known Pre-Existing Test Failures
 
-**As of**: CLEANUP-08 (2026-02-17)
+**As of**: CLEANUP-09 (2026-02-17)
 **Baseline**: 1092 passed, 0 failed, 1 skipped (unit tests only, excluding e2e/integration)
 
 All 26 pre-existing failures have been resolved by TEST-DEBT-01.
@@ -32,7 +32,7 @@ All 26 pre-existing failures have been resolved by TEST-DEBT-01.
 
 ## Known Warnings Baseline
 
-After CLEANUP-08, the following non-actionable warnings remain in the test suite (8 total):
+After CLEANUP-09, the following non-actionable warnings remain in the test suite (4 total):
 
 | Warning | Source | Addressed By |
 |---------|--------|--------------|
@@ -40,7 +40,9 @@ After CLEANUP-08, the following non-actionable warnings remain in the test suite
 | `FutureWarning: non-supported Python version (3.9.6)` | `google/api_core` | CLEANUP-11 (Python 3.11) |
 | `NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+` | `urllib3` | CLEANUP-11 (Python 3.11) |
 | `FutureWarning: google.generativeai package deprecated` | `app/services/image_service.py` | CLEANUP-10 (GenAI SDK migration) |
-| `PydanticDeprecatedSince20: class-based config` ×4 | `app/models/conversation.py`, `coding_practice.py`, `google_cloud.py` | CLEANUP-09 (Pydantic V2) |
+
+### Warnings Eliminated by CLEANUP-09
+- `PydanticDeprecatedSince20: class-based config` ×4 from `conversation.py`, `coding_practice.py`, `google_cloud.py`, `base.py` — replaced `class Config:` with `model_config = ConfigDict(...)` (4 instances → 0)
 
 ### Warnings Eliminated by CLEANUP-08
 - `DeprecationWarning` from `regex=` parameter in `conversations.py` (2 instances → 0)

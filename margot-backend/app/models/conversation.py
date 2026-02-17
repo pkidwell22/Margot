@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Optional
 from enum import Enum
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 import uuid
 
 
@@ -57,8 +57,7 @@ class ConversationResponse(ConversationBase):
     preview_text: Optional[str] = None
     pin_order: Optional[int] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ConversationListItem(BaseModel):
@@ -74,8 +73,7 @@ class ConversationListItem(BaseModel):
     created_at: datetime
     conversation_type: ConversationType = ConversationType.MAIN
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ConversationListResponse(BaseModel):
