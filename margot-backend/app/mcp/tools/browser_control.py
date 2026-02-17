@@ -1190,9 +1190,9 @@ async def _maybe_run_pagespeed_api_writeback(
             "details": ["no URLs found in task prompt"],
         }
 
-    account = _extract_task_field(task, "choose\s+account") or ""
-    sheet_name = _extract_task_field(task, "open\s+sheet") or "Gate Depot Reports"
-    sheet_tab = _extract_task_field(task, "select\s+tab") or "February 2026"
+    account = _extract_task_field(task, r"choose\s+account") or ""
+    sheet_name = _extract_task_field(task, r"open\s+sheet") or "Gate Depot Reports"
+    sheet_tab = _extract_task_field(task, r"select\s+tab") or "February 2026"
     cell_range = _extract_write_range(task)
     output_path = (
         _extract_output_json_path(task) or "/tmp/margot_pagespeed_20260207.json"

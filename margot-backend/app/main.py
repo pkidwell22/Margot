@@ -1,17 +1,5 @@
 """Main FastAPI application entry point."""
 
-# CRITICAL: Fix Python 3.9 compatibility issue BEFORE importing Google libraries
-# The importlib.metadata.packages_distributions attribute was added in Python 3.10
-# Google API libraries try to use it and print errors to stdout when it's missing
-import importlib.metadata
-
-if not hasattr(importlib.metadata, "packages_distributions"):
-
-    def packages_distributions():
-        return {}
-
-    importlib.metadata.packages_distributions = packages_distributions
-
 import asyncio
 import logging
 from contextlib import asynccontextmanager
