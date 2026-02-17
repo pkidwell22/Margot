@@ -12,43 +12,44 @@ import json
 
 
 class TestCoordinatorPrompt:
-    """Tests for coordinator prompt updates."""
+    """Tests for coordinator prompt content.
 
-    def test_coordinator_prompt_includes_coding_delegation(self):
-        """Test that coordinator prompt mentions coding delegation."""
+    NOTE: execute_coding_task assertions removed — that tool was deleted in
+    CLEANUP-01 and its prompt references are removed in CLEANUP-02.
+    """
+
+    def test_coordinator_prompt_loads(self):
+        """Test that coordinator prompt file exists and loads."""
         from pathlib import Path
 
         prompt_file = Path(__file__).parent.parent / "prompts" / "coordinator.txt"
         with open(prompt_file, "r") as f:
             prompt_content = f.read()
 
-        # Check for key sections
-        assert "Coding Subagent" in prompt_content or "Freya" in prompt_content
-        assert "execute_coding_task" in prompt_content
-        assert "MiniMax-M2" in prompt_content
+        assert len(prompt_content) > 100  # Should be substantial
+        assert "Margot" in prompt_content or "assistant" in prompt_content.lower()
 
-    def test_coordinator_prompt_has_delegation_examples(self):
-        """Test that prompt includes delegation examples."""
+    def test_coordinator_prompt_has_tool_guidance(self):
+        """Test that prompt includes general tool usage guidance."""
         from pathlib import Path
 
         prompt_file = Path(__file__).parent.parent / "prompts" / "coordinator.txt"
         with open(prompt_file, "r") as f:
             prompt_content = f.read()
 
-        # Check for example patterns
-        assert "Create" in prompt_content or "create" in prompt_content
-        assert "Refactor" in prompt_content or "refactor" in prompt_content
+        # Check for general patterns that should persist across refactors
+        assert "tool" in prompt_content.lower()
 
-    def test_decision_tree_includes_coding(self):
-        """Test that decision tree mentions coding tasks."""
+    def test_coordinator_prompt_has_decision_guidance(self):
+        """Test that prompt includes decision-making patterns."""
         from pathlib import Path
 
         prompt_file = Path(__file__).parent.parent / "prompts" / "coordinator.txt"
         with open(prompt_file, "r") as f:
             prompt_content = f.read()
 
-        # Check decision tree
-        assert "CODING task" in prompt_content or "coding task" in prompt_content
+        # Should have some form of query routing or decision guidance
+        assert "search" in prompt_content.lower() or "query" in prompt_content.lower()
 
 
 class TestStatusEmission:

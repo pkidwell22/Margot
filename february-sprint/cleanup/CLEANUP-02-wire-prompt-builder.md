@@ -211,11 +211,12 @@ In `app/routers/admin.py`, add:
 ```python
 from app.services.coordinator_prompts import reload_base_prompt, build_system_prompt, get_registered_sections
 
-@router.post("/admin/reload-prompt")
+@router.post("/reload-prompt", dependencies=[Depends(require_admin_key)])
 async def reload_coordinator_prompt():
     """Reload coordinator prompt from disk without restarting the server.
 
     Use after editing prompts/coordinator.txt.
+    Requires X-Admin-Key header (added per CLEANUP-05 guardrail).
     """
     reload_base_prompt()
 
@@ -230,7 +231,7 @@ async def reload_coordinator_prompt():
     }
 
 
-@router.get("/admin/prompt-sections")
+@router.get("/prompt-sections", dependencies=[Depends(require_admin_key)])
 async def list_prompt_sections():
     """List all registered prompt sections and their priorities."""
     return {
