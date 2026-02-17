@@ -957,8 +957,6 @@ class ChatRequest(BaseModel):
     use_deep_research_v2: bool = (
         False  # Premium deep research with 4 agents + cross-pollination
     )
-    include_drive: bool = False  # Include Google Drive in research sources
-    include_gmail: bool = False  # Include Gmail in research sources
     # Veo 3.1 video generation
     use_veo: bool = False  # When true, route to VideoService instead of Grok
     video_resolution: Optional[str] = (
@@ -3962,7 +3960,7 @@ Write the essay:"""
             # Initialize V2 orchestrator
             orchestrator = LightResearchOrchestrator(
                 user_id=request.user_id or "anonymous",
-                connection_id=None,
+                connection_id=request.connection_id,
                 emit_event=emit_event,
             )
 

@@ -19,9 +19,6 @@ class Settings(BaseSettings):
     openrouter_site_url: str = "https://margot.app"
     openrouter_app_name: str = "Margot AI Assistant"
 
-    # Moonshot/Kimi API Configuration (Deprecated - using OpenRouter now)
-    moonshot_api_key: str = ""
-
     # Firecrawl Configuration
     firecrawl_api_key: str = ""
 
@@ -30,9 +27,6 @@ class Settings(BaseSettings):
 
     # Google Cloud Configuration - Marketing (GA4, GSC, GMC) - default path
     google_client_secret_path: str = "/Users/user/Projects/Margot/margot/margot-backend/secrets/marketing/marketing.json"
-
-    # Google Programmable Search Engine (for Deep Research)
-    programmable_search_engine: str = ""  # Google Custom Search Engine ID
 
     # Google Cloud Multi-Connection Configuration
     encryption_key: str = ""  # 32-byte Fernet encryption key for storing OAuth tokens
@@ -71,24 +65,17 @@ class Settings(BaseSettings):
 
     # Google AI Studio Configuration (for image generation)
     google_ai_studio_api_key: str = ""
-    google_api_key: str = ""  # General Google API key
     image_model: str = "gemini-3-pro-image-preview"
     image_default_resolution: str = "2K"
     image_enable_search_grounding: bool = True
 
-    # Cohere Configuration
-    cohere_api_key: str = ""
-
     # Anthropic Configuration (Computer Use)
+    # Accessed via os.getenv() in browser_control/ and mac_control/, not via settings object
     anthropic_api_key: str = ""
 
     # Generation Defaults
     default_temperature: float = 0.3  # Lower = more deterministic tool calling
     default_max_tokens: int = 4096
-
-    # Prompt Caching Configuration
-    enable_prompt_caching: bool = False
-    prompt_cache_ttl: int = 300  # 5 minutes
 
     # Runtime registry retention (in-memory maps)
     runtime_registry_max_entries: int = 500
@@ -188,7 +175,6 @@ class Settings(BaseSettings):
 
     @field_validator(
         "openrouter_api_key",
-        "moonshot_api_key",
         "firecrawl_api_key",
         "github_token",
         "elevenlabs_api_key",
