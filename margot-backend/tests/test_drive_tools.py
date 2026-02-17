@@ -45,12 +45,16 @@ class TestFileSearchAndListing:
             'nextPageToken': 'token_123'
         }
 
+        # Reset mock after chain setup so we can assert on the production call
+        list_mock = drive_tools.service.files().list
+        list_mock.reset_mock()
+
         result = drive_tools.search_files("name contains 'report'", max_results=10)
 
         assert result['result_count'] == 1
         assert result['files'][0]['name'] == 'test_report.pdf'
         assert result['next_page_token'] == 'token_123'
-        drive_tools.service.files().list.assert_called_once()
+        list_mock.assert_called_once()
 
     def test_search_files_max_results_clamping(self, drive_tools):
         """Test that max_results is clamped to 1-100."""
@@ -234,14 +238,15 @@ class TestFileOperations:
             mock_downloader.return_value = mock_instance
 
             with patch('builtins.open', mock_open()):
-                with patch.object(Path, 'stat') as mock_stat:
-                    mock_stat.return_value.st_size = 1024
+                with patch.object(Path, 'is_dir', return_value=True):
+                    with patch.object(Path, 'stat') as mock_stat:
+                        mock_stat.return_value.st_size = 1024
 
-                    result = drive_tools.download_file('file_download', str(dest_path))
+                        result = drive_tools.download_file('file_download', str(dest_path))
 
-                    assert result['success'] == True
-                    assert 'file_path' in result
-                    assert result['size'] == 1024
+                        assert result['success'] == True
+                        assert 'file_path' in result
+                        assert result['size'] == 1024
 
     def test_download_google_doc_exports_as_pdf(self, drive_tools, tmp_path):
         """Test downloading Google Doc exports as PDF."""
@@ -264,14 +269,15 @@ class TestFileOperations:
             mock_downloader.return_value = mock_instance
 
             with patch('builtins.open', mock_open()):
-                with patch.object(Path, 'stat') as mock_stat:
-                    mock_stat.return_value.st_size = 2048
+                with patch.object(Path, 'is_dir', return_value=False):
+                    with patch.object(Path, 'stat') as mock_stat:
+                        mock_stat.return_value.st_size = 2048
 
-                    result = drive_tools.download_file('doc_id', str(dest_path))
+                        result = drive_tools.download_file('doc_id', str(dest_path))
 
-                    assert result['success'] == True
-                    # Should call export_media for Google Workspace files
-                    drive_tools.service.files().export_media.assert_called_once()
+                        assert result['success'] == True
+                        # Should call export_media for Google Workspace files
+                        drive_tools.service.files().export_media.assert_called_once()
 
     def test_upload_file(self, drive_tools, tmp_path):
         """Test uploading a file to Drive."""

@@ -232,7 +232,11 @@ class TestToolExecution:
                 {"query": "test query"}
             )
 
-            assert result == mock_result
+            # Result may be enriched with extra fields (source_tier, etc.)
+            assert isinstance(result, list)
+            assert len(result) == 1
+            assert result[0]["title"] == "Test Result"
+            assert result[0]["url"] == "https://example.com"
             assert researcher_agent.tool_calls_made == 1
 
     @pytest.mark.asyncio
@@ -356,17 +360,11 @@ class TestResearcherConfig:
             assert config.max_searches > 0, f"{agent_key} config missing max_searches"
 
     def test_configs_have_expected_models(self):
-        """Configs should use expected models."""
-        expected_models = [
-            "google/gemini-2.5-flash",
-            "minimax/minimax-m2",
-            "zhipu-ai/glm-4.6",
-            "deepseek/deepseek-v3.2-exp",
-        ]
-
+        """All researcher agents should use grok-4.1-fast."""
         config_models = [c.model for c in RESEARCHER_CONFIGS.values()]
-        for model in expected_models:
-            assert model in config_models, f"Model {model} not in configs"
+        assert all(m == "x-ai/grok-4.1-fast" for m in config_models), (
+            f"Expected all agents to use x-ai/grok-4.1-fast, got {config_models}"
+        )
 
 
 # =============================================================================

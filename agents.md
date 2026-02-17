@@ -4468,7 +4468,7 @@ html_email = format_email_html(markdown_content)
   - `margot-backend/deploy/notifications/margot-reminder-worker.service`
   - `margot-backend/deploy/notifications/README.md`
 
-**iOS + APNs Setup Alignment** (`Margot/Margot/`):
+**iOS + APNs Setup Alignment** (`IOS-APP/Margot/`):
 - Added explicit push entitlements per build configuration:
   - `Margot.Debug.entitlements` (`aps-environment=development`)
   - `Margot.Release.entitlements` (`aps-environment=production`)
@@ -4506,7 +4506,7 @@ html_email = format_email_html(markdown_content)
 
 **Overview**: Stabilized iOS chat behavior under heavy threads and keyboard transitions, with focused fixes for bottom overlap, startup responsiveness, and media-related jank.
 
-**Key Changes** (`Margot/Margot/`):
+**Key Changes** (`IOS-APP/Margot/`):
 - `Views/ChatView.swift`
   - Migrated input bar layout to `.safeAreaInset(edge: .bottom)` for native keyboard-safe scrolling behavior.
   - Added controlled auto-scroll scheduling and reduced scroll thrash during streaming/keyboard transitions.
@@ -4641,7 +4641,7 @@ html_email = format_email_html(markdown_content)
 
 **Status**: ✅ **IMPLEMENTED**
 
-**Location**: `Margot/Margot/`
+**Location**: `IOS-APP/Margot/`
 
 **Overview**: Detect Vega-Lite JSON specifications in message content and render them as interactive charts using WKWebView + Vega-Embed, instead of displaying raw JSON code blocks.
 
@@ -4703,7 +4703,7 @@ html_email = format_email_html(markdown_content)
 
 **Status**: ✅ **IMPLEMENTED**
 
-**Location**: `Margot/Margot/`
+**Location**: `IOS-APP/Margot/`
 
 **Overview**: The iOS app was rebuilt with improved architecture in `IOS-BROWSER/` directory. iOS-010 adds advanced settings for power users including specialized agent toggles, model parameters, and debug tools.
 
@@ -4831,7 +4831,7 @@ gcloud_client = await asyncio.wait_for(get_google_cloud_client(), timeout=MCP_IN
 
 **Status**: ✅ **IMPLEMENTED**
 
-**Location**: `Margot/Margot/`
+**Location**: `IOS-APP/Margot/`
 
 **Overview**: Native iOS client for Margot built with SwiftUI for iOS 17+. Rebuilt in January 2026 with improved architecture.
 
@@ -4883,7 +4883,7 @@ gcloud_client = await asyncio.wait_for(get_google_cloud_client(), timeout=MCP_IN
 #### Architecture
 
 ```
-Margot/Margot/
+IOS-APP/Margot/
 ├── ContentView.swift              # Root view container
 ├── MargotApp.swift                # App entry point
 ├── Views/
@@ -4952,7 +4952,7 @@ xcrun simctl launch "iPhone 17 Pro" com.mountainmeadowsystems.margot
 
 #### Files Location
 
-- `Margot/` - Complete iOS app codebase
+- `IOS-APP/` - Complete iOS app codebase
 - `claude_tickets/` - Development tickets and specs
 
 ---

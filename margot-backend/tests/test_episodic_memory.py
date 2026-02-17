@@ -1,6 +1,7 @@
 """Comprehensive tests for episodic memory service."""
 import pytest
 from datetime import datetime, timedelta
+from uuid import uuid4
 from app.database import get_db_session
 from app.services.memory.episodic import EpisodicMemory as EpisodicMemoryService
 
@@ -300,15 +301,17 @@ async def test_boost_importance():
 @pytest.mark.asyncio
 async def test_decay_importance():
     """Test importance decay for old conversations."""
-    service = EpisodicMemoryService(user_id="test_user_decay")
+    unique = uuid4().hex[:8]
+    user_id = f"test_user_decay_{unique}"
+    service = EpisodicMemoryService(user_id=user_id)
 
     async with get_db_session() as db:
         from app.services.memory.short_term import ShortTermMemory
-        short_term = ShortTermMemory(user_id="test_user_decay")
+        short_term = ShortTermMemory(user_id=user_id)
 
         # Create old conversation (we can't actually make it old in the test,
         # but we can test the decay logic works)
-        conv_id = await short_term.create_conversation(db=db, user_id="test_user_decay")
+        conv_id = await short_term.create_conversation(db=db, user_id=user_id)
         await service.create_summary(
             db=db,
             conversation_id=conv_id,

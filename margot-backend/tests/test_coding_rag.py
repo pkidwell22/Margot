@@ -1,6 +1,6 @@
 """Comprehensive tests for coding practices RAG system."""
 import pytest
-from uuid import UUID
+from uuid import UUID, uuid4
 from app.database import get_db_session
 from app.services.coding_rag import CodingRAGSystem
 from app.models.coding_practice import (
@@ -175,13 +175,15 @@ async def test_different_practices_not_deduplicated():
 async def test_practice_metrics_update():
     """Test usage tracking and success rate."""
     rag = CodingRAGSystem()
+    unique = uuid4().hex[:8]
 
     async with get_db_session() as db:
         practice = CodingPracticeCreate(
             category=PracticeCategory.ERROR_HANDLING,
-            title="Graceful Error Handling",
-            content="Always use try-except with specific exceptions. Never use bare except clauses.",
-            language="python"
+            title=f"Graceful Error Handling {unique}",
+            content=f"Always use try-except with specific exceptions. Never use bare except clauses. [{unique}]",
+            language="python",
+            user_id=f"test-user-metrics-{unique}"
         )
 
         practice_id = await rag.upsert_practice(db, practice)
@@ -196,6 +198,9 @@ async def test_practice_metrics_update():
         assert result.usage_count == 3
         # Success rate should be approximately 2/3 = 0.667
         assert abs(result.success_rate - 0.667) < 0.01
+
+        # Cleanup
+        await rag.delete_practice(db, practice_id)
         print(f"Usage count: {result.usage_count}, Success rate: {result.success_rate:.3f}")
 
 

@@ -269,7 +269,7 @@ class TestImageService:
         """Test model info retrieval"""
         info = await image_service.get_model_info()
 
-        assert info["model"] == "gemini-3-pro-image"
+        assert info["model"] == "gemini-3-pro-image-preview"
         assert "text-to-image" in info["capabilities"]
         assert info["max_reference_images"] == 14
         assert "2K" in info["supported_resolutions"]

@@ -20,7 +20,7 @@ This ticket connects `NotificationDelegate`'s posted `Notification.Name` events 
 
 ## iOS App Context
 
-**App location**: `Margot/Margot/`
+**App location**: `IOS-APP/Margot/`
 
 **Current chat flow** (what we're reusing):
 - Endpoint: `POST /api/chat/completions` (`Constants.API.chatEndpoint`)

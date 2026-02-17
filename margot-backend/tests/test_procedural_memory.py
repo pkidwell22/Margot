@@ -1,5 +1,6 @@
 """Comprehensive tests for procedural memory service."""
 import pytest
+from uuid import uuid4
 from app.database import get_db_session
 from app.services.memory.procedural import ProceduralMemory
 
@@ -85,7 +86,7 @@ async def test_semantic_search():
 @pytest.mark.asyncio
 async def test_tag_search_or_logic():
     """Test tag-based search with OR logic (default)."""
-    procedural = ProceduralMemory(user_id="test-user-tag-or")
+    procedural = ProceduralMemory(user_id=f"test-user-tag-or-{uuid4().hex[:8]}")
 
     async with get_db_session() as db:
         # Create workflows with different tags
@@ -124,7 +125,7 @@ async def test_tag_search_or_logic():
 @pytest.mark.asyncio
 async def test_tag_search_and_logic():
     """Test tag-based search with AND logic."""
-    procedural = ProceduralMemory(user_id="test-user-tag-and")
+    procedural = ProceduralMemory(user_id=f"test-user-tag-and-{uuid4().hex[:8]}")
 
     async with get_db_session() as db:
         # Create workflows
@@ -346,7 +347,7 @@ async def test_delete_nonexistent():
 @pytest.mark.asyncio
 async def test_weighted_score_ranking():
     """Test that results are ranked by weighted score (similarity * success_rate)."""
-    procedural = ProceduralMemory(user_id="test-user-weighted")
+    procedural = ProceduralMemory(user_id=f"test-user-weighted-{uuid4().hex[:8]}")
 
     async with get_db_session() as db:
         # Create high-success workflow
@@ -375,16 +376,25 @@ async def test_weighted_score_ranking():
         await procedural.record_usage(low_id, db, success=False)
         await procedural.record_usage(low_id, db, success=True)
 
-        # Search should rank high-success workflow first
+        # Ensure changes are committed before query
+        await db.commit()
+
+        # Search with high top_k to include both workflows
         results = await procedural.retrieve_by_query(
             query="research workflow",
             db=db,
-            top_k=2
+            top_k=50
         )
 
-        assert len(results) >= 2
+        # Filter to only our test workflows (exclude global/other workflows)
+        our_results = [r for r in results if r["id"] in (high_id, low_id)]
+        assert len(our_results) == 2, f"Expected 2 results, got {len(our_results)}"
         # High success workflow should have higher weighted_score
-        assert results[0]["success_rate"] > results[1]["success_rate"]
+        high = next(r for r in our_results if r["id"] == high_id)
+        low = next(r for r in our_results if r["id"] == low_id)
+        assert high["success_rate"] > low["success_rate"], (
+            f"High: {high['success_rate']}, Low: {low['success_rate']}"
+        )
         print("✓ Weighted score ranking works")
 
 
@@ -418,14 +428,16 @@ async def test_user_isolation():
 @pytest.mark.asyncio
 async def test_global_workflows():
     """Test that global workflows (user_id=None) are visible to all users."""
+    unique = uuid4().hex[:8]
     global_proc = ProceduralMemory(user_id=None)
-    user_proc = ProceduralMemory(user_id="test-user-global")
+    user_proc = ProceduralMemory(user_id=f"test-user-global-{unique}")
+    workflow_name = f"Global Workflow {unique}"
 
     async with get_db_session() as db:
         # Create global workflow
-        await global_proc.create_workflow(
+        memory_id = await global_proc.create_workflow(
             db=db,
-            name="Global Workflow",
+            name=workflow_name,
             description="Available to all users",
             workflow_template=get_sample_workflow()
         )
@@ -437,8 +449,11 @@ async def test_global_workflows():
             top_k=10
         )
 
-        global_workflows = [r for r in results if r["name"] == "Global Workflow"]
+        global_workflows = [r for r in results if r["name"] == workflow_name]
         assert len(global_workflows) == 1
+
+        # Cleanup
+        await global_proc.delete(memory_id=memory_id, db=db)
         print("✓ Global workflows work")
 
 
@@ -486,20 +501,22 @@ async def test_retrieve_filters():
 @pytest.mark.asyncio
 async def test_get_by_tags_alias():
     """Test that get_by_tags still works (original method)."""
-    procedural = ProceduralMemory(user_id="test-user-tags-alias")
+    unique = uuid4().hex[:8]
+    tag_name = f"test-tag-{unique}"
+    procedural = ProceduralMemory(user_id=f"test-user-tags-alias-{unique}")
 
     async with get_db_session() as db:
         await procedural.create_workflow(
             db=db,
             name="Tagged Workflow",
             workflow_template=get_sample_workflow(),
-            tags=["test-tag"]
+            tags=[tag_name]
         )
 
         # Use original get_by_tags method
         results = await procedural.get_by_tags(
             db=db,
-            tags=["test-tag"]
+            tags=[tag_name]
         )
 
         assert len(results) == 1

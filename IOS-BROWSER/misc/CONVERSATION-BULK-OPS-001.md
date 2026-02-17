@@ -105,8 +105,8 @@ K3 files:
   - bulk operation APIs are now available for next iOS UI slice
 
 K4 files:
-- `Margot/Margot/Services/APIClient.swift`
-- `Margot/Margot/ViewModels/ConversationListViewModel.swift`
+- `IOS-APP/Margot/Services/APIClient.swift`
+- `IOS-APP/Margot/ViewModels/ConversationListViewModel.swift`
 
 ### K5 Implementation Snapshot (2026-02-10)
 
@@ -132,8 +132,8 @@ K5 files:
 - Wired iOS bulk delete to refresh list and clear active conversation if deleted.
 
 K6 files:
-- `Margot/Margot/Views/ConversationSidebar.swift`
-- `Margot/Margot/ViewModels/ConversationListViewModel.swift`
+- `IOS-APP/Margot/Views/ConversationSidebar.swift`
+- `IOS-APP/Margot/ViewModels/ConversationListViewModel.swift`
 
 ### Safety
 - Bulk delete requires confirmation dialog with count: "Delete 15 conversations? This cannot be undone."

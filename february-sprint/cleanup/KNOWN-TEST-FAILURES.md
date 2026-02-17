@@ -1,73 +1,43 @@
 # Known Pre-Existing Test Failures
 
-**As of**: CLEANUP-05 prep (commit e921328, 2026-02-17)
-**Baseline**: 1155 passed, 26 failed (unit tests only, excluding e2e/integration)
+**As of**: TEST-DEBT-01 (2026-02-17)
+**Baseline**: 1062 passed, 0 failed, 1 skipped (unit tests only, excluding e2e/integration)
 
-These failures are **not caused by cleanup work**. They predate the february-sprint branch and are due to removed features, missing env vars, or DB-dependent fixtures.
-
----
-
-## By Category
-
-### Removed Coding Agent (7 failures)
-Architecture changed: `execute_coding_task` + `CodingAgent` removed in CLEANUP-01.
-
-| Test File | Failures | Root Cause |
-|-----------|----------|------------|
-| `test_coding_agent.py` | 6 | `CodingAgent` class removed |
-| `test_coding_rag.py` | 1 | Practice metrics depend on coding agent |
-
-### Memory System (10 failures)
-Require live DB or OpenAI embeddings API key.
-
-| Test File | Failures | Root Cause |
-|-----------|----------|------------|
-| `test_procedural_memory.py` | 5 | Tag search, weighted score, global workflows assertions |
-| `test_semantic_memory.py` | 3 | `ValueError: OPENAI_API_KEY not set` |
-| `test_episodic_memory.py` | 1 | Decay importance assertion |
-| `test_memory_manager.py` | 1 | Empty query -> ValueError |
-
-### Google Cloud / External APIs (5 failures)
-Require live API credentials not available in test env.
-
-| Test File | Failures | Root Cause |
-|-----------|----------|------------|
-| `test_drive_tools.py` | 3 | TypeError from mocked Google Drive client |
-| `test_sheets_tools.py` | 1 | Formula option handling |
-| `test_github_mcp.py` | 1 | `GITHUB_TOKEN` not set |
-
-### Deep Research V2 (2 failures)
-
-| Test File | Failures | Root Cause |
-|-----------|----------|------------|
-| `test_researcher_agent.py` | 2 | Model config / tool execution mocking |
-
-### Image Service (1 failure)
-
-| Test File | Failures | Root Cause |
-|-----------|----------|------------|
-| `test_image_service.py` | 1 | Model info assertion |
-
-### Browser (1 failure, env-dependent)
-
-| Test File | Failures | Root Cause |
-|-----------|----------|------------|
-| `test_browser_google_account_context.py` | 1 | Tab creation mock |
-
-**Total**: 7 + 10 + 5 + 2 + 1 + 1 = **26 failures**
+All 26 pre-existing failures have been resolved by TEST-DEBT-01.
 
 ---
 
-## CLEANUP-02 Test Gate (26 tests)
+## Resolution Summary
 
-The following tests form the **focused gate** for CLEANUP-02. All must pass before merge:
+| Category | Tests Fixed | Fix Type |
+|----------|------------|----------|
+| Coding Agent (`test_coding_agent.py`) | 6 | Stale expectations: tool count 5→11, sandbox mock, timeout assertion |
+| Coding RAG (`test_coding_rag.py`) | 1 | DB isolation: unique user_id + practice title |
+| Memory System (procedural, semantic, episodic, manager) | 10 | Production bug fix (empty-query guard) + DB isolation (unique user_ids) |
+| Drive Tools (`test_drive_tools.py`) | 3 | Mock hardening: reset_mock + Path.is_dir isolation |
+| Sheets Tools (`test_sheets_tools.py`) | 1 | Mock hardening: reset_mock before invocation |
+| GitHub MCP (`test_github_mcp.py`) | 1 | Env skip: `skipif not GITHUB_TOKEN` |
+| Deep Research V2 (`test_researcher_agent.py`) | 2 | Stale expectations: model config + enriched result fields |
+| Image Service (`test_image_service.py`) | 1 | Stale expectation: model name update |
+| Browser (`test_browser_google_account_context.py`) | 2 | Dispatcher mock for account chooser + CDP mode fix |
+
+### Production Bug Fixes (2 files)
+- `app/services/memory/semantic.py`: Empty-query guard in `retrieve()` — returns `[]` early
+- `app/services/memory/memory_manager.py`: Empty-query guard in `get_context()` — skips retrieval layers
+
+### Skipped Tests (1)
+- `test_github_mcp.py::test_github_connection` — skipped when `GITHUB_TOKEN` not set (requires live GitHub connection)
+
+---
+
+## Verification
 
 ```bash
-# Focused gate — 26 tests, must be green
-./venv/bin/python -m pytest tests/test_coordinator_prompts.py tests/test_cleanup05_hardening.py tests/test_chat_integration.py tests/test_coordinator_delegation.py -v
+cd ~/Projects/Margot/margot/margot-backend
 
 # Import smoke
-./venv/bin/python -c "from app.main import app"
-```
+./venv/bin/python -c "from app.main import app; print('import ok')"
 
-Pre-existing failures above are **not blockers** for CLEANUP-02.
+# Full unit test suite (must be 0 failures)
+./venv/bin/python -m pytest tests/ --tb=short --ignore=tests/e2e --ignore=tests/integration -q
+```

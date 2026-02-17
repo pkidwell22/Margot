@@ -239,7 +239,7 @@ Then update the heartbeat system prompt (`prompts/HEARTBEAT.md`) to instruct the
 
 ### Step 4: iOS — Handle Tap with Conversation Creation
 
-**File:** `Margot/Margot/Services/NotificationReplyHandler.swift`
+**File:** `IOS-APP/Margot/Services/NotificationReplyHandler.swift`
 
 Update `handleTap()` to create a new conversation when there's a seed message but no existing conversation:
 
@@ -285,7 +285,7 @@ private func handleTap(
 
 **But wait** — the seed message needs to get from the APNs payload into `handleTap()`. Update the flow:
 
-**File:** `Margot/Margot/Services/NotificationDelegate.swift`
+**File:** `IOS-APP/Margot/Services/NotificationDelegate.swift`
 
 In `userNotificationCenter(_:didReceive:withCompletionHandler:)`, extract the new fields:
 
@@ -317,7 +317,7 @@ case UNNotificationDefaultActionIdentifier:
     }
 ```
 
-**File:** `Margot/Margot/Services/NotificationReplyHandler.swift`
+**File:** `IOS-APP/Margot/Services/NotificationReplyHandler.swift`
 
 Add a property to hold the seed message and update the tap observer:
 
@@ -393,7 +393,7 @@ private func sendSeedToBackend(text: String, conversationId: String) async -> Bo
 
 When the user taps a notification and a seed message is sent, there's a moment where the conversation is being created and the coordinator is processing. The UI should show this gracefully.
 
-**File:** `Margot/Margot/Views/ConversationSidebar.swift`
+**File:** `IOS-APP/Margot/Views/ConversationSidebar.swift`
 
 The existing `navigateToConversationFromNotification()` method refreshes the conversation list and navigates. For seed-message conversations, the conversation won't exist in the list until the backend creates it. Update to handle this:
 
@@ -441,9 +441,9 @@ private func navigateToConversationFromNotification(_ conversationId: String) as
 | `margot-backend/app/services/apns_service.py` | Add `extra_payload` parameter to `send_to_user()` and `_send_single()`. Merge into APNs JSON. Add truncation guard. |
 | `margot-backend/prompts/HEARTBEAT.md` | Add seed_message instruction to notification rules. |
 | `margot-backend/app/mcp/tool_definitions.py` (or wherever `send_notification` is defined) | Add `seed_message` parameter to tool schema and handler. |
-| `Margot/Margot/Services/NotificationDelegate.swift` | Extract `seed_message`, `notification_type`, `watch_id` from APNs userInfo on tap. |
-| `Margot/Margot/Services/NotificationReplyHandler.swift` | Add `pendingSeedMessage` property. Update `handleTap()` to create conversation from seed. Add `sendSeedToBackend()`. Refactor shared send logic. |
-| `Margot/Margot/Views/ConversationSidebar.swift` | Add retry with delay for seed-message conversations in `navigateToConversationFromNotification()`. |
+| `IOS-APP/Margot/Services/NotificationDelegate.swift` | Extract `seed_message`, `notification_type`, `watch_id` from APNs userInfo on tap. |
+| `IOS-APP/Margot/Services/NotificationReplyHandler.swift` | Add `pendingSeedMessage` property. Update `handleTap()` to create conversation from seed. Add `sendSeedToBackend()`. Refactor shared send logic. |
+| `IOS-APP/Margot/Views/ConversationSidebar.swift` | Add retry with delay for seed-message conversations in `navigateToConversationFromNotification()`. |
 
 ---
 

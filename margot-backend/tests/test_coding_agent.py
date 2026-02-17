@@ -25,7 +25,7 @@ async def test_coding_agent_initialization():
     assert agent.MODEL == "minimax/minimax-m2"
     assert agent.TEMPERATURE == 0.3
     assert agent.MAX_TOKENS == 8192
-    assert len(agent.tools) == 5
+    assert len(agent.tools) == 11
 
     # Verify tool names
     tool_names = [t["function"]["name"] for t in agent.tools]
@@ -34,6 +34,13 @@ async def test_coding_agent_initialization():
     assert "list_directory" in tool_names
     assert "search_files" in tool_names
     assert "execute_command" in tool_names
+    # Git tools
+    assert "git_start_task" in tool_names
+    assert "git_commit" in tool_names
+    assert "git_undo_last_change" in tool_names
+    assert "git_status" in tool_names
+    assert "git_diff" in tool_names
+    assert "git_finish_task" in tool_names
 
 
 @pytest.mark.asyncio
@@ -106,14 +113,17 @@ async def test_tool_execution_read_file():
         "content": "file contents here"
     }
 
-    with patch.object(agent, '_get_desktop_commander', return_value=mock_dc):
-        result = await agent._execute_tool(
-            tool_name="read_file",
-            arguments={"path": "/test/file.py"},
-            files_modified=[],
-            files_created=[],
-            tests_generated=[]
-        )
+    with patch("app.services.coding_agent.settings") as mock_settings:
+        mock_settings.coding_agent_sandbox_enabled = False
+        mock_settings.coding_agent_allowed_paths = []
+        with patch.object(agent, '_get_desktop_commander', return_value=mock_dc):
+            result = await agent._execute_tool(
+                tool_name="read_file",
+                arguments={"path": "/test/file.py"},
+                files_modified=[],
+                files_created=[],
+                tests_generated=[]
+            )
 
     assert result["success"] is True
     assert result["path"] == "/test/file.py"
@@ -135,14 +145,17 @@ async def test_tool_execution_write_file_new():
         {"success": True}    # write_file succeeds
     ]
 
-    with patch.object(agent, '_get_desktop_commander', return_value=mock_dc):
-        result = await agent._execute_tool(
-            tool_name="write_file",
-            arguments={"path": "/test/new_file.py", "content": "print('hello')"},
-            files_modified=files_modified,
-            files_created=files_created,
-            tests_generated=[]
-        )
+    with patch("app.services.coding_agent.settings") as mock_settings:
+        mock_settings.coding_agent_sandbox_enabled = False
+        mock_settings.coding_agent_allowed_paths = []
+        with patch.object(agent, '_get_desktop_commander', return_value=mock_dc):
+            result = await agent._execute_tool(
+                tool_name="write_file",
+                arguments={"path": "/test/new_file.py", "content": "print('hello')"},
+                files_modified=files_modified,
+                files_created=files_created,
+                tests_generated=[]
+            )
 
     assert result["success"] is True
     assert result["is_new"] is True
@@ -165,14 +178,17 @@ async def test_tool_execution_write_file_existing():
         {"success": True}  # write_file succeeds
     ]
 
-    with patch.object(agent, '_get_desktop_commander', return_value=mock_dc):
-        result = await agent._execute_tool(
-            tool_name="write_file",
-            arguments={"path": "/test/existing.py", "content": "updated"},
-            files_modified=files_modified,
-            files_created=files_created,
-            tests_generated=[]
-        )
+    with patch("app.services.coding_agent.settings") as mock_settings:
+        mock_settings.coding_agent_sandbox_enabled = False
+        mock_settings.coding_agent_allowed_paths = []
+        with patch.object(agent, '_get_desktop_commander', return_value=mock_dc):
+            result = await agent._execute_tool(
+                tool_name="write_file",
+                arguments={"path": "/test/existing.py", "content": "updated"},
+                files_modified=files_modified,
+                files_created=files_created,
+                tests_generated=[]
+            )
 
     assert result["success"] is True
     assert result["is_new"] is False
@@ -194,14 +210,17 @@ async def test_tool_execution_tracks_test_files():
         {"success": True}    # write_file
     ]
 
-    with patch.object(agent, '_get_desktop_commander', return_value=mock_dc):
-        await agent._execute_tool(
-            tool_name="write_file",
-            arguments={"path": "/test/test_feature.py", "content": "def test_foo(): pass"},
-            files_modified=[],
-            files_created=[],
-            tests_generated=tests_generated
-        )
+    with patch("app.services.coding_agent.settings") as mock_settings:
+        mock_settings.coding_agent_sandbox_enabled = False
+        mock_settings.coding_agent_allowed_paths = []
+        with patch.object(agent, '_get_desktop_commander', return_value=mock_dc):
+            await agent._execute_tool(
+                tool_name="write_file",
+                arguments={"path": "/test/test_feature.py", "content": "def test_foo(): pass"},
+                files_modified=[],
+                files_created=[],
+                tests_generated=tests_generated
+            )
 
     assert "/test/test_feature.py" in tests_generated
 
@@ -229,7 +248,7 @@ async def test_tool_execution_execute_command():
     assert result["success"] is True
     mock_dc.call_tool.assert_called_with(
         "execute_command",
-        {"command": "pytest", "timeout": 60000}  # Converted to ms
+        {"command": "pytest", "timeout": 60}
     )
 
 

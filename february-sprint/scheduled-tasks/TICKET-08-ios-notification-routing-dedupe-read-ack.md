@@ -17,9 +17,9 @@ Update iOS notification handling to support APNs + WS coexistence without duplic
 ## Files
 
 Update:
-- `Margot/Margot/Services/WebSocketManager.swift`
-- `Margot/Margot/Services/NotificationManager.swift`
-- `Margot/Margot/Services/NotificationDelegate.swift`
+- `IOS-APP/Margot/Services/WebSocketManager.swift`
+- `IOS-APP/Margot/Services/NotificationManager.swift`
+- `IOS-APP/Margot/Services/NotificationDelegate.swift`
 
 ---
 

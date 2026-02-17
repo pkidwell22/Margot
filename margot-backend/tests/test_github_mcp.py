@@ -2,9 +2,15 @@
 Tests for GitHub MCP integration
 """
 
+import os
 import pytest
 import asyncio
 from app.mcp.github_client import GitHubMCPClient
+
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("GITHUB_TOKEN"),
+    reason="GITHUB_TOKEN not set — requires live GitHub connection"
+)
 
 
 @pytest.mark.asyncio
