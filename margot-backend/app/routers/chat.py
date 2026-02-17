@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from fastapi import APIRouter, Response, BackgroundTasks
+from fastapi import APIRouter, BackgroundTasks
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any, AsyncGenerator, cast
@@ -26,14 +26,13 @@ from app.config import settings
 import asyncio
 import json
 import logging
-import os
 import re
 import time
 import uuid
 from pathlib import Path
 
 # Skills V2 imports
-from app.services.skills import AgentType, PartitionedSkills
+from app.services.skills import AgentType
 from app.services.skills_selector import score_all_candidates, partition_skills
 from app.services.skills.prompt_builder import (
     build_skill_context,
@@ -107,7 +106,6 @@ async def prepare_skills_for_request(
     """
     if not settings.enable_skills_v2:
         logger.info("[SKILLS_V2] Skipping skill preparation (disabled)")
-        print("[SKILLS_V2] Skipping skill preparation (disabled)")
         return "", ChatRequestContext()
 
     task_preview = (task[:120] + "...") if len(task) > 120 else task
@@ -117,7 +115,6 @@ async def prepare_skills_for_request(
         len(task),
         task_preview,
     )
-    print(f"[SKILLS_V2] Preparing skills | user_id={user_id} | task_len={len(task)}")
 
     try:
         skills_manager = get_skills_manager()
@@ -155,7 +152,6 @@ async def prepare_skills_for_request(
         # Log skill selection
         summary = build_skill_summary(partitioned)
         logger.info(f"[SKILLS_V2] Prepared skills for request: {summary}")
-        print(f"[SKILLS_V2] Prepared skills for request: {summary}")
 
         return skill_context, context
 
@@ -188,7 +184,6 @@ async def handle_read_skill(
         }
 
     logger.info(f"[TOOL_CALL] read_skill | skill_name={skill_name!r}")
-    print(f"[TOOL_CALL] read_skill | skill_name={skill_name!r}")
 
     # Validate skill is in available list
     if skill_name not in request_context.available_skills:
@@ -230,7 +225,6 @@ async def handle_read_skill(
         request_context.skills_read.append(skill_name)
 
         logger.info(f"[SKILLS_V2] Loaded skill '{skill_name}' via read_skill tool")
-        print(f"[SKILLS_V2] Loaded skill '{skill_name}' via read_skill tool")
 
         return {"success": True, "content": content}
 
@@ -376,10 +370,7 @@ async def _background_title_update(conversation_id: str):
                 )
 
     except Exception as e:
-        logger.error(f"[TITLE] Background title generation failed: {e}")
-        import traceback
-
-        traceback.print_exc()
+        logger.exception(f"[TITLE] Background title generation failed: {e}")
 
 
 # Tool display names for user-friendly status messages
@@ -1400,7 +1391,7 @@ async def execute_tools_parallel(
     # Convert exceptions to error results
     processed_results = []
     for i, result in enumerate(results):
-        if isinstance(result, Exception):
+        if isinstance(result, BaseException):
             processed_results.append(
                 {"success": False, "content": f"Tool execution error: {str(result)}"}
             )
@@ -1425,7 +1416,6 @@ async def execute_tool_call(
         function_name,
         summarize_tool_arguments(arguments),
     )
-    print(f"[TOOL_CALL] {function_name} | {summarize_tool_arguments(arguments)}")
 
     # NOTE: execute_coding_task removed - Freya is now user-selected via use_freya flag
 
@@ -2122,18 +2112,18 @@ async def stream_with_tool_calling(
                 # Capture usage from final chunk (with stream_options.include_usage)
                 # Debug: Log chunk structure on final chunks
                 if finish_reason:
-                    logger.info(f"[CHUNK_DEBUG] Final chunk: {chunk}")
-                    logger.info(
+                    logger.debug(f"[CHUNK_DEBUG] Final chunk: {chunk}")
+                    logger.debug(
                         f"[CHUNK_DEBUG] Final chunk attrs: {[a for a in dir(chunk) if not a.startswith('_')]}"
                     )
-                    logger.info(
+                    logger.debug(
                         f"[CHUNK_DEBUG] Has usage attr: {hasattr(chunk, 'usage')}"
                     )
                     if hasattr(chunk, "usage"):
-                        logger.info(f"[CHUNK_DEBUG] Usage value: {chunk.usage}")
+                        logger.debug(f"[CHUNK_DEBUG] Usage value: {chunk.usage}")
                     # Check for x_openrouter field (OpenRouter-specific)
                     if hasattr(chunk, "x_openrouter"):
-                        logger.info(f"[CHUNK_DEBUG] x_openrouter: {chunk.x_openrouter}")
+                        logger.debug(f"[CHUNK_DEBUG] x_openrouter: {chunk.x_openrouter}")
 
                 if hasattr(chunk, "usage") and chunk.usage:
                     total_prompt_tokens += chunk.usage.prompt_tokens or 0
@@ -2211,30 +2201,14 @@ async def stream_with_tool_calling(
                                 if len(val_str) > 100:
                                     val_str = val_str[:100] + "..."
                                 debug_print(f"      {key}: {val_str}")
-                        except:
+                        except (json.JSONDecodeError, ValueError):
                             debug_print(f"   Arguments: {arguments_str[:200]}")
 
                     # Analyze dependencies for parallel execution
                     dependencies = analyze_tool_dependencies(tool_calls_list)
 
                     # Emit tool_call status with tool names
-                    # Special case for coding delegation - show more descriptive message
-                    coding_tool_idx = next(
-                        (
-                            i
-                            for i, tc in enumerate(tool_calls_list)
-                            if tc["function"]["name"] == "execute_coding_task"
-                        ),
-                        None,
-                    )
-
-                    if coding_tool_idx is not None:
-                        # Coding task delegation - special status
-                        yield emit_status(
-                            "delegating",
-                            "Routing to coding specialist (Freya - MiniMax-M2)...",
-                        )
-                    elif len(tool_calls_list) == 1:
+                    if len(tool_calls_list) == 1:
                         tool_name = tool_calls_list[0]["function"]["name"]
                         display_name = get_tool_display_name(tool_name)
                         yield emit_status("tool_call", f"Using {display_name}...")
@@ -2323,25 +2297,7 @@ async def stream_with_tool_calling(
 
                     execution_duration = time.time() - execution_start
 
-                    # Emit appropriate status after tool execution
-                    if coding_tool_idx is not None:
-                        # Special status for coding task completion
-                        coding_result = (
-                            results[coding_tool_idx]
-                            if coding_tool_idx < len(results)
-                            else None
-                        )
-                        if coding_result and coding_result.get("success"):
-                            yield emit_status(
-                                "completed",
-                                "Coding task completed - preparing summary...",
-                            )
-                        else:
-                            yield emit_status(
-                                "error", "Coding task encountered an issue..."
-                            )
-                    else:
-                        yield emit_status("processing", "Analyzing results...")
+                    yield emit_status("processing", "Analyzing results...")
 
                     # Log execution metrics
                     execution_mode = (
@@ -2633,10 +2589,7 @@ async def stream_with_tool_calling(
         yield f"data: {json.dumps(done_event)}\n\n"
 
     except Exception as e:
-        logger.error(f"[ERROR] Error in streaming: {e}")
-        import traceback
-
-        traceback.print_exc()
+        logger.exception(f"[ERROR] Error in streaming: {e}")
         error_data = json.dumps({"error": str(e)})
         yield f"data: {error_data}\n\n"
 

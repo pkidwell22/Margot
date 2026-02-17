@@ -162,9 +162,7 @@ class ElevenLabsService:
             yield b''  # Trigger fallback
 
         except Exception as e:
-            logger.error(f"[TTS] Unexpected error: {type(e).__name__} - {e}")
-            import traceback
-            traceback.print_exc()
+            logger.exception(f"[TTS] Unexpected error: {type(e).__name__} - {e}")
             yield b''  # Trigger fallback
 
     async def get_available_voices(self) -> List[Dict[str, Any]]:

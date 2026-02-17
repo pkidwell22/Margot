@@ -132,7 +132,7 @@ Delete any file with zero external or internal imports (other than from already-
 2. If identical, note this for a future consolidation task.
 3. If different, leave them as-is (they're serving a purpose).
 
-Run: `md5sum app/agents.md app/mcp/agents.md app/models/agents.md app/routers/agents.md app/services/agents.md app/services/deep_research_v2/agents.md app/services/light_research/agents.md app/services/memory/agents.md`
+Run: `md5 app/agents.md app/mcp/agents.md app/models/agents.md app/routers/agents.md app/services/agents.md app/services/deep_research_v2/agents.md app/services/light_research/agents.md app/services/memory/agents.md` (macOS) or `shasum -a 256 ...` (cross-platform)
 
 Report findings but take no action.
 

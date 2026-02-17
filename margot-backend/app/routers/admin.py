@@ -4,8 +4,6 @@ import logging
 import os
 import resource
 import sys
-from decimal import Decimal
-
 from fastapi import APIRouter, Depends, Header, HTTPException
 from collections import deque
 from datetime import datetime, date
@@ -189,12 +187,10 @@ async def get_context_stats():
         - conversations_with_pruning: Number of conversations that have been pruned
         - pruning_percentage: Percentage of conversations that needed pruning
     """
-    from app.database import get_async_session
-
-    async with get_async_session() as session:
+    async with get_db_session() as session:
         # Query aggregate stats from conversations table
         result = await session.execute(
-            """
+            text("""
             SELECT
                 COUNT(*) as total_conversations,
                 COALESCE(SUM(tokens_saved), 0) as total_tokens_saved,
@@ -202,7 +198,7 @@ async def get_context_stats():
                 COALESCE(AVG(tokens_saved), 0) as avg_tokens_saved_per_conversation,
                 COUNT(*) FILTER (WHERE context_pruned_count > 0) as conversations_with_pruning
             FROM conversations
-            """
+            """)
         )
         row = result.fetchone()
 
