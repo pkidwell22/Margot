@@ -55,9 +55,10 @@ Remove or rewrite tests that only validate removed modules:
 ### 4) `skill_tools.py`
 
 - Runtime skill tool schemas/dispatch already live in:
-  - `app/mcp/tool_definitions.py`
+  - `app/mcp/tool_definitions.py` (defines `get_skill_tools()` inline — NOT imported from `skill_tools.py`)
   - `app/mcp/tool_router.py`
-- `app/mcp/tools/skill_tools.py` appears duplicate and test-only.
+- `app/mcp/tools/skill_tools.py` is **confirmed test-only**: zero imports from `app/` code. Only referenced by `tests/test_skill_tools.py`, `tests/e2e/test_scout_with_skills.py`, and `tests/integration/test_skills_integration.py`.
+- **CLEANUP-05 A1 verification** (2026-02-17): `grep -r "from app.mcp.tools.skill_tools\|from app.mcp.tools import skill_tools" app/` returns zero results. Safe to delete alongside its test files.
 
 ---
 

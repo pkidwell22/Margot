@@ -328,15 +328,39 @@ class TestPromptBuilder:
 
 ---
 
-## Verification
+## Acceptance Criteria (Updated post-CLEANUP-05)
+
+### Guardrails from CLEANUP-05
+
+1. **Admin auth required for reload endpoints**: Both `POST /admin/reload-prompt` and `GET /admin/prompt-sections` MUST use `dependencies=[Depends(require_admin_key)]`. No unauthenticated prompt mutation.
+
+2. **Atomic/locked SYSTEM_PROMPT swap**: `reload_base_prompt()` must atomically replace `chat_module.SYSTEM_PROMPT`. Use a module-level lock or single assignment — never leave `SYSTEM_PROMPT` in a partial state during rebuild (e.g., base loaded but sections not yet appended).
+
+3. **Prompt sections are startup/static unless intentionally rebuilt**: Section builders registered via `register_section()` are called once at import time. Per-request dynamic content (alerts, watch status, skills scoring) goes into `messages[1]` or later, NOT into the cached system prompt. Document this rule in `coordinator_prompts.py` docstring.
+
+### Focused Test Gate
+
+All of the following must pass before merge:
+
+```bash
+# Gate tests (must be green)
+./venv/bin/python -m pytest tests/test_coordinator_prompts.py tests/test_cleanup05_hardening.py tests/test_chat_integration.py tests/test_coordinator_delegation.py -v
+
+# Import smoke
+./venv/bin/python -c "from app.main import app"
+```
+
+Pre-existing test failures are documented in `february-sprint/cleanup/KNOWN-TEST-FAILURES.md` and are NOT blockers for this ticket.
+
+### Functional Verification
 
 1. `python -c "from app.services.coordinator_prompts import build_system_prompt; print(len(build_system_prompt()))"` — should print the prompt length
 2. `python -c "from app.routers.chat import SYSTEM_PROMPT; print(len(SYSTEM_PROMPT))"` — should print the same length
 3. `pytest tests/test_coordinator_prompts.py -v` — all tests pass
 4. Start the server and verify:
    - Normal chat requests work (coordinator responds correctly)
-   - `POST /api/admin/reload-prompt` returns 200 with section info
-   - `GET /api/admin/prompt-sections` returns the section list
+   - `POST /api/admin/reload-prompt` returns 200 with section info (requires X-Admin-Key header)
+   - `GET /api/admin/prompt-sections` returns the section list (requires X-Admin-Key header)
 5. Check OpenRouter logs — system prompt should cache-hit on consecutive requests
 
 ---
