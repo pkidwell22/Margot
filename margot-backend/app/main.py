@@ -28,6 +28,7 @@ from app.routers import (
     skills,
     browser,
     notifications_ws,
+    generated_skills,
 )
 
 # Configure logging
@@ -447,6 +448,9 @@ app.include_router(
 app.include_router(
     notifications_ws.router, tags=["notifications-ws"]
 )  # WebSocket notifications (no prefix — path includes /api/ws/)
+app.include_router(
+    generated_skills.router, tags=["generated-skills"]
+)  # Generated skills management (LOBSTER-05)
 
 
 # Log all registered routes for debugging

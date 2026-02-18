@@ -847,6 +847,17 @@ async def initialize_tools_cache():
     )
     logger.info("   - Loaded: 2 reminder tools (create_reminder, cancel_reminder)")
 
+    # LOBSTER-05: Load generated skills as tools
+    if settings.enable_generated_skills:
+        try:
+            from app.services.skill_registry import get_tool_definitions
+
+            skill_tools = get_tool_definitions()
+            tools.extend(skill_tools)
+            logger.info(f"   - Loaded: {len(skill_tools)} generated skill tools")
+        except Exception as e:
+            logger.warning(f"Could not load generated skill tools: {e}")
+
     _TOOLS_CACHE = tools
     _TOOLS_CACHE_LOADED = True
 
@@ -1405,6 +1416,15 @@ async def execute_tool_call(
     )
 
     # NOTE: execute_coding_task removed - Freya is now user-selected via use_freya flag
+
+    # LOBSTER-05: Route generated skill tools
+    if function_name.startswith("skill_"):
+        from app.services.skill_executor import run as skill_run
+
+        skill_name = function_name[6:]  # strip "skill_" prefix
+        logger.info(f"Generated skill call: {skill_name}({arguments})")
+        result = await skill_run(skill_name, arguments)
+        return {"success": result.get("success", False), "content": json.dumps(result)}
 
     # Route to Firecrawl for web search
     if function_name == "search_web":
