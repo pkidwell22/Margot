@@ -1,17 +1,5 @@
 """Main FastAPI application entry point."""
 
-# CRITICAL: Fix Python 3.9 compatibility issue BEFORE importing Google libraries
-# The importlib.metadata.packages_distributions attribute was added in Python 3.10
-# Google API libraries try to use it and print errors to stdout when it's missing
-import importlib.metadata
-
-if not hasattr(importlib.metadata, "packages_distributions"):
-
-    def packages_distributions():
-        return {}
-
-    importlib.metadata.packages_distributions = packages_distributions
-
 import asyncio
 import logging
 from contextlib import asynccontextmanager
@@ -40,6 +28,7 @@ from app.routers import (
     skills,
     browser,
     notifications_ws,
+    generated_skills,
 )
 
 # Configure logging
@@ -219,11 +208,20 @@ async def lifespan(app: FastAPI):
         from app.services.skills_manager import get_skills_manager
 
         skills_manager = get_skills_manager()
-        skill_names = list(skills_manager.skills.keys())
-        logger.info(f"[SKILLS] Loaded {len(skill_names)} skills: {skill_names}")
-        print(f"[SKILLS] Loaded {len(skill_names)} skills: {skill_names}")
+        all_names = list(skills_manager.skills.keys())
+        browser_skills = [
+            n for n, m in skills_manager.skills.items()
+            if m.agent_types and "browser" in m.agent_types
+        ]
+        msg = (
+            f"[SKILLS][STARTUP] skills_dir={settings.skills_dir} "
+            f"discovered_total={len(all_names)} "
+            f"browser_skill_count={len(browser_skills)}"
+        )
+        logger.info(msg)
+        print(msg)
     except Exception as e:
-        logger.warning(f"[SKILLS] Failed to initialize: {e}")
+        logger.warning(f"[SKILLS][STARTUP] Failed to initialize: {e}")
 
     # Start reminder worker based on worker_mode config
     if settings.worker_mode == "colocated":
@@ -450,6 +448,9 @@ app.include_router(
 app.include_router(
     notifications_ws.router, tags=["notifications-ws"]
 )  # WebSocket notifications (no prefix — path includes /api/ws/)
+app.include_router(
+    generated_skills.router, tags=["generated-skills"]
+)  # Generated skills management (LOBSTER-05)
 
 
 # Log all registered routes for debugging

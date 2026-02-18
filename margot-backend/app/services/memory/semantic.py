@@ -1,4 +1,5 @@
 """Semantic memory service - facts, preferences, and knowledge."""
+
 import logging
 from typing import List, Dict, Any, Optional
 from datetime import datetime
@@ -46,7 +47,7 @@ class SemanticMemory(BaseMemory):
         category: MemoryCategory = MemoryCategory.FACT,
         confidence: float = 1.0,
         metadata: Optional[Dict[str, Any]] = None,
-        source_conversation_id: Optional[str] = None
+        source_conversation_id: Optional[str] = None,
     ) -> str:
         """
         Add or update a semantic memory.
@@ -97,7 +98,9 @@ class SemanticMemory(BaseMemory):
                 similar_memory.meta = meta
 
             await db.flush()
-            logger.info(f"Updated semantic memory {similar_memory.id} (similar content)")
+            logger.info(
+                f"Updated semantic memory {similar_memory.id} (similar content)"
+            )
             return str(similar_memory.id)
 
         else:
@@ -108,8 +111,10 @@ class SemanticMemory(BaseMemory):
                 embedding=embedding,
                 category=category.value,
                 confidence=confidence,
-                source_conversation_id=uuid.UUID(source_conversation_id) if source_conversation_id else None,
-                meta=meta
+                source_conversation_id=uuid.UUID(source_conversation_id)
+                if source_conversation_id
+                else None,
+                meta=meta,
             )
 
             db.add(memory)
@@ -121,7 +126,7 @@ class SemanticMemory(BaseMemory):
         self,
         db: AsyncSession,
         embedding: List[float],
-        similarity_threshold: float = 0.95
+        similarity_threshold: float = 0.95,
     ) -> Optional[SemanticMemoryModel]:
         """
         Find existing memory with high similarity.
@@ -154,8 +159,8 @@ class SemanticMemory(BaseMemory):
             {
                 "user_id": self.user_id,
                 "embedding": embedding_str,
-                "threshold": similarity_threshold
-            }
+                "threshold": similarity_threshold,
+            },
         )
 
         row = result.fetchone()
@@ -173,7 +178,7 @@ class SemanticMemory(BaseMemory):
             created_at=row.created_at,
             updated_at=row.updated_at,
             source_conversation_id=row.source_conversation_id,
-            meta=row.metadata
+            meta=row.metadata,
         )
 
         return memory
@@ -186,7 +191,9 @@ class SemanticMemory(BaseMemory):
         category_filter: Optional[MemoryCategory] = None,
         min_confidence: float = 0.5,
         metadata_filters: Optional[Dict[str, Any]] = None,
-        filters: Optional[Dict[str, Any]] = None  # Deprecated, for backward compatibility
+        filters: Optional[
+            Dict[str, Any]
+        ] = None,  # Deprecated, for backward compatibility
     ) -> List[Dict[str, Any]]:
         """
         Retrieve relevant semantic memories using hybrid search.
@@ -198,7 +205,7 @@ class SemanticMemory(BaseMemory):
         4. Metadata filtering
 
         Args:
-            query: Search query
+            query: Search query (empty/whitespace returns [] without embedding call)
             db: Database session
             top_k: Number of results
             category_filter: Filter by MemoryCategory enum
@@ -211,6 +218,9 @@ class SemanticMemory(BaseMemory):
 
         Performance target: <100ms
         """
+        if not query or not query.strip():
+            return []
+
         # Generate query embedding
         query_embedding = await generate_embedding(query)
         embedding_str = f"[{','.join(str(x) for x in query_embedding)}]"
@@ -277,20 +287,11 @@ class SemanticMemory(BaseMemory):
         logger.debug(f"Retrieved {len(memories)} semantic memories for query")
         return memories
 
-    async def add(
-        self,
-        db: AsyncSession,
-        **kwargs
-    ) -> str:
+    async def add(self, db: AsyncSession, **kwargs) -> str:
         """Add a semantic memory (wrapper for upsert)."""
         return await self.upsert(db, **kwargs)
 
-    async def update(
-        self,
-        memory_id: str,
-        db: AsyncSession,
-        **kwargs
-    ) -> bool:
+    async def update(self, memory_id: str, db: AsyncSession, **kwargs) -> bool:
         """
         Update a semantic memory.
 
@@ -302,7 +303,9 @@ class SemanticMemory(BaseMemory):
         Returns:
             True if successful
         """
-        stmt = select(SemanticMemoryModel).where(SemanticMemoryModel.id == uuid.UUID(memory_id))
+        stmt = select(SemanticMemoryModel).where(
+            SemanticMemoryModel.id == uuid.UUID(memory_id)
+        )
         result = await db.execute(stmt)
         memory = result.scalar_one_or_none()
 
@@ -315,7 +318,7 @@ class SemanticMemory(BaseMemory):
                 # Regenerate embedding if content changes
                 memory.content = value
                 memory.embedding = await generate_embedding(value)
-            elif hasattr(memory, key) and key not in ['id', 'user_id', 'created_at']:
+            elif hasattr(memory, key) and key not in ["id", "user_id", "created_at"]:
                 setattr(memory, key, value)
 
         memory.updated_at = datetime.utcnow()
@@ -324,11 +327,7 @@ class SemanticMemory(BaseMemory):
         logger.info(f"Updated semantic memory {memory_id}")
         return True
 
-    async def delete(
-        self,
-        memory_id: str,
-        db: AsyncSession
-    ) -> bool:
+    async def delete(self, memory_id: str, db: AsyncSession) -> bool:
         """
         Delete a semantic memory.
 
@@ -339,7 +338,9 @@ class SemanticMemory(BaseMemory):
         Returns:
             True if successful
         """
-        stmt = select(SemanticMemoryModel).where(SemanticMemoryModel.id == uuid.UUID(memory_id))
+        stmt = select(SemanticMemoryModel).where(
+            SemanticMemoryModel.id == uuid.UUID(memory_id)
+        )
         result = await db.execute(stmt)
         memory = result.scalar_one_or_none()
 
@@ -353,10 +354,7 @@ class SemanticMemory(BaseMemory):
         return True
 
     async def get_by_category(
-        self,
-        db: AsyncSession,
-        category: MemoryCategory,
-        limit: int = 50
+        self, db: AsyncSession, category: MemoryCategory, limit: int = 50
     ) -> List[Dict[str, Any]]:
         """
         Get all memories of a specific category.
@@ -373,7 +371,7 @@ class SemanticMemory(BaseMemory):
             select(SemanticMemoryModel)
             .where(
                 SemanticMemoryModel.user_id == self.user_id,
-                SemanticMemoryModel.category == category.value
+                SemanticMemoryModel.category == category.value,
             )
             .order_by(SemanticMemoryModel.updated_at.desc())
             .limit(limit)
@@ -396,9 +394,7 @@ class SemanticMemory(BaseMemory):
         ]
 
     async def upsert_batch(
-        self,
-        db: AsyncSession,
-        memories: List[Dict[str, Any]]
+        self, db: AsyncSession, memories: List[Dict[str, Any]]
     ) -> List[str]:
         """
         Batch upsert semantic memories for performance.
@@ -445,7 +441,7 @@ class SemanticMemory(BaseMemory):
                 category=mem_data.get("category", MemoryCategory.FACT),
                 confidence=mem_data.get("confidence", 1.0),
                 metadata=mem_data.get("metadata"),
-                source_conversation_id=mem_data.get("source_conversation_id")
+                source_conversation_id=mem_data.get("source_conversation_id"),
             )
             memory_ids.append(memory_id)
 
@@ -453,10 +449,7 @@ class SemanticMemory(BaseMemory):
         return memory_ids
 
     async def extract_from_messages(
-        self,
-        db: AsyncSession,
-        messages: List[Dict[str, Any]],
-        conversation_id: str
+        self, db: AsyncSession, messages: List[Dict[str, Any]], conversation_id: str
     ) -> List[str]:
         """
         Extract semantic memories from conversation messages.

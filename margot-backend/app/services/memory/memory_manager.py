@@ -166,8 +166,10 @@ class MemoryManager:
             db, conversation_id, max_messages
         )
 
+        has_query = bool(query and query.strip())
+
         # 2. Get relevant semantic memories (if enabled) with threshold filtering
-        if include_semantic:
+        if include_semantic and has_query:
             semantic_results = await self.semantic.retrieve(query, db, top_k=5)
             # Filter by similarity threshold
             context["semantic"] = [
@@ -179,7 +181,7 @@ class MemoryManager:
             context["semantic"] = []
 
         # 3. Get relevant episodic memories (if enabled) with threshold filtering
-        if include_episodic:
+        if include_episodic and has_query:
             episodic_results = await self.episodic.retrieve(query, db, top_k=3)
             # Filter by weighted_score threshold (similarity already weighted by importance)
             context["episodic"] = [
@@ -191,7 +193,7 @@ class MemoryManager:
             context["episodic"] = []
 
         # 4. Get applicable workflows (if enabled) with threshold filtering
-        if include_procedural:
+        if include_procedural and has_query:
             procedural_results = await self.procedural.retrieve(query, db, top_k=2)
             # Filter by similarity threshold
             context["procedural"] = [

@@ -1,12 +1,12 @@
 """Admin endpoints for monitoring and management."""
 
+import asyncio
 import logging
 import os
 import resource
 import sys
-from decimal import Decimal
-
 from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi.responses import JSONResponse
 from collections import deque
 from datetime import datetime, date
 from typing import Deque, Dict, Any, List, Optional
@@ -25,6 +25,8 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 # In-memory cache stats tracking (last 1000 requests)
 # Shared across all endpoints for OpenRouter cache performance monitoring
 cache_stats_history: Deque[Dict[str, Any]] = deque(maxlen=1000)
+
+_reload_lock = asyncio.Lock()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -189,12 +191,10 @@ async def get_context_stats():
         - conversations_with_pruning: Number of conversations that have been pruned
         - pruning_percentage: Percentage of conversations that needed pruning
     """
-    from app.database import get_async_session
-
-    async with get_async_session() as session:
+    async with get_db_session() as session:
         # Query aggregate stats from conversations table
         result = await session.execute(
-            """
+            text("""
             SELECT
                 COUNT(*) as total_conversations,
                 COALESCE(SUM(tokens_saved), 0) as total_tokens_saved,
@@ -202,7 +202,7 @@ async def get_context_stats():
                 COALESCE(AVG(tokens_saved), 0) as avg_tokens_saved_per_conversation,
                 COUNT(*) FILTER (WHERE context_pruned_count > 0) as conversations_with_pruning
             FROM conversations
-            """
+            """)
         )
         row = result.fetchone()
 
@@ -283,6 +283,53 @@ async def get_cache_performance():
         "overall_cache_hit_rate": round(overall_cache_hit_rate, 2),
         "avg_cache_hit_rate": round(avg_cache_hit_rate, 2),
         "last_10_requests": list(cache_stats_history)[-10:],
+    }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Prompt management endpoints (auth required)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+@router.post("/reload-prompt", dependencies=[Depends(require_admin_key)])
+async def reload_prompt():
+    """Force-reload coordinator system prompt from disk. Atomic swap."""
+    async with _reload_lock:
+        from app.services.coordinator_prompts import reload_base_prompt, get_registered_sections
+        from app.routers import chat as chat_module
+
+        old_len = len(chat_module.SYSTEM_PROMPT)
+        try:
+            new_prompt = reload_base_prompt()
+        except Exception as e:
+            logger.error(f"Prompt reload failed: {e}")
+            return JSONResponse(
+                status_code=500,
+                content={
+                    "status": "error",
+                    "detail": str(e),
+                    "prompt_length": old_len,
+                },
+            )
+        chat_module.SYSTEM_PROMPT = new_prompt
+
+        return {
+            "status": "reloaded",
+            "old_length": old_len,
+            "new_length": len(new_prompt),
+            "sections": get_registered_sections(),
+        }
+
+
+@router.get("/prompt-sections", dependencies=[Depends(require_admin_key)])
+async def get_prompt_sections():
+    """List registered prompt sections and current prompt length."""
+    from app.services.coordinator_prompts import get_registered_sections
+    from app.routers import chat as chat_module
+
+    return {
+        "sections": get_registered_sections(),
+        "prompt_length": len(chat_module.SYSTEM_PROMPT),
     }
 
 
@@ -606,6 +653,10 @@ class WatchCreate(BaseModel):
     cooldown_minutes: int = 720
     hysteresis_pct: float = 0
     prompt_override: Optional[str] = None
+    # LOBSTER-07: flexible scheduling
+    schedule_mode: str = "slot"
+    interval_minutes: Optional[int] = None
+    cron_expression: Optional[str] = None
 
     @field_validator("watch_type")
     @classmethod
@@ -614,6 +665,14 @@ class WatchCreate(BaseModel):
             raise ValueError(
                 f"watch_type must be one of: {', '.join(sorted(VALID_WATCH_TYPES))}"
             )
+        return v
+
+    @field_validator("schedule_mode")
+    @classmethod
+    def validate_schedule_mode(cls, v: str) -> str:
+        valid = {"slot", "interval", "cron"}
+        if v not in valid:
+            raise ValueError(f"schedule_mode must be one of: {', '.join(sorted(valid))}")
         return v
 
     @field_validator("schedule_slots")
@@ -667,6 +726,10 @@ class WatchUpdate(BaseModel):
     cooldown_minutes: Optional[int] = None
     hysteresis_pct: Optional[float] = None
     prompt_override: Optional[str] = None
+    # LOBSTER-07: flexible scheduling
+    schedule_mode: Optional[str] = None
+    interval_minutes: Optional[int] = None
+    cron_expression: Optional[str] = None
 
     @field_validator("watch_type")
     @classmethod
@@ -720,6 +783,17 @@ def _validate_target_for_type(watch_type: str, target: dict):
             status_code=422,
             detail="target must contain 'tool_name' for custom watch type",
         )
+    if watch_type in ("uptime_check", "content_change") and "url" not in target:
+        raise HTTPException(
+            status_code=422,
+            detail=f"target must contain 'url' for {watch_type} watch type",
+        )
+    if watch_type == "github_pr_stale":
+        if "owner" not in target or "repo" not in target:
+            raise HTTPException(
+                status_code=422,
+                detail="target must contain 'owner' and 'repo' for github_pr_stale watch type",
+            )
 
 
 def _validate_threshold_for_type(watch_type: str, threshold_numeric):

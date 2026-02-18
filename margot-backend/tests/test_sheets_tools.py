@@ -69,6 +69,10 @@ class TestSpreadsheetReading:
             ]
         }
 
+        # Reset mock after chain setup so we can assert on the production call
+        get_mock = sheets_tools.service.spreadsheets().values().get
+        get_mock.reset_mock()
+
         result = sheets_tools.get_sheet_values(
             'spreadsheet_123',
             'Sheet1!A1:B2',
@@ -76,8 +80,8 @@ class TestSpreadsheetReading:
         )
 
         assert result['values'][0][0] == '=SUM(C1:C10)'
-        sheets_tools.service.spreadsheets().values().get.assert_called_once()
-        call_args = sheets_tools.service.spreadsheets().values().get.call_args
+        get_mock.assert_called_once()
+        call_args = get_mock.call_args
         assert call_args[1]['valueRenderOption'] == 'FORMULA'
 
     def test_get_multiple_ranges(self, sheets_tools):

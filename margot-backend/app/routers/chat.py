@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from fastapi import APIRouter, Response, BackgroundTasks
+from fastapi import APIRouter, BackgroundTasks
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any, AsyncGenerator, cast
@@ -12,8 +12,10 @@ from app.services.memory import MemoryManager
 from app.services.context_manager import get_context_manager
 from app.utils.sse_helpers import safe_queue_put
 from app.services.tool_summarizer import get_tool_summarizer
+from app.services.coordinator_prompts import build_system_prompt
 from app.database import get_db_session
 from app.mcp.desktop_commander_client import get_desktop_commander_client
+from app.services.shell_safety import check_command_safety, check_applescript_safety, SafetyLevel
 from app.services.image_service import get_image_service, ImageGenerationError
 from app.services.video_service import get_video_service, VideoGenerationError
 from app.services.sora_service import get_sora_service, SoraGenerationError
@@ -26,14 +28,12 @@ from app.config import settings
 import asyncio
 import json
 import logging
-import os
 import re
 import time
 import uuid
-from pathlib import Path
 
 # Skills V2 imports
-from app.services.skills import AgentType, PartitionedSkills
+from app.services.skills import AgentType
 from app.services.skills_selector import score_all_candidates, partition_skills
 from app.services.skills.prompt_builder import (
     build_skill_context,
@@ -107,7 +107,6 @@ async def prepare_skills_for_request(
     """
     if not settings.enable_skills_v2:
         logger.info("[SKILLS_V2] Skipping skill preparation (disabled)")
-        print("[SKILLS_V2] Skipping skill preparation (disabled)")
         return "", ChatRequestContext()
 
     task_preview = (task[:120] + "...") if len(task) > 120 else task
@@ -117,7 +116,6 @@ async def prepare_skills_for_request(
         len(task),
         task_preview,
     )
-    print(f"[SKILLS_V2] Preparing skills | user_id={user_id} | task_len={len(task)}")
 
     try:
         skills_manager = get_skills_manager()
@@ -155,7 +153,6 @@ async def prepare_skills_for_request(
         # Log skill selection
         summary = build_skill_summary(partitioned)
         logger.info(f"[SKILLS_V2] Prepared skills for request: {summary}")
-        print(f"[SKILLS_V2] Prepared skills for request: {summary}")
 
         return skill_context, context
 
@@ -188,7 +185,6 @@ async def handle_read_skill(
         }
 
     logger.info(f"[TOOL_CALL] read_skill | skill_name={skill_name!r}")
-    print(f"[TOOL_CALL] read_skill | skill_name={skill_name!r}")
 
     # Validate skill is in available list
     if skill_name not in request_context.available_skills:
@@ -230,7 +226,6 @@ async def handle_read_skill(
         request_context.skills_read.append(skill_name)
 
         logger.info(f"[SKILLS_V2] Loaded skill '{skill_name}' via read_skill tool")
-        print(f"[SKILLS_V2] Loaded skill '{skill_name}' via read_skill tool")
 
         return {"success": True, "content": content}
 
@@ -256,37 +251,16 @@ def get_tool_semaphore() -> asyncio.Semaphore:
     return _tool_semaphore
 
 
-# Load system prompt from external file
-PROMPTS_DIR = (
-    Path(__file__).parent.parent.parent / "prompts"
-)  # Go up to margot-backend/
-COORDINATOR_PROMPT_FILE = PROMPTS_DIR / "coordinator.txt"
-
-
-def load_system_prompt(prompt_file: Path) -> str:
-    """Load system prompt from file with error handling."""
+# LOBSTER-06: Register generated-skills prompt section before building prompt
+if settings.enable_generated_skills:
     try:
-        with open(prompt_file, "r", encoding="utf-8") as f:
-            prompt = f.read().strip()
-        logger.info(
-            f"Loaded system prompt from {prompt_file.name} ({len(prompt)} chars)"
-        )
-        return prompt
-    except FileNotFoundError:
-        logger.error(f"System prompt file not found: {prompt_file}")
-        # Fallback to minimal prompt
-        return (
-            "You are Margot, an intelligent AI assistant with web search capabilities."
-        )
+        from app.services.skill_registry import register_prompt_section
+        register_prompt_section()
     except Exception as e:
-        logger.error(f"Error loading system prompt: {e}")
-        return (
-            "You are Margot, an intelligent AI assistant with web search capabilities."
-        )
-
+        logger.warning(f"Could not register generated-skills prompt section: {e}")
 
 # Load prompt once at startup
-SYSTEM_PROMPT = load_system_prompt(COORDINATOR_PROMPT_FILE)
+SYSTEM_PROMPT = build_system_prompt()
 logger.info(f"System prompt ready: {len(SYSTEM_PROMPT)} characters")
 
 
@@ -376,10 +350,7 @@ async def _background_title_update(conversation_id: str):
                 )
 
     except Exception as e:
-        logger.error(f"[TITLE] Background title generation failed: {e}")
-        import traceback
-
-        traceback.print_exc()
+        logger.exception(f"[TITLE] Background title generation failed: {e}")
 
 
 # Tool display names for user-friendly status messages
@@ -453,7 +424,20 @@ TOOL_DISPLAY_NAMES = {
     # Google Cloud - Merchant Center
     "gcloud_merchant_get_product": "Getting Product",
     "gcloud_merchant_list_products": "Listing Products",
+    # Browser Lite
+    "browser_navigate": "Navigating",
+    "browser_snapshot": "Reading Page",
+    "browser_click": "Clicking",
+    "browser_type": "Typing",
+    "browser_press_key": "Pressing Key",
+    "browser_wait_for": "Waiting",
     # NOTE: Freya (execute_coding_task) removed - now user-selected via use_freya flag
+    # Watch management (LOBSTER-09)
+    "create_watch": "Creating Watch",
+    "list_watches": "Listing Watches",
+    "toggle_watch": "Toggling Watch",
+    "delete_watch": "Deleting Watch",
+    "acknowledge_watch": "Acknowledging Alert",
 }
 
 
@@ -732,7 +716,7 @@ async def initialize_tools_cache():
     except Exception as e:
         logger.warning(f"Could not load Knowledge Source tools: {e}")
 
-    # Load Browser tools (only browser_control, not direct Playwright tools)
+    # Load Browser tools (browser_control agentic tool)
     try:
         from app.mcp.tool_definitions import get_browser_tools
 
@@ -741,6 +725,16 @@ async def initialize_tools_cache():
         logger.info(f"   - Loaded: {len(browser_tools)} Browser tools (agentic only)")
     except Exception as e:
         logger.warning(f"Could not load Browser tools: {e}")
+
+    # Load Browser Lite tools (always available, Chrome checked at execution time)
+    try:
+        from app.mcp.tools.browser_lite import get_browser_lite_tools
+
+        browser_lite_tools = get_browser_lite_tools()
+        tools.extend(browser_lite_tools)
+        logger.info(f"   - Loaded: {len(browser_lite_tools)} Browser Lite tools (always available)")
+    except Exception as e:
+        logger.warning(f"Could not load Browser Lite tools: {e}")
 
     # Load AppleScript tools
     try:
@@ -866,6 +860,78 @@ async def initialize_tools_cache():
         }
     )
     logger.info("   - Loaded: 2 reminder tools (create_reminder, cancel_reminder)")
+
+    # LOBSTER-05: Load generated skills as tools
+    if settings.enable_generated_skills:
+        try:
+            from app.services.skill_registry import get_tool_definitions
+
+            skill_tools = get_tool_definitions()
+            tools.extend(skill_tools)
+            logger.info(f"   - Loaded: {len(skill_tools)} generated skill tools")
+        except Exception as e:
+            logger.warning(f"Could not load generated skill tools: {e}")
+
+        # LOBSTER-06: Add skill management tools for coordinator
+        tools.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": "create_skill",
+                    "description": "Generate a new executable skill from a natural language description. The skill will be validated, tested, and registered automatically.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "description": {
+                                "type": "string",
+                                "description": "Natural language description of what the skill should do",
+                            },
+                        },
+                        "required": ["description"],
+                    },
+                },
+            }
+        )
+        tools.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": "list_generated_skills",
+                    "description": "List all generated skills with their descriptions and usage counts.",
+                    "parameters": {"type": "object", "properties": {}},
+                },
+            }
+        )
+        tools.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": "delete_skill",
+                    "description": "Delete a generated skill by name. Removes from disk, registry, and tool cache.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "skill_name": {
+                                "type": "string",
+                                "description": "Name of the skill to delete (without skill_ prefix)",
+                            },
+                        },
+                        "required": ["skill_name"],
+                    },
+                },
+            }
+        )
+        logger.info("   - Loaded: 3 skill management tools (create, list, delete)")
+
+    # LOBSTER-09: Load watch management tools for coordinator
+    if settings.heartbeat_coordinator_tools_enabled:
+        try:
+            from app.services.watch_tools import WATCH_TOOL_DEFINITIONS
+
+            tools.extend(WATCH_TOOL_DEFINITIONS)
+            logger.info(f"   - Loaded: {len(WATCH_TOOL_DEFINITIONS)} watch management tools")
+        except Exception as e:
+            logger.warning(f"Could not load watch management tools: {e}")
 
     _TOOLS_CACHE = tools
     _TOOLS_CACHE_LOADED = True
@@ -995,8 +1061,6 @@ class ChatRequest(BaseModel):
     use_deep_research_v2: bool = (
         False  # Premium deep research with 4 agents + cross-pollination
     )
-    include_drive: bool = False  # Include Google Drive in research sources
-    include_gmail: bool = False  # Include Gmail in research sources
     # Veo 3.1 video generation
     use_veo: bool = False  # When true, route to VideoService instead of Grok
     video_resolution: Optional[str] = (
@@ -1400,7 +1464,7 @@ async def execute_tools_parallel(
     # Convert exceptions to error results
     processed_results = []
     for i, result in enumerate(results):
-        if isinstance(result, Exception):
+        if isinstance(result, BaseException):
             processed_results.append(
                 {"success": False, "content": f"Tool execution error: {str(result)}"}
             )
@@ -1419,15 +1483,78 @@ async def execute_tool_call(
     connection_id: Optional[str] = None,
 ) -> dict:
     """Route tool call to appropriate service (Firecrawl, Desktop Commander, Google Cloud, or GitHub)"""
+    global _TOOLS_CACHE
 
     logger.info(
         "[TOOL_CALL] %s | %s",
         function_name,
         summarize_tool_arguments(arguments),
     )
-    print(f"[TOOL_CALL] {function_name} | {summarize_tool_arguments(arguments)}")
 
     # NOTE: execute_coding_task removed - Freya is now user-selected via use_freya flag
+
+    # LOBSTER-05/06: Route generated skill tools and management
+    if function_name.startswith("skill_"):
+        from app.services.skill_executor import run as skill_run
+
+        skill_name = function_name[6:]  # strip "skill_" prefix
+        logger.info(f"Generated skill call: {skill_name}({arguments})")
+        result = await skill_run(skill_name, arguments)
+        return {"success": result.get("success", False), "content": json.dumps(result)}
+
+    if function_name == "create_skill":
+        from app.services.skill_generator import SkillGenerator
+        from app.services.skill_registry import get_tool_definitions
+
+        # Cap at 20 skills
+        current_count = len(get_tool_definitions())
+        if current_count >= 20:
+            return {
+                "success": False,
+                "content": "Maximum of 20 generated skills reached. Delete unused skills first.",
+            }
+        generator = SkillGenerator()
+        result = await generator.create_skill(arguments["description"])
+        if result.get("success"):
+            # Hot-register: append new tool to cache
+            new_tools = get_tool_definitions()
+            # Remove existing skill_ tools and re-add all
+            _TOOLS_CACHE = [t for t in _TOOLS_CACHE if not t.get("function", {}).get("name", "").startswith("skill_")]
+            _TOOLS_CACHE.extend(new_tools)
+        return {"success": result.get("success", False), "content": json.dumps(result)}
+
+    if function_name == "list_generated_skills":
+        from app.services.skill_registry import list_all
+
+        skills = list_all()
+        return {"success": True, "content": json.dumps({"skills": skills, "count": len(skills)})}
+
+    if function_name == "delete_skill":
+        from app.services.skill_generator import SkillGenerator
+        from app.services.skill_registry import invalidate
+
+        generator = SkillGenerator()
+        deleted = generator.delete_skill(arguments["skill_name"])
+        if deleted:
+            invalidate(arguments["skill_name"])
+            # Remove from tool cache
+            tool_name = f"skill_{arguments['skill_name']}"
+            _TOOLS_CACHE = [t for t in _TOOLS_CACHE if t.get("function", {}).get("name") != tool_name]
+        return {
+            "success": deleted,
+            "content": json.dumps({
+                "success": deleted,
+                "message": f"Skill '{arguments['skill_name']}' deleted" if deleted else "Skill not found",
+            }),
+        }
+
+    # LOBSTER-09: Route watch management tools
+    if settings.heartbeat_coordinator_tools_enabled:
+        from app.services.watch_tools import WATCH_TOOL_NAMES, execute_watch_tool
+
+        if function_name in WATCH_TOOL_NAMES:
+            uid = user_id or settings.heartbeat_user_id
+            return await execute_watch_tool(function_name, arguments, uid)
 
     # Route to Firecrawl for web search
     if function_name == "search_web":
@@ -1697,11 +1824,35 @@ Found {len(results)} results from {function_name.replace("_", " ").replace("look
     elif function_name == "run_applescript":
         logger.info(f"AppleScript tool call: {summarize_tool_arguments(arguments)}")
 
+        # Shell safety check for AppleScript
+        script = arguments.get("script", "")
+        confirmed = arguments.pop("confirmed", False)
+        safety = check_applescript_safety(script, confirmed=confirmed)
+        if safety.level == SafetyLevel.BLOCKED:
+            return {
+                "success": False,
+                "content": json.dumps({
+                    "error": f"AppleScript blocked for safety: {safety.reason}",
+                    "command": safety.command,
+                    "suggestion": "This script could cause irreversible damage. Run it manually if you're sure.",
+                }),
+            }
+        if safety.level == SafetyLevel.NEEDS_CONFIRMATION:
+            return {
+                "success": True,
+                "content": json.dumps({
+                    "needs_confirmation": True,
+                    "reason": safety.reason,
+                    "command": safety.command,
+                    "message": f"I'd like to run this AppleScript ({safety.reason}). Should I proceed?",
+                }),
+            }
+
         try:
             from app.mcp.tools.applescript import handle_applescript
 
             result = await handle_applescript(
-                script=arguments.get("script", ""), timeout=arguments.get("timeout", 30)
+                script=script, timeout=arguments.get("timeout", 30)
             )
 
             return result
@@ -1733,7 +1884,9 @@ Found {len(results)} results from {function_name.replace("_", " ").replace("look
                 }
 
             if settings.notification_orchestrator_enabled:
-                from app.services.notification_orchestrator import NotificationOrchestrator
+                from app.services.notification_orchestrator import (
+                    NotificationOrchestrator,
+                )
 
                 orchestrator = NotificationOrchestrator.get_instance()
                 result = await orchestrator.dispatch(
@@ -1841,15 +1994,18 @@ Found {len(results)} results from {function_name.replace("_", " ").replace("look
             )
 
             import json as _json
+
             return {
                 "success": True,
-                "content": _json.dumps({
-                    "success": True,
-                    "reminder_id": result["reminder_id"],
-                    "status": result["status"],
-                    "due_at": result["due_at"],
-                    "idempotency_key": result["idempotency_key"],
-                }),
+                "content": _json.dumps(
+                    {
+                        "success": True,
+                        "reminder_id": result["reminder_id"],
+                        "status": result["status"],
+                        "due_at": result["due_at"],
+                        "idempotency_key": result["idempotency_key"],
+                    }
+                ),
             }
 
         except ValueError as e:
@@ -1882,23 +2038,28 @@ Found {len(results)} results from {function_name.replace("_", " ").replace("look
             cancelled = await scheduler.cancel_reminder(reminder_id, user_id)
 
             import json as _json
+
             if cancelled:
                 return {
                     "success": True,
-                    "content": _json.dumps({
-                        "success": True,
-                        "reminder_id": reminder_id,
-                        "message": "Reminder cancelled successfully.",
-                    }),
+                    "content": _json.dumps(
+                        {
+                            "success": True,
+                            "reminder_id": reminder_id,
+                            "message": "Reminder cancelled successfully.",
+                        }
+                    ),
                 }
             else:
                 return {
                     "success": False,
-                    "content": _json.dumps({
-                        "success": False,
-                        "reminder_id": reminder_id,
-                        "message": "Reminder not found or not in cancellable state.",
-                    }),
+                    "content": _json.dumps(
+                        {
+                            "success": False,
+                            "reminder_id": reminder_id,
+                            "message": "Reminder not found or not in cancellable state.",
+                        }
+                    ),
                 }
 
         except Exception as e:
@@ -1908,6 +2069,31 @@ Found {len(results)} results from {function_name.replace("_", " ").replace("look
     # Route all other tools to Desktop Commander
     else:
         logger.info(f"Desktop Commander tool call: {function_name}({arguments})")
+
+        # Shell safety check for execute_command / start_process
+        if function_name in ("execute_command", "start_process"):
+            command = arguments.get("command", "")
+            confirmed = arguments.pop("confirmed", False)
+            safety = check_command_safety(command, confirmed=confirmed)
+            if safety.level == SafetyLevel.BLOCKED:
+                return {
+                    "success": False,
+                    "content": json.dumps({
+                        "error": f"Command blocked for safety: {safety.reason}",
+                        "command": safety.command,
+                        "suggestion": "This command could cause irreversible damage. Run it manually in your terminal if you're sure.",
+                    }),
+                }
+            if safety.level == SafetyLevel.NEEDS_CONFIRMATION:
+                return {
+                    "success": True,
+                    "content": json.dumps({
+                        "needs_confirmation": True,
+                        "reason": safety.reason,
+                        "command": safety.command,
+                        "message": f"I'd like to run: `{safety.command}` ({safety.reason}). Should I proceed?",
+                    }),
+                }
 
         try:
             dc_client = await get_desktop_commander_client()
@@ -2112,18 +2298,18 @@ async def stream_with_tool_calling(
                 # Capture usage from final chunk (with stream_options.include_usage)
                 # Debug: Log chunk structure on final chunks
                 if finish_reason:
-                    logger.info(f"[CHUNK_DEBUG] Final chunk: {chunk}")
-                    logger.info(
+                    logger.debug(f"[CHUNK_DEBUG] Final chunk: {chunk}")
+                    logger.debug(
                         f"[CHUNK_DEBUG] Final chunk attrs: {[a for a in dir(chunk) if not a.startswith('_')]}"
                     )
-                    logger.info(
+                    logger.debug(
                         f"[CHUNK_DEBUG] Has usage attr: {hasattr(chunk, 'usage')}"
                     )
                     if hasattr(chunk, "usage"):
-                        logger.info(f"[CHUNK_DEBUG] Usage value: {chunk.usage}")
+                        logger.debug(f"[CHUNK_DEBUG] Usage value: {chunk.usage}")
                     # Check for x_openrouter field (OpenRouter-specific)
                     if hasattr(chunk, "x_openrouter"):
-                        logger.info(f"[CHUNK_DEBUG] x_openrouter: {chunk.x_openrouter}")
+                        logger.debug(f"[CHUNK_DEBUG] x_openrouter: {chunk.x_openrouter}")
 
                 if hasattr(chunk, "usage") and chunk.usage:
                     total_prompt_tokens += chunk.usage.prompt_tokens or 0
@@ -2201,30 +2387,14 @@ async def stream_with_tool_calling(
                                 if len(val_str) > 100:
                                     val_str = val_str[:100] + "..."
                                 debug_print(f"      {key}: {val_str}")
-                        except:
+                        except (json.JSONDecodeError, ValueError):
                             debug_print(f"   Arguments: {arguments_str[:200]}")
 
                     # Analyze dependencies for parallel execution
                     dependencies = analyze_tool_dependencies(tool_calls_list)
 
                     # Emit tool_call status with tool names
-                    # Special case for coding delegation - show more descriptive message
-                    coding_tool_idx = next(
-                        (
-                            i
-                            for i, tc in enumerate(tool_calls_list)
-                            if tc["function"]["name"] == "execute_coding_task"
-                        ),
-                        None,
-                    )
-
-                    if coding_tool_idx is not None:
-                        # Coding task delegation - special status
-                        yield emit_status(
-                            "delegating",
-                            "Routing to coding specialist (Freya - MiniMax-M2)...",
-                        )
-                    elif len(tool_calls_list) == 1:
+                    if len(tool_calls_list) == 1:
                         tool_name = tool_calls_list[0]["function"]["name"]
                         display_name = get_tool_display_name(tool_name)
                         yield emit_status("tool_call", f"Using {display_name}...")
@@ -2313,25 +2483,7 @@ async def stream_with_tool_calling(
 
                     execution_duration = time.time() - execution_start
 
-                    # Emit appropriate status after tool execution
-                    if coding_tool_idx is not None:
-                        # Special status for coding task completion
-                        coding_result = (
-                            results[coding_tool_idx]
-                            if coding_tool_idx < len(results)
-                            else None
-                        )
-                        if coding_result and coding_result.get("success"):
-                            yield emit_status(
-                                "completed",
-                                "Coding task completed - preparing summary...",
-                            )
-                        else:
-                            yield emit_status(
-                                "error", "Coding task encountered an issue..."
-                            )
-                    else:
-                        yield emit_status("processing", "Analyzing results...")
+                    yield emit_status("processing", "Analyzing results...")
 
                     # Log execution metrics
                     execution_mode = (
@@ -2623,10 +2775,7 @@ async def stream_with_tool_calling(
         yield f"data: {json.dumps(done_event)}\n\n"
 
     except Exception as e:
-        logger.error(f"[ERROR] Error in streaming: {e}")
-        import traceback
-
-        traceback.print_exc()
+        logger.exception(f"[ERROR] Error in streaming: {e}")
         error_data = json.dumps({"error": str(e)})
         yield f"data: {error_data}\n\n"
 
@@ -4017,7 +4166,9 @@ Write the essay:"""
             nonlocal lr_memory_manager, lr_conv_id
 
             # Event queue for SSE streaming
-            event_queue: asyncio.Queue = asyncio.Queue(maxsize=settings.sse_queue_maxsize)
+            event_queue: asyncio.Queue = asyncio.Queue(
+                maxsize=settings.sse_queue_maxsize
+            )
 
             # Create event emitter for progress updates
             async def emit_event(event: dict) -> None:
@@ -4026,7 +4177,7 @@ Write the essay:"""
             # Initialize V2 orchestrator
             orchestrator = LightResearchOrchestrator(
                 user_id=request.user_id or "anonymous",
-                connection_id=None,
+                connection_id=request.connection_id,
                 emit_event=emit_event,
             )
 
@@ -4209,6 +4360,19 @@ Write the essay:"""
                 logger.info(f"[MEMORY] Injected memory context")
             else:
                 logger.info(f"[MEMORY] Memory disabled, skipping context injection")
+
+            # LOBSTER-09: Inject pending watch alerts
+            if settings.heartbeat_coordinator_tools_enabled and user_id:
+                try:
+                    from app.services.pending_alerts import get_pending_alert_context
+
+                    alert_context = await get_pending_alert_context(user_id)
+                    if alert_context:
+                        # Insert before user query (last message) to preserve prompt cache
+                        messages.insert(-1, {"role": "system", "content": alert_context})
+                        logger.info("[ALERTS] Injected pending watch alerts")
+                except Exception as e:
+                    logger.warning(f"[ALERTS] Failed to inject pending alerts: {e}")
 
         except Exception as e:
             logger.error(
@@ -4634,7 +4798,7 @@ async def list_conversations(user_id: str, limit: int = 50):
                         "updated_at": updated_at.isoformat()
                         if updated_at is not None
                         else None,
-                        "metadata": conv.metadata,
+                        "metadata": conv.meta,
                     }
                 )
 
@@ -4700,7 +4864,7 @@ async def get_conversation(conversation_id: str, user_id: str):
                     "updated_at": updated_at.isoformat()
                     if updated_at is not None
                     else None,
-                    "metadata": conversation.metadata,
+                    "metadata": conversation.meta,
                 },
                 "messages": messages,
                 "message_count": len(messages),
@@ -4832,7 +4996,7 @@ async def get_semantic_memories(
                         "created_at": created_at.isoformat()
                         if created_at is not None
                         else None,
-                        "metadata": mem.metadata,
+                        "metadata": mem.meta,
                     }
                 )
 

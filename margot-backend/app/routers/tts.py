@@ -97,9 +97,7 @@ async def stream_audio_sse(
         yield f"data: {json.dumps({'done': True})}\n\n"
 
     except Exception as e:
-        logger.error(f"[TTS] Error in SSE stream: {e}")
-        import traceback
-        traceback.print_exc()
+        logger.exception(f"[TTS] Error in SSE stream: {e}")
         yield f"data: {json.dumps({'error': str(e), 'fallback': True})}\n\n"
 
 

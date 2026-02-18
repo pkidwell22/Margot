@@ -2,7 +2,7 @@
 Google Cloud connection models for managing multiple OAuth connections per user.
 """
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import List, Optional
 from datetime import datetime
 import uuid
@@ -34,8 +34,7 @@ class GoogleCloudConnection(BaseModel):
     # Note: refresh_token, access_token, and token_expiry are intentionally
     # excluded from this model as they contain sensitive data
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class GoogleCloudConnectionWithTokens(GoogleCloudConnection):

@@ -141,7 +141,7 @@ async def list_conversations(
     page: int = Query(1, ge=1, description="Page number (1-indexed)"),
     limit: int = Query(20, ge=1, le=100, description="Items per page"),
     sort: str = Query(
-        "recent", regex="^(recent|created|pinned)$", description="Sort order"
+        "recent", pattern="^(recent|created|pinned)$", description="Sort order"
     ),
     pinned_only: bool = Query(False, description="Only show pinned conversations"),
     cursor: Optional[str] = Query(
@@ -231,7 +231,7 @@ async def get_conversation_messages(
 async def export_conversation(
     conversation_id: uuid.UUID,
     user_id: str = Query(..., description="User ID for authorization"),
-    format: str = Query("json", regex="^(json|markdown)$", description="Export format"),
+    format: str = Query("json", pattern="^(json|markdown)$", description="Export format"),
     db: AsyncSession = Depends(get_db),
     service: ConversationService = Depends(get_conversation_service),
 ):

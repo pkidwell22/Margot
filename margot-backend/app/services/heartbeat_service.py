@@ -45,6 +45,7 @@ HEARTBEAT_ALLOWED_TOOLS = {
     "gcloud_search_console_query",
     "github_list_pull_requests",
     "send_notification",
+    "list_watches",
 }
 
 
@@ -216,6 +217,9 @@ class HeartbeatService:
         while self._running:
             try:
                 await self._check_and_execute()
+                # LOBSTER-07: run interval/cron watches every tick
+                if settings.heartbeat_interval_watches_enabled:
+                    asyncio.create_task(self._run_interval_watches())
                 sweep_counter += 1
                 if sweep_counter >= 5:  # sweep stale claims every ~5 min
                     await self._sweep_stale_claims()
@@ -890,6 +894,18 @@ class HeartbeatService:
                     get_heartbeat_metrics().watch_trigger_total += summary["triggered"]
         except Exception:
             logger.exception("[HEARTBEAT] Watch execution failed (non-fatal)")
+
+    async def _run_interval_watches(self):
+        """Execute due interval/cron watches (LOBSTER-07). Fire-and-forget."""
+        try:
+            from app.services.watch_registry import run_interval_watches
+
+            user_id = settings.heartbeat_user_id
+            count = await run_interval_watches(user_id, tool_caller=None)
+            if count > 0:
+                logger.info("[HEARTBEAT] Interval watches evaluated: %d", count)
+        except Exception:
+            logger.exception("[HEARTBEAT] Interval watch execution failed (non-fatal)")
 
     # ── public helpers for admin endpoints ──────────────────────────────
 

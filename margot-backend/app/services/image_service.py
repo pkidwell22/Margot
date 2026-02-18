@@ -10,20 +10,24 @@ Uses Google AI Studio's Nano Banana Pro (Gemini 2.0 Flash) for:
 
 import logging
 import base64
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, TYPE_CHECKING
 from io import BytesIO
 from PIL import Image as PILImage
-
-import google.generativeai as genai
-from google.generativeai.types import GenerationConfig
 
 from app.config import settings
 
 logger = logging.getLogger(__name__)
 
 
+# Lazy type-only imports to avoid startup import side effects
+if TYPE_CHECKING:
+    from google import genai
+    from google.genai import types
+
+
 class ImageGenerationError(Exception):
     """Raised when image generation fails"""
+
     pass
 
 
@@ -35,8 +39,12 @@ class ImageService:
         if not settings.google_ai_studio_api_key:
             raise ValueError("GOOGLE_AI_STUDIO_API_KEY not configured")
 
-        genai.configure(api_key=settings.google_ai_studio_api_key)
-        self.model = genai.GenerativeModel(settings.image_model)
+        # Lazy imports to avoid startup import side effects
+        from google import genai
+        from google.genai import types
+
+        self.client = genai.Client(api_key=settings.google_ai_studio_api_key)
+        self.types = types
         logger.info(f"ImageService initialized with model: {settings.image_model}")
 
     async def generate_image(
@@ -46,7 +54,7 @@ class ImageService:
         reference_images: Optional[List[str]] = None,
         enable_search_grounding: Optional[bool] = None,
         aspect_ratio: str = "16:9",
-        num_images: int = 1
+        num_images: int = 1,
     ) -> List[Dict[str, Any]]:
         """
         Generate image(s) from text prompt.
@@ -71,14 +79,20 @@ class ImageService:
         """
         try:
             resolution = resolution or settings.image_default_resolution
-            enable_search = enable_search_grounding if enable_search_grounding is not None else settings.image_enable_search_grounding
+            enable_search = (
+                enable_search_grounding
+                if enable_search_grounding is not None
+                else settings.image_enable_search_grounding
+            )
 
             logger.info(f"Generating {num_images} image(s) at {resolution} resolution")
             logger.debug(f"Prompt: {prompt[:100]}...")
 
             # Validate inputs
             if resolution not in ["1080p", "2K", "4K"]:
-                raise ValueError(f"Invalid resolution: {resolution}. Must be 1080p, 2K, or 4K")
+                raise ValueError(
+                    f"Invalid resolution: {resolution}. Must be 1080p, 2K, or 4K"
+                )
 
             if aspect_ratio not in ["1:1", "16:9", "9:16", "4:3", "3:4"]:
                 raise ValueError(f"Invalid aspect ratio: {aspect_ratio}")
@@ -87,7 +101,7 @@ class ImageService:
                 raise ValueError("num_images must be between 1 and 4")
 
             # Build content list
-            contents = [prompt]
+            contents: List[Any] = [prompt]
 
             # Add reference images if provided
             if reference_images:
@@ -99,10 +113,12 @@ class ImageService:
                     img_data = base64.b64decode(img_base64)
                     pil_image = PILImage.open(BytesIO(img_data))
                     contents.append(pil_image)
-                    logger.debug(f"Added reference image {i+1}/{len(reference_images)}")
+                    logger.debug(
+                        f"Added reference image {i + 1}/{len(reference_images)}"
+                    )
 
             # Configure generation
-            generation_config = GenerationConfig(
+            generation_config = self.types.GenerateContentConfig(
                 candidate_count=num_images,
             )
 
@@ -111,50 +127,61 @@ class ImageService:
             contents[0] = enhanced_prompt
 
             # Generate image(s)
-            response = self.model.generate_content(
+            response = self.client.models.generate_content(
+                model=settings.image_model,
                 contents=contents,
-                generation_config=generation_config
+                config=generation_config,
             )
 
             # Process results
             results = []
             for i, candidate in enumerate(response.candidates):
                 for part in candidate.content.parts:
-                    if hasattr(part, 'inline_data') and part.inline_data:
+                    if hasattr(part, "inline_data") and part.inline_data:
                         # Extract image data
                         image_bytes = part.inline_data.data
-                        image_base64 = base64.b64encode(image_bytes).decode('utf-8')
+                        image_base64 = base64.b64encode(image_bytes).decode("utf-8")
 
                         # Estimate cost
                         cost = self._estimate_cost(resolution)
 
-                        results.append({
-                            "image_data": image_base64,
-                            "mime_type": part.inline_data.mime_type,
-                            "resolution": resolution,
-                            "aspect_ratio": aspect_ratio,
-                            "cost_estimate": cost,
-                            "metadata": {
-                                "prompt": prompt,
-                                "model": settings.image_model,
-                                "search_grounding": enable_search,
-                                "reference_images_count": len(reference_images) if reference_images else 0
+                        results.append(
+                            {
+                                "image_data": image_base64,
+                                "mime_type": part.inline_data.mime_type,
+                                "resolution": resolution,
+                                "aspect_ratio": aspect_ratio,
+                                "cost_estimate": cost,
+                                "metadata": {
+                                    "prompt": prompt,
+                                    "model": settings.image_model,
+                                    "search_grounding": enable_search,
+                                    "reference_images_count": len(reference_images)
+                                    if reference_images
+                                    else 0,
+                                },
                             }
-                        })
+                        )
 
-                        logger.info(f"Generated image {len(results)}/{num_images} (estimated cost: ${cost})")
+                        logger.info(
+                            f"Generated image {len(results)}/{num_images} (estimated cost: ${cost})"
+                        )
 
             if not results:
                 # Check if we got text response instead of image
                 text_response = ""
                 for candidate in response.candidates:
                     for part in candidate.content.parts:
-                        if hasattr(part, 'text') and part.text:
+                        if hasattr(part, "text") and part.text:
                             text_response += part.text
 
                 if text_response:
-                    logger.warning(f"Got text response instead of image: {text_response[:200]}...")
-                    raise ImageGenerationError(f"Model returned text instead of image: {text_response[:500]}")
+                    logger.warning(
+                        f"Got text response instead of image: {text_response[:200]}..."
+                    )
+                    raise ImageGenerationError(
+                        f"Model returned text instead of image: {text_response[:500]}"
+                    )
 
                 raise ImageGenerationError("No images generated in response")
 
@@ -173,7 +200,7 @@ class ImageService:
         base_image: str,
         edit_prompt: str,
         resolution: Optional[str] = None,
-        mask: Optional[str] = None
+        mask: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Edit an existing image using natural language.
@@ -204,7 +231,7 @@ class ImageService:
             pil_image = PILImage.open(BytesIO(img_data))
 
             # Build contents
-            contents = [edit_prompt, pil_image]
+            contents: List[Any] = [edit_prompt, pil_image]
 
             # Add mask if provided
             if mask:
@@ -214,12 +241,17 @@ class ImageService:
                 logger.debug("Applied edit mask")
 
             # Generate edited image
-            response = self.model.generate_content(contents=contents)
+            response = self.client.models.generate_content(
+                model=settings.image_model,
+                contents=contents,
+            )
 
             # Extract result
             for part in response.candidates[0].content.parts:
-                if hasattr(part, 'inline_data') and part.inline_data:
-                    edited_image = base64.b64encode(part.inline_data.data).decode('utf-8')
+                if hasattr(part, "inline_data") and part.inline_data:
+                    edited_image = base64.b64encode(part.inline_data.data).decode(
+                        "utf-8"
+                    )
 
                     return {
                         "image_data": edited_image,
@@ -229,8 +261,8 @@ class ImageService:
                         "metadata": {
                             "edit_prompt": edit_prompt,
                             "model": settings.image_model,
-                            "masked_edit": mask is not None
-                        }
+                            "masked_edit": mask is not None,
+                        },
                     }
 
             raise ImageGenerationError("No edited image in response")
@@ -242,10 +274,7 @@ class ImageService:
             raise ImageGenerationError(f"Failed to edit image: {str(e)}")
 
     async def blend_images(
-        self,
-        images: List[str],
-        blend_prompt: str,
-        resolution: Optional[str] = None
+        self, images: List[str], blend_prompt: str, resolution: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         Blend multiple images into a single image.
@@ -275,21 +304,26 @@ class ImageService:
             logger.info(f"Blending {len(images)} images at {resolution} resolution")
 
             # Build contents (prompt + all images)
-            contents = [blend_prompt]
+            contents: List[Any] = [blend_prompt]
 
             for i, img_base64 in enumerate(images):
                 img_data = base64.b64decode(img_base64)
                 pil_image = PILImage.open(BytesIO(img_data))
                 contents.append(pil_image)
-                logger.debug(f"Added image {i+1}/{len(images)} for blending")
+                logger.debug(f"Added image {i + 1}/{len(images)} for blending")
 
             # Generate blended image
-            response = self.model.generate_content(contents=contents)
+            response = self.client.models.generate_content(
+                model=settings.image_model,
+                contents=contents,
+            )
 
             # Extract result
             for part in response.candidates[0].content.parts:
-                if hasattr(part, 'inline_data') and part.inline_data:
-                    blended_image = base64.b64encode(part.inline_data.data).decode('utf-8')
+                if hasattr(part, "inline_data") and part.inline_data:
+                    blended_image = base64.b64encode(part.inline_data.data).decode(
+                        "utf-8"
+                    )
 
                     return {
                         "image_data": blended_image,
@@ -299,8 +333,8 @@ class ImageService:
                         "metadata": {
                             "blend_prompt": blend_prompt,
                             "model": settings.image_model,
-                            "source_images_count": len(images)
-                        }
+                            "source_images_count": len(images),
+                        },
                     }
 
             raise ImageGenerationError("No blended image in response")
@@ -313,11 +347,7 @@ class ImageService:
 
     def _estimate_cost(self, resolution: str) -> float:
         """Estimate cost based on resolution"""
-        cost_map = {
-            "1080p": 0.139,
-            "2K": 0.139,
-            "4K": 0.24
-        }
+        cost_map = {"1080p": 0.139, "2K": 0.139, "4K": 0.24}
         return cost_map.get(resolution, 0.139)
 
     async def get_model_info(self) -> Dict[str, Any]:
@@ -330,16 +360,12 @@ class ImageService:
                 "image-to-image-editing",
                 "multi-image-blending",
                 "text-rendering",
-                "search-grounding"
+                "search-grounding",
             ],
             "max_reference_images": 14,
             "supported_resolutions": ["1080p", "2K", "4K"],
             "supported_aspect_ratios": ["1:1", "16:9", "9:16", "4:3", "3:4"],
-            "pricing": {
-                "1080p": "$0.139",
-                "2K": "$0.139",
-                "4K": "$0.240"
-            }
+            "pricing": {"1080p": "$0.139", "2K": "$0.139", "4K": "$0.240"},
         }
 
 

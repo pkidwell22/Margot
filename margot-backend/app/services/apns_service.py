@@ -74,6 +74,7 @@ class ApnsService:
         priority: str = "normal",
         conversation_id: Optional[str] = None,
         reminder_id: Optional[str] = None,
+        extra_payload: Optional[Dict[str, Any]] = None,
     ) -> List[ApnsSendResult]:
         """Send push notification to all active devices for a user.
 
@@ -102,6 +103,7 @@ class ApnsService:
                 priority=priority,
                 conversation_id=conversation_id,
                 reminder_id=reminder_id,
+                extra_payload=extra_payload,
             )
             results.append(r)
 
@@ -127,6 +129,7 @@ class ApnsService:
         priority: str = "normal",
         conversation_id: Optional[str] = None,
         reminder_id: Optional[str] = None,
+        extra_payload: Optional[Dict[str, Any]] = None,
     ) -> ApnsSendResult:
         """Send a single push to one device token."""
         masked = token[:8] + "..." if len(token) > 8 else token
@@ -155,6 +158,20 @@ class ApnsService:
                 payload["conversation_id"] = conversation_id
             if reminder_id:
                 payload["reminder_id"] = reminder_id
+
+            # LOBSTER-13: Merge extra payload (seed_message, watch metadata, etc.)
+            if extra_payload:
+                for key, value in extra_payload.items():
+                    if key == "aps":
+                        continue  # Never overwrite the aps key
+                    # Truncate seed_message if payload would exceed 4KB APNs limit
+                    if key == "seed_message" and isinstance(value, str):
+                        import json as _json
+                        base_size = len(_json.dumps(payload).encode("utf-8"))
+                        max_seed = 4096 - base_size - 100  # 100 byte safety margin
+                        if len(value.encode("utf-8")) > max_seed:
+                            value = value[:max(0, max_seed)] + "..."
+                    payload[key] = value
 
             headers = {
                 "authorization": f"bearer {jwt_token}",

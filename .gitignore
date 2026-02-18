@@ -81,7 +81,7 @@ openclaw-main/
 *.tar.gz
 
 # Xcode user-specific state
-IOS-BROWSER/**/xcuserdata/
+IOS-APP/**/xcuserdata/
 **/*.xcuserstate
 
 # Generated browser traces

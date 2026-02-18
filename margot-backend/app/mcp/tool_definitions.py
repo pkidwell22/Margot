@@ -141,25 +141,18 @@ def get_web_tools() -> List[Dict[str, Any]]:
 
 def get_google_cloud_tools() -> List[Dict[str, Any]]:
     """
-    Get Google Cloud tool definitions.
+    Google Cloud tool definitions for Deep Research subagents.
 
-    Imports from the MCP server if available, otherwise returns
-    commonly used tools.
+    Returns a curated fallback subset. Dynamic MCP tool discovery
+    (get_tools_for_llm) uses gcloud_ prefixed names incompatible with
+    tool_access.py allowlist conventions. See CLEANUP-07 notes.
     """
-    try:
-        # Try to import from MCP server
-        from app.mcp.google_cloud_client import get_tool_definitions
-        return get_tool_definitions()
-    except ImportError:
-        pass
-
-    # Fallback: define commonly used tools
     return [
         # Gmail tools
         {
             "type": "function",
             "function": {
-                "name": "gmail_search",
+                "name": "gmail_search_messages",
                 "description": "Search user's Gmail for emails matching a query",
                 "parameters": {
                     "type": "object",
@@ -181,8 +174,8 @@ def get_google_cloud_tools() -> List[Dict[str, Any]]:
         {
             "type": "function",
             "function": {
-                "name": "gmail_read",
-                "description": "Read the full content of a specific email",
+                "name": "gmail_get_message",
+                "description": "Read the full content of a specific email by message ID",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -199,7 +192,7 @@ def get_google_cloud_tools() -> List[Dict[str, Any]]:
         {
             "type": "function",
             "function": {
-                "name": "drive_search",
+                "name": "drive_search_files",
                 "description": "Search user's Google Drive for files matching a query",
                 "parameters": {
                     "type": "object",
@@ -221,7 +214,7 @@ def get_google_cloud_tools() -> List[Dict[str, Any]]:
         {
             "type": "function",
             "function": {
-                "name": "drive_read",
+                "name": "drive_read_file_content",
                 "description": "Read the content of a Google Drive document",
                 "parameters": {
                     "type": "object",
@@ -239,8 +232,8 @@ def get_google_cloud_tools() -> List[Dict[str, Any]]:
         {
             "type": "function",
             "function": {
-                "name": "ga4_run_report",
-                "description": "Run a Google Analytics 4 report",
+                "name": "gcloud_run_ga4_report",
+                "description": "Run a Google Analytics 4 report with metrics and dimensions",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -251,7 +244,7 @@ def get_google_cloud_tools() -> List[Dict[str, Any]]:
                         "metrics": {
                             "type": "array",
                             "items": {"type": "string"},
-                            "description": "Metrics to include (e.g., sessions, users)"
+                            "description": "Metrics to include (e.g., sessions, activeUsers)"
                         },
                         "dimensions": {
                             "type": "array",
@@ -272,22 +265,17 @@ def get_google_cloud_tools() -> List[Dict[str, Any]]:
 
 def get_github_tools() -> List[Dict[str, Any]]:
     """
-    Get GitHub tool definitions.
+    GitHub tool definitions for Deep Research subagents.
 
-    Imports from the MCP client if available.
+    Returns a curated fallback subset. The MCP client's get_tools_for_llm()
+    adds github_ prefix which matches tool_access.py conventions, but the
+    MCP client may not be initialized when subagents load tool definitions.
     """
-    try:
-        from app.mcp.github_client import get_tool_definitions
-        return get_tool_definitions()
-    except ImportError:
-        pass
-
-    # Fallback: define commonly used tools
     return [
         {
             "type": "function",
             "function": {
-                "name": "github_search_repos",
+                "name": "github_search_repositories",
                 "description": "Search GitHub repositories by topic, language, or query",
                 "parameters": {
                     "type": "object",
@@ -329,7 +317,7 @@ def get_github_tools() -> List[Dict[str, Any]]:
         {
             "type": "function",
             "function": {
-                "name": "github_get_repo",
+                "name": "github_get_repository",
                 "description": "Get information about a specific GitHub repository",
                 "parameters": {
                     "type": "object",
@@ -352,20 +340,18 @@ def get_github_tools() -> List[Dict[str, Any]]:
 
 def get_desktop_commander_tools() -> List[Dict[str, Any]]:
     """
-    Get Desktop Commander file operation tool definitions.
-    """
-    try:
-        from app.mcp.desktop_commander_client import get_tool_definitions
-        return get_tool_definitions()
-    except ImportError:
-        pass
+    Desktop Commander fallback definitions.
 
-    # Fallback: define commonly used tools
+    Uses unprefixed names matching the DC MCP server's native naming
+    convention and the tool_access.py allowlist. tool_router.py handles
+    routing both unprefixed and dc_-prefixed names to the DC client.
+    """
+    # Fallback: define commonly used read-only tools (matches tool_access.py allowlist)
     return [
         {
             "type": "function",
             "function": {
-                "name": "dc_read_file",
+                "name": "read_file",
                 "description": "Read the contents of a local file",
                 "parameters": {
                     "type": "object",
@@ -382,7 +368,7 @@ def get_desktop_commander_tools() -> List[Dict[str, Any]]:
         {
             "type": "function",
             "function": {
-                "name": "dc_list_directory",
+                "name": "list_directory",
                 "description": "List contents of a directory",
                 "parameters": {
                     "type": "object",
@@ -399,7 +385,7 @@ def get_desktop_commander_tools() -> List[Dict[str, Any]]:
         {
             "type": "function",
             "function": {
-                "name": "dc_search_files",
+                "name": "search_files",
                 "description": "Search for files matching a pattern",
                 "parameters": {
                     "type": "object",
@@ -414,6 +400,45 @@ def get_desktop_commander_tools() -> List[Dict[str, Any]]:
                         }
                     },
                     "required": ["path", "pattern"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "get_file_info",
+                "description": "Get metadata about a file (size, permissions, timestamps)",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {
+                            "type": "string",
+                            "description": "Path to the file"
+                        }
+                    },
+                    "required": ["path"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "directory_tree",
+                "description": "Get a tree view of directory structure",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {
+                            "type": "string",
+                            "description": "Path to the root directory"
+                        },
+                        "depth": {
+                            "type": "integer",
+                            "description": "Maximum depth to traverse (default: 3)",
+                            "default": 3
+                        }
+                    },
+                    "required": ["path"]
                 }
             }
         },

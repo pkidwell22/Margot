@@ -64,7 +64,7 @@ ws://localhost:8000/api/ws/notifications?user_id=<uuid>&last_ack_at=2026-02-12T1
 
 ## iOS Requirements
 
-Update `IOS-BROWSER/Margot/Margot/Services/WebSocketManager.swift`:
+Update `IOS-APP/Margot/Services/WebSocketManager.swift`:
 - persist latest ack watermark locally
 - include watermark on reconnect
 - process replay in order

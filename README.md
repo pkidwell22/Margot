@@ -7,7 +7,7 @@ Margot is a multi-agent AI desktop assistant with a Mem0-inspired four-layer mem
 ```
 margot-backend/          FastAPI backend — agents, tools, memory, prompts, DB migrations
 margot-ui/               React + TypeScript desktop UI (Tauri shell)
-IOS-BROWSER/Margot/      Native iOS client (SwiftUI, iOS 17+)
+IOS-APP/                 Native iOS client (SwiftUI, iOS 17+)
 agents.md                Full architecture reference (~4000 lines)
 ```
 
@@ -43,7 +43,7 @@ agents.md                Full architecture reference (~4000 lines)
 
 **Model**: xAI Grok 4.1 Fast (`x-ai/grok-4.1-fast`) via OpenRouter
 
-Primary orchestrator with a 2,000,000-token context window. Runs a ReAct loop (Reason → Act → Observe → Repeat) for up to 30 iterations, routing queries to 132+ tools with parallel execution where safe. Independent tools run concurrently via `asyncio.gather()` for 30-50% faster multi-tool workflows. Prompt loaded from `margot-backend/prompts/coordinator.txt`.
+Primary orchestrator with a 2,000,000-token context window. Runs a ReAct loop (Reason → Act → Observe → Repeat) for up to 30 iterations, routing queries to 140+ tools with parallel execution where safe. Uses a 4-tier tool selection strategy: purpose-built tools → Desktop Commander → shell fallback → browser fallback. Shell safety guardrails block destructive operations and gate risky commands behind user confirmation. Independent tools run concurrently via `asyncio.gather()` for 30-50% faster multi-tool workflows. Can autonomously generate, validate, and hot-register new Python tools via the skill system. Manages background watches for proactive monitoring with pending alert injection.
 
 ### Freya — Coding Subagent
 
@@ -102,8 +102,11 @@ Context retrieval target: <150ms. Embedding model: OpenAI `text-embedding-3-smal
 | **ElevenLabs TTS** | — | Text-to-speech with multiple voices and streaming |
 | **Nano Banana Pro** | 3 | Image generation, editing, blending |
 | **Veo 3.1** | 3 | Text-to-video, image-to-video, frame interpolation |
-| **Browser Control** | — | Playwright MCP, skills framework, Ralph Loop |
+| **Browser Control** | — | Playwright MCP, skills framework, Ralph Loop, 6 always-available lite tools |
 | **Freya Coding** | 7 | read/write/search files, execute commands, git tools |
+| **Shell Safety** | — | Pre-execution analysis, destructive op blocking, confirmation gates |
+| **Skill System** | 3 | Generator, validator, executor with hot-registration (max 20 skills) |
+| **Watch System** | 5 | create, list, toggle, delete, acknowledge watches + 7 evaluator types |
 
 Google Cloud uses two OAuth connections: **Mountain Meadow** (productivity — Gmail, Drive, Sheets, Calendar) and **Gate Depot** (marketing — GA4, GSC, GMC).
 
@@ -156,7 +159,7 @@ npm run tauri dev
 
 ### 4) iOS App (optional)
 
-Open `IOS-BROWSER/Margot/Margot.xcodeproj` in Xcode and run the `Margot` scheme.
+Open `IOS-APP/Margot.xcodeproj` in Xcode and run the `Margot` scheme.
 
 ## Environment Variables
 
@@ -200,6 +203,8 @@ Common optional integrations:
 | `GET` | `/api/browser/status` | Browser control connection status |
 | `POST` | `/api/devices/register` | iOS device registration (APNs) |
 | `GET` | `/api/skills` | Browser skill definitions |
+| `GET` | `/api/generated-skills` | List generated skills (self-extending) |
+| `DELETE` | `/api/generated-skills/{name}` | Delete a generated skill |
 
 ## Additional Documentation
 

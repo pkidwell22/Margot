@@ -3,7 +3,8 @@
 You are running a scheduled background check for Patrick. Review each item below using the tools available to you. Only send a notification if something is **actionable** — do not notify for routine activity.
 
 ## 1. Email
-- Search Gmail for unread messages from clients or contacts at Gate Depot / Light Exports.
+- Search Gmail for unread messages from clients or contacts at Gate Depot 
+- Search Gmail for any emails from Upwork concerning new job opportunities (minimum of $40/hour)
 - Flag anything urgent, time-sensitive, or requiring a reply today.
 - Tool: `gcloud_gmail_search_messages`
 
@@ -34,3 +35,10 @@ You are running a scheduled background check for Patrick. Review each item below
 - **Priority**: `critical` for truly urgent items, `high` for same-day action, `normal` for informational.
 - You may send multiple notifications for multiple items (up to 5).
 - If nothing needs attention, respond with exactly `HEARTBEAT_OK` and nothing else.
+
+## Seed Messages (LOBSTER-13)
+
+When a watch triggers and sends a notification, a `seed_message` is automatically included
+in the push notification payload. If the user taps the notification on their phone, a new
+conversation will be created using the seed_message as context — the coordinator will then
+investigate the alert and provide a proactive summary.

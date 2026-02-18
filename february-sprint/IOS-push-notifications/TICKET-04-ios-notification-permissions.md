@@ -18,7 +18,7 @@ Local notifications displayed via `UNUserNotificationCenter` are visually identi
 
 ## iOS App Context
 
-**App location**: `IOS-BROWSER/Margot/Margot/`
+**App location**: `IOS-APP/Margot/`
 
 **Current structure** (relevant files):
 - `MargotApp.swift` — Pure SwiftUI `@main` entry point, no AppDelegate

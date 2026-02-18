@@ -83,7 +83,7 @@ Last updated: 2026-02-10
 
 - Backend tests: `margot-backend` `./venv/bin/pytest tests/test_conversation_metadata.py tests/test_conversation_service.py -q` -> `39 passed`
 - Desktop build: `margot-ui` `npm run build` -> passed
-- iOS build: `IOS-BROWSER/Margot` `xcodebuild -project "Margot.xcodeproj" -scheme "Margot" -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' build` -> `BUILD SUCCEEDED`
+- iOS build: `IOS-APP/` `xcodebuild -project "Margot.xcodeproj" -scheme "Margot" -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' build` -> `BUILD SUCCEEDED`
 - Additional closeout coverage landed: backend race/boundary tests for cross-page bulk delete selection and stale reorder reconciliation.
 - Paired desktop+iOS manual race/reconciliation QA executed via runbook: Scenario A PASS, Scenario B PASS, Scenario C PASS.
 
@@ -144,8 +144,8 @@ This is the execution plan for everything after foundation slices A-E.
   - `margot-ui/src/services/conversationsApi.ts`
   - `margot-ui/src/store/conversationStore.ts`
 - iOS:
-  - `IOS-BROWSER/Margot/Margot/Services/APIClient.swift`
-  - `IOS-BROWSER/Margot/Margot/ViewModels/ConversationListViewModel.swift`
+  - `IOS-APP/Margot/Services/APIClient.swift`
+  - `IOS-APP/Margot/ViewModels/ConversationListViewModel.swift`
 
 ### Exit Criteria
 
@@ -254,8 +254,8 @@ Status: Done (2026-02-10)
   - `margot-ui/src/components/ConversationList.tsx`
   - `margot-ui/src/store/conversationStore.ts`
 - iOS:
-  - `IOS-BROWSER/Margot/Margot/Views/ConversationSidebar.swift`
-  - `IOS-BROWSER/Margot/Margot/ViewModels/ConversationListViewModel.swift`
+  - `IOS-APP/Margot/Views/ConversationSidebar.swift`
+  - `IOS-APP/Margot/ViewModels/ConversationListViewModel.swift`
 
 ### Exit Criteria
 
@@ -284,9 +284,9 @@ Status: Done (2026-02-10)
   - `margot-ui/src/components/ConversationItem.tsx`
   - `margot-ui/src/components/ConversationList.tsx`
 - iOS:
-  - `IOS-BROWSER/Margot/Margot/Services/APIClient.swift`
-  - `IOS-BROWSER/Margot/Margot/ViewModels/ConversationListViewModel.swift`
-  - `IOS-BROWSER/Margot/Margot/Views/ConversationSidebar.swift`
+  - `IOS-APP/Margot/Services/APIClient.swift`
+  - `IOS-APP/Margot/ViewModels/ConversationListViewModel.swift`
+  - `IOS-APP/Margot/Views/ConversationSidebar.swift`
 
 ### Exit Criteria
 

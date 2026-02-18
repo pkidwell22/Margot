@@ -17,8 +17,8 @@ Implement iOS APNs registration and synchronize the device token to backend.
 ## Files
 
 Update:
-- `IOS-BROWSER/Margot/Margot/Services/NotificationManager.swift`
-- `IOS-BROWSER/Margot/Margot/Services/NotificationDelegate.swift`
+- `IOS-APP/Margot/Services/NotificationManager.swift`
+- `IOS-APP/Margot/Services/NotificationDelegate.swift`
 - app entry/delegate bridge (`MargotApp.swift` or equivalent app lifecycle file)
 
 ---
@@ -96,7 +96,7 @@ Upload request body from iOS:
 Build command:
 
 ```bash
-cd /Users/user/Projects/Margot/margot/IOS-BROWSER/Margot
+cd /Users/user/Projects/Margot/margot/IOS-APP/
 xcodebuild -scheme Margot -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
 ```
 
