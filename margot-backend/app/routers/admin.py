@@ -653,6 +653,10 @@ class WatchCreate(BaseModel):
     cooldown_minutes: int = 720
     hysteresis_pct: float = 0
     prompt_override: Optional[str] = None
+    # LOBSTER-07: flexible scheduling
+    schedule_mode: str = "slot"
+    interval_minutes: Optional[int] = None
+    cron_expression: Optional[str] = None
 
     @field_validator("watch_type")
     @classmethod
@@ -661,6 +665,14 @@ class WatchCreate(BaseModel):
             raise ValueError(
                 f"watch_type must be one of: {', '.join(sorted(VALID_WATCH_TYPES))}"
             )
+        return v
+
+    @field_validator("schedule_mode")
+    @classmethod
+    def validate_schedule_mode(cls, v: str) -> str:
+        valid = {"slot", "interval", "cron"}
+        if v not in valid:
+            raise ValueError(f"schedule_mode must be one of: {', '.join(sorted(valid))}")
         return v
 
     @field_validator("schedule_slots")
@@ -714,6 +726,10 @@ class WatchUpdate(BaseModel):
     cooldown_minutes: Optional[int] = None
     hysteresis_pct: Optional[float] = None
     prompt_override: Optional[str] = None
+    # LOBSTER-07: flexible scheduling
+    schedule_mode: Optional[str] = None
+    interval_minutes: Optional[int] = None
+    cron_expression: Optional[str] = None
 
     @field_validator("watch_type")
     @classmethod

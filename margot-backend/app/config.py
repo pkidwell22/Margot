@@ -160,6 +160,11 @@ class Settings(BaseSettings):
     heartbeat_user_id: str = "c1d707fd-3cee-4ad4-a20d-3ba4eda2258e"
     admin_api_key: str = ""
 
+    # Interval/Cron Watches (LOBSTER-07)
+    heartbeat_interval_watches_enabled: bool = False
+    # Coordinator Watch Tools (LOBSTER-09)
+    heartbeat_coordinator_tools_enabled: bool = False
+
     # Generated Skills (LOBSTER-04/05/06)
     enable_generated_skills: bool = False
 

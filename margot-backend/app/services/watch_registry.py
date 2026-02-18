@@ -45,15 +45,18 @@ async def create_watch(watch_data: Dict[str, Any], user_id: str) -> Dict[str, An
                 INSERT INTO heartbeat_watches
                     (user_id, name, watch_type, schedule_slots, target,
                      threshold_numeric, threshold_text, currency, skill_name,
-                     cooldown_minutes, hysteresis_pct, prompt_override)
+                     cooldown_minutes, hysteresis_pct, prompt_override,
+                     schedule_mode, interval_minutes, cron_expression)
                 VALUES
                     (:user_id, :name, :watch_type, :schedule_slots, CAST(:target AS jsonb),
                      :threshold_numeric, :threshold_text, :currency, :skill_name,
-                     :cooldown_minutes, :hysteresis_pct, :prompt_override)
+                     :cooldown_minutes, :hysteresis_pct, :prompt_override,
+                     :schedule_mode, :interval_minutes, :cron_expression)
                 RETURNING
                     CAST(id AS text), name, enabled, watch_type, schedule_slots,
                     target, threshold_numeric, threshold_text, currency, skill_name,
                     cooldown_minutes, hysteresis_pct, prompt_override,
+                    schedule_mode, interval_minutes, cron_expression,
                     created_at, updated_at
             """),
             {
@@ -69,6 +72,9 @@ async def create_watch(watch_data: Dict[str, Any], user_id: str) -> Dict[str, An
                 "cooldown_minutes": watch_data.get("cooldown_minutes", 720),
                 "hysteresis_pct": _to_decimal(watch_data.get("hysteresis_pct", 0)),
                 "prompt_override": watch_data.get("prompt_override"),
+                "schedule_mode": watch_data.get("schedule_mode", "slot"),
+                "interval_minutes": watch_data.get("interval_minutes"),
+                "cron_expression": watch_data.get("cron_expression"),
             },
         )
         row = result.fetchone()
@@ -572,6 +578,12 @@ def _should_notify(
     if effective_status != "triggered":
         return False, effective_status
 
+    # LOBSTER-07: suppress re-notification if acknowledged but not yet resolved
+    acknowledged_at = prior_state.get("acknowledged_at")
+    resolved_at = prior_state.get("resolved_at")
+    if acknowledged_at is not None and resolved_at is None:
+        return False, "skipped_acknowledged"
+
     # Cooldown check
     last_notified_at = prior_state.get("last_notified_at")
     if last_notified_at is not None and cooldown_minutes > 0:
@@ -797,7 +809,7 @@ def _decimal_to_str(val: Any) -> Optional[str]:
 
 def _row_to_watch_dict(row) -> Dict[str, Any]:
     """Convert a SQL result row to a watch dict."""
-    return {
+    d = {
         "id": row[0],
         "name": row[1],
         "enabled": row[2],
@@ -814,3 +826,168 @@ def _row_to_watch_dict(row) -> Dict[str, Any]:
         "created_at": row[13].isoformat() if row[13] else None,
         "updated_at": row[14].isoformat() if row[14] else None,
     }
+    # LOBSTER-07: include flexible scheduling columns if present
+    if len(row) > 15:
+        d["schedule_mode"] = row[15] or "slot"
+        d["interval_minutes"] = row[16]
+        d["cron_expression"] = row[17]
+    return d
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Interval / Cron watch execution (LOBSTER-07)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def _is_interval_due(last_interval_run, interval_minutes: int) -> bool:
+    """Check if an interval watch is due for execution."""
+    if last_interval_run is None:
+        return True  # never run before
+    now = datetime.now(ET)
+    if isinstance(last_interval_run, str):
+        last_interval_run = datetime.fromisoformat(last_interval_run)
+    if last_interval_run.tzinfo is None:
+        last_interval_run = last_interval_run.replace(tzinfo=ET)
+    from datetime import timedelta
+    return now >= last_interval_run + timedelta(minutes=interval_minutes)
+
+
+def _is_cron_due(last_interval_run, cron_expression: str) -> bool:
+    """Check if a cron-scheduled watch is due for execution."""
+    try:
+        from croniter import croniter
+    except ImportError:
+        logger.warning("[WATCH] croniter not installed, skipping cron watch")
+        return False
+
+    now = datetime.now(ET)
+    if last_interval_run is None:
+        # First run: check if we're past the first cron occurrence
+        return True
+    if isinstance(last_interval_run, str):
+        last_interval_run = datetime.fromisoformat(last_interval_run)
+    if last_interval_run.tzinfo is None:
+        last_interval_run = last_interval_run.replace(tzinfo=ET)
+
+    cron = croniter(cron_expression, last_interval_run)
+    next_run = cron.get_next(datetime)
+    return now >= next_run
+
+
+async def run_interval_watches(user_id: str, tool_caller) -> int:
+    """Find and evaluate due interval/cron watches.
+
+    Returns the number of watches evaluated.
+    """
+    async with get_db_session() as db:
+        result = await db.execute(
+            text("""
+                SELECT
+                    CAST(w.id AS text), w.name, w.enabled, w.watch_type,
+                    w.schedule_slots, w.target, w.threshold_numeric,
+                    w.threshold_text, w.currency, w.skill_name,
+                    w.cooldown_minutes, w.hysteresis_pct, w.prompt_override,
+                    w.created_at, w.updated_at,
+                    w.schedule_mode, w.interval_minutes, w.cron_expression,
+                    s.last_interval_run
+                FROM heartbeat_watches w
+                LEFT JOIN heartbeat_watch_state s ON s.watch_id = w.id
+                WHERE w.user_id = :user_id
+                  AND w.enabled = true
+                  AND w.schedule_mode IN ('interval', 'cron')
+            """),
+            {"user_id": user_id},
+        )
+        rows = result.fetchall()
+
+    evaluated = 0
+    for row in rows:
+        watch = _row_to_watch_dict(row)
+        last_interval_run = row[18] if len(row) > 18 else None
+        schedule_mode = watch.get("schedule_mode", "slot")
+
+        is_due = False
+        if schedule_mode == "interval":
+            interval = watch.get("interval_minutes")
+            if interval and interval > 0:
+                is_due = _is_interval_due(last_interval_run, interval)
+        elif schedule_mode == "cron":
+            cron_expr = watch.get("cron_expression")
+            if cron_expr:
+                is_due = _is_cron_due(last_interval_run, cron_expr)
+
+        if not is_due:
+            continue
+
+        logger.info(
+            "[WATCH] Interval/cron watch due: %s (%s)", watch["name"], schedule_mode
+        )
+
+        # Evaluate the watch (reuse existing pipeline)
+        date_et = datetime.now(ET).date()
+        scheduled_time = datetime.now(ET).strftime("%H:%M")
+        try:
+            await _evaluate_single_watch(
+                watch=watch,
+                user_id=user_id,
+                date_et=date_et,
+                scheduled_time=scheduled_time,
+                tool_caller=tool_caller,
+            )
+        except Exception as e:
+            logger.error("[WATCH] Interval watch error for %s: %s", watch["name"], e)
+
+        # Update last_interval_run
+        async with get_db_session() as db:
+            await db.execute(
+                text("""
+                    INSERT INTO heartbeat_watch_state (watch_id, last_interval_run, updated_at)
+                    VALUES (CAST(:watch_id AS uuid), NOW(), NOW())
+                    ON CONFLICT (watch_id)
+                    DO UPDATE SET last_interval_run = NOW(), updated_at = NOW()
+                """),
+                {"watch_id": watch["id"]},
+            )
+        evaluated += 1
+
+    return evaluated
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Alert lifecycle (LOBSTER-07)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+async def acknowledge_watch(watch_id: str, user_id: str) -> bool:
+    """Mark a triggered watch as acknowledged (suppresses re-notification)."""
+    async with get_db_session() as db:
+        result = await db.execute(
+            text("""
+                UPDATE heartbeat_watch_state
+                SET acknowledged_at = NOW(),
+                    acknowledged_by = :user_id,
+                    updated_at = NOW()
+                WHERE watch_id = CAST(:watch_id AS uuid)
+                  AND acknowledged_at IS NULL
+            """),
+            {"watch_id": watch_id, "user_id": user_id},
+        )
+        return result.rowcount > 0
+
+
+async def resolve_watch(watch_id: str, user_id: str) -> bool:
+    """Mark a triggered watch as resolved (clears acknowledged, resets for next trigger)."""
+    async with get_db_session() as db:
+        result = await db.execute(
+            text("""
+                UPDATE heartbeat_watch_state
+                SET resolved_at = NOW(),
+                    acknowledged_at = NULL,
+                    acknowledged_by = NULL,
+                    last_status = 'ok',
+                    updated_at = NOW()
+                WHERE watch_id = CAST(:watch_id AS uuid)
+            """),
+            {"watch_id": watch_id},
+        )
+        return result.rowcount > 0
