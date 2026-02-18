@@ -160,6 +160,9 @@ class Settings(BaseSettings):
     heartbeat_user_id: str = "c1d707fd-3cee-4ad4-a20d-3ba4eda2258e"
     admin_api_key: str = ""
 
+    # Generated Skills (LOBSTER-04/05/06)
+    enable_generated_skills: bool = False
+
     # Skills V2 Configuration
     # Enable unified skills framework with intelligent skill selection
     enable_skills_v2: bool = False  # Set to True to enable V2 skill selector
