@@ -491,6 +491,7 @@ async def _evaluate_single_watch(
             user_id=user_id,
             watch_id=watch_id,
             watch_name=watch_name,
+            watch_type=watch_type,
             skill_name=skill_name,
             reason=eval_result.reason,
             date_et=date_et,
@@ -620,6 +621,7 @@ async def _send_watch_notification(
     user_id: str,
     watch_id: str,
     watch_name: str,
+    watch_type: str = "unknown",
     skill_name: Optional[str] = None,
     reason: str,
     date_et,
@@ -634,6 +636,21 @@ async def _send_watch_notification(
         if skill_name:
             body = f"{reason}\n\nSuggested skill: {skill_name}"
 
+        # LOBSTER-13: Build seed_message for tap-to-conversation
+        seed_message = (
+            f"[WATCH ALERT] {watch_name} ({watch_type}) triggered.\n"
+            f"Reason: {reason}\n"
+            f"Watch ID: {watch_id}\n\n"
+            f"Please investigate this alert and provide a summary of what happened."
+        )
+
+        extra_payload = {
+            "notification_type": "watch_alert",
+            "watch_id": watch_id,
+            "watch_name": watch_name,
+            "seed_message": seed_message,
+        }
+
         orchestrator = NotificationOrchestrator.get_instance()
         await orchestrator.dispatch(
             user_id=user_id,
@@ -642,6 +659,7 @@ async def _send_watch_notification(
             event_type="immediate",
             priority="normal",
             dedupe_key=f"watch-{watch_id}-{date_et}-{scheduled_time}",
+            payload={"extra_payload": extra_payload},
         )
         logger.info(
             "[WATCHES] Notification sent for %s (skill_hint=%s)",

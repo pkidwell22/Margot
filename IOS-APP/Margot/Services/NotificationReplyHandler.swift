@@ -9,6 +9,9 @@ final class NotificationReplyHandler {
     /// Set when a notification is tapped — observed by ConversationSidebar for navigation.
     var pendingNavigationConversationId: String?
 
+    /// LOBSTER-13: Pending seed message for tap-to-conversation (watch alerts).
+    private var pendingSeedMessage: String?
+
     private var replyObserver: NSObjectProtocol?
     private var tapObserver: NSObjectProtocol?
 
@@ -49,11 +52,13 @@ final class NotificationReplyHandler {
             let conversationId = userInfo?["conversation_id"] as? String
             let notificationId = userInfo?["notification_id"] as? String
             let eventId = userInfo?["event_id"] as? String
+            let seedMessage = userInfo?["seed_message"] as? String
             Task { @MainActor in
                 self?.handleTap(
                     conversationId: conversationId,
                     notificationId: notificationId,
-                    eventId: eventId
+                    eventId: eventId,
+                    seedMessage: seedMessage
                 )
             }
         }
@@ -126,7 +131,8 @@ final class NotificationReplyHandler {
     private func handleTap(
         conversationId: String?,
         notificationId: String?,
-        eventId: String?
+        eventId: String?,
+        seedMessage: String? = nil
     ) {
 
         // Clear badge
@@ -137,10 +143,33 @@ final class NotificationReplyHandler {
             WebSocketManager.shared.sendRead(notificationId: notificationId ?? "", eventId: eventId)
         }
 
+        // LOBSTER-13: If seed_message present and no conversation_id, create a new conversation
+        if let seedMessage, !seedMessage.isEmpty,
+           (conversationId == nil || conversationId?.isEmpty == true) {
+            let newConversationId = UUID().uuidString
+            pendingSeedMessage = seedMessage
+            Task {
+                let success = await sendSeedToBackend(
+                    text: seedMessage,
+                    conversationId: newConversationId
+                )
+                if success {
+                    pendingNavigationConversationId = newConversationId
+                }
+            }
+            return
+        }
+
         // Navigate to conversation if we have an ID
         if let conversationId, !conversationId.isEmpty {
             pendingNavigationConversationId = conversationId
         }
+    }
+
+    /// LOBSTER-13: Send a seed message to the backend to start a new conversation.
+    private func sendSeedToBackend(text: String, conversationId: String) async -> Bool {
+        // Reuse the same pattern as sendReplyToBackend
+        return await sendReplyToBackend(text: text, conversationId: conversationId)
     }
 
     // MARK: - Backend Communication

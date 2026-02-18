@@ -35,3 +35,10 @@ You are running a scheduled background check for Patrick. Review each item below
 - **Priority**: `critical` for truly urgent items, `high` for same-day action, `normal` for informational.
 - You may send multiple notifications for multiple items (up to 5).
 - If nothing needs attention, respond with exactly `HEARTBEAT_OK` and nothing else.
+
+## Seed Messages (LOBSTER-13)
+
+When a watch triggers and sends a notification, a `seed_message` is automatically included
+in the push notification payload. If the user taps the notification on their phone, a new
+conversation will be created using the seed_message as context — the coordinator will then
+investigate the alert and provide a proactive summary.

@@ -175,6 +175,8 @@ class NotificationOrchestrator:
 
         # 5b. APNs delivery
         if send_apns:
+            # LOBSTER-13: Thread extra_payload from dispatch payload to APNs
+            extra_payload = (payload or {}).get("extra_payload")
             apns_sent, has_retryable = await self._deliver_apns(
                 user_id=user_id,
                 event_id=event_id,
@@ -184,6 +186,7 @@ class NotificationOrchestrator:
                 priority=priority,
                 conversation_id=conversation_id,
                 reminder_id=reminder_id,
+                extra_payload=extra_payload,
             )
 
         # Update counters
@@ -413,6 +416,7 @@ class NotificationOrchestrator:
         priority: str,
         conversation_id: Optional[str],
         reminder_id: Optional[str],
+        extra_payload: Optional[Dict[str, Any]] = None,
     ) -> tuple:
         """Attempt APNs delivery. Returns (any_accepted, has_retryable)."""
         from app.services.apns_service import ApnsService, ApnsResult
@@ -427,6 +431,7 @@ class NotificationOrchestrator:
             priority=priority,
             conversation_id=conversation_id,
             reminder_id=reminder_id,
+            extra_payload=extra_payload,
         )
 
         any_accepted = False

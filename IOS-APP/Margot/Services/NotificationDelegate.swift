@@ -119,11 +119,17 @@ class NotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationC
 
         case UNNotificationDefaultActionIdentifier:
             // User tapped the notification
+            let seedMessage = userInfo["seed_message"] as? String
+            let notificationType = userInfo["notification_type"] as? String
+            let watchId = userInfo["watch_id"] as? String
             var info: [String: Any] = [
                 "notification_id": notificationId ?? "",
                 "conversation_id": conversationId ?? "",
             ]
             if let eventId { info["event_id"] = eventId }
+            if let seedMessage { info["seed_message"] = seedMessage }
+            if let notificationType { info["notification_type"] = notificationType }
+            if let watchId { info["watch_id"] = watchId }
             DispatchQueue.main.async {
                 NotificationCenter.default.post(
                     name: .margotNotificationTapped,

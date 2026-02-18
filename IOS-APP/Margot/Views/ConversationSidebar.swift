@@ -285,6 +285,16 @@ struct ConversationSidebar: View {
             return
         }
 
+        // LOBSTER-13: For seed-message conversations, the backend may still be processing.
+        // Retry once after a 2-second delay.
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        await listViewModel.refresh()
+
+        if let conversation = listViewModel.conversations.first(where: { $0.id == conversationId }) {
+            selectConversation(conversation)
+            return
+        }
+
         sidebarAlertMessage = "Could not find conversation for this notification."
     }
 }
