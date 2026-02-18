@@ -37,6 +37,24 @@ Run these in exact sequence; do not reorder:
 
 ---
 
+## Current Status (2026-02-17)
+
+All modernization tickets in this sequence are complete:
+
+| ID | Status | Completion Commit |
+|----|--------|-------------------|
+| CLEANUP-08 | Complete | `17f60fd` |
+| CLEANUP-09 | Complete | `f295b4a` |
+| CLEANUP-10 | Complete | `ee9ee0b` |
+| CLEANUP-11 | Complete | `352a623` |
+
+Backend validation after CLEANUP-11:
+- Unit baseline remains green: 1092 passed, 1 skipped, 0 failed.
+- Runtime baseline moved to Python 3.11.x.
+- Python 3.9 `packages_distributions` shims removed from runtime paths.
+
+---
+
 ## Key Discovery: Heartbeat/Watch System Exists
 
 During filesystem inspection we confirmed that `heartbeat_service.py`, `watch_registry.py`, and `watch_evaluators.py` are **fully implemented production code** — not specs or stubs. The watch registry has full CRUD against a `heartbeat_watches` DB table, cooldown/hysteresis logic, and per-watch evaluation with timeouts. The heartbeat service runs on a schedule (09:00, 12:00, 17:00, 21:00 ET) with quiet hours, tool restrictions, and notification budgets.

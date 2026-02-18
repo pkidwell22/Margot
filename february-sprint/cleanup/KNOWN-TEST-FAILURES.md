@@ -1,6 +1,6 @@
 # Known Pre-Existing Test Failures
 
-**As of**: CLEANUP-09 (2026-02-17)
+**As of**: CLEANUP-11 (2026-02-17)
 **Baseline**: 1092 passed, 0 failed, 1 skipped (unit tests only, excluding e2e/integration)
 
 All 26 pre-existing failures have been resolved by TEST-DEBT-01.
@@ -32,14 +32,19 @@ All 26 pre-existing failures have been resolved by TEST-DEBT-01.
 
 ## Known Warnings Baseline
 
-After CLEANUP-10, the following non-actionable warnings remain in the test suite (4 total):
+After CLEANUP-11, the following non-actionable warning remains in the test suite (1 total):
 
 | Warning | Source | Addressed By |
 |---------|--------|--------------|
 | `PendingDeprecationWarning: Please use import python_multipart` | `starlette/formparsers.py` | Starlette upgrade (external) |
-| `FutureWarning: non-supported Python version (3.9.6)` | `google/api_core` | CLEANUP-11 (Python 3.11) |
-| `NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+` | `urllib3` | CLEANUP-11 (Python 3.11) |
-| `PydanticDeprecatedSince212: @model_validator(mode='after') on classmethod` | `google/genai/types.py` | External SDK fix (track under CLEANUP-10 follow-up) |
+
+### Warnings Eliminated by CLEANUP-11
+- `FutureWarning: non-supported Python version (3.9.6)` from `google/api_core` — eliminated by Python 3.11 runtime upgrade.
+- `NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+` from `urllib3` — eliminated by Python 3.11 environment upgrade.
+
+### Runtime Dependency Note (CLEANUP-10 carry-forward)
+- The intentional `pydantic<3` pin remains in `margot-backend/requirements.txt` due upstream `google.genai` compatibility considerations.
+- `PydanticDeprecatedSince212` from SDK internals is not present in the current unit baseline run, but pin rationale remains unchanged.
 
 ### Warnings Eliminated by CLEANUP-10
 - `FutureWarning: google.generativeai package deprecated` from `app/services/image_service.py` — migrated service to `google.genai` and removed `google-generativeai` dependency.
