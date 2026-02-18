@@ -16,23 +16,19 @@ Tickets are numbered by implementation order, not feature number. Feature 3 (Unr
 
 **LOBSTER-00 (Preflight Audit) is RESOLVED.** The Tool Assembly Path document traces the complete tool registration and dispatch path through `chat.py`. All tickets now have concrete line numbers for injection points.
 
-| # | Ticket | Feature | Est. Time | Dependencies |
-|---|--------|---------|-----------|-------------|
-| 01 | LOBSTER-01: Coordinator Prompt — Tiered Tool Selection | Unrestricted Use | 2-3 hrs | None |
-| 02 | LOBSTER-02: Browser Lite — Always-Available Browser Tools | Unrestricted Use | 4-6 hrs | LOBSTER-01 |
-| 03 | LOBSTER-03: Shell Safety Guardrails | Unrestricted Use | 2-3 hrs | LOBSTER-01 |
-| -- | **CHECKPOINT:** Test shell + browser fallbacks with adversarial inputs | | | |
-| 04 | LOBSTER-04: Skill Generator Pipeline | Self-Extending Skills | 6-8 hrs | LOBSTER-01 |
-| 05 | LOBSTER-05: Skill Executor & Hot-Registration | Self-Extending Skills | 4-6 hrs | LOBSTER-04 |
-| 06 | LOBSTER-06: Coordinator Skill Integration | Self-Extending Skills | 3-4 hrs | LOBSTER-05 |
-| -- | **CHECKPOINT:** Test full skill lifecycle (create → execute → hot-reload → delete) | | | |
-| 07 | LOBSTER-07: Heartbeat Schema Extension & Flexible Scheduling | Proactive Behavior | 4-5 hrs | None (extends existing) |
-| 08 | LOBSTER-08: New Watch Evaluator Types | Proactive Behavior | 3-4 hrs | LOBSTER-07 |
-| 09 | LOBSTER-09: Coordinator Watch Tools & Pending Alert Injection | Proactive Behavior | 5-7 hrs | LOBSTER-07, LOBSTER-08 |
-| -- | **CHECKPOINT:** Test watch creation → trigger → alert → acknowledgment full flow | | | |
-| 13 | LOBSTER-13: Notification Tap → Contextual Conversation | Proactive Behavior | 4-6 hrs | LOBSTER-09 |
-| -- | **CHECKPOINT:** Test on all three iOS states (killed/background/foreground) | | | |
-| 12 | LOBSTER-12: Integration Testing & agents.md Update | All | 3-4 hrs | All above |
+| # | Ticket | Feature | Status |
+|---|--------|---------|--------|
+| 01 | LOBSTER-01: Coordinator Prompt — Tiered Tool Selection | Unrestricted Use | ✅ Done |
+| 02 | LOBSTER-02: Browser Lite — Always-Available Browser Tools | Unrestricted Use | ✅ Done |
+| 03 | LOBSTER-03: Shell Safety Guardrails | Unrestricted Use | ✅ Done |
+| 04 | LOBSTER-04: Skill Generator Pipeline | Self-Extending Skills | ✅ Done |
+| 05 | LOBSTER-05: Skill Executor & Hot-Registration | Self-Extending Skills | ✅ Done |
+| 06 | LOBSTER-06: Coordinator Skill Integration | Self-Extending Skills | ✅ Done |
+| 07 | LOBSTER-07: Heartbeat Schema Extension & Flexible Scheduling | Proactive Behavior | ✅ Done |
+| 08 | LOBSTER-08: New Watch Evaluator Types | Proactive Behavior | ✅ Done |
+| 09 | LOBSTER-09: Coordinator Watch Tools & Pending Alert Injection | Proactive Behavior | ✅ Done |
+| 13 | LOBSTER-13: Notification Tap → Contextual Conversation | Proactive Behavior | ✅ Done |
+| 12 | LOBSTER-12: Integration Testing & agents.md Update | All | ✅ Done |
 
 **Note:** Old LOBSTER-07 (monitor schema), 08 (scheduler), 09 (built-in monitors), 10 (alert dispatcher), and 11 (monitor CRUD) were consolidated into new LOBSTER-07, 08, and 09 which extend the existing production heartbeat/watch system rather than building parallel infrastructure. LOBSTER-10 and LOBSTER-11 no longer exist as separate tickets.
 

@@ -4393,7 +4393,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Status Snapshot
 
-**Last Reviewed**: 2026-02-12 (`main`)
+**Last Reviewed**: 2026-02-17 (`february-sprint`)
 
 **Current Baseline**:
 - Coordinator model is `x-ai/grok-4.1-fast` (see `margot-backend/app/config.py`).
@@ -4401,6 +4401,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 - iOS chat UX/performance stabilization is merged to main (`35d05a1`) and validated with simulator builds.
 - Reminder/notification pipeline is validated end-to-end with APNs production delivery acceptance and dedicated worker mode.
 - Browser control, research tiers, Google Cloud multi-connection, and specialized generation agents are active architecture components.
+- Call-of-the-Lobster sprint (LOBSTER-01 through LOBSTER-13) complete on `february-sprint` branch — adds unrestricted computer use, self-extending skills, and proactive behavior extensions.
 
 **Doc Scope Note**:
 - This document now prioritizes current architecture and recent, relevant changelog entries.
@@ -4452,6 +4453,56 @@ html_email = format_email_html(markdown_content)
 
 **Files**:
 - `margot-backend/app/services/email_formatter.py` - Email formatter service
+
+---
+
+## Recent Updates (2026-02-17)
+
+### Call-of-the-Lobster Sprint (LOBSTER-01 through LOBSTER-13)
+
+**Status**: ✅ **IMPLEMENTED** — `february-sprint` branch
+
+Three capability pillars delivering 11 tickets across backend and iOS:
+
+#### Pillar 1: Unrestricted Computer Use (LOBSTER-01/02/03)
+
+Promotes shell execution and browser navigation from specialized modes to always-available coordinator fallbacks.
+
+- **LOBSTER-01 — Tiered Tool Selection**: Coordinator prompt rewritten with 4-tier priority strategy: purpose-built tools → Desktop Commander → shell fallback → browser fallback. Replaces rigid decision tree with LLM-driven routing.
+- **LOBSTER-02 — Browser Lite**: 6 lightweight browser tools (`browser_navigate`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_press_key`, `browser_wait_for`) always available without toggle. Full Ralph Loop orchestration still requires Browser Control mode.
+- **LOBSTER-03 — Shell Safety Guardrails**: Pre-execution safety analysis for shell commands and AppleScript. Three levels: `SAFE` (auto-execute), `NEEDS_CONFIRMATION` (coordinator asks user), `BLOCKED` (destructive ops like `rm -rf`, `sudo`, `mkfs`). Pipe chain decomposition, `python -c` scanning, AppleScript `do shell script` extraction.
+
+**Files**: `app/services/shell_safety.py` (new), `prompts/coordinator.txt` (modified), `tests/test_shell_safety.py` (new, 30+ tests)
+
+#### Pillar 2: Self-Extending Skills (LOBSTER-04/05/06)
+
+Autonomous tool generation: natural language → validated Python → hot-registered coordinator tool.
+
+- **LOBSTER-04 — Skill Generator Pipeline**: `SkillGenerator` class calls LLM to produce `skill.py` + `skill_meta.json` + `test_skill.py`. AST-level validation via `SkillValidator` (import whitelist, banned pattern detection, signature verification). Pytest runner with 30s timeout. Output: `generated_skills/{name}/`.
+- **LOBSTER-05 — Skill Executor & Hot-Registration**: `SkillExecutor` dynamically imports and runs skills with `asyncio.wait_for` timeout. `SkillRegistry` loads `registry.json`, generates OpenAI function-format tool defs with `skill_` prefix. REST API: `GET/DELETE /api/generated-skills`. Hot-registration in `initialize_tools_cache()`.
+- **LOBSTER-06 — Coordinator Skill Integration**: 3 coordinator tools (`create_skill`, `list_generated_skills`, `delete_skill`). Prompt section registration via `coordinator_prompts.py`. 20-skill cap. Hot-registration updates `_TOOLS_CACHE` after successful creation.
+
+**Files**: `app/services/skill_generator.py`, `skill_validator.py`, `skill_executor.py`, `skill_registry.py` (new), `app/routers/generated_skills.py` (new), `generated_skills/registry.json` (new), `tests/test_skill_validator.py` (new)
+**Feature Flag**: `enable_generated_skills` (default: `false`)
+
+#### Pillar 3: Proactive Behavior Extensions (LOBSTER-07/08/09/13)
+
+Extends the existing heartbeat/watch system with flexible scheduling, new evaluators, coordinator tools, and iOS notification-to-conversation flow.
+
+- **LOBSTER-07 — Heartbeat Schema Extension**: Alembic migration adds `schedule_mode` (slot/interval/cron), `interval_minutes`, `cron_expression`, `seed_message_template` to watches. Alert lifecycle columns: `acknowledged_at`, `resolved_at`, `acknowledged_by`. `croniter` dependency for cron scheduling. `acknowledge_watch()` and `resolve_watch()` methods with notification suppression for acknowledged alerts.
+- **LOBSTER-08 — New Watch Evaluator Types**: 3 evaluators added to `watch_evaluators.py`:
+  - `UptimeCheckEvaluator` — HTTP health checks with configurable timeout/status/redirects
+  - `ContentChangeEvaluator` — SHA-256 hash-based content change detection with optional CSS selector
+  - `GitHubPRStaleEvaluator` — detects PRs older than configurable threshold via GitHub MCP
+- **LOBSTER-09 — Coordinator Watch Tools & Alert Injection**: 5 coordinator tools (`create_watch`, `list_watches`, `toggle_watch`, `delete_watch`, `acknowledge_watch`). Natural language schedule parsing (`schedule_parser.py`). Pending alert injection into coordinator context before ReAct loop. Prompt section for watch management guidance.
+- **LOBSTER-13 — Notification Tap → Contextual Conversation**: Watch alerts include `seed_message` in APNs payload. iOS extracts seed on tap, creates new conversation, sends seed to backend. Coordinator investigates alert proactively. APNs 4KB truncation guard. Retry-with-delay for seed conversations in `ConversationSidebar`.
+
+**Files**: `app/services/schedule_parser.py`, `watch_tools.py`, `pending_alerts.py` (new), `app/services/watch_evaluators.py`, `watch_registry.py`, `heartbeat_service.py`, `apns_service.py`, `notification_orchestrator.py` (modified), `IOS-APP/Margot/Services/NotificationDelegate.swift`, `NotificationReplyHandler.swift`, `Views/ConversationSidebar.swift` (modified)
+**Feature Flags**: `heartbeat_interval_watches_enabled`, `heartbeat_coordinator_tools_enabled` (default: `false`)
+
+#### Test Coverage
+
+All sprint tickets include unit tests. Final regression: **1193 tests passing** (up from 1100 pre-sprint).
 
 ---
 
