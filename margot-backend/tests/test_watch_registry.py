@@ -938,7 +938,10 @@ class TestConstants:
         assert "price_above" in VALID_WATCH_TYPES
         assert "metric_drop_pct" in VALID_WATCH_TYPES
         assert "custom" in VALID_WATCH_TYPES
-        assert len(VALID_WATCH_TYPES) == 4
+        assert "uptime_check" in VALID_WATCH_TYPES
+        assert "content_change" in VALID_WATCH_TYPES
+        assert "github_pr_stale" in VALID_WATCH_TYPES
+        assert len(VALID_WATCH_TYPES) == 7
 
     def test_watch_allowed_tools_excludes_notification(self):
         assert "send_notification" not in WATCH_ALLOWED_TOOLS

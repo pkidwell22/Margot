@@ -4,14 +4,15 @@ Each evaluator takes a watch definition + tool call infrastructure and returns
 an EvalResult indicating whether the watch condition is met.
 """
 
+import hashlib
 import json
 import logging
 import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +29,10 @@ WATCH_ALLOWED_TOOLS = {
     "github_list_pull_requests",
 }
 
-VALID_WATCH_TYPES = {"price_below", "price_above", "metric_drop_pct", "custom"}
+VALID_WATCH_TYPES = {
+    "price_below", "price_above", "metric_drop_pct", "custom",
+    "uptime_check", "content_change", "github_pr_stale",
+}
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Price parsing utilities
@@ -524,6 +528,252 @@ class CustomEvaluator(WatchEvaluator):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Uptime check evaluator (LOBSTER-08)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+class UptimeCheckEvaluator(WatchEvaluator):
+    """Triggers when a URL is unreachable or returns an unexpected status code."""
+
+    async def evaluate(self, watch_id, target, threshold_numeric, threshold_text,
+                       execute_tool, user_id, prompt_override=None) -> EvalResult:
+        url = target.get("url")
+        if not url:
+            return EvalResult(
+                watch_id=watch_id, status="error",
+                reason="Missing 'url' in target for uptime_check watch",
+                error_transient=False,
+            )
+
+        timeout_seconds = target.get("timeout_seconds", 10)
+        expected_status = target.get("expected_status", 200)
+        follow_redirects = target.get("follow_redirects", True)
+
+        try:
+            import httpx
+
+            async with httpx.AsyncClient(
+                follow_redirects=follow_redirects,
+                timeout=httpx.Timeout(timeout_seconds),
+            ) as client:
+                response = await client.get(url)
+                actual_status = response.status_code
+
+            if actual_status == expected_status:
+                return EvalResult(
+                    watch_id=watch_id,
+                    status="ok",
+                    observed_numeric=Decimal(actual_status),
+                    observed_text=f"HTTP {actual_status}",
+                    reason=f"{url} returned {actual_status} (expected {expected_status})",
+                )
+            else:
+                return EvalResult(
+                    watch_id=watch_id,
+                    status="triggered",
+                    observed_numeric=Decimal(actual_status),
+                    observed_text=f"HTTP {actual_status}",
+                    reason=f"{url} returned {actual_status}, expected {expected_status}",
+                )
+
+        except Exception as e:
+            return EvalResult(
+                watch_id=watch_id,
+                status="triggered",
+                observed_text=str(e)[:200],
+                reason=f"{url} is unreachable: {e}",
+            )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Content change evaluator (LOBSTER-08)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+class ContentChangeEvaluator(WatchEvaluator):
+    """Triggers when the content of a URL changes from its last observed state."""
+
+    async def evaluate(self, watch_id, target, threshold_numeric, threshold_text,
+                       execute_tool, user_id, prompt_override=None) -> EvalResult:
+        url = target.get("url")
+        if not url:
+            return EvalResult(
+                watch_id=watch_id, status="error",
+                reason="Missing 'url' in target for content_change watch",
+                error_transient=False,
+            )
+
+        selector = target.get("selector")
+        ignore_whitespace = target.get("ignore_whitespace", True)
+        timeout_seconds = target.get("timeout_seconds", 15)
+
+        try:
+            import httpx
+
+            async with httpx.AsyncClient(
+                follow_redirects=True,
+                timeout=httpx.Timeout(timeout_seconds),
+            ) as client:
+                response = await client.get(url)
+                response.raise_for_status()
+                body = response.text
+
+        except Exception as e:
+            return EvalResult(
+                watch_id=watch_id, status="error",
+                observed_text=str(e)[:200],
+                reason=f"Failed to fetch {url}: {e}",
+                error_transient=True,
+            )
+
+        # Optional CSS selector extraction
+        if selector:
+            try:
+                from bs4 import BeautifulSoup
+
+                soup = BeautifulSoup(body, "html.parser")
+                elements = soup.select(selector)
+                body = "\n".join(el.get_text() for el in elements)
+            except Exception as e:
+                return EvalResult(
+                    watch_id=watch_id, status="error",
+                    reason=f"CSS selector extraction failed: {e}",
+                    error_transient=False,
+                )
+
+        if ignore_whitespace:
+            body = re.sub(r"\s+", " ", body).strip()
+
+        content_hash = hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+        # threshold_text carries the previous hash (prior_state)
+        prior_hash = threshold_text
+
+        if not prior_hash:
+            # First run — store baseline, no trigger
+            return EvalResult(
+                watch_id=watch_id,
+                status="ok",
+                observed_text=content_hash,
+                reason=f"Baseline established for {url}",
+            )
+
+        if content_hash == prior_hash:
+            return EvalResult(
+                watch_id=watch_id,
+                status="ok",
+                observed_text=content_hash,
+                reason=f"No content change detected for {url}",
+            )
+        else:
+            return EvalResult(
+                watch_id=watch_id,
+                status="triggered",
+                observed_text=content_hash,
+                reason=f"Content changed for {url} (hash: ...{content_hash[-8:]})",
+            )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# GitHub PR stale evaluator (LOBSTER-08)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+class GitHubPRStaleEvaluator(WatchEvaluator):
+    """Triggers when a GitHub repository has stale pull requests."""
+
+    async def evaluate(self, watch_id, target, threshold_numeric, threshold_text,
+                       execute_tool, user_id, prompt_override=None) -> EvalResult:
+        owner = target.get("owner")
+        repo = target.get("repo")
+        if not owner or not repo:
+            return EvalResult(
+                watch_id=watch_id, status="error",
+                reason="Missing 'owner' and/or 'repo' in target for github_pr_stale watch",
+                error_transient=False,
+            )
+
+        stale_days = target.get("stale_days", 3)
+
+        try:
+            result = await execute_tool(
+                "github_list_pull_requests",
+                {"owner": owner, "repo": repo, "state": "open"},
+                user_id,
+            )
+        except Exception as e:
+            return EvalResult(
+                watch_id=watch_id, status="error",
+                reason=f"GitHub PR list failed: {e}",
+                error_transient=True,
+            )
+
+        result_text = _extract_text(result)
+        stale_prs = _find_stale_prs(result_text, stale_days)
+
+        if not stale_prs:
+            return EvalResult(
+                watch_id=watch_id,
+                status="ok",
+                observed_numeric=Decimal(0),
+                observed_text="No stale PRs",
+                reason=f"No PRs older than {stale_days} days in {owner}/{repo}",
+            )
+        else:
+            pr_list = ", ".join(stale_prs[:5])
+            return EvalResult(
+                watch_id=watch_id,
+                status="triggered",
+                observed_numeric=Decimal(len(stale_prs)),
+                observed_text=f"{len(stale_prs)} stale PRs: {pr_list}",
+                reason=f"{len(stale_prs)} PR(s) older than {stale_days} days in {owner}/{repo}",
+            )
+
+
+def _find_stale_prs(result_text: Optional[str], stale_days: int) -> List[str]:
+    """Extract stale PR titles from GitHub tool result."""
+    if not result_text:
+        return []
+
+    try:
+        data = json.loads(result_text) if isinstance(result_text, str) else result_text
+    except (json.JSONDecodeError, TypeError):
+        return []
+
+    prs = []
+    if isinstance(data, dict):
+        prs = data.get("pull_requests", data.get("content", []))
+        if isinstance(prs, str):
+            try:
+                prs = json.loads(prs)
+            except (json.JSONDecodeError, TypeError):
+                return []
+    elif isinstance(data, list):
+        prs = data
+
+    if not isinstance(prs, list):
+        return []
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=stale_days)
+    stale = []
+    for pr in prs:
+        if not isinstance(pr, dict):
+            continue
+        created = pr.get("created_at") or pr.get("createdAt")
+        title = pr.get("title", f"PR #{pr.get('number', '?')}")
+        if created:
+            try:
+                # Parse ISO 8601
+                created_dt = datetime.fromisoformat(created.replace("Z", "+00:00"))
+                if created_dt < cutoff:
+                    stale.append(title)
+            except (ValueError, TypeError):
+                continue
+
+    return stale
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Helpers
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -554,6 +804,9 @@ EVALUATOR_REGISTRY: Dict[str, WatchEvaluator] = {
     "price_above": PriceAboveEvaluator(),
     "metric_drop_pct": MetricDropPctEvaluator(),
     "custom": CustomEvaluator(),
+    "uptime_check": UptimeCheckEvaluator(),
+    "content_change": ContentChangeEvaluator(),
+    "github_pr_stale": GitHubPRStaleEvaluator(),
 }
 
 

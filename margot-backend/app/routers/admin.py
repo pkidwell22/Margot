@@ -783,6 +783,17 @@ def _validate_target_for_type(watch_type: str, target: dict):
             status_code=422,
             detail="target must contain 'tool_name' for custom watch type",
         )
+    if watch_type in ("uptime_check", "content_change") and "url" not in target:
+        raise HTTPException(
+            status_code=422,
+            detail=f"target must contain 'url' for {watch_type} watch type",
+        )
+    if watch_type == "github_pr_stale":
+        if "owner" not in target or "repo" not in target:
+            raise HTTPException(
+                status_code=422,
+                detail="target must contain 'owner' and 'repo' for github_pr_stale watch type",
+            )
 
 
 def _validate_threshold_for_type(watch_type: str, threshold_numeric):

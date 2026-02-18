@@ -436,13 +436,18 @@ async def _evaluate_single_watch(
             reason=f"Unknown watch type: {watch_type}",
         )
     else:
+        # For content_change, pass prior observed hash as threshold_text
+        effective_threshold_text = threshold_text
+        if watch_type == "content_change":
+            effective_threshold_text = prior_state.get("last_observed_text")
+
         try:
             eval_result = await asyncio.wait_for(
                 evaluator.evaluate(
                     watch_id=watch_id,
                     target=target,
                     threshold_numeric=threshold_numeric,
-                    threshold_text=threshold_text,
+                    threshold_text=effective_threshold_text,
                     execute_tool=_make_tool_executor(user_id),
                     user_id=user_id,
                     prompt_override=prompt_override,
@@ -658,7 +663,8 @@ async def _load_prior_state(watch_id: str) -> Dict[str, Any]:
     async with get_db_session() as db:
         result = await db.execute(
             text("""
-                SELECT last_status, last_notified_at, consecutive_errors
+                SELECT last_status, last_notified_at, consecutive_errors,
+                       last_observed_text
                 FROM heartbeat_watch_state
                 WHERE watch_id = CAST(:watch_id AS uuid)
             """),
@@ -671,6 +677,7 @@ async def _load_prior_state(watch_id: str) -> Dict[str, Any]:
             "last_status": row[0],
             "last_notified_at": row[1],
             "consecutive_errors": row[2] or 0,
+            "last_observed_text": row[3],
         }
 
 
