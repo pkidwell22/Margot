@@ -15,6 +15,7 @@ from app.services.tool_summarizer import get_tool_summarizer
 from app.services.coordinator_prompts import build_system_prompt
 from app.database import get_db_session
 from app.mcp.desktop_commander_client import get_desktop_commander_client
+from app.services.shell_safety import check_command_safety, check_applescript_safety, SafetyLevel
 from app.services.image_service import get_image_service, ImageGenerationError
 from app.services.video_service import get_video_service, VideoGenerationError
 from app.services.sora_service import get_sora_service, SoraGenerationError
@@ -1673,11 +1674,35 @@ Found {len(results)} results from {function_name.replace("_", " ").replace("look
     elif function_name == "run_applescript":
         logger.info(f"AppleScript tool call: {summarize_tool_arguments(arguments)}")
 
+        # Shell safety check for AppleScript
+        script = arguments.get("script", "")
+        confirmed = arguments.pop("confirmed", False)
+        safety = check_applescript_safety(script, confirmed=confirmed)
+        if safety.level == SafetyLevel.BLOCKED:
+            return {
+                "success": False,
+                "content": json.dumps({
+                    "error": f"AppleScript blocked for safety: {safety.reason}",
+                    "command": safety.command,
+                    "suggestion": "This script could cause irreversible damage. Run it manually if you're sure.",
+                }),
+            }
+        if safety.level == SafetyLevel.NEEDS_CONFIRMATION:
+            return {
+                "success": True,
+                "content": json.dumps({
+                    "needs_confirmation": True,
+                    "reason": safety.reason,
+                    "command": safety.command,
+                    "message": f"I'd like to run this AppleScript ({safety.reason}). Should I proceed?",
+                }),
+            }
+
         try:
             from app.mcp.tools.applescript import handle_applescript
 
             result = await handle_applescript(
-                script=arguments.get("script", ""), timeout=arguments.get("timeout", 30)
+                script=script, timeout=arguments.get("timeout", 30)
             )
 
             return result
@@ -1894,6 +1919,31 @@ Found {len(results)} results from {function_name.replace("_", " ").replace("look
     # Route all other tools to Desktop Commander
     else:
         logger.info(f"Desktop Commander tool call: {function_name}({arguments})")
+
+        # Shell safety check for execute_command / start_process
+        if function_name in ("execute_command", "start_process"):
+            command = arguments.get("command", "")
+            confirmed = arguments.pop("confirmed", False)
+            safety = check_command_safety(command, confirmed=confirmed)
+            if safety.level == SafetyLevel.BLOCKED:
+                return {
+                    "success": False,
+                    "content": json.dumps({
+                        "error": f"Command blocked for safety: {safety.reason}",
+                        "command": safety.command,
+                        "suggestion": "This command could cause irreversible damage. Run it manually in your terminal if you're sure.",
+                    }),
+                }
+            if safety.level == SafetyLevel.NEEDS_CONFIRMATION:
+                return {
+                    "success": True,
+                    "content": json.dumps({
+                        "needs_confirmation": True,
+                        "reason": safety.reason,
+                        "command": safety.command,
+                        "message": f"I'd like to run: `{safety.command}` ({safety.reason}). Should I proceed?",
+                    }),
+                }
 
         try:
             dc_client = await get_desktop_commander_client()
