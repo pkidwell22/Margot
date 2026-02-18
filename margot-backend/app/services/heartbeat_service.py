@@ -45,6 +45,7 @@ HEARTBEAT_ALLOWED_TOOLS = {
     "gcloud_search_console_query",
     "github_list_pull_requests",
     "send_notification",
+    "list_watches",
 }
 
 
