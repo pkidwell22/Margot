@@ -56,14 +56,16 @@ async def create_watch(watch_data: Dict[str, Any], user_id: str) -> Dict[str, An
                     CAST(id AS text), name, enabled, watch_type, schedule_slots,
                     target, threshold_numeric, threshold_text, currency, skill_name,
                     cooldown_minutes, hysteresis_pct, prompt_override,
-                    schedule_mode, interval_minutes, cron_expression,
-                    created_at, updated_at
+                    created_at, updated_at,
+                    schedule_mode, interval_minutes, cron_expression
             """),
             {
                 "user_id": user_id,
                 "name": watch_data["name"],
                 "watch_type": watch_data["watch_type"],
-                "schedule_slots": watch_data.get("schedule_slots", ["09:00", "12:00", "17:00", "21:00"]),
+                "schedule_slots": watch_data.get(
+                    "schedule_slots", ["09:00", "12:00", "17:00", "21:00"]
+                ),
                 "target": _json_dumps(watch_data["target"]),
                 "threshold_numeric": _to_decimal(watch_data.get("threshold_numeric")),
                 "threshold_text": watch_data.get("threshold_text"),
@@ -92,6 +94,7 @@ async def list_watches(user_id: str) -> List[Dict[str, Any]]:
                     w.threshold_text, w.currency, w.skill_name,
                     w.cooldown_minutes, w.hysteresis_pct, w.prompt_override,
                     w.created_at, w.updated_at,
+                    w.schedule_mode, w.interval_minutes, w.cron_expression,
                     s.last_status, s.last_observed_numeric, s.last_observed_text,
                     s.last_reason, s.last_evaluated_at, s.last_notified_at,
                     s.consecutive_errors
@@ -104,15 +107,15 @@ async def list_watches(user_id: str) -> List[Dict[str, Any]]:
         )
         watches = []
         for row in result.fetchall():
-            w = _row_to_watch_dict(row[:15])
+            w = _row_to_watch_dict(row[:18])
             w["state"] = {
-                "last_status": row[15],
-                "last_observed_numeric": _decimal_to_str(row[16]),
-                "last_observed_text": row[17],
-                "last_reason": row[18],
-                "last_evaluated_at": row[19].isoformat() if row[19] else None,
-                "last_notified_at": row[20].isoformat() if row[20] else None,
-                "consecutive_errors": row[21] or 0,
+                "last_status": row[18],
+                "last_observed_numeric": _decimal_to_str(row[19]),
+                "last_observed_text": row[20],
+                "last_reason": row[21],
+                "last_evaluated_at": row[22].isoformat() if row[22] else None,
+                "last_notified_at": row[23].isoformat() if row[23] else None,
+                "consecutive_errors": row[24] or 0,
             }
             watches.append(w)
         return watches
@@ -128,7 +131,8 @@ async def get_watch(watch_id: str, user_id: str) -> Optional[Dict[str, Any]]:
                     w.schedule_slots, w.target, w.threshold_numeric,
                     w.threshold_text, w.currency, w.skill_name,
                     w.cooldown_minutes, w.hysteresis_pct, w.prompt_override,
-                    w.created_at, w.updated_at
+                    w.created_at, w.updated_at,
+                    w.schedule_mode, w.interval_minutes, w.cron_expression
                 FROM heartbeat_watches w
                 WHERE w.id = CAST(:watch_id AS uuid)
                   AND w.user_id = :user_id
@@ -161,6 +165,9 @@ async def update_watch(
         "cooldown_minutes": ("cooldown_minutes", lambda v: v),
         "hysteresis_pct": ("hysteresis_pct", lambda v: _to_decimal(v)),
         "prompt_override": ("prompt_override", lambda v: v),
+        "schedule_mode": ("schedule_mode", lambda v: v),
+        "interval_minutes": ("interval_minutes", lambda v: v),
+        "cron_expression": ("cron_expression", lambda v: v),
     }
 
     type_changed = False
@@ -183,14 +190,15 @@ async def update_watch(
         result = await db.execute(
             text(f"""
                 UPDATE heartbeat_watches
-                SET {', '.join(set_clauses)}
+                SET {", ".join(set_clauses)}
                 WHERE id = CAST(:watch_id AS uuid)
                   AND user_id = :user_id
                 RETURNING
                     CAST(id AS text), name, enabled, watch_type, schedule_slots,
                     target, threshold_numeric, threshold_text, currency, skill_name,
                     cooldown_minutes, hysteresis_pct, prompt_override,
-                    created_at, updated_at
+                    created_at, updated_at,
+                    schedule_mode, interval_minutes, cron_expression
             """),
             params,
         )
@@ -201,7 +209,9 @@ async def update_watch(
         # Reset state if watch_type changed
         if type_changed:
             await db.execute(
-                text("DELETE FROM heartbeat_watch_state WHERE watch_id = CAST(:wid AS uuid)"),
+                text(
+                    "DELETE FROM heartbeat_watch_state WHERE watch_id = CAST(:wid AS uuid)"
+                ),
                 {"wid": watch_id},
             )
 
@@ -317,7 +327,7 @@ async def run_watches_for_slot(
                 summary["triggered"] += 1
             elif result == "error":
                 summary["errors"] += 1
-            elif result == "skipped_cooldown":
+            elif result in ("skipped_cooldown", "skipped_acknowledged"):
                 summary["skipped"] += 1
         except Exception:
             logger.exception("[WATCHES] Unhandled error evaluating watch %s", watch_id)
@@ -340,9 +350,12 @@ async def run_watches_for_slot(
     logger.info(
         "[WATCHES] Slot %s/%s complete: %d evaluated, %d triggered, "
         "%d errors, %d skipped (%dms)",
-        date_et, scheduled_time,
-        summary["evaluated"], summary["triggered"],
-        summary["errors"], summary["skipped"],
+        date_et,
+        scheduled_time,
+        summary["evaluated"],
+        summary["triggered"],
+        summary["errors"],
+        summary["skipped"],
         elapsed_ms,
     )
     return summary
@@ -371,7 +384,15 @@ async def evaluate_watch_dry_run(
         if row is None:
             return None
 
-    wid, name, watch_type, target, threshold_numeric, threshold_text, prompt_override = row
+    (
+        wid,
+        name,
+        watch_type,
+        target,
+        threshold_numeric,
+        threshold_text,
+        prompt_override,
+    ) = row
     target = target if isinstance(target, dict) else {}
 
     evaluator = get_evaluator(watch_type)
@@ -420,6 +441,7 @@ async def _evaluate_single_watch(
     date_et,
     scheduled_time: str,
     user_id: str,
+    tool_caller=None,
 ) -> str:
     """Evaluate one watch, apply hysteresis + cooldown, notify if needed, persist.
 
@@ -432,7 +454,8 @@ async def _evaluate_single_watch(
     evaluator = get_evaluator(watch_type)
     if evaluator is None:
         eval_result = EvalResult(
-            watch_id=watch_id, status="error",
+            watch_id=watch_id,
+            status="error",
             reason=f"Unknown watch type: {watch_type}",
         )
     else:
@@ -442,13 +465,15 @@ async def _evaluate_single_watch(
             effective_threshold_text = prior_state.get("last_observed_text")
 
         try:
+            exec_tool = tool_caller or _make_tool_executor(user_id)
+
             eval_result = await asyncio.wait_for(
                 evaluator.evaluate(
                     watch_id=watch_id,
                     target=target,
                     threshold_numeric=threshold_numeric,
                     threshold_text=effective_threshold_text,
-                    execute_tool=_make_tool_executor(user_id),
+                    execute_tool=exec_tool,
                     user_id=user_id,
                     prompt_override=prompt_override,
                 ),
@@ -456,13 +481,15 @@ async def _evaluate_single_watch(
             )
         except asyncio.TimeoutError:
             eval_result = EvalResult(
-                watch_id=watch_id, status="error",
+                watch_id=watch_id,
+                status="error",
                 reason="Evaluation timed out",
                 error_transient=True,
             )
         except Exception as e:
             eval_result = EvalResult(
-                watch_id=watch_id, status="error",
+                watch_id=watch_id,
+                status="error",
                 reason=f"Evaluator crashed: {e}",
                 error_transient=True,
             )
@@ -498,8 +525,12 @@ async def _evaluate_single_watch(
             scheduled_time=scheduled_time,
         )
 
-    # Override status if cooldown suppressed
-    final_status = event_status if event_status == "skipped_cooldown" else effective_status
+    # Override status if notification is intentionally suppressed
+    final_status = (
+        event_status
+        if event_status in ("skipped_cooldown", "skipped_acknowledged")
+        else effective_status
+    )
 
     # 6. Persist state
     await _persist_state_and_event(
@@ -518,8 +549,12 @@ async def _evaluate_single_watch(
 
     logger.info(
         "[WATCHES] %s (%s): %s → %s (notify=%s, skill=%s)",
-        watch_name, watch_id[:8], eval_result.status, final_status,
-        notified, skill_name or "none",
+        watch_name,
+        watch_id[:8],
+        eval_result.status,
+        final_status,
+        notified,
+        skill_name or "none",
     )
     return final_status
 
@@ -596,11 +631,13 @@ def _should_notify(
         now = datetime.now(ET)
         if isinstance(last_notified_at, str):
             from datetime import datetime as dt
+
             last_notified_at = dt.fromisoformat(last_notified_at)
         if last_notified_at.tzinfo is None:
             last_notified_at = last_notified_at.replace(tzinfo=ET)
 
         from datetime import timedelta
+
         if now < last_notified_at + timedelta(minutes=cooldown_minutes):
             return False, "skipped_cooldown"
 
@@ -663,11 +700,14 @@ async def _send_watch_notification(
         )
         logger.info(
             "[WATCHES] Notification sent for %s (skill_hint=%s)",
-            watch_name, skill_name or "none",
+            watch_name,
+            skill_name or "none",
         )
         return True
     except Exception:
-        logger.exception("[WATCHES] Notification dispatch failed for watch %s", watch_id)
+        logger.exception(
+            "[WATCHES] Notification dispatch failed for watch %s", watch_id
+        )
         return False
 
 
@@ -682,7 +722,7 @@ async def _load_prior_state(watch_id: str) -> Dict[str, Any]:
         result = await db.execute(
             text("""
                 SELECT last_status, last_notified_at, consecutive_errors,
-                       last_observed_text
+                       last_observed_text, acknowledged_at, resolved_at
                 FROM heartbeat_watch_state
                 WHERE watch_id = CAST(:watch_id AS uuid)
             """),
@@ -696,6 +736,8 @@ async def _load_prior_state(watch_id: str) -> Dict[str, Any]:
             "last_notified_at": row[1],
             "consecutive_errors": row[2] or 0,
             "last_observed_text": row[3],
+            "acknowledged_at": row[4],
+            "resolved_at": row[5],
         }
 
 
@@ -874,6 +916,7 @@ def _is_interval_due(last_interval_run, interval_minutes: int) -> bool:
     if last_interval_run.tzinfo is None:
         last_interval_run = last_interval_run.replace(tzinfo=ET)
     from datetime import timedelta
+
     return now >= last_interval_run + timedelta(minutes=interval_minutes)
 
 
@@ -953,7 +996,17 @@ async def run_interval_watches(user_id: str, tool_caller) -> int:
         scheduled_time = datetime.now(ET).strftime("%H:%M")
         try:
             await _evaluate_single_watch(
-                watch=watch,
+                watch_id=watch["id"],
+                watch_name=watch["name"],
+                watch_type=watch["watch_type"],
+                target=watch["target"],
+                threshold_numeric=_to_decimal(watch.get("threshold_numeric")),
+                threshold_text=watch.get("threshold_text"),
+                skill_name=watch.get("skill_name"),
+                cooldown_minutes=watch.get("cooldown_minutes", 720),
+                hysteresis_pct=_to_decimal(watch.get("hysteresis_pct", 0))
+                or Decimal("0"),
+                prompt_override=watch.get("prompt_override"),
                 user_id=user_id,
                 date_et=date_et,
                 scheduled_time=scheduled_time,
@@ -993,6 +1046,13 @@ async def acknowledge_watch(watch_id: str, user_id: str) -> bool:
                     acknowledged_by = :user_id,
                     updated_at = NOW()
                 WHERE watch_id = CAST(:watch_id AS uuid)
+                  AND EXISTS (
+                      SELECT 1
+                      FROM heartbeat_watches w
+                      WHERE w.id = heartbeat_watch_state.watch_id
+                        AND w.user_id = :user_id
+                  )
+                  AND last_status IN ('triggered', 'skipped_cooldown', 'skipped_acknowledged')
                   AND acknowledged_at IS NULL
             """),
             {"watch_id": watch_id, "user_id": user_id},
@@ -1012,7 +1072,17 @@ async def resolve_watch(watch_id: str, user_id: str) -> bool:
                     last_status = 'ok',
                     updated_at = NOW()
                 WHERE watch_id = CAST(:watch_id AS uuid)
+                  AND EXISTS (
+                      SELECT 1
+                      FROM heartbeat_watches w
+                      WHERE w.id = heartbeat_watch_state.watch_id
+                        AND w.user_id = :user_id
+                  )
+                  AND (
+                      acknowledged_at IS NOT NULL
+                      OR last_status IN ('triggered', 'skipped_cooldown', 'skipped_acknowledged')
+                  )
             """),
-            {"watch_id": watch_id},
+            {"watch_id": watch_id, "user_id": user_id},
         )
         return result.rowcount > 0

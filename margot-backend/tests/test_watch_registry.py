@@ -28,6 +28,8 @@ from app.services.watch_evaluators import (
     parse_price,
 )
 from app.services.watch_registry import (
+    acknowledge_watch,
+    resolve_watch,
     _apply_hysteresis,
     _should_notify,
 )
@@ -807,6 +809,51 @@ class TestRunWatchesForSlot:
         assert "watch-a" in call_order
         assert "watch-b" in call_order
         assert summary["errors"] >= 1
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Alert lifecycle ownership hardening tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+class TestAlertLifecycleOwnership:
+    @pytest.mark.asyncio
+    async def test_acknowledge_watch_enforces_user_scope(self):
+        mock_db = _mock_db_session()
+        mock_result = MagicMock()
+        mock_result.rowcount = 1
+        mock_db.execute = AsyncMock(return_value=mock_result)
+
+        with patch("app.services.watch_registry.get_db_session", return_value=mock_db):
+            ok = await acknowledge_watch("watch-123", TEST_USER_ID)
+
+        assert ok is True
+        call = mock_db.execute.call_args
+        sql = call.args[0].text
+        params = call.args[1]
+
+        assert "FROM heartbeat_watches w" in sql
+        assert "w.user_id = :user_id" in sql
+        assert params["user_id"] == TEST_USER_ID
+
+    @pytest.mark.asyncio
+    async def test_resolve_watch_enforces_user_scope(self):
+        mock_db = _mock_db_session()
+        mock_result = MagicMock()
+        mock_result.rowcount = 1
+        mock_db.execute = AsyncMock(return_value=mock_result)
+
+        with patch("app.services.watch_registry.get_db_session", return_value=mock_db):
+            ok = await resolve_watch("watch-123", TEST_USER_ID)
+
+        assert ok is True
+        call = mock_db.execute.call_args
+        sql = call.args[0].text
+        params = call.args[1]
+
+        assert "FROM heartbeat_watches w" in sql
+        assert "w.user_id = :user_id" in sql
+        assert params["user_id"] == TEST_USER_ID
 
 
 # ─────────────────────────────────────────────────────────────────────────────
