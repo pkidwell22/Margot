@@ -88,6 +88,18 @@ def get_skill(skill_name: str) -> Optional[dict]:
     return None
 
 
+def register_prompt_section():
+    """Register the generated-skills summary as a coordinator prompt section."""
+    from app.services.coordinator_prompts import register_section
+
+    def _build_skills_section() -> str:
+        summary = get_skill_summary()
+        return f"## Generated Skills Inventory\n\n{summary}"
+
+    register_section("generated_skills", priority=25, builder=_build_skills_section)
+    logger.info("[SKILL-REG] Registered generated-skills prompt section")
+
+
 def invalidate(skill_name: str):
     """Remove from module cache after deletion/update."""
     from app.services.skill_executor import invalidate as executor_invalidate

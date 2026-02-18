@@ -251,6 +251,14 @@ def get_tool_semaphore() -> asyncio.Semaphore:
     return _tool_semaphore
 
 
+# LOBSTER-06: Register generated-skills prompt section before building prompt
+if settings.enable_generated_skills:
+    try:
+        from app.services.skill_registry import register_prompt_section
+        register_prompt_section()
+    except Exception as e:
+        logger.warning(f"Could not register generated-skills prompt section: {e}")
+
 # Load prompt once at startup
 SYSTEM_PROMPT = build_system_prompt()
 logger.info(f"System prompt ready: {len(SYSTEM_PROMPT)} characters")
@@ -858,6 +866,57 @@ async def initialize_tools_cache():
         except Exception as e:
             logger.warning(f"Could not load generated skill tools: {e}")
 
+        # LOBSTER-06: Add skill management tools for coordinator
+        tools.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": "create_skill",
+                    "description": "Generate a new executable skill from a natural language description. The skill will be validated, tested, and registered automatically.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "description": {
+                                "type": "string",
+                                "description": "Natural language description of what the skill should do",
+                            },
+                        },
+                        "required": ["description"],
+                    },
+                },
+            }
+        )
+        tools.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": "list_generated_skills",
+                    "description": "List all generated skills with their descriptions and usage counts.",
+                    "parameters": {"type": "object", "properties": {}},
+                },
+            }
+        )
+        tools.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": "delete_skill",
+                    "description": "Delete a generated skill by name. Removes from disk, registry, and tool cache.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "skill_name": {
+                                "type": "string",
+                                "description": "Name of the skill to delete (without skill_ prefix)",
+                            },
+                        },
+                        "required": ["skill_name"],
+                    },
+                },
+            }
+        )
+        logger.info("   - Loaded: 3 skill management tools (create, list, delete)")
+
     _TOOLS_CACHE = tools
     _TOOLS_CACHE_LOADED = True
 
@@ -1408,6 +1467,7 @@ async def execute_tool_call(
     connection_id: Optional[str] = None,
 ) -> dict:
     """Route tool call to appropriate service (Firecrawl, Desktop Commander, Google Cloud, or GitHub)"""
+    global _TOOLS_CACHE
 
     logger.info(
         "[TOOL_CALL] %s | %s",
@@ -1417,7 +1477,7 @@ async def execute_tool_call(
 
     # NOTE: execute_coding_task removed - Freya is now user-selected via use_freya flag
 
-    # LOBSTER-05: Route generated skill tools
+    # LOBSTER-05/06: Route generated skill tools and management
     if function_name.startswith("skill_"):
         from app.services.skill_executor import run as skill_run
 
@@ -1425,6 +1485,52 @@ async def execute_tool_call(
         logger.info(f"Generated skill call: {skill_name}({arguments})")
         result = await skill_run(skill_name, arguments)
         return {"success": result.get("success", False), "content": json.dumps(result)}
+
+    if function_name == "create_skill":
+        from app.services.skill_generator import SkillGenerator
+        from app.services.skill_registry import get_tool_definitions
+
+        # Cap at 20 skills
+        current_count = len(get_tool_definitions())
+        if current_count >= 20:
+            return {
+                "success": False,
+                "content": "Maximum of 20 generated skills reached. Delete unused skills first.",
+            }
+        generator = SkillGenerator()
+        result = await generator.create_skill(arguments["description"])
+        if result.get("success"):
+            # Hot-register: append new tool to cache
+            new_tools = get_tool_definitions()
+            # Remove existing skill_ tools and re-add all
+            _TOOLS_CACHE = [t for t in _TOOLS_CACHE if not t.get("function", {}).get("name", "").startswith("skill_")]
+            _TOOLS_CACHE.extend(new_tools)
+        return {"success": result.get("success", False), "content": json.dumps(result)}
+
+    if function_name == "list_generated_skills":
+        from app.services.skill_registry import list_all
+
+        skills = list_all()
+        return {"success": True, "content": json.dumps({"skills": skills, "count": len(skills)})}
+
+    if function_name == "delete_skill":
+        from app.services.skill_generator import SkillGenerator
+        from app.services.skill_registry import invalidate
+
+        generator = SkillGenerator()
+        deleted = generator.delete_skill(arguments["skill_name"])
+        if deleted:
+            invalidate(arguments["skill_name"])
+            # Remove from tool cache
+            tool_name = f"skill_{arguments['skill_name']}"
+            _TOOLS_CACHE = [t for t in _TOOLS_CACHE if t.get("function", {}).get("name") != tool_name]
+        return {
+            "success": deleted,
+            "content": json.dumps({
+                "success": deleted,
+                "message": f"Skill '{arguments['skill_name']}' deleted" if deleted else "Skill not found",
+            }),
+        }
 
     # Route to Firecrawl for web search
     if function_name == "search_web":

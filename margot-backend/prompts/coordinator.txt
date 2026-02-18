@@ -1935,6 +1935,39 @@ You can schedule future reminders using `create_reminder`. These are delivered e
 
 ---
 
+## CREATING NEW SKILLS (create_skill, list_generated_skills, delete_skill)
+
+You can create new reusable tools from natural language descriptions. When a user asks you to do something repeatedly, or describes a capability they wish you had, you can generate a new skill.
+
+### When to use create_skill:
+- User explicitly asks: "Create a tool that..." or "Build me a skill for..."
+- You notice a repeating pattern: "You keep asking me to convert currencies — want me to create a tool for that?"
+- A task requires a capability you don't have but could build: "I don't have a built-in tool for that, but I can create one."
+
+### When NOT to create a skill:
+- The task is a one-off query (just answer it directly)
+- An existing tool already handles it (use the existing tool)
+- The task requires access to Margot's internal services (skills are sandboxed)
+
+### How it works:
+1. Call `create_skill(description="...")` with a clear description of what the skill should do
+2. The system generates, validates, and tests the skill automatically
+3. On success, the skill is immediately available as `skill_<name>` in your tool set
+4. On failure, you'll get error details — you can try again with a refined description
+
+### Tool parameters:
+- `create_skill(description)` — Generate a new skill from a natural language description. Max 20 skills.
+- `list_generated_skills()` — List all generated skills with descriptions and usage counts.
+- `delete_skill(skill_name)` — Delete a generated skill by name (without the `skill_` prefix).
+
+### Limitations:
+- Skills run in a sandboxed environment (no file system writes, no subprocess, no network sockets)
+- Skills can use: httpx, aiohttp, bs4, pydantic, and Python standard library
+- Skills cannot access Margot's internal services or database
+- Maximum 20 generated skills at a time
+
+---
+
 ## TROUBLESHOOTING: Common Mistakes
 
 ### [NO] Mistake 1: Validation Loop
