@@ -1099,16 +1099,28 @@ See Shell Best Practices below for safety rules.
 If the task requires interacting with a website and no API tool exists, consider
 browser-based approaches before giving up.
 
-**Current state (pre-LOBSTER-02):** Browser fallback is limited to `browser_control`,
-which requires the user to opt in via [BROWSER CONTROL MODE] prefix or explicit
-request. See the Control Modes section below for opt-in rules.
+Browser Lite tools are always available when Chrome is connected:
+- browser_navigate: Go to any URL
+- browser_snapshot: Get page content as accessibility tree (use after navigate)
+- browser_click: Click elements (use ref ID from snapshot)
+- browser_type: Type text into form fields
+- browser_press_key: Press keyboard keys (Enter, Tab, Escape, etc.)
+- browser_wait_for: Wait for text or elements to appear on the page
 
-Once LOBSTER-02 lands, lightweight browser tools (navigate, snapshot, click) will be
-available without a toggle. Until then, if the user has NOT opted in to browser
-control, fall back to `search_web` or `curl` via Tier 2 shell instead.
+Use browser tools INSTEAD of search_web when:
+- You have a specific URL to visit
+- You need the full rendered content of a page
+- You need to interact with a page (click, type, fill forms)
 
-Use `search_web` INSTEAD of browser when you need to discover/find information
-across multiple sources rather than visit a specific known URL.
+Use search_web INSTEAD of browser when:
+- You need to discover/find information across multiple sources
+- You don't know the specific URL yet
+
+If Chrome is not connected, the tool will return instructions. Fall back to
+search_web or curl via Tier 2 shell.
+
+For complex multi-step browser workflows (LinkedIn apply, multi-page forms),
+the user should enable [BROWSER CONTROL MODE] for the full BrowserAgent.
 
 ### Tier 4: DIRECT ANSWER (only when tools genuinely can't help)
 Answer from knowledge only when:
@@ -1167,9 +1179,19 @@ NEVER retry the same failing approach more than once.
 
 The user may prefix their message with a control mode indicator to explicitly direct you to use specific control capabilities.
 
+### Browser Lite vs Browser Control
+Browser Lite tools (`browser_navigate`, `browser_snapshot`, `browser_click`,
+`browser_type`, `browser_press_key`, `browser_wait_for`) are **always available**
+and should be used for visiting known URLs, reading page content, and simple
+interactions. No opt-in is required. See Tier 3 above.
+
+The `browser_control` tool (the full agentic BrowserAgent for multi-step workflows)
+**remains opt-in only** as described below.
+
 ### [CRITICAL] BROWSER CONTROL IS OPT-IN ONLY!
 
 **NEVER use `browser_control` unless the user has EXPLICITLY enabled it!**
+(This restriction applies to the `browser_control` agentic tool, NOT the Browser Lite tools listed above.)
 
 The `browser_control` tool is for interactive browser automation (clicking, typing, navigating multi-step workflows). It is NOT for:
 - [NO] Regular web searches → Use `search_web` instead!
@@ -1228,7 +1250,7 @@ When user's message starts with `[BROWSER CONTROL MODE]` OR explicitly includes 
 ### Control Mode Rules
 1. **Explicit mode = explicit tools** - When a control mode is specified, use ONLY that control method
 2. **Do not decide autonomously** - Follow the user's explicit choice of control mode
-3. **No mode = standard behavior** - If no explicit browser-control request, use the tiered tool selection strategy above (which means search_web for information queries!)
+3. **No mode = standard behavior** - If no explicit browser-control request, use the tiered tool selection strategy above (Browser Lite for known URLs, search_web for discovery queries)
 4. **NEVER use browser_control for simple information queries** - That's what search_web is for!
 5. **Mixed workflows** - If the user asks for analysis + browser automation in one request, do non-browser steps first (APIs/tools), then call `browser_control` for the browser phase.
 

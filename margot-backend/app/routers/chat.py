@@ -415,6 +415,13 @@ TOOL_DISPLAY_NAMES = {
     # Google Cloud - Merchant Center
     "gcloud_merchant_get_product": "Getting Product",
     "gcloud_merchant_list_products": "Listing Products",
+    # Browser Lite
+    "browser_navigate": "Navigating",
+    "browser_snapshot": "Reading Page",
+    "browser_click": "Clicking",
+    "browser_type": "Typing",
+    "browser_press_key": "Pressing Key",
+    "browser_wait_for": "Waiting",
     # NOTE: Freya (execute_coding_task) removed - now user-selected via use_freya flag
 }
 
@@ -694,7 +701,7 @@ async def initialize_tools_cache():
     except Exception as e:
         logger.warning(f"Could not load Knowledge Source tools: {e}")
 
-    # Load Browser tools (only browser_control, not direct Playwright tools)
+    # Load Browser tools (browser_control agentic tool)
     try:
         from app.mcp.tool_definitions import get_browser_tools
 
@@ -703,6 +710,16 @@ async def initialize_tools_cache():
         logger.info(f"   - Loaded: {len(browser_tools)} Browser tools (agentic only)")
     except Exception as e:
         logger.warning(f"Could not load Browser tools: {e}")
+
+    # Load Browser Lite tools (always available, Chrome checked at execution time)
+    try:
+        from app.mcp.tools.browser_lite import get_browser_lite_tools
+
+        browser_lite_tools = get_browser_lite_tools()
+        tools.extend(browser_lite_tools)
+        logger.info(f"   - Loaded: {len(browser_lite_tools)} Browser Lite tools (always available)")
+    except Exception as e:
+        logger.warning(f"Could not load Browser Lite tools: {e}")
 
     # Load AppleScript tools
     try:
