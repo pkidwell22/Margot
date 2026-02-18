@@ -41,7 +41,9 @@ def get_tool_definitions() -> List[dict]:
             "function": {
                 "name": f"skill_{name}",
                 "description": meta.get("description", f"Generated skill: {name}"),
-                "parameters": meta.get("parameters", {"type": "object", "properties": {}}),
+                "parameters": meta.get(
+                    "parameters", {"type": "object", "properties": {}}
+                ),
             },
         }
         tools.append(tool_def)
@@ -73,10 +75,7 @@ def get_skill_summary() -> str:
 def list_all() -> List[dict]:
     """Return all skills with metadata."""
     registry = _load_registry()
-    return [
-        {"name": name, **meta}
-        for name, meta in registry.get("skills", {}).items()
-    ]
+    return [{"name": name, **meta} for name, meta in registry.get("skills", {}).items()]
 
 
 def get_skill(skill_name: str) -> Optional[dict]:
@@ -86,6 +85,58 @@ def get_skill(skill_name: str) -> Optional[dict]:
     if meta:
         return {"name": skill_name, **meta}
     return None
+
+
+def list_generated_canonical_skills() -> List[dict]:
+    """
+    Return generated skills in canonical inventory format.
+
+    Each entry matches the canonical schema used by skill_inventory.py.
+    """
+    registry = _load_registry()
+    canonical = []
+
+    def _list(val) -> list:
+        if isinstance(val, list):
+            return val
+        return []
+
+    def _string(val) -> str:
+        if isinstance(val, str):
+            return val
+        return ""
+
+    def _int(val) -> int:
+        try:
+            return int(val)
+        except (TypeError, ValueError):
+            return 0
+
+    for name, meta in registry.get("skills", {}).items():
+        # Coerce to canonical types — registry metadata may contain
+        # explicit nulls or wrong types from hand-edited JSON.
+        description = meta.get("description")
+        if not isinstance(description, str) or not description:
+            description = f"Generated skill: {name}"
+
+        canonical.append(
+            {
+                "name": name,
+                "description": description,
+                "source": "generated_skill",
+                "source_type": "generated",
+                "source_path": _string(meta.get("source_path")),
+                "resolved_via": "skill_registry",
+                "agent_types": _list(meta.get("agent_types")),
+                "allowed_tools": _list(meta.get("allowed_tools")),
+                "tags": _list(meta.get("tags")),
+                "domains": _list(meta.get("domains")),
+                "url_patterns": _list(meta.get("url_patterns")),
+                "max_context_tokens": _int(meta.get("max_context_tokens")),
+            }
+        )
+
+    return canonical
 
 
 def register_prompt_section():
@@ -103,4 +154,5 @@ def register_prompt_section():
 def invalidate(skill_name: str):
     """Remove from module cache after deletion/update."""
     from app.services.skill_executor import invalidate as executor_invalidate
+
     executor_invalidate(skill_name)

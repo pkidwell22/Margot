@@ -15,6 +15,11 @@ final class NotificationReplyHandler {
     private var replyObserver: NSObjectProtocol?
     private var tapObserver: NSObjectProtocol?
 
+    private struct BackendReplyResult {
+        let success: Bool
+        let conversationId: String?
+    }
+
     private init() {}
 
     // MARK: - Lifecycle
@@ -100,12 +105,12 @@ final class NotificationReplyHandler {
         }
 
         Task {
-            let success = await sendReplyToBackend(
+            let result = await sendReplyToBackend(
                 text: replyText,
                 conversationId: targetConversationId
             )
 
-            if success {
+            if result.success {
                 NotificationManager.shared.showNotification(
                     id: UUID().uuidString,
                     title: "Reply Sent",
@@ -146,15 +151,20 @@ final class NotificationReplyHandler {
         // LOBSTER-13: If seed_message present and no conversation_id, create a new conversation
         if let seedMessage, !seedMessage.isEmpty,
            (conversationId == nil || conversationId?.isEmpty == true) {
-            let newConversationId = UUID().uuidString
+            let provisionalConversationId = UUID().uuidString
             pendingSeedMessage = seedMessage
             Task {
-                let success = await sendSeedToBackend(
+                let result = await sendSeedToBackend(
                     text: seedMessage,
-                    conversationId: newConversationId
+                    conversationId: provisionalConversationId
                 )
-                if success {
-                    pendingNavigationConversationId = newConversationId
+
+                guard result.success else { return }
+
+                let resolvedConversationId = result.conversationId ?? provisionalConversationId
+                pendingSeedMessage = nil
+                if !resolvedConversationId.isEmpty {
+                    pendingNavigationConversationId = resolvedConversationId
                 }
             }
             return
@@ -167,21 +177,21 @@ final class NotificationReplyHandler {
     }
 
     /// LOBSTER-13: Send a seed message to the backend to start a new conversation.
-    private func sendSeedToBackend(text: String, conversationId: String) async -> Bool {
+    private func sendSeedToBackend(text: String, conversationId: String) async -> BackendReplyResult {
         // Reuse the same pattern as sendReplyToBackend
         return await sendReplyToBackend(text: text, conversationId: conversationId)
     }
 
     // MARK: - Backend Communication
 
-    private func sendReplyToBackend(text: String, conversationId: String) async -> Bool {
+    private func sendReplyToBackend(text: String, conversationId: String) async -> BackendReplyResult {
         let baseURLString = UserDefaults.standard.string(forKey: "serverBaseURL")
             ?? Constants.API.defaultBaseURL
         let userId = UserDefaults.standard.string(forKey: "userId")
             ?? AppSettings.primaryUserId
 
         guard let url = URL(string: baseURLString + Constants.API.chatEndpoint) else {
-            return false
+            return BackendReplyResult(success: false, conversationId: nil)
         }
 
         let chatRequest = ChatRequest(
@@ -198,15 +208,26 @@ final class NotificationReplyHandler {
 
         do {
             request.httpBody = try JSONEncoder().encode(chatRequest)
-            let (_, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await URLSession.shared.data(for: request)
 
             if let httpResponse = response as? HTTPURLResponse {
-                return (200...299).contains(httpResponse.statusCode)
+                guard (200...299).contains(httpResponse.statusCode) else {
+                    return BackendReplyResult(success: false, conversationId: nil)
+                }
+
+                var returnedConversationId: String?
+                if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let conversationId = json["conversation_id"] as? String,
+                   !conversationId.isEmpty {
+                    returnedConversationId = conversationId
+                }
+
+                return BackendReplyResult(success: true, conversationId: returnedConversationId)
             }
-            return false
+            return BackendReplyResult(success: false, conversationId: nil)
         } catch {
             print("[REPLY] Failed to send reply: \(error)")
-            return false
+            return BackendReplyResult(success: false, conversationId: nil)
         }
     }
 }

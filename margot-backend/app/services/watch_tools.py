@@ -2,7 +2,7 @@
 Watch tools — coordinator-callable tools for managing watches.
 
 LOBSTER-09: Defines tool schemas and execution handlers for
-create_watch, list_watches, toggle_watch, delete_watch, acknowledge_watch.
+create_watch, list_watches, toggle_watch, delete_watch, acknowledge_watch, resolve_watch.
 """
 
 import logging
@@ -124,6 +124,23 @@ WATCH_TOOL_DEFINITIONS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "resolve_watch",
+            "description": "Resolve a previously acknowledged watch alert and resume normal notifications.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "watch_id": {
+                        "type": "string",
+                        "description": "The watch UUID to resolve",
+                    },
+                },
+                "required": ["watch_id"],
+            },
+        },
+    },
 ]
 
 WATCH_TOOL_NAMES = {t["function"]["name"] for t in WATCH_TOOL_DEFINITIONS}
@@ -193,15 +210,17 @@ async def _handle_list_watches(arguments: Dict, user_id: str) -> Dict:
     for w in watches:
         schedule_desc = describe_schedule(w)
         state = w.get("state", {})
-        summaries.append({
-            "id": w["id"],
-            "name": w["name"],
-            "type": w["watch_type"],
-            "enabled": w["enabled"],
-            "schedule": schedule_desc,
-            "last_status": state.get("last_status"),
-            "last_evaluated": state.get("last_evaluated_at"),
-        })
+        summaries.append(
+            {
+                "id": w["id"],
+                "name": w["name"],
+                "type": w["watch_type"],
+                "enabled": w["enabled"],
+                "schedule": schedule_desc,
+                "last_status": state.get("last_status"),
+                "last_evaluated": state.get("last_evaluated_at"),
+            }
+        )
     return {"watches": summaries, "count": len(summaries)}
 
 
@@ -232,7 +251,19 @@ async def _handle_acknowledge_watch(arguments: Dict, user_id: str) -> Dict:
     acked = await acknowledge_watch(arguments["watch_id"], user_id)
     if not acked:
         return {"success": False, "message": "Watch not found or not triggered"}
-    return {"success": True, "message": "Watch acknowledged. Notifications suppressed until resolved."}
+    return {
+        "success": True,
+        "message": "Watch acknowledged. Notifications suppressed until resolved.",
+    }
+
+
+async def _handle_resolve_watch(arguments: Dict, user_id: str) -> Dict:
+    from app.services.watch_registry import resolve_watch
+
+    resolved = await resolve_watch(arguments["watch_id"], user_id)
+    if not resolved:
+        return {"success": False, "message": "Watch not found or not acknowledged"}
+    return {"success": True, "message": "Watch resolved. Normal notifications resumed."}
 
 
 _HANDLERS = {
@@ -241,4 +272,5 @@ _HANDLERS = {
     "toggle_watch": _handle_toggle_watch,
     "delete_watch": _handle_delete_watch,
     "acknowledge_watch": _handle_acknowledge_watch,
+    "resolve_watch": _handle_resolve_watch,
 }

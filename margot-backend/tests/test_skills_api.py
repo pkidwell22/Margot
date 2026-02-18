@@ -311,3 +311,162 @@ description: Has resources
             data = response.json()
             assert "helper.py" in data["scripts"]
             assert "docs.md" in data["references"]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# LOBSTER2-001: Canonical Inventory API Tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+import tempfile
+import app.services.skill_inventory as skill_inventory_mod
+
+
+def _reset_inventory():
+    """Reset skill_inventory module state between tests."""
+    skill_inventory_mod._inventory = []
+    skill_inventory_mod._initialized = False
+    skill_inventory_mod._inventory_version = 0
+    skill_inventory_mod._inventory_hash = ""
+
+
+def _make_canonical_entry(name, source_type="static", **overrides):
+    """Helper to build a canonical entry dict."""
+    entry = {
+        "name": name,
+        "description": f"Skill: {name}",
+        "source": f"{source_type}_skill" if source_type != "legacy_alias" else "browser_legacy_alias",
+        "source_type": source_type,
+        "source_path": f"/fake/{name}" if source_type != "legacy_alias" else "",
+        "resolved_via": {
+            "static": "skills_manager",
+            "generated": "skill_registry",
+            "legacy_alias": "browser_registry_alias",
+        }.get(source_type, "skills_manager"),
+        "agent_types": [],
+        "allowed_tools": [],
+        "tags": [],
+        "domains": [],
+        "url_patterns": [],
+        "max_context_tokens": 0,
+        "inventory_version": 1,
+        "inventory_hash": "a" * 64,
+    }
+    entry.update(overrides)
+    return entry
+
+
+class TestCanonicalInventoryAPI:
+    """Tests for LOBSTER2-001 canonical inventory via REST API."""
+
+    def test_list_skills_includes_canonical_fields(self, temp_skills_dir):
+        """GET /skills with unified flag includes source/source_type/inventory_version."""
+        from pathlib import Path as _P
+
+        canonical = [
+            _make_canonical_entry("test-skill", agent_types=["coordinator"]),
+        ]
+
+        with patch('app.routers.skills.settings') as mock_settings, \
+             patch('app.routers.skills.get_skills_manager') as mock_get:
+
+            mock_settings.enable_unified_skill_runtime = True
+            mock_settings.enable_skills_v2 = False
+            mock_get.return_value = MagicMock()
+
+            with patch('app.services.skill_inventory.list_canonical_skills', return_value=canonical):
+                client = TestClient(app)
+                response = client.get("/skills")
+
+            assert response.status_code == 200
+            data = response.json()
+            assert len(data) >= 1
+            skill = data[0]
+            assert skill["source"] == "static_skill"
+            assert skill["source_type"] == "static"
+            assert skill["inventory_version"] == 1
+            assert skill["inventory_hash"] == "a" * 64
+
+    def test_generated_skills_appear_in_listing(self, temp_skills_dir):
+        """Generated skills show up in GET /skills when unified flag is on."""
+        canonical = [
+            _make_canonical_entry("gen-skill", source_type="generated"),
+        ]
+
+        with patch('app.routers.skills.settings') as mock_settings, \
+             patch('app.routers.skills.get_skills_manager') as mock_get:
+
+            mock_settings.enable_unified_skill_runtime = True
+            mock_settings.enable_skills_v2 = False
+            mock_get.return_value = MagicMock()
+
+            with patch('app.services.skill_inventory.list_canonical_skills', return_value=canonical):
+                client = TestClient(app)
+                response = client.get("/skills")
+
+            data = response.json()
+            names = [s["name"] for s in data]
+            assert "gen-skill" in names
+
+    def test_legacy_aliases_appear_in_listing(self):
+        """Legacy alias entries appear in GET /skills."""
+        canonical = [
+            _make_canonical_entry(
+                "linkedin_jobs",
+                source_type="legacy_alias",
+                alias_target="linkedin-jobs",
+            ),
+        ]
+
+        with patch('app.routers.skills.settings') as mock_settings, \
+             patch('app.routers.skills.get_skills_manager') as mock_get:
+
+            mock_settings.enable_unified_skill_runtime = True
+            mock_settings.enable_skills_v2 = False
+            mock_get.return_value = MagicMock()
+
+            with patch('app.services.skill_inventory.list_canonical_skills', return_value=canonical):
+                client = TestClient(app)
+                response = client.get("/skills")
+
+            data = response.json()
+            names = [s["name"] for s in data]
+            assert "linkedin_jobs" in names
+
+    def test_canonical_fields_absent_when_flag_off(self, client_with_manager):
+        """Canonical fields are None when unified runtime is disabled."""
+        response = client_with_manager.get("/skills")
+        data = response.json()
+        skill = data[0]
+        assert skill.get("source") is None
+        assert skill.get("source_type") is None
+        assert skill.get("inventory_version") is None
+        assert skill.get("inventory_hash") is None
+
+    def test_refresh_returns_canonical_counts(self, temp_skills_dir):
+        """POST /skills/refresh returns canonical total and names when flag is on."""
+        canonical = [
+            _make_canonical_entry("skill-a"),
+            _make_canonical_entry("skill-b"),
+        ]
+
+        with patch('app.routers.skills.settings') as mock_settings, \
+             patch('app.routers.skills.get_skills_manager') as mock_get, \
+             patch('app.routers.skills.refresh_skills') as mock_refresh:
+
+            mock_settings.enable_unified_skill_runtime = True
+            mock_settings.enable_skills_v2 = False
+            mock_get.return_value = MagicMock()
+            mock_refresh.return_value = {}
+
+            with patch('app.services.skill_inventory.refresh_canonical_inventory', return_value={
+                "inventory_version": 1, "inventory_hash": "abc", "total": 2,
+                "static": 2, "generated": 0, "legacy_alias": 0,
+            }), patch('app.services.skill_inventory.list_canonical_skills', return_value=canonical):
+                client = TestClient(app)
+                response = client.post("/skills/refresh")
+
+            assert response.status_code == 200
+            data = response.json()
+            assert data["success"] is True
+            assert data["skills_count"] == 2
+            assert set(data["skill_names"]) == {"skill-a", "skill-b"}

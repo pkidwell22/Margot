@@ -43,6 +43,7 @@ def _get_current_rss_mb() -> float:
             return (rss_pages * os.sysconf("SC_PAGE_SIZE")) / (1024 * 1024)
         elif sys.platform == "darwin":
             import subprocess
+
             output = subprocess.check_output(
                 ["ps", "-o", "rss=", "-p", str(os.getpid())],
                 text=True,
@@ -58,7 +59,11 @@ async def get_memory_stats():
     """Return runtime memory metrics for all bounded registries and caches."""
     from app.routers import light_research, specialized_research, uploads
     from app.services.deep_research_v2.main_orchestrator import get_main_orchestrator
-    from app.utils.sse_helpers import get_dropped_events_count, get_coalesced_events_count, get_queue_high_water_mark
+    from app.utils.sse_helpers import (
+        get_dropped_events_count,
+        get_coalesced_events_count,
+        get_queue_high_water_mark,
+    )
 
     orchestrator = get_main_orchestrator()
 
@@ -73,6 +78,7 @@ async def get_memory_stats():
     context_cache_stats = {}
     try:
         from app.services.context_manager import get_context_manager
+
         cm = get_context_manager()
         context_cache_stats = cm.get_cache_stats()
     except (ImportError, AttributeError):
@@ -295,7 +301,10 @@ async def get_cache_performance():
 async def reload_prompt():
     """Force-reload coordinator system prompt from disk. Atomic swap."""
     async with _reload_lock:
-        from app.services.coordinator_prompts import reload_base_prompt, get_registered_sections
+        from app.services.coordinator_prompts import (
+            reload_base_prompt,
+            get_registered_sections,
+        )
         from app.routers import chat as chat_module
 
         old_len = len(chat_module.SYSTEM_PROMPT)
@@ -369,30 +378,84 @@ def evaluate_alerts(health: dict) -> list:
     cf = health.get("consecutive_failures")
     if cf is not None:
         if cf >= 4:
-            alerts.append({"condition": "consecutive_failures", "severity": "critical", "message": f"{cf} consecutive failures", "value": cf})
+            alerts.append(
+                {
+                    "condition": "consecutive_failures",
+                    "severity": "critical",
+                    "message": f"{cf} consecutive failures",
+                    "value": cf,
+                }
+            )
         elif cf >= 2:
-            alerts.append({"condition": "consecutive_failures", "severity": "warning", "message": f"{cf} consecutive failures", "value": cf})
+            alerts.append(
+                {
+                    "condition": "consecutive_failures",
+                    "severity": "warning",
+                    "message": f"{cf} consecutive failures",
+                    "value": cf,
+                }
+            )
 
     t24 = health.get("timeouts_last_24h")
     if t24 is not None and t24 >= 3:
-        alerts.append({"condition": "timeouts_last_24h", "severity": "warning", "message": f"{t24} timeouts in last 24h", "value": t24})
+        alerts.append(
+            {
+                "condition": "timeouts_last_24h",
+                "severity": "warning",
+                "message": f"{t24} timeouts in last 24h",
+                "value": t24,
+            }
+        )
 
     last_success = health.get("last_success_at")
     if last_success is None:
-        alerts.append({"condition": "no_success_24h", "severity": "critical", "message": "No successful heartbeat recorded", "value": None})
+        alerts.append(
+            {
+                "condition": "no_success_24h",
+                "severity": "critical",
+                "message": "No successful heartbeat recorded",
+                "value": None,
+            }
+        )
     elif isinstance(last_success, datetime):
         from datetime import timezone
-        age = datetime.now(timezone.utc) - (last_success.replace(tzinfo=timezone.utc) if last_success.tzinfo is None else last_success)
+
+        age = datetime.now(timezone.utc) - (
+            last_success.replace(tzinfo=timezone.utc)
+            if last_success.tzinfo is None
+            else last_success
+        )
         if age.total_seconds() > 86400:
-            alerts.append({"condition": "no_success_24h", "severity": "critical", "message": "No successful heartbeat in 24h", "value": last_success.isoformat()})
+            alerts.append(
+                {
+                    "condition": "no_success_24h",
+                    "severity": "critical",
+                    "message": "No successful heartbeat in 24h",
+                    "value": last_success.isoformat(),
+                }
+            )
 
     n24 = health.get("notifications_last_24h")
     if n24 is not None and n24 >= 15:
-        alerts.append({"condition": "notification_surge", "severity": "warning", "message": f"{n24} notifications in last 24h", "value": n24})
+        alerts.append(
+            {
+                "condition": "notification_surge",
+                "severity": "warning",
+                "message": f"{n24} notifications in last 24h",
+                "value": n24,
+            }
+        )
 
     stale = health.get("stale_running_count")
     if stale is not None and stale >= 1:
-        alerts.append({"condition": "stale_running", "severity": "warning", "message": f"{stale} stale running slot(s)", "value": stale})
+        alerts.append(
+            {
+                "condition": "stale_running",
+                "severity": "warning",
+                "message": f"{stale} stale running slot(s)",
+                "value": stale,
+            }
+        )
 
     return alerts
 
@@ -478,10 +541,12 @@ async def get_heartbeat_status():
         async with get_db_session() as db:
             # 1. last_success_at
             try:
-                r1 = await db.execute(text("""
+                r1 = await db.execute(
+                    text("""
                     SELECT MAX(executed_at) FROM heartbeat_log
                     WHERE status IN ('ok', 'notified')
-                """))
+                """)
+                )
                 health["last_success_at"] = r1.scalar()
             except Exception as e:
                 health_query_errors.append(f"last_success_at: {e}")
@@ -489,12 +554,14 @@ async def get_heartbeat_status():
 
             # 2. consecutive_failures
             try:
-                r2 = await db.execute(text("""
+                r2 = await db.execute(
+                    text("""
                     SELECT status FROM heartbeat_log
                     WHERE status NOT LIKE 'skipped_%%'
                     ORDER BY executed_at DESC NULLS LAST
                     LIMIT 50
-                """))
+                """)
+                )
                 consecutive_failures = 0
                 for row in r2.fetchall():
                     if row[0] in ("ok", "notified"):
@@ -503,50 +570,72 @@ async def get_heartbeat_status():
                 health["consecutive_failures"] = consecutive_failures
             except Exception as e:
                 health_query_errors.append(f"consecutive_failures: {e}")
-                logger.warning("[HEARTBEAT] Health query consecutive_failures failed: %s", e)
+                logger.warning(
+                    "[HEARTBEAT] Health query consecutive_failures failed: %s", e
+                )
 
             # 3. timeouts_last_24h
             try:
-                r3 = await db.execute(text("""
+                r3 = await db.execute(
+                    text("""
                     SELECT COUNT(*) FROM heartbeat_log
                     WHERE status = 'timeout' AND executed_at > NOW() - INTERVAL '24 hours'
-                """))
+                """)
+                )
                 health["timeouts_last_24h"] = r3.scalar()
             except Exception as e:
                 health_query_errors.append(f"timeouts_last_24h: {e}")
-                logger.warning("[HEARTBEAT] Health query timeouts_last_24h failed: %s", e)
+                logger.warning(
+                    "[HEARTBEAT] Health query timeouts_last_24h failed: %s", e
+                )
 
             # 4. notifications_last_24h
             try:
-                r4 = await db.execute(text("""
+                r4 = await db.execute(
+                    text("""
                     SELECT COALESCE(SUM(notifications_sent), 0) FROM heartbeat_log
                     WHERE executed_at > NOW() - INTERVAL '24 hours'
-                """))
+                """)
+                )
                 health["notifications_last_24h"] = r4.scalar()
             except Exception as e:
                 health_query_errors.append(f"notifications_last_24h: {e}")
-                logger.warning("[HEARTBEAT] Health query notifications_last_24h failed: %s", e)
+                logger.warning(
+                    "[HEARTBEAT] Health query notifications_last_24h failed: %s", e
+                )
 
             # 5. stale_running_count
             try:
                 stale_threshold = HEARTBEAT_TIMEOUT_SECONDS + 120
-                r5 = await db.execute(text("""
+                r5 = await db.execute(
+                    text("""
                     SELECT COUNT(*) FROM heartbeat_log
                     WHERE status = 'running'
                       AND COALESCE(started_at, claimed_at) < NOW() - make_interval(secs => :threshold)
-                """), {"threshold": stale_threshold})
+                """),
+                    {"threshold": stale_threshold},
+                )
                 health["stale_running_count"] = r5.scalar()
             except Exception as e:
                 health_query_errors.append(f"stale_running_count: {e}")
-                logger.warning("[HEARTBEAT] Health query stale_running_count failed: %s", e)
+                logger.warning(
+                    "[HEARTBEAT] Health query stale_running_count failed: %s", e
+                )
     except Exception as e:
         health_query_errors.append(f"db_session: {e}")
-        logger.warning("[HEARTBEAT] Failed to open DB session for health queries: %s", e)
+        logger.warning(
+            "[HEARTBEAT] Failed to open DB session for health queries: %s", e
+        )
 
     # Evaluate alerts BEFORE serializing datetimes (evaluate_alerts needs datetime objects)
     alerts = evaluate_alerts(health)
     for alert in alerts:
-        logger.warning("[HEARTBEAT][ALERT] %s (%s): %s", alert["condition"], alert["severity"], alert["message"])
+        logger.warning(
+            "[HEARTBEAT][ALERT] %s (%s): %s",
+            alert["condition"],
+            alert["severity"],
+            alert["message"],
+        )
 
     metrics = get_heartbeat_metrics().snapshot()
 
@@ -672,7 +761,9 @@ class WatchCreate(BaseModel):
     def validate_schedule_mode(cls, v: str) -> str:
         valid = {"slot", "interval", "cron"}
         if v not in valid:
-            raise ValueError(f"schedule_mode must be one of: {', '.join(sorted(valid))}")
+            raise ValueError(
+                f"schedule_mode must be one of: {', '.join(sorted(valid))}"
+            )
         return v
 
     @field_validator("schedule_slots")
@@ -888,6 +979,38 @@ async def delete_watch(watch_id: str):
     if not deleted:
         raise HTTPException(status_code=404, detail="Watch not found")
     return {"deleted": True}
+
+
+@router.post(
+    "/heartbeat/watches/{watch_id}/acknowledge",
+    dependencies=[Depends(require_admin_key)],
+)
+async def acknowledge_watch(watch_id: str):
+    """Acknowledge a triggered watch alert."""
+    from app.services.watch_registry import acknowledge_watch as _acknowledge_watch
+
+    user_id = settings.heartbeat_user_id
+    acknowledged = await _acknowledge_watch(watch_id, user_id)
+    if not acknowledged:
+        raise HTTPException(status_code=404, detail="Watch not found or not triggered")
+    return {"acknowledged": True}
+
+
+@router.post(
+    "/heartbeat/watches/{watch_id}/resolve",
+    dependencies=[Depends(require_admin_key)],
+)
+async def resolve_watch(watch_id: str):
+    """Resolve an acknowledged watch alert and re-enable notifications."""
+    from app.services.watch_registry import resolve_watch as _resolve_watch
+
+    user_id = settings.heartbeat_user_id
+    resolved = await _resolve_watch(watch_id, user_id)
+    if not resolved:
+        raise HTTPException(
+            status_code=404, detail="Watch not found or not acknowledged"
+        )
+    return {"resolved": True}
 
 
 @router.post(

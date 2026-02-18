@@ -61,6 +61,13 @@ class SkillSummary(BaseModel):
     # Partitioning flags
     force_inject: bool = False
     available_only: bool = False
+    # Canonical inventory fields (LOBSTER2-001)
+    source: Optional[str] = None
+    source_type: Optional[str] = None
+    source_path: Optional[str] = None
+    resolved_via: Optional[str] = None
+    inventory_version: Optional[int] = None
+    inventory_hash: Optional[str] = None
 
 
 class SkillDetail(BaseModel):
@@ -276,6 +283,41 @@ async def list_skills(
     Optionally filter by agent type.
     """
     logger.info(f"[SKILLS_API] Listing skills (agent_type={agent_type})")
+
+    # Unified runtime path (LOBSTER2-001)
+    if getattr(settings, 'enable_unified_skill_runtime', False):
+        from app.services.skill_inventory import list_canonical_skills
+        canonical = list_canonical_skills(include_legacy_aliases=True)
+
+        # Filter by agent type if specified
+        if agent_type:
+            agent_type_lower = agent_type.lower()
+            canonical = [
+                e for e in canonical
+                if e.get("agent_types") == []  # unspecified = include
+                or agent_type_lower in [at.lower() for at in e.get("agent_types", [])]
+            ]
+
+        return [
+            SkillSummary(
+                name=e["name"],
+                description=e["description"],
+                path=e.get("source_path", ""),
+                agent_types=e.get("agent_types"),
+                tags=e.get("tags"),
+                domains=e.get("domains"),
+                url_patterns=e.get("url_patterns"),
+                max_context_tokens=e.get("max_context_tokens"),
+                # Canonical inventory fields
+                source=e.get("source"),
+                source_type=e.get("source_type"),
+                source_path=e.get("source_path"),
+                resolved_via=e.get("resolved_via"),
+                inventory_version=e.get("inventory_version"),
+                inventory_hash=e.get("inventory_hash"),
+            )
+            for e in canonical
+        ]
 
     skills_manager = get_skills_manager()
     skills_list = skills_manager.list_skills()
@@ -603,6 +645,20 @@ async def refresh_all_skills() -> RefreshResponse:
 
     try:
         skills = refresh_skills()
+
+        # Also refresh canonical inventory when unified runtime is enabled
+        if getattr(settings, 'enable_unified_skill_runtime', False):
+            from app.services.skill_inventory import (
+                refresh_canonical_inventory,
+                list_canonical_skills,
+            )
+            result = refresh_canonical_inventory()
+            canonical = list_canonical_skills(include_legacy_aliases=True)
+            return RefreshResponse(
+                success=True,
+                skills_count=result["total"],
+                skill_names=[e["name"] for e in canonical],
+            )
 
         return RefreshResponse(
             success=True, skills_count=len(skills), skill_names=list(skills.keys())

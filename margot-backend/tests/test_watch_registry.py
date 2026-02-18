@@ -33,6 +33,7 @@ from app.services.watch_registry import (
     _apply_hysteresis,
     _should_notify,
 )
+from app.services.watch_tools import WATCH_TOOL_NAMES, execute_watch_tool
 
 ET = ZoneInfo("America/New_York")
 TEST_USER_ID = "test-user-123"
@@ -836,6 +837,28 @@ class TestAlertLifecycleOwnership:
         assert "w.user_id = :user_id" in sql
         assert params["user_id"] == TEST_USER_ID
 
+
+class TestWatchToolsResolveExposure:
+    @pytest.mark.asyncio
+    async def test_resolve_watch_is_exposed(self):
+        assert "resolve_watch" in WATCH_TOOL_NAMES
+
+    @pytest.mark.asyncio
+    async def test_execute_resolve_watch_tool(self):
+        with patch(
+            "app.services.watch_registry.resolve_watch",
+            new_callable=AsyncMock,
+            return_value=True,
+        ):
+            result = await execute_watch_tool(
+                "resolve_watch", {"watch_id": "watch-123"}, TEST_USER_ID
+            )
+
+        assert result["success"] is True
+        payload = json.loads(result["content"])
+        assert payload["success"] is True
+        assert "resolved" in payload["message"].lower()
+
     @pytest.mark.asyncio
     async def test_resolve_watch_enforces_user_scope(self):
         mock_db = _mock_db_session()
@@ -1006,7 +1029,7 @@ class TestConstants:
 
 
 class TestWatchEndpointAuth:
-    """Verify all 5 watch endpoints enforce X-Admin-Key authentication."""
+    """Verify all watch endpoints enforce X-Admin-Key authentication."""
 
     @pytest.fixture
     def client(self):
@@ -1022,12 +1045,20 @@ class TestWatchEndpointAuth:
         ("DELETE", "/api/admin/heartbeat/watches/00000000-0000-0000-0000-000000000000"),
         (
             "POST",
+            "/api/admin/heartbeat/watches/00000000-0000-0000-0000-000000000000/acknowledge",
+        ),
+        (
+            "POST",
+            "/api/admin/heartbeat/watches/00000000-0000-0000-0000-000000000000/resolve",
+        ),
+        (
+            "POST",
             "/api/admin/heartbeat/watches/00000000-0000-0000-0000-000000000000/test",
         ),
     ]
 
     def test_watch_endpoints_require_auth(self, client):
-        """All 5 endpoints return 401 without X-Admin-Key header."""
+        """All endpoints return 401 without X-Admin-Key header."""
         for method, path in self.WATCH_ENDPOINTS:
             if method == "GET":
                 resp = client.get(path)
@@ -1037,6 +1068,8 @@ class TestWatchEndpointAuth:
                 resp = client.patch(path, json={})
             elif method == "DELETE":
                 resp = client.delete(path)
+            else:
+                continue
             assert resp.status_code == 401, (
                 f"{method} {path} should require auth, got {resp.status_code}"
             )
@@ -1053,6 +1086,8 @@ class TestWatchEndpointAuth:
                 resp = client.patch(path, json={}, headers=headers)
             elif method == "DELETE":
                 resp = client.delete(path, headers=headers)
+            else:
+                continue
             assert resp.status_code == 401, (
                 f"{method} {path} should reject bad key, got {resp.status_code}"
             )

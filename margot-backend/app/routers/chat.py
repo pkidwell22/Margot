@@ -15,7 +15,11 @@ from app.services.tool_summarizer import get_tool_summarizer
 from app.services.coordinator_prompts import build_system_prompt
 from app.database import get_db_session
 from app.mcp.desktop_commander_client import get_desktop_commander_client
-from app.services.shell_safety import check_command_safety, check_applescript_safety, SafetyLevel
+from app.services.shell_safety import (
+    check_command_safety,
+    check_applescript_safety,
+    SafetyLevel,
+)
 from app.services.image_service import get_image_service, ImageGenerationError
 from app.services.video_service import get_video_service, VideoGenerationError
 from app.services.sora_service import get_sora_service, SoraGenerationError
@@ -119,6 +123,17 @@ async def prepare_skills_for_request(
 
     try:
         skills_manager = get_skills_manager()
+
+        if getattr(settings, 'enable_unified_skill_runtime', False):
+            from app.services.skill_inventory import list_canonical_skills
+            canonical = list_canonical_skills(include_legacy_aliases=False)
+            if canonical:
+                logger.debug(
+                    "[SKILLS_V2] Canonical inventory: version=%d hash=%s count=%d",
+                    canonical[0].get("inventory_version", 0),
+                    canonical[0].get("inventory_hash", "")[:12],
+                    len(canonical),
+                )
 
         # Score all skills for this task
         candidates = score_all_candidates(
@@ -255,6 +270,7 @@ def get_tool_semaphore() -> asyncio.Semaphore:
 if settings.enable_generated_skills:
     try:
         from app.services.skill_registry import register_prompt_section
+
         register_prompt_section()
     except Exception as e:
         logger.warning(f"Could not register generated-skills prompt section: {e}")
@@ -438,6 +454,7 @@ TOOL_DISPLAY_NAMES = {
     "toggle_watch": "Toggling Watch",
     "delete_watch": "Deleting Watch",
     "acknowledge_watch": "Acknowledging Alert",
+    "resolve_watch": "Resolving Alert",
 }
 
 
@@ -732,7 +749,9 @@ async def initialize_tools_cache():
 
         browser_lite_tools = get_browser_lite_tools()
         tools.extend(browser_lite_tools)
-        logger.info(f"   - Loaded: {len(browser_lite_tools)} Browser Lite tools (always available)")
+        logger.info(
+            f"   - Loaded: {len(browser_lite_tools)} Browser Lite tools (always available)"
+        )
     except Exception as e:
         logger.warning(f"Could not load Browser Lite tools: {e}")
 
@@ -929,7 +948,9 @@ async def initialize_tools_cache():
             from app.services.watch_tools import WATCH_TOOL_DEFINITIONS
 
             tools.extend(WATCH_TOOL_DEFINITIONS)
-            logger.info(f"   - Loaded: {len(WATCH_TOOL_DEFINITIONS)} watch management tools")
+            logger.info(
+                f"   - Loaded: {len(WATCH_TOOL_DEFINITIONS)} watch management tools"
+            )
         except Exception as e:
             logger.warning(f"Could not load watch management tools: {e}")
 
@@ -1519,7 +1540,11 @@ async def execute_tool_call(
             # Hot-register: append new tool to cache
             new_tools = get_tool_definitions()
             # Remove existing skill_ tools and re-add all
-            _TOOLS_CACHE = [t for t in _TOOLS_CACHE if not t.get("function", {}).get("name", "").startswith("skill_")]
+            _TOOLS_CACHE = [
+                t
+                for t in _TOOLS_CACHE
+                if not t.get("function", {}).get("name", "").startswith("skill_")
+            ]
             _TOOLS_CACHE.extend(new_tools)
         return {"success": result.get("success", False), "content": json.dumps(result)}
 
@@ -1527,7 +1552,10 @@ async def execute_tool_call(
         from app.services.skill_registry import list_all
 
         skills = list_all()
-        return {"success": True, "content": json.dumps({"skills": skills, "count": len(skills)})}
+        return {
+            "success": True,
+            "content": json.dumps({"skills": skills, "count": len(skills)}),
+        }
 
     if function_name == "delete_skill":
         from app.services.skill_generator import SkillGenerator
@@ -1539,13 +1567,21 @@ async def execute_tool_call(
             invalidate(arguments["skill_name"])
             # Remove from tool cache
             tool_name = f"skill_{arguments['skill_name']}"
-            _TOOLS_CACHE = [t for t in _TOOLS_CACHE if t.get("function", {}).get("name") != tool_name]
+            _TOOLS_CACHE = [
+                t
+                for t in _TOOLS_CACHE
+                if t.get("function", {}).get("name") != tool_name
+            ]
         return {
             "success": deleted,
-            "content": json.dumps({
-                "success": deleted,
-                "message": f"Skill '{arguments['skill_name']}' deleted" if deleted else "Skill not found",
-            }),
+            "content": json.dumps(
+                {
+                    "success": deleted,
+                    "message": f"Skill '{arguments['skill_name']}' deleted"
+                    if deleted
+                    else "Skill not found",
+                }
+            ),
         }
 
     # LOBSTER-09: Route watch management tools
@@ -1831,21 +1867,25 @@ Found {len(results)} results from {function_name.replace("_", " ").replace("look
         if safety.level == SafetyLevel.BLOCKED:
             return {
                 "success": False,
-                "content": json.dumps({
-                    "error": f"AppleScript blocked for safety: {safety.reason}",
-                    "command": safety.command,
-                    "suggestion": "This script could cause irreversible damage. Run it manually if you're sure.",
-                }),
+                "content": json.dumps(
+                    {
+                        "error": f"AppleScript blocked for safety: {safety.reason}",
+                        "command": safety.command,
+                        "suggestion": "This script could cause irreversible damage. Run it manually if you're sure.",
+                    }
+                ),
             }
         if safety.level == SafetyLevel.NEEDS_CONFIRMATION:
             return {
                 "success": True,
-                "content": json.dumps({
-                    "needs_confirmation": True,
-                    "reason": safety.reason,
-                    "command": safety.command,
-                    "message": f"I'd like to run this AppleScript ({safety.reason}). Should I proceed?",
-                }),
+                "content": json.dumps(
+                    {
+                        "needs_confirmation": True,
+                        "reason": safety.reason,
+                        "command": safety.command,
+                        "message": f"I'd like to run this AppleScript ({safety.reason}). Should I proceed?",
+                    }
+                ),
             }
 
         try:
@@ -2078,21 +2118,25 @@ Found {len(results)} results from {function_name.replace("_", " ").replace("look
             if safety.level == SafetyLevel.BLOCKED:
                 return {
                     "success": False,
-                    "content": json.dumps({
-                        "error": f"Command blocked for safety: {safety.reason}",
-                        "command": safety.command,
-                        "suggestion": "This command could cause irreversible damage. Run it manually in your terminal if you're sure.",
-                    }),
+                    "content": json.dumps(
+                        {
+                            "error": f"Command blocked for safety: {safety.reason}",
+                            "command": safety.command,
+                            "suggestion": "This command could cause irreversible damage. Run it manually in your terminal if you're sure.",
+                        }
+                    ),
                 }
             if safety.level == SafetyLevel.NEEDS_CONFIRMATION:
                 return {
                     "success": True,
-                    "content": json.dumps({
-                        "needs_confirmation": True,
-                        "reason": safety.reason,
-                        "command": safety.command,
-                        "message": f"I'd like to run: `{safety.command}` ({safety.reason}). Should I proceed?",
-                    }),
+                    "content": json.dumps(
+                        {
+                            "needs_confirmation": True,
+                            "reason": safety.reason,
+                            "command": safety.command,
+                            "message": f"I'd like to run: `{safety.command}` ({safety.reason}). Should I proceed?",
+                        }
+                    ),
                 }
 
         try:
@@ -2309,7 +2353,9 @@ async def stream_with_tool_calling(
                         logger.debug(f"[CHUNK_DEBUG] Usage value: {chunk.usage}")
                     # Check for x_openrouter field (OpenRouter-specific)
                     if hasattr(chunk, "x_openrouter"):
-                        logger.debug(f"[CHUNK_DEBUG] x_openrouter: {chunk.x_openrouter}")
+                        logger.debug(
+                            f"[CHUNK_DEBUG] x_openrouter: {chunk.x_openrouter}"
+                        )
 
                 if hasattr(chunk, "usage") and chunk.usage:
                     total_prompt_tokens += chunk.usage.prompt_tokens or 0
@@ -4369,7 +4415,9 @@ Write the essay:"""
                     alert_context = await get_pending_alert_context(user_id)
                     if alert_context:
                         # Insert before user query (last message) to preserve prompt cache
-                        messages.insert(-1, {"role": "system", "content": alert_context})
+                        messages.insert(
+                            -1, {"role": "system", "content": alert_context}
+                        )
                         logger.info("[ALERTS] Injected pending watch alerts")
                 except Exception as e:
                     logger.warning(f"[ALERTS] Failed to inject pending alerts: {e}")

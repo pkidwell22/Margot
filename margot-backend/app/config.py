@@ -181,6 +181,18 @@ class Settings(BaseSettings):
     skill_coordinator_low_threshold: int = 60
     skill_inject_budget_tokens: int = 3000  # Token budget for auto-injected skills
 
+    # LOBSTER2 Configuration (locked defaults per implementation contract)
+    enable_unified_skill_runtime: bool = False
+    enable_browser_self_healing: bool = False
+    enable_upwork_adapter: bool = False
+    skills_policy_mode: Literal["monitor", "enforce"] = "monitor"
+    browser_trace_enabled: bool = False
+    browser_trace_output_dir: str = "./browser_traces"
+    browser_trace_retention_days: int = 7
+    max_recovery_attempts: int = 2
+    enable_candidate_skill_promotion: bool = False
+    lobster2_artifacts_dir: str = "test-artifacts/lobster2"
+
     @field_validator(
         "openrouter_api_key",
         "firecrawl_api_key",

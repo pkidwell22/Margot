@@ -40,6 +40,7 @@ from app.services.skills_selector import (
 # Token Estimation Tests
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 class TestTokenEstimation:
     """Tests for token estimation."""
 
@@ -69,7 +70,9 @@ class TestTokenTruncation:
         assert truncated is False
 
     def test_truncation_at_paragraph(self):
-        text = "Para one with more text here.\n\nPara two with more text.\n\nPara three."
+        text = (
+            "Para one with more text here.\n\nPara two with more text.\n\nPara three."
+        )
         # 5 tokens = 20 chars, should trigger truncation
         result, truncated = truncate_to_tokens(text, 5)
         assert truncated is True
@@ -85,6 +88,7 @@ class TestTokenTruncation:
 # ─────────────────────────────────────────────────────────────────────────────
 # URL Matching Tests
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 class TestExtractDomain:
     """Tests for domain extraction."""
@@ -112,13 +116,22 @@ class TestMatchesDomain:
     """Tests for domain matching."""
 
     def test_exact_match(self):
-        assert matches_domain("https://linkedin.com/jobs", ["linkedin.com"]) == "linkedin.com"
+        assert (
+            matches_domain("https://linkedin.com/jobs", ["linkedin.com"])
+            == "linkedin.com"
+        )
 
     def test_www_match(self):
-        assert matches_domain("https://www.linkedin.com/jobs", ["linkedin.com"]) == "linkedin.com"
+        assert (
+            matches_domain("https://www.linkedin.com/jobs", ["linkedin.com"])
+            == "linkedin.com"
+        )
 
     def test_subdomain_match(self):
-        assert matches_domain("https://jobs.linkedin.com/search", ["linkedin.com"]) == "linkedin.com"
+        assert (
+            matches_domain("https://jobs.linkedin.com/search", ["linkedin.com"])
+            == "linkedin.com"
+        )
 
     def test_no_match(self):
         assert matches_domain("https://google.com", ["linkedin.com"]) is None
@@ -138,11 +151,17 @@ class TestMatchesUrlPattern:
 
     def test_wildcard_single(self):
         # * matches anything except /
-        assert matches_url_pattern("https://example.com/jobs/123", ["/jobs/*"]) == "/jobs/*"
+        assert (
+            matches_url_pattern("https://example.com/jobs/123", ["/jobs/*"])
+            == "/jobs/*"
+        )
 
     def test_wildcard_double(self):
         # ** matches anything including /
-        assert matches_url_pattern("https://example.com/jobs/a/b/c", ["/jobs/**"]) == "/jobs/**"
+        assert (
+            matches_url_pattern("https://example.com/jobs/a/b/c", ["/jobs/**"])
+            == "/jobs/**"
+        )
 
     def test_no_match(self):
         assert matches_url_pattern("https://example.com/other", ["/jobs/*"]) is None
@@ -157,6 +176,7 @@ class TestMatchesUrlPattern:
 # ─────────────────────────────────────────────────────────────────────────────
 # Trigger Matching Tests
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 class TestFindTriggerMatches:
     """Tests for trigger phrase matching."""
@@ -195,7 +215,7 @@ class TestFindTriggerMatches:
     def test_multiple_matches(self):
         matches = find_trigger_matches(
             "apply to jobs on linkedin",
-            ["apply to jobs", "linkedin jobs", "job application"]
+            ["apply to jobs", "linkedin jobs", "job application"],
         )
         assert len(matches) >= 1
 
@@ -203,6 +223,7 @@ class TestFindTriggerMatches:
 # ─────────────────────────────────────────────────────────────────────────────
 # Tag Matching Tests
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 class TestFindTagMatches:
     """Tests for tag matching."""
@@ -232,6 +253,7 @@ class TestFindTagMatches:
 # Skill Scoring Tests
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 class TestScoreSkill:
     """Tests for skill scoring."""
 
@@ -251,10 +273,7 @@ class TestScoreSkill:
 
     def test_score_with_trigger_match(self, mock_skill):
         match = score_skill(
-            mock_skill,
-            task="search for jobs",
-            url=None,
-            agent_type=AgentType.BROWSER
+            mock_skill, task="search for jobs", url=None, agent_type=AgentType.BROWSER
         )
         assert match.score >= SCORING_WEIGHTS["trigger_exact"]
         assert any(r.kind == "trigger_exact" for r in match.reasons)
@@ -264,7 +283,7 @@ class TestScoreSkill:
             mock_skill,
             task="do something",
             url="https://linkedin.com/jobs",
-            agent_type=AgentType.BROWSER
+            agent_type=AgentType.BROWSER,
         )
         assert match.score >= SCORING_WEIGHTS["domain_match"]
         assert any(r.kind == "domain_match" for r in match.reasons)
@@ -274,16 +293,13 @@ class TestScoreSkill:
             mock_skill,
             task="do something",
             url="https://linkedin.com/jobs/123",
-            agent_type=AgentType.BROWSER
+            agent_type=AgentType.BROWSER,
         )
         assert any(r.kind == "url_pattern" for r in match.reasons)
 
     def test_score_with_tag_match(self, mock_skill):
         match = score_skill(
-            mock_skill,
-            task="linkedin task",
-            url=None,
-            agent_type=AgentType.BROWSER
+            mock_skill, task="linkedin task", url=None, agent_type=AgentType.BROWSER
         )
         assert any(r.kind == "tag_match" for r in match.reasons)
 
@@ -292,7 +308,7 @@ class TestScoreSkill:
             mock_skill,
             task="search for jobs",
             url=None,
-            agent_type=AgentType.COORDINATOR  # Skill is for browser only
+            agent_type=AgentType.COORDINATOR,  # Skill is for browser only
         )
         assert match.score == 0
         assert any(r.kind == "agent_type_mismatch" for r in match.reasons)
@@ -302,7 +318,7 @@ class TestScoreSkill:
             mock_skill,
             task="search for jobs on linkedin",
             url="https://linkedin.com/jobs/search",
-            agent_type=AgentType.BROWSER
+            agent_type=AgentType.BROWSER,
         )
         # Should have multiple matches
         assert match.score > SCORING_WEIGHTS["trigger_exact"]
@@ -312,6 +328,7 @@ class TestScoreSkill:
 # ─────────────────────────────────────────────────────────────────────────────
 # Skill Selection Tests
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 class TestSelectSkills:
     """Tests for skill selection."""
@@ -358,7 +375,10 @@ class TestSelectSkills:
         return manager
 
     def test_select_with_matching_skill(self, mock_skills_manager):
-        with patch("app.services.skills_selector.get_skills_manager", return_value=mock_skills_manager):
+        with patch(
+            "app.services.skills_selector.get_skills_manager",
+            return_value=mock_skills_manager,
+        ):
             result = select_skills(
                 task="search for jobs",
                 url="https://linkedin.com/jobs",
@@ -372,7 +392,10 @@ class TestSelectSkills:
         assert result.selected[0].name == "linkedin-jobs"
 
     def test_select_respects_budget(self, mock_skills_manager):
-        with patch("app.services.skills_selector.get_skills_manager", return_value=mock_skills_manager):
+        with patch(
+            "app.services.skills_selector.get_skills_manager",
+            return_value=mock_skills_manager,
+        ):
             result = select_skills(
                 task="search for jobs",
                 url=None,
@@ -385,7 +408,10 @@ class TestSelectSkills:
         assert result.budget_tokens == 10
 
     def test_select_returns_candidates(self, mock_skills_manager):
-        with patch("app.services.skills_selector.get_skills_manager", return_value=mock_skills_manager):
+        with patch(
+            "app.services.skills_selector.get_skills_manager",
+            return_value=mock_skills_manager,
+        ):
             result = select_skills(
                 task="random task",
                 url=None,
@@ -400,6 +426,7 @@ class TestSelectSkills:
 # ─────────────────────────────────────────────────────────────────────────────
 # Integration Tests
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 class TestAgentType:
     """Tests for AgentType enum."""
@@ -417,6 +444,7 @@ class TestAgentType:
 # ─────────────────────────────────────────────────────────────────────────────
 # Browser Skill Selection Tests (T02-T05)
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 class TestBrowserSkillSelection:
     """Tests for browser skill selection with real (migrated) skills."""
@@ -474,7 +502,9 @@ class TestBrowserSkillSelection:
             include_content=True,
         )
         if r.has_skills:
-            assert all(s.content for s in r.selected), "Selected skill has empty content"
+            assert all(s.content for s in r.selected), (
+                "Selected skill has empty content"
+            )
 
 
 class TestRegistryRuntimeFlag:
@@ -486,18 +516,52 @@ class TestRegistryRuntimeFlag:
 
         registry = SkillRegistry()
         # Patching settings at call time should be respected
-        with patch("app.services.browser_control.skills.registry.settings") as mock_settings:
+        with patch(
+            "app.services.browser_control.skills.registry.settings"
+        ) as mock_settings:
+            mock_settings.enable_unified_skill_runtime = False
             mock_settings.enable_skills_v2 = True
             # The V2 branch will try to import get_skills_manager -- we mock it
-            with patch(
-                "app.services.skills_manager.get_skills_manager"
-            ) as mock_mgr:
+            with patch("app.services.skills_manager.get_skills_manager") as mock_mgr:
                 mock_mgr.return_value.skills = {"test-skill": MagicMock()}
                 mock_mgr.return_value.get_skill_content.return_value = "V2 content"
                 result = registry.load_skill("test-skill")
                 # V2 path was actually used and returned its content
                 mock_mgr.assert_called_once()
                 assert result == "V2 content"
+
+    def test_registry_does_not_load_non_browser_canonical_skill(self):
+        """Non-browser canonical skills are blocked even if V2 is enabled."""
+        from app.services.browser_control.skills.registry import SkillRegistry
+
+        registry = SkillRegistry()
+        coordinator_only_entry = {
+            "name": "coord-only-skill",
+            "source_type": "static",
+            "agent_types": ["coordinator"],
+            "source_path": "skills/coord-only-skill",
+        }
+
+        with patch(
+            "app.services.browser_control.skills.registry.settings"
+        ) as mock_settings:
+            mock_settings.enable_unified_skill_runtime = True
+            mock_settings.enable_skills_v2 = True
+
+            with (
+                patch(
+                    "app.services.skill_inventory.get_canonical_skill",
+                    return_value=coordinator_only_entry,
+                ),
+                patch("app.services.skills_manager.get_skills_manager") as mock_mgr,
+            ):
+                mock_mgr.return_value.skills = {"coord-only-skill": MagicMock()}
+                mock_mgr.return_value.get_skill_content.return_value = "should-not-load"
+
+                result = registry.load_skill("coord-only-skill")
+
+                assert result is None
+                mock_mgr.assert_not_called()
 
 
 class TestV2FailureDegradation:
@@ -515,9 +579,7 @@ class TestV2FailureDegradation:
         with patch.object(
             agent, "_select_skills_for_task", side_effect=RuntimeError("boom")
         ):
-            with patch(
-                "app.services.browser_control.agent.settings"
-            ) as mock_settings:
+            with patch("app.services.browser_control.agent.settings") as mock_settings:
                 mock_settings.enable_skills_v2 = True
                 result = agent.initialize_for_task("apply for job")
                 assert result == ""

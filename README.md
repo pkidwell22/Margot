@@ -43,7 +43,7 @@ agents.md                Full architecture reference (~4000 lines)
 
 **Model**: xAI Grok 4.1 Fast (`x-ai/grok-4.1-fast`) via OpenRouter
 
-Primary orchestrator with a 2,000,000-token context window. Runs a ReAct loop (Reason → Act → Observe → Repeat) for up to 30 iterations, routing queries to 140+ tools with parallel execution where safe. Uses a 4-tier tool selection strategy: purpose-built tools → Desktop Commander → shell fallback → browser fallback. Shell safety guardrails block destructive operations and gate risky commands behind user confirmation. Independent tools run concurrently via `asyncio.gather()` for 30-50% faster multi-tool workflows. Can autonomously generate, validate, and hot-register new Python tools via the skill system. Manages background watches for proactive monitoring with pending alert injection.
+Primary orchestrator with a 2,000,000-token context window. Runs a ReAct loop (Reason → Act → Observe → Repeat) for up to 30 iterations, routing queries to 140+ tools with parallel execution where safe. Uses a 4-tier tool selection strategy: purpose-built tools (including Desktop Commander file tools) → shell fallback → browser navigation → direct answer. Shell safety guardrails block destructive operations and gate risky commands behind user confirmation. Independent tools run concurrently via `asyncio.gather()` for 30-50% faster multi-tool workflows. Can autonomously generate, validate, and hot-register new Python tools via the skill system. Manages background watches for proactive monitoring with pending alert injection.
 
 ### Freya — Coding Subagent
 
@@ -129,7 +129,7 @@ Google Cloud uses two OAuth connections: **Mountain Meadow** (productivity — G
 ```bash
 cd margot-backend
 
-python3 -m venv venv
+python3.11 -m venv venv
 source venv/bin/activate
 
 pip install -r requirements.txt

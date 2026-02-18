@@ -88,24 +88,11 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
   - Web search vs local file prioritization
   - Calculation and data synthesis
 
-**Decision Tree**:
-```
-Query received
-  ↓
-Analytics/traffic query? → Google Cloud tools
-  ↓
-GitHub/repo query? → GitHub tools
-  ↓
-File write/create? → Desktop Commander (write_file)
-  ↓
-Contains file path? → Desktop Commander
-  ↓
-"my files/code/project"? → Desktop Commander
-  ↓
-Current info (2024+)? → Web Search
-  ↓
-General knowledge → Direct answer
-```
+**Tool Selection Strategy** (LOBSTER-01):
+1. **Tier 1 - Purpose-built tools first** (Google Cloud, GitHub, Desktop Commander file tools, research/image/video tools)
+2. **Tier 2 - Shell fallback** via Desktop Commander (`execute_command` / `start_process`) with safety guardrails
+3. **Tier 3 - Browser navigation** using Browser Lite tools for known-URL interaction; `browser_control` remains opt-in for full agentic workflows
+4. **Tier 4 - Direct answer** only when tools are not the better path
 
 **Parallel Tool Calling** ✅ **IMPLEMENTED** (2025-11-20):
 - Independent tools execute concurrently via `asyncio.gather()`
@@ -4393,7 +4380,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Status Snapshot
 
-**Last Reviewed**: 2026-02-17 (`february-sprint`)
+**Last Reviewed**: 2026-02-18 (`main`)
 
 **Current Baseline**:
 - Coordinator model is `x-ai/grok-4.1-fast` (see `margot-backend/app/config.py`).
@@ -4401,7 +4388,8 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 - iOS chat UX/performance stabilization is merged to main (`35d05a1`) and validated with simulator builds.
 - Reminder/notification pipeline is validated end-to-end with APNs production delivery acceptance and dedicated worker mode.
 - Browser control, research tiers, Google Cloud multi-connection, and specialized generation agents are active architecture components.
-- Call-of-the-Lobster sprint (LOBSTER-01 through LOBSTER-13) complete on `february-sprint` branch — adds unrestricted computer use, self-extending skills, and proactive behavior extensions.
+- Call-of-the-Lobster sprint (LOBSTER-01 through LOBSTER-13) is merged to `main` (merge commit `3b143e9`) — adds unrestricted computer use, self-extending skills, and proactive behavior extensions.
+- Latest backend unit baseline on Python 3.11: 1248 passed, 1 skipped, 0 failed (excluding e2e/integration).
 
 **Doc Scope Note**:
 - This document now prioritizes current architecture and recent, relevant changelog entries.
@@ -4460,7 +4448,7 @@ html_email = format_email_html(markdown_content)
 
 ### Call-of-the-Lobster Sprint (LOBSTER-01 through LOBSTER-13)
 
-**Status**: ✅ **IMPLEMENTED** — `february-sprint` branch
+**Status**: ✅ **IMPLEMENTED** — merged to `main`
 
 Three capability pillars delivering 11 tickets across backend and iOS:
 
@@ -4468,7 +4456,7 @@ Three capability pillars delivering 11 tickets across backend and iOS:
 
 Promotes shell execution and browser navigation from specialized modes to always-available coordinator fallbacks.
 
-- **LOBSTER-01 — Tiered Tool Selection**: Coordinator prompt rewritten with 4-tier priority strategy: purpose-built tools → Desktop Commander → shell fallback → browser fallback. Replaces rigid decision tree with LLM-driven routing.
+- **LOBSTER-01 — Tiered Tool Selection**: Coordinator prompt rewritten with 4-tier strategy: purpose-built tools → shell fallback → browser navigation → direct answer. Desktop Commander file operations remain Tier 1 purpose-built tools.
 - **LOBSTER-02 — Browser Lite**: 6 lightweight browser tools (`browser_navigate`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_press_key`, `browser_wait_for`) always available without toggle. Full Ralph Loop orchestration still requires Browser Control mode.
 - **LOBSTER-03 — Shell Safety Guardrails**: Pre-execution safety analysis for shell commands and AppleScript. Three levels: `SAFE` (auto-execute), `NEEDS_CONFIRMATION` (coordinator asks user), `BLOCKED` (destructive ops like `rm -rf`, `sudo`, `mkfs`). Pipe chain decomposition, `python -c` scanning, AppleScript `do shell script` extraction.
 
@@ -4502,7 +4490,7 @@ Extends the existing heartbeat/watch system with flexible scheduling, new evalua
 
 #### Test Coverage
 
-All sprint tickets include unit tests. Final regression: **1193 tests passing** (up from 1100 pre-sprint).
+All sprint tickets include unit tests. Latest merged regression baseline: **1248 passed, 1 skipped, 0 failed** (backend unit suite, e2e/integration excluded).
 
 ---
 

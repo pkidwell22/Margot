@@ -48,16 +48,15 @@ async def get_pending_alert_context(user_id: str) -> Optional[str]:
     if not rows:
         return None
 
-    lines = [
-        f"[PROACTIVE ALERT] {len(rows)} watch alert(s) need your attention:\n"
-    ]
+    lines = [f"[PROACTIVE ALERT] {len(rows)} watch alert(s) need your attention:\n"]
     for name, watch_type, watch_id, reason, evaluated_at in rows:
         ts = evaluated_at.strftime("%H:%M") if evaluated_at else "?"
         lines.append(f"- **{name}** ({watch_type}, {ts}): {reason}")
 
     lines.append(
         "\nMention these alerts naturally in your response. "
-        "If the user asks about them, you can acknowledge with `acknowledge_watch(watch_id=...)`."
+        "If the user asks about them, you can acknowledge with `acknowledge_watch(watch_id=...)` "
+        "and later clear them with `resolve_watch(watch_id=...)`."
     )
 
     return "\n".join(lines)
