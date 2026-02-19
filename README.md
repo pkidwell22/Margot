@@ -1,6 +1,6 @@
 # Margot
 
-Margot is a multi-agent AI desktop assistant with a Mem0-inspired four-layer memory system, 132+ tools spanning Google Cloud, GitHub, file operations, and specialized services, and a Coordinator agent (Grok 4.1 Fast, 2M token context) that orchestrates everything through a ReAct reasoning loop. Clients include a React/Tauri desktop app and a native iOS app.
+Margot is a multi-agent AI desktop assistant with a Mem0-inspired four-layer memory system, 140+ tools spanning Google Cloud, GitHub, file operations, and specialized services, and a Coordinator agent (Grok 4.1 Fast, 2M token context) that orchestrates everything through a ReAct reasoning loop. Clients include a React/Tauri desktop app and a native iOS app.
 
 ## Repository Map
 
