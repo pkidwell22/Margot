@@ -28,6 +28,10 @@ async def run(skill_name: str, arguments: dict) -> dict:
     Dynamically imports the skill module, calls execute(**arguments),
     and returns the result dict.
     """
+    # Defense-in-depth: reject names that could traverse into .candidates/ or elsewhere
+    if any(c in skill_name for c in ('/', '\\', '..')) or skill_name.startswith('.'):
+        return {"success": False, "error": f"Invalid skill name: {skill_name}"}
+
     skill_dir = GENERATED_SKILLS_DIR / skill_name
     skill_file = skill_dir / "skill.py"
 
