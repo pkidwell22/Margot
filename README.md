@@ -57,6 +57,12 @@ RAG-enhanced coding agent with a pgvector-backed best-practices corpus (18 categ
 
 Intelligent browser automation using the **Ralph Loop** pattern — a stateless observe-verify-decide-execute loop with fresh DOM context each iteration. Controls Chrome via Playwright MCP. Multi-step workflows are decomposed by a `BrowserOrchestrator` into cycles of `RalphLoop` executions. Features include modal-aware DOM snapshots, element blacklisting, loop detection, fallback strategies, and a skills framework for recorded flows.
 
+**LOBSTER2 (2026-02-19) completion highlights**:
+- Added deterministic browser failure taxonomy + trace artifacts (`failure_code`, `failure_origin`, `retry_class`, checkpoints).
+- Added bounded self-healing loop (trace -> candidate build -> validation -> shadow replay -> decision) with persisted recovery state.
+- Added deterministic Upwork adapter path and unified browser/runtime telemetry dimensions.
+- Added eval + gate + scorecard tooling for release readiness (`run_lobster2_evals.py`, `run_lobster2_gates.py`, `lobster2_scorecard.py`).
+
 ### Nano Banana Pro — Image Generation
 
 **Model**: Gemini 3 Pro Image (`gemini-3-pro-image-preview`) via Google AI Studio
@@ -211,6 +217,8 @@ Common optional integrations:
 - [`agents.md`](agents.md) — full architecture, services, and update history
 - [`margot-backend/prompts/README.md`](margot-backend/prompts/README.md) — prompt loading behavior and validation
 - [`margot-backend/MODEL_CONFIGURATION.md`](margot-backend/MODEL_CONFIGURATION.md) — model configuration notes
+- [`margot-backend/docs/runbooks/lobster2-operations.md`](margot-backend/docs/runbooks/lobster2-operations.md) — rollout, rollback, and triage playbook for browser autonomy
+- [`february-sprint/call-of-the-lobster-2/LOBSTER2-IMPLEMENTATION-CONTRACT.md`](february-sprint/call-of-the-lobster-2/LOBSTER2-IMPLEMENTATION-CONTRACT.md) — contract and acceptance criteria for LOBSTER2 tickets 001-012
 
 ## License
 

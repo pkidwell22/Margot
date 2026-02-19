@@ -4380,7 +4380,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Status Snapshot
 
-**Last Reviewed**: 2026-02-18 (`main`)
+**Last Reviewed**: 2026-02-19 (`call-of-the-lobster`)
 
 **Current Baseline**:
 - Coordinator model is `x-ai/grok-4.1-fast` (see `margot-backend/app/config.py`).
@@ -4389,11 +4389,36 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 - Reminder/notification pipeline is validated end-to-end with APNs production delivery acceptance and dedicated worker mode.
 - Browser control, research tiers, Google Cloud multi-connection, and specialized generation agents are active architecture components.
 - Call-of-the-Lobster sprint (LOBSTER-01 through LOBSTER-13) is merged to `main` (merge commit `3b143e9`) — adds unrestricted computer use, self-extending skills, and proactive behavior extensions.
+- Call-of-the-Lobster-2 sprint (LOBSTER2-001 through LOBSTER2-012) is complete on `call-of-the-lobster` (`0382d9a`) with deterministic browser recovery, eval gates, scorecard reporting, and operations runbook.
 - Latest backend unit baseline on Python 3.11: 1248 passed, 1 skipped, 0 failed (excluding e2e/integration).
 
 **Doc Scope Note**:
 - This document now prioritizes current architecture and recent, relevant changelog entries.
 - Highly granular implementation logs from earlier phases were trimmed to reduce drift and redundancy; canonical details remain in git history and ticket docs.
+
+---
+
+## Recent Updates (2026-02-19)
+
+### Call-of-the-Lobster-2 Sprint (LOBSTER2-001 through LOBSTER2-012)
+
+**Status**: ✅ **IMPLEMENTED** on `call-of-the-lobster` (latest: `0382d9a`)
+
+Contract-driven browser autonomy hardening with deterministic recovery and release gating:
+
+- **LOBSTER2-001/002/003**: Unified skill inventory + deterministic shared selector + capability policy enforcement.
+- **LOBSTER2-004/005**: Canonical browser failure taxonomy and trace artifact capture for Ralph/adapter failures.
+- **LOBSTER2-006/007**: Candidate skill generation from trace with validation chain and shadow replay decisions.
+- **LOBSTER2-008**: Deterministic Upwork adapter v1 checkpoint workflow.
+- **LOBSTER2-009**: Bounded recovery orchestrator loop with persisted run-state (`test-artifacts/lobster2/recovery/`).
+- **LOBSTER2-010/011**: Eval harness packs + CI/pre-release quality gates (stage1/stage2/production) and gate artifacts.
+- **LOBSTER2-012**: Rollout telemetry dimensions, scorecard CLI, and operator runbook.
+
+**Primary artifacts/docs**:
+- Contract: `february-sprint/call-of-the-lobster-2/LOBSTER2-IMPLEMENTATION-CONTRACT.md`
+- Evals/gates: `margot-backend/scripts/run_lobster2_evals.py`, `margot-backend/scripts/run_lobster2_gates.py`
+- Scorecard: `margot-backend/scripts/lobster2_scorecard.py`
+- Runbook: `margot-backend/docs/runbooks/lobster2-operations.md`
 
 ---
 
