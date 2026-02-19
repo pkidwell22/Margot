@@ -51,7 +51,11 @@ from .file_handler import get_file_handler, BrowserFileHandler
 from .verification import ActionVerifier
 from .loop_detector import LoopDetector, StepCompletionTracker
 from .fallbacks import FallbackStrategy, get_fallback_for_verification_failure
-from .failure_taxonomy import classify_ralph_failure, emit_failure_telemetry, emit_failure_telemetry_from_dict
+from .failure_taxonomy import (
+    classify_ralph_failure,
+    emit_failure_telemetry,
+    emit_failure_telemetry_from_dict,
+)
 from .upwork_adapter import run_upwork_adapter
 from .trace_collector import (
     Lobster2TraceCollector,
@@ -91,6 +95,7 @@ from app.services.skills_selector import (
     extract_domain,
     log_skill_reeval,
 )
+from app.services.recovery_orchestrator import RecoveryOrchestrator
 
 load_dotenv()
 
@@ -398,11 +403,17 @@ class BrowserAgent:
                         emit_trace_telemetry(
                             run_id=run_id,
                             runtime="upwork_v1",
-                            failure_code=adapter_result.failure_envelope.get("code", "unknown"),
+                            failure_code=adapter_result.failure_envelope.get(
+                                "code", "unknown"
+                            ),
                             trace_path=str(trace_path),
                             step_count=len(trace_collector.steps),
                             domain="upwork.com",
                         )
+                await self._maybe_run_recovery(
+                    task=task,
+                    response=response,
+                )
             return response
 
         task_lower = (task or "").lower()
@@ -565,7 +576,8 @@ class BrowserAgent:
                     last_iteration = trace_collector.steps[-1].iteration
 
                 completed_flows = [
-                    d["loop"] for d in (result.details or [])
+                    d["loop"]
+                    for d in (result.details or [])
                     if d.get("success") and d.get("loop")
                 ]
 
@@ -590,11 +602,55 @@ class BrowserAgent:
                         step_count=len(trace_collector.steps),
                         domain=domain,
                     )
+            await self._maybe_run_recovery(
+                task=task,
+                response=response,
+            )
 
         return response
 
+    async def _maybe_run_recovery(self, task: str, response: Dict[str, Any]) -> None:
+        """Run LOBSTER2 recovery loop after failed trace-backed runs."""
+        if not settings.enable_browser_self_healing:
+            return
+        if response.get("success") is not False:
+            return
+
+        trace_id = response.get("trace_id")
+        failure = response.get("failure")
+        if not isinstance(trace_id, str) or not trace_id:
+            response["recovery"] = {
+                "status": "failed",
+                "failure_code": response.get("failure_code", "unknown"),
+                "retries_used": 0,
+                "stopped_reason": "validation_failed",
+                "user_message": "Recovery skipped because no trace artifact was available.",
+            }
+            return
+
+        try:
+            orchestrator = RecoveryOrchestrator()
+            recovery_result = await orchestrator.run(
+                run_id=trace_id,
+                goal=task,
+                trace_id=trace_id,
+                failure_envelope=failure if isinstance(failure, dict) else None,
+            )
+            response["recovery"] = recovery_result
+        except Exception as exc:
+            logger.error("[BROWSER] Recovery orchestrator failed: %s", exc)
+            response["recovery"] = {
+                "status": "failed",
+                "failure_code": response.get("failure_code", "unknown"),
+                "retries_used": 0,
+                "stopped_reason": "validation_failed",
+                "user_message": "Recovery failed due to an internal error.",
+            }
+
     @staticmethod
-    def _extract_exit_reason_from_details(details: Optional[List[dict]]) -> Optional[str]:
+    def _extract_exit_reason_from_details(
+        details: Optional[List[dict]],
+    ) -> Optional[str]:
         """Extract exit_reason from the last failed detail entry."""
         if not details:
             return None
@@ -656,7 +712,9 @@ class BrowserAgent:
             logger.info("[BROWSER][SKILLS] mode=v2")
             result = self.initialize_for_task(task, initial_url=None)
             if not result:
-                logger.info("[BROWSER][SKILLS] fallback_no_skill=true reason=no_injected_skill")
+                logger.info(
+                    "[BROWSER][SKILLS] fallback_no_skill=true reason=no_injected_skill"
+                )
             return result
 
         # Legacy: Simple keyword matching
@@ -1366,17 +1424,23 @@ class BrowserAgent:
             return self._legacy_load_skill(task, initial_url) or ""
 
         try:
-            self._current_skill_selection = self._select_skills_for_task(task, initial_url)
+            self._current_skill_selection = self._select_skills_for_task(
+                task, initial_url
+            )
             self._last_domain = extract_domain(initial_url) if initial_url else None
             self._consecutive_failures = 0
 
-            logger.info("[BROWSER][SKILLS] initialized inject=%s available=%s",
+            logger.info(
+                "[BROWSER][SKILLS] initialized inject=%s available=%s",
                 self._current_skill_selection.inject_names,
-                self._current_skill_selection.available_names)
+                self._current_skill_selection.available_names,
+            )
 
             return self._build_skill_context(self._current_skill_selection)
         except Exception as e:
-            logger.error(f"[BROWSER][SKILLS] V2 selection failed, continuing without skills: {e}")
+            logger.error(
+                f"[BROWSER][SKILLS] V2 selection failed, continuing without skills: {e}"
+            )
             return ""
 
     def _extract_job_count(self, task: str) -> int:
@@ -1689,13 +1753,18 @@ class BrowserAgent:
         Passed to BrowserOrchestrator/RalphLoop as tool_executor.
         """
         # LOBSTER2-003: Skill capability enforcement
-        if self._current_skill_selection and self._current_skill_selection.has_inject_skills:
+        if (
+            self._current_skill_selection
+            and self._current_skill_selection.has_inject_skills
+        ):
             active_caps = build_active_skill_capabilities(
                 inject_skills=self._current_skill_selection.inject,
             )
             if not active_caps.unrestricted:
                 policy_mode = settings.skills_policy_mode
-                policy_result = evaluate_tool_policy(tool_name, policy_mode, active_caps)
+                policy_result = evaluate_tool_policy(
+                    tool_name, policy_mode, active_caps
+                )
                 if policy_result.get("reason") == "tool_not_allowed":
                     log_policy_violation(
                         policy_result,
