@@ -413,6 +413,7 @@ class BrowserAgent:
                 await self._maybe_run_recovery(
                     task=task,
                     response=response,
+                    runtime="upwork_v1",
                 )
             return response
 
@@ -605,11 +606,14 @@ class BrowserAgent:
             await self._maybe_run_recovery(
                 task=task,
                 response=response,
+                runtime="ralph",
             )
 
         return response
 
-    async def _maybe_run_recovery(self, task: str, response: Dict[str, Any]) -> None:
+    async def _maybe_run_recovery(
+        self, task: str, response: Dict[str, Any], runtime: str = "ralph"
+    ) -> None:
         """Run LOBSTER2 recovery loop after failed trace-backed runs."""
         if not settings.enable_browser_self_healing:
             return
@@ -626,6 +630,12 @@ class BrowserAgent:
                 "stopped_reason": "validation_failed",
                 "user_message": "Recovery skipped because no trace artifact was available.",
             }
+            self._emit_candidate_decision_event(
+                task=task,
+                response=response,
+                runtime=runtime,
+                recovery_result=response["recovery"],
+            )
             return
 
         try:
@@ -637,6 +647,12 @@ class BrowserAgent:
                 failure_envelope=failure if isinstance(failure, dict) else None,
             )
             response["recovery"] = recovery_result
+            self._emit_candidate_decision_event(
+                task=task,
+                response=response,
+                runtime=runtime,
+                recovery_result=recovery_result,
+            )
         except Exception as exc:
             logger.error("[BROWSER] Recovery orchestrator failed: %s", exc)
             response["recovery"] = {
@@ -646,6 +662,49 @@ class BrowserAgent:
                 "stopped_reason": "validation_failed",
                 "user_message": "Recovery failed due to an internal error.",
             }
+            self._emit_candidate_decision_event(
+                task=task,
+                response=response,
+                runtime=runtime,
+                recovery_result=response["recovery"],
+            )
+
+    def _emit_candidate_decision_event(
+        self,
+        *,
+        task: str,
+        response: Dict[str, Any],
+        runtime: str,
+        recovery_result: Dict[str, Any],
+    ) -> None:
+        """Emit bounded candidate decision telemetry payload."""
+        decision_event = {
+            "event": "browser.candidate.decision",
+            "domain": self._extract_domain_from_task(task),
+            "runtime": runtime,
+            "failure_code": response.get("failure_code", "unknown"),
+            "candidate_status": self._derive_candidate_status(recovery_result),
+            "recovery_attempts": recovery_result.get("retries_used", 0),
+        }
+        logger.info("[BROWSER_CANDIDATE] %s", json.dumps(decision_event))
+
+    @staticmethod
+    def _derive_candidate_status(recovery_result: Dict[str, Any]) -> str:
+        """Map recovery result payload to bounded candidate status set."""
+        status = str(recovery_result.get("status") or "").lower()
+        stopped_reason = str(recovery_result.get("stopped_reason") or "").lower()
+
+        if status == "recovered":
+            return "promoted"
+        if status == "stopped":
+            if stopped_reason == "validation_failed":
+                return "no_candidate"
+            return "rejected"
+        if status == "failed":
+            if stopped_reason == "validation_failed":
+                return "no_candidate"
+            return "rejected"
+        return "unknown"
 
     @staticmethod
     def _extract_exit_reason_from_details(

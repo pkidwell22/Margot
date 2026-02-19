@@ -369,6 +369,7 @@ def emit_failure_telemetry(
         "runtime": runtime,
         "domain": domain or "unknown",
         "code": envelope.code.value,
+        "failure_code": envelope.code.value,
         "retriable": envelope.retriable,
         "failure_origin": envelope.failure_origin.value,
         "retry_class": envelope.retry_class.value,

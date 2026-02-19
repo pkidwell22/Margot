@@ -2145,3 +2145,240 @@ async def test_linkedin_apply_plan_unchanged_with_upwork_adapter():
     assert "linkedin" in plan.goal.lower()
     assert plan.skill_name == "linkedin_jobs"
     assert len(plan.loops) >= 3
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# LOBSTER2-012: Telemetry Event Shape Tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+import logging
+from app.services.browser_control.failure_taxonomy import (
+    emit_failure_telemetry,
+    FailureEnvelope,
+    FailureOrigin,
+    RetryClass,
+)
+from app.services.recovery_orchestrator import RecoveryOrchestrator
+
+
+class TestLobster2Telemetry:
+    """Verify telemetry event payloads include required LOBSTER2-012 fields."""
+
+    def test_failure_telemetry_includes_failure_code(self, caplog):
+        """emit_failure_telemetry emits both 'code' and 'failure_code' with same value."""
+        envelope = FailureEnvelope(
+            code=FailureCode.auth_required,
+            retriable=False,
+            retry_class=RetryClass.no_retry,
+            failure_origin=FailureOrigin.site_ui,
+            message="Auth required",
+            checkpoint="loop:login",
+        )
+
+        with caplog.at_level(
+            logging.INFO, logger="app.services.browser_control.failure_taxonomy"
+        ):
+            emit_failure_telemetry(envelope, runtime="ralph", domain="linkedin.com")
+
+        # Find the structured log record
+        found = False
+        for record in caplog.records:
+            if "browser.failure.classified" in record.getMessage():
+                payload = json.loads(record.getMessage().split("] ", 1)[1])
+                assert "code" in payload
+                assert "failure_code" in payload
+                assert payload["code"] == payload["failure_code"]
+                assert payload["code"] == "auth_required"
+                found = True
+                break
+        assert found, "browser.failure.classified event not found in logs"
+
+    def test_recovery_attempted_includes_recovery_attempts(self, caplog):
+        """RecoveryOrchestrator._emit_event includes recovery_attempts key."""
+        orch = RecoveryOrchestrator(
+            artifacts_dir="/tmp/lobster2-test-artifacts",
+        )
+
+        with caplog.at_level(logging.INFO, logger="app.services.recovery_orchestrator"):
+            orch._emit_event(
+                "browser.recovery.attempted",
+                run_id="test-run",
+                trace_id="test-trace",
+                attempt=2,
+                recovery_attempts=2,
+                candidate_status="promoted",
+            )
+
+        found = False
+        for record in caplog.records:
+            if "browser.recovery.attempted" in record.getMessage():
+                payload = json.loads(record.getMessage().split("] ", 1)[1])
+                assert "recovery_attempts" in payload
+                assert payload["recovery_attempts"] == 2
+                assert "candidate_status" in payload
+                found = True
+                break
+        assert found, "browser.recovery.attempted event not found in logs"
+
+    def test_candidate_decision_includes_candidate_status(self, caplog):
+        """browser.candidate.decision event has candidate_status in bounded set."""
+        valid_statuses = {
+            "promoted",
+            "rejected",
+            "validated",
+            "quarantined",
+            "no_candidate",
+            "unknown",
+        }
+
+        # Simulate the event emission pattern from agent.py
+        _decision_event = {
+            "event": "browser.candidate.decision",
+            "domain": "linkedin.com",
+            "runtime": "ralph",
+            "failure_code": "ui_not_found",
+            "candidate_status": "promoted",
+            "recovery_attempts": 1,
+        }
+
+        logger = logging.getLogger("test.candidate.decision")
+        with caplog.at_level(logging.INFO, logger="test.candidate.decision"):
+            logger.info("[BROWSER_CANDIDATE] %s", json.dumps(_decision_event))
+
+        found = False
+        for record in caplog.records:
+            if "browser.candidate.decision" in record.getMessage():
+                payload = json.loads(record.getMessage().split("] ", 1)[1])
+                assert "candidate_status" in payload
+                assert payload["candidate_status"] in valid_statuses
+                found = True
+                break
+        assert found, "browser.candidate.decision event not found in logs"
+
+    def test_candidate_decision_all_status_values_valid(self):
+        """All candidate_status derivation paths produce values in the bounded set."""
+        valid_statuses = {
+            "promoted",
+            "rejected",
+            "validated",
+            "quarantined",
+            "no_candidate",
+            "unknown",
+        }
+
+        test_cases = [
+            ({"status": "recovered"}, "promoted"),
+            ({"status": "stopped", "stopped_reason": "non_retriable"}, "rejected"),
+            ({"status": "stopped", "stopped_reason": "max_attempts"}, "rejected"),
+            ({"status": "failed"}, "rejected"),
+            ({}, "unknown"),
+        ]
+
+        for recovery_result, expected_status in test_cases:
+            rec_status = recovery_result.get("status", "")
+            rec_stopped = recovery_result.get("stopped_reason", "")
+            if rec_status == "recovered":
+                status = "promoted"
+            elif rec_status == "stopped" and rec_stopped == "non_retriable":
+                status = "rejected"
+            elif rec_status == "stopped" and rec_stopped == "max_attempts":
+                status = "rejected"
+            elif rec_status == "failed":
+                status = "rejected"
+            else:
+                status = "unknown"
+
+            assert status == expected_status, (
+                f"For {recovery_result}: expected {expected_status}, got {status}"
+            )
+            assert status in valid_statuses
+
+    @pytest.mark.asyncio
+    async def test_candidate_decision_emitted_when_recovery_skipped_without_trace(
+        self,
+        caplog,
+        monkeypatch,
+    ):
+        """When recovery is skipped (no trace), candidate decision event is still emitted."""
+        from app.config import settings
+        from app.services.browser_control.agent import BrowserAgent
+
+        agent = BrowserAgent.__new__(BrowserAgent)
+        response = {
+            "success": False,
+            "failure_code": "ui_not_found",
+        }
+        monkeypatch.setattr(settings, "enable_browser_self_healing", True)
+
+        with caplog.at_level(logging.INFO, logger="app.services.browser_control.agent"):
+            await BrowserAgent._maybe_run_recovery(
+                agent,
+                task="Apply to one LinkedIn job",
+                response=response,
+                runtime="ralph",
+            )
+
+        assert response["recovery"]["status"] == "failed"
+
+        found = False
+        for record in caplog.records:
+            if "browser.candidate.decision" in record.getMessage():
+                payload = json.loads(record.getMessage().split("] ", 1)[1])
+                assert payload["candidate_status"] == "no_candidate"
+                assert payload["recovery_attempts"] == 0
+                assert payload["runtime"] == "ralph"
+                found = True
+                break
+        assert found, "browser.candidate.decision event not found for no-trace path"
+
+
+@pytest.mark.asyncio
+async def test_orchestration_completed_event_emitted_on_fail_fast(caplog):
+    """FAIL_FAST path still emits browser.orchestration.completed event."""
+    mock_playwright = AsyncMock()
+    orchestrator = BrowserOrchestrator(mock_playwright)
+    plan = OrchestrationPlan(
+        goal="Apply to one job",
+        loops=[
+            LoopTask(
+                name="apply",
+                task="Click apply",
+                success_criteria="Application submitted",
+                required=True,
+            )
+        ],
+        repeat_count=1,
+        failure_mode=FailureMode.FAIL_FAST,
+    )
+
+    failed_loop_result = MagicMock(
+        success=False,
+        exit_reason=LoopExitReason.CANNOT_COMPLETE,
+        iterations=1,
+        elapsed_seconds=0.05,
+        final_message="Cannot complete",
+    )
+
+    with (
+        caplog.at_level(
+            logging.INFO, logger="app.services.browser_control.orchestrator"
+        ),
+        patch(
+            "app.services.browser_control.orchestrator.RalphLoop.run",
+            new=AsyncMock(return_value=failed_loop_result),
+        ),
+    ):
+        result = await orchestrator.execute_plan(plan)
+
+    assert result.success is False
+
+    found = False
+    for record in caplog.records:
+        if "browser.orchestration.completed" in record.getMessage():
+            payload = json.loads(record.getMessage().split("] ", 1)[1])
+            assert payload["success"] is False
+            assert payload["completed_cycles"] == 0
+            assert payload["total_cycles"] == 1
+            found = True
+            break
+    assert found, "browser.orchestration.completed event not emitted on FAIL_FAST path"

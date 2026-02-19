@@ -5,6 +5,7 @@ Holds the task plan and progress. Individual loops are stateless.
 """
 
 import asyncio
+import json
 import logging
 import re
 from dataclasses import dataclass, field
@@ -188,7 +189,9 @@ class BrowserOrchestrator:
                 )
 
                 ralph = RalphLoop(
-                    config, self.playwright, self.tool_executor,
+                    config,
+                    self.playwright,
+                    self.tool_executor,
                     trace_collector=self.trace_collector,
                 )
                 ralph.trace_loop_name = loop_task.name
@@ -222,6 +225,12 @@ class BrowserOrchestrator:
                     if plan.failure_mode == FailureMode.FAIL_FAST:
                         logger.error(
                             f"[ORCHESTRATOR] {failure_reason} - aborting (FAIL_FAST)"
+                        )
+                        self._emit_orchestration_completed_event(
+                            success=False,
+                            completed_cycles=completed_cycles,
+                            total_cycles=plan.repeat_count,
+                            failure_reason=failure_reason,
                         )
                         return OrchestrationResult(
                             success=False,
@@ -275,6 +284,13 @@ class BrowserOrchestrator:
             f"[ORCHESTRATOR] === FINAL RESULT: {completed_cycles}/{plan.repeat_count} applications completed ==="
         )
 
+        self._emit_orchestration_completed_event(
+            success=success,
+            completed_cycles=completed_cycles,
+            total_cycles=plan.repeat_count,
+            failure_reason=failure_reason,
+        )
+
         return OrchestrationResult(
             success=success,
             completed_cycles=completed_cycles,
@@ -325,6 +341,25 @@ class BrowserOrchestrator:
                 )
         except Exception as exc:
             logger.warning(f"[ORCHESTRATOR] Error selecting LinkedIn tab: {exc}")
+
+    def _emit_orchestration_completed_event(
+        self,
+        *,
+        success: bool,
+        completed_cycles: int,
+        total_cycles: int,
+        failure_reason: Optional[str],
+    ) -> None:
+        """Emit stable orchestration completion telemetry payload."""
+        event = {
+            "event": "browser.orchestration.completed",
+            "runtime": "ralph",
+            "success": success,
+            "completed_cycles": completed_cycles,
+            "total_cycles": total_cycles,
+            "failure_reason": failure_reason,
+        }
+        logger.info("[ORCHESTRATOR] %s", json.dumps(event))
 
     @staticmethod
     def _should_pin_linkedin_tab(plan: OrchestrationPlan) -> bool:

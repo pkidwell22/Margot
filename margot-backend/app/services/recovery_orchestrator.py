@@ -120,6 +120,7 @@ class RecoveryOrchestrator:
                 status=payload["status"],
                 stopped_reason=payload["stopped_reason"],
                 retries_used=0,
+                recovery_attempts=0,
             )
             return payload
 
@@ -189,6 +190,17 @@ class RecoveryOrchestrator:
                 "replay_outcome": replay_outcome,
             }
             self._append_trace_attempt(trace_id, attempt_record)
+            _candidate_status = "no_candidate"
+            if candidate_id:
+                v_status = validation_result.get("status")
+                if v_status in ("validated", "promoted"):
+                    _candidate_status = v_status
+                elif v_status == "rejected":
+                    _candidate_status = "rejected"
+                elif v_status == "quarantined":
+                    _candidate_status = "quarantined"
+                else:
+                    _candidate_status = "unknown"
             self._emit_event(
                 "browser.recovery.attempted",
                 run_id=run_id,
@@ -198,6 +210,8 @@ class RecoveryOrchestrator:
                 failure_code=failure_code,
                 candidate_id=candidate_id,
                 replay_outcome=replay_outcome,
+                recovery_attempts=attempt,
+                candidate_status=_candidate_status,
             )
 
             validation_passed = bool(
@@ -232,6 +246,7 @@ class RecoveryOrchestrator:
                     status=final_payload["status"],
                     stopped_reason=final_payload["stopped_reason"],
                     retries_used=attempt,
+                    recovery_attempts=attempt,
                 )
                 return final_payload
 
@@ -260,6 +275,7 @@ class RecoveryOrchestrator:
             status=final_payload["status"],
             stopped_reason=final_payload["stopped_reason"],
             retries_used=retries_used,
+            recovery_attempts=retries_used,
         )
         return final_payload
 

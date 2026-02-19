@@ -168,11 +168,34 @@ async def prepare_skills_for_request(
         summary = build_skill_summary(partitioned)
         logger.info(f"[SKILLS_V2] Prepared skills for request: {summary}")
 
+        # LOBSTER2-012: Log runtime context when browser skills are present
+        if any(
+            getattr(s, "agent_types", None) and "browser" in (getattr(s, "agent_types", None) or [])
+            for s in partitioned.inject
+        ) or "browser" in task.lower():
+            logger.info("[LOBSTER2] runtime_context domain=browser mode=%s", _lobster2_mode())
+
         return skill_context, context
 
     except Exception as e:
         logger.error(f"[SKILLS_V2] Error preparing skills: {e}")
         return "", ChatRequestContext()
+
+
+def _lobster2_mode() -> str:
+    """Derive LOBSTER2 rollout mode from feature flags."""
+    unified = getattr(settings, "enable_unified_skill_runtime", False)
+    healing = getattr(settings, "enable_browser_self_healing", False)
+    upwork = getattr(settings, "enable_upwork_adapter", False)
+    if not unified and not healing and not upwork:
+        return "baseline"
+    if unified and not healing and not upwork:
+        return "staging"
+    if unified and healing and not upwork:
+        return "canary"
+    if unified and healing and upwork:
+        return "full"
+    return "custom"
 
 
 async def handle_read_skill(

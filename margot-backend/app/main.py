@@ -1,6 +1,7 @@
 """Main FastAPI application entry point."""
 
 import asyncio
+import json
 import logging
 from contextlib import asynccontextmanager
 
@@ -222,6 +223,31 @@ async def lifespan(app: FastAPI):
         print(msg)
     except Exception as e:
         logger.warning(f"[SKILLS][STARTUP] Failed to initialize: {e}")
+
+    # LOBSTER2 rollout flags event
+    def _derive_lobster2_mode() -> str:
+        unified = settings.enable_unified_skill_runtime
+        healing = settings.enable_browser_self_healing
+        upwork = settings.enable_upwork_adapter
+        if not unified and not healing and not upwork:
+            return "baseline"
+        if unified and not healing and not upwork:
+            return "staging"
+        if unified and healing and not upwork:
+            return "canary"
+        if unified and healing and upwork:
+            return "full"
+        return "custom"
+
+    _lobster2_event = {
+        "event": "lobster2.rollout.flags",
+        "enable_unified_skill_runtime": settings.enable_unified_skill_runtime,
+        "enable_browser_self_healing": settings.enable_browser_self_healing,
+        "enable_upwork_adapter": settings.enable_upwork_adapter,
+        "mode": _derive_lobster2_mode(),
+    }
+    logger.info("[LOBSTER2] %s", json.dumps(_lobster2_event))
+    print(f"[LOBSTER2] Rollout mode={_lobster2_event['mode']} unified={settings.enable_unified_skill_runtime} healing={settings.enable_browser_self_healing} upwork={settings.enable_upwork_adapter}")
 
     # Start reminder worker based on worker_mode config
     if settings.worker_mode == "colocated":
