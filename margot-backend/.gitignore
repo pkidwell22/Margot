@@ -6,3 +6,7 @@ generated_skills/*/
 
 # Generated eval artifacts (runtime output, not fixtures)
 test-artifacts/lobster2/evals/
+
+# Generated gate/recovery artifacts (runtime output, not fixtures)
+test-artifacts/lobster2/gates/
+test-artifacts/lobster2/recovery/
