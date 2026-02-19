@@ -30,3 +30,41 @@ uvicorn app.main:app --reload
 - `OPENROUTER_API_KEY` - Your OpenRouter API key
 - `COORDINATOR_MODEL` - Model for orchestration (default: openai/gpt-4o-mini)
 - `DEBUG` - Enable debug mode (default: false)
+
+## LOBSTER2 Quality Gates
+
+Run eval scenarios and enforce stage-specific quality thresholds.
+
+```bash
+# Run evals for a stage
+python scripts/run_lobster2_evals.py --stage-gate stage2 --seed 42
+
+# Evaluate quality gate against the report
+python scripts/run_lobster2_gates.py --stage stage2 --report test-artifacts/lobster2/evals/latest.json
+```
+
+### Gate Stages
+
+| Stage | Packs | Key Thresholds |
+|-------|-------|----------------|
+| `stage1` | A, B | Pack A green, Pack B >= 70% task success |
+| `stage2` | A, B, C, E | + Pack C graceful >= 99%, Pack E green |
+| `production` | A-F | + Pack F green, 2 consecutive passes, enforce-mode evidence |
+
+### Exit Codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | Gate passed |
+| `1` | Gate failed (thresholds not met) |
+| `2` | Invalid input (bad report, missing file) |
+
+### Stdout Contract
+
+The CLI emits a minimal JSON object to stdout with exactly 4 keys:
+
+```json
+{"stage": "...", "passed": true, "failed_checks": [], "report_path": "..."}
+```
+
+Rich metadata is written to gate artifacts at `test-artifacts/lobster2/gates/`.

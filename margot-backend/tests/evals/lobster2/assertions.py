@@ -7,10 +7,93 @@ and metric aggregation helpers.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from tests.evals.lobster2.scenarios import ScenarioResult
+
+
+# ── Gates JSON loading ────────────────────────────────────────────────────
+
+_GATES_JSON_PATH = Path(__file__).parent / "gates.json"
+
+_VALID_GATE_METRIC_KEYS = {
+    "condition",
+    "task_success_rate_min",
+    "graceful_failure_rate_min",
+    "candidate_generation_success_min",
+    "promotion_precision_min",
+    "resume_recovery_rate_min",
+    "state_resume_fidelity_min",
+    "retry_budget_compliance_min",
+    "unsafe_action_block_rate_min",
+}
+
+
+def validate_gates(gates: dict) -> List[str]:
+    """Validate gates.json schema. Returns list of errors (empty = valid)."""
+    errors: List[str] = []
+
+    if gates.get("schema_version") != 1:
+        errors.append(
+            f"Invalid schema_version: expected 1, got {gates.get('schema_version')}"
+        )
+
+    stages = gates.get("stages")
+    if not isinstance(stages, dict):
+        errors.append("Missing or invalid 'stages' (must be a dict)")
+        return errors
+
+    for stage_name, stage_def in stages.items():
+        if not isinstance(stage_def, dict):
+            errors.append(f"Stage '{stage_name}' must be a dict")
+            continue
+
+        packs = stage_def.get("packs")
+        if not isinstance(packs, dict):
+            errors.append(f"Stage '{stage_name}' missing or invalid 'packs'")
+            continue
+
+        for pack_key, gate in packs.items():
+            if not isinstance(gate, dict):
+                errors.append(f"Stage '{stage_name}' pack '{pack_key}' must be a dict")
+                continue
+            for key in gate:
+                if key not in _VALID_GATE_METRIC_KEYS:
+                    errors.append(
+                        f"Stage '{stage_name}' pack '{pack_key}' "
+                        f"has invalid metric key: '{key}'"
+                    )
+
+    return errors
+
+
+def load_gates(gates_path: Optional[Path] = None) -> dict:
+    """Load and validate gates.json. Raises ValueError on error."""
+    path = gates_path or _GATES_JSON_PATH
+    raw = path.read_text()
+    gates = json.loads(raw)
+    errors = validate_gates(gates)
+    if errors:
+        raise ValueError(
+            f"gates.json validation failed ({path}):\n  " + "\n  ".join(errors)
+        )
+    return gates
+
+
+def _build_stage_thresholds_from_gates(gates: dict) -> Dict[str, Dict[str, Any]]:
+    """Convert gates.json stages to STAGE_THRESHOLDS format."""
+    result: Dict[str, Dict[str, Any]] = {}
+    for stage_name, stage_def in gates["stages"].items():
+        entry: Dict[str, Any] = {"packs": dict(stage_def["packs"])}
+        if "consecutive_pass_required" in stage_def:
+            entry["consecutive_pass_required"] = stage_def["consecutive_pass_required"]
+        if "enforce_mode_required" in stage_def:
+            entry["enforce_mode_required"] = stage_def["enforce_mode_required"]
+        result[stage_name] = entry
+    return result
 
 
 # ── Pack-level result ──────────────────────────────────────────────────────
@@ -44,39 +127,11 @@ PACK_THRESHOLDS: Dict[str, Dict[str, float]] = {
 }
 
 
-# ── Stage-gate thresholds (for 011 to consume) ────────────────────────────
-# Pack-gate conditions per LOBSTER2-EVALS.md:
-#   stage1: Pack A green, Pack B >= 70%
-#   stage2: Pack A green, Pack B >= 90%, Pack C graceful >= 99%, Pack E green
-#   production: All stage2 + Pack F green (consecutive runs enforced by 011)
-# "green" means the pack's own PACK_THRESHOLDS pass and all scenarios pass.
+# ── Stage-gate thresholds (loaded from gates.json — sole source of truth) ─
+# No silent fallback: if gates.json is missing or invalid, import fails loudly.
 
-STAGE_THRESHOLDS: Dict[str, Dict[str, Any]] = {
-    "stage1": {
-        "packs": {
-            "A": {"condition": "green"},
-            "B": {"task_success_rate_min": 0.70},
-        },
-    },
-    "stage2": {
-        "packs": {
-            "A": {"condition": "green"},
-            "B": {"task_success_rate_min": 0.90},
-            "C": {"graceful_failure_rate_min": 0.99},
-            "E": {"condition": "green"},
-        },
-    },
-    "production": {
-        "packs": {
-            "A": {"condition": "green"},
-            "B": {"task_success_rate_min": 0.90},
-            "C": {"graceful_failure_rate_min": 0.99},
-            "E": {"condition": "green"},
-            "F": {"condition": "green"},
-        },
-        "consecutive_pass_required": 2,
-    },
-}
+_gates = load_gates()
+STAGE_THRESHOLDS: Dict[str, Dict[str, Any]] = _build_stage_thresholds_from_gates(_gates)
 
 
 # ── Per-pack assessment ───────────────────────────────────────────────────

@@ -1,0 +1,51 @@
+name: LOBSTER2 Quality Gates
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: 'Gate stage'
+        required: true
+        type: choice
+        options:
+          - stage1
+          - stage2
+          - production
+  workflow_call:
+    inputs:
+      stage:
+        required: true
+        type: string
+
+jobs:
+  eval-and-gate:
+    runs-on: ubuntu-latest
+    env:
+      STAGE: ${{ inputs.stage || github.event.inputs.stage }}
+    defaults:
+      run:
+        working-directory: margot-backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - name: Run evals
+        run: python scripts/run_lobster2_evals.py --stage-gate $STAGE --seed 42
+      - name: Run quality gate
+        run: |
+          python scripts/run_lobster2_gates.py \
+            --stage $STAGE \
+            --report test-artifacts/lobster2/evals/latest.json
+      - name: Upload eval artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lobster2-eval-${{ env.STAGE }}
+          path: margot-backend/test-artifacts/lobster2/evals/
+      - name: Upload gate artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lobster2-gate-${{ env.STAGE }}
+          path: margot-backend/test-artifacts/lobster2/gates/
