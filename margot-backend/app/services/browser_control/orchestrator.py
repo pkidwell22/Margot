@@ -8,7 +8,10 @@ import asyncio
 import logging
 import re
 from dataclasses import dataclass, field
-from typing import Optional, List, Dict, Callable, Any
+from typing import Optional, List, Dict, Callable, Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .trace_collector import Lobster2TraceCollector
 from enum import Enum
 from time import time
 
@@ -88,11 +91,13 @@ class BrowserOrchestrator:
         model: str = settings.browser_model,
         fallback_model: Optional[str] = settings.browser_model_fallback,
         tool_executor: Optional[Callable[[str, dict, str], Any]] = None,
+        trace_collector: Optional["Lobster2TraceCollector"] = None,
     ):
         self.playwright = playwright
         self.model = model
         self.fallback_model = fallback_model
         self.tool_executor = tool_executor
+        self.trace_collector = trace_collector
         self.skill_content: Optional[str] = None
         self.recorded_flows: Optional[Dict[str, Any]] = None
         self.placeholder_overrides: Optional[Dict[str, str]] = None
@@ -138,6 +143,10 @@ class BrowserOrchestrator:
 
         # Outer loop: Repeat the sequence N times (cycles)
         for cycle in range(plan.repeat_count):
+            # LOBSTER2-005: Update trace cycle
+            if self.trace_collector:
+                self.trace_collector.set_cycle(cycle + 1)
+
             if on_progress:
                 on_progress(
                     completed_cycles,
@@ -178,7 +187,11 @@ class BrowserOrchestrator:
                     recorded_flow_name=self.recorded_flow_name,
                 )
 
-                ralph = RalphLoop(config, self.playwright, self.tool_executor)
+                ralph = RalphLoop(
+                    config, self.playwright, self.tool_executor,
+                    trace_collector=self.trace_collector,
+                )
+                ralph.trace_loop_name = loop_task.name
                 result = await ralph.run()
                 logger.info(
                     "[ORCHESTRATOR] Loop result: "

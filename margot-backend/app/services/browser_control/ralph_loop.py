@@ -14,7 +14,10 @@ import json
 import logging
 import re
 from dataclasses import dataclass
-from typing import Optional, Callable, Any, Dict, Union, cast
+from typing import Optional, Callable, Any, Dict, List, Union, cast, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .trace_collector import Lobster2TraceCollector
 from enum import Enum
 from time import time
 
@@ -51,6 +54,15 @@ class RalphResult:
     completed_flows: Optional[list] = (
         None  # BROWSER-020: ordered list of completed flow names
     )
+
+
+@dataclass
+class ActionOutcome:
+    """Result of _execute_with_verification for trace capture."""
+
+    success: bool = True
+    detail: str = "executed"
+    used_fallback: bool = False
 
 
 @dataclass
@@ -97,12 +109,17 @@ class RalphLoop:
         config: LoopConfig,
         playwright: PlaywrightMCPClient,
         tool_executor: Optional[Callable[[str, dict, str], Any]] = None,
+        trace_collector: Optional["Lobster2TraceCollector"] = None,
     ):
         self.config = config
         self.playwright = playwright
         self.tool_executor = tool_executor
         self.iteration = 0
         self.start_time: Optional[float] = None
+
+        # LOBSTER2-005: Trace capture
+        self.trace_collector = trace_collector
+        self.trace_loop_name: str = ""
 
         # Use app's LLM wrapper (includes logging, retries, config)
         self.llm = get_llm_service()
@@ -216,6 +233,10 @@ class RalphLoop:
     ) -> Optional[RalphResult]:
         """Execute a single iteration. Returns RalphResult if loop should exit."""
 
+        # LOBSTER2-005: Iteration timing for trace capture
+        iter_start = time()
+        _tln = self.trace_loop_name or self.config.task[:80]
+
         # BROWSER-018: Reset visual assist flag for new iteration
         self.visual_assist_used_this_iteration = False
 
@@ -225,7 +246,25 @@ class RalphLoop:
             logger.info(f"[RALPH] Current URL: {page_state.get('url')}")
 
         # 2. VERIFY: Check if already successful
-        if await self._check_success(page_state):
+        success_met = await self._check_success(page_state)
+
+        # LOBSTER2-005: Record verification
+        if self.trace_collector:
+            from .trace_collector import TraceVerification
+            from datetime import datetime
+
+            self.trace_collector.record_verification(
+                TraceVerification(
+                    iteration=self.iteration,
+                    loop_name=_tln,
+                    check_type="success_criteria",
+                    passed=success_met,
+                    detail=self.config.success_criteria[:200],
+                    timestamp=datetime.utcnow().isoformat() + "Z",
+                )
+            )
+
+        if success_met:
             return RalphResult(
                 success=True,
                 exit_reason=LoopExitReason.SUCCESS,
@@ -279,6 +318,28 @@ class RalphLoop:
                     f"{len(active_flow_for_log.get('steps', []))}"
                 )
                 step_result = await self._execute_recorded_step(step)
+
+                # LOBSTER2-005: Record recorded-flow step
+                if self.trace_collector:
+                    from .trace_collector import TraceStep
+                    from datetime import datetime
+
+                    self.trace_collector.record_step(
+                        TraceStep(
+                            iteration=self.iteration,
+                            loop_name=_tln,
+                            cycle=self.trace_collector.current_cycle,
+                            action="recorded_flow_step",
+                            params=step,
+                            recorded_flow_active=self.active_flow_name or "",
+                            result_success=step_result.get("success", False),
+                            result_detail=step_result.get("reason", "ok"),
+                            url=page_state.get("url", ""),
+                            timestamp=datetime.utcnow().isoformat() + "Z",
+                            elapsed_ms=int((time() - iter_start) * 1000),
+                        )
+                    )
+
                 if step_result.get("success"):
                     self.recorded_flow_index += 1
                     return None
@@ -371,9 +432,33 @@ class RalphLoop:
         params = decision.get("params", {})
 
         if action:
-            await self._execute_with_verification(
+            outcome = await self._execute_with_verification(
                 action, params, page_state.get("content", "")
             )
+
+            # LOBSTER2-005: Record LLM-decided action step with actual outcome
+            if self.trace_collector:
+                from .trace_collector import TraceStep
+                from datetime import datetime
+
+                detail = outcome.detail if outcome else "executed"
+                if outcome and outcome.used_fallback:
+                    detail = f"{detail} (fallback)"
+                self.trace_collector.record_step(
+                    TraceStep(
+                        iteration=self.iteration,
+                        loop_name=_tln,
+                        cycle=self.trace_collector.current_cycle,
+                        action=action,
+                        params=params,
+                        recorded_flow_active=self.active_flow_name or "",
+                        result_success=outcome.success if outcome else True,
+                        result_detail=detail,
+                        url=page_state.get("url", ""),
+                        timestamp=datetime.utcnow().isoformat() + "Z",
+                        elapsed_ms=int((time() - iter_start) * 1000),
+                    )
+                )
 
         return None  # Continue loop
 
@@ -1021,11 +1106,12 @@ class RalphLoop:
 
     async def _execute_with_verification(
         self, action: str, params: dict, snapshot: str = ""
-    ):
+    ) -> ActionOutcome:
         """
         Execute action using existing ActionVerifier and fallbacks.
 
         This integrates BROWSER-007's reliability layers.
+        Returns ActionOutcome for LOBSTER2-005 trace capture.
         """
         is_browser_action = self._is_browser_action(action)
 
@@ -1051,7 +1137,7 @@ class RalphLoop:
                 )
                 if await self._focus_existing_sheet_tab(sheet_name_hint):
                     self.loop_detector.reset()
-                    return
+                    return ActionOutcome(True, "drive_sheet_focus")
 
             if (
                 is_browser_action
@@ -1143,20 +1229,22 @@ class RalphLoop:
                     params,
                     execution_result if isinstance(execution_result, dict) else {},
                 )
-                return
+                return ActionOutcome(True, "executed")
         except Exception as e:
             logger.warning(f"[RALPH] Action {action} failed: {e}")
 
             if not is_browser_action:
-                return
+                return ActionOutcome(False, str(e))
 
             # Try fallback if enabled
+            used_fallback = False
             if self.fallback_strategy:
                 # Use "generic_failure" or infer from action type
                 fallback_type = "click_failed" if "click" in action else "type_failed"
 
                 fallback = self.fallback_strategy.get_fallback(fallback_type, params)
                 if fallback:
+                    used_fallback = True
                     logger.info(f"[RALPH] Trying fallback: {fallback}")
                     try:
                         # Fallback action structure from strategy: {"action": {"tool":..., "params":...}}
@@ -1183,7 +1271,7 @@ class RalphLoop:
                                 )
                     except Exception as e2:
                         logger.warning(f"[RALPH] Fallback also failed: {e2}")
-            return
+            return ActionOutcome(False, str(e), used_fallback=used_fallback)
 
         # Record action for loop detection (existing API: record_action then check_for_loop)
         self.loop_detector.record_action(action_dict, current_url, self.iteration)
@@ -1217,7 +1305,9 @@ class RalphLoop:
                             "browser_press_key", {"key": "Enter"}
                         )
                     self.loop_detector.reset()
-                    return
+                    return ActionOutcome(
+                        True, "loop_recovery_enter", used_fallback=True
+                    )
                 except Exception as enter_exc:
                     logger.warning(
                         f"[RALPH] Enter fallback failed after browser_type loop: {enter_exc}"
@@ -1238,7 +1328,9 @@ class RalphLoop:
                         )
                         if await self._focus_existing_sheet_tab(sheet_name_hint):
                             self.loop_detector.reset()
-                            return
+                            return ActionOutcome(
+                                True, "drive_sheet_focus", used_fallback=True
+                            )
 
                         logger.warning(
                             "[RALPH] Repeated Drive spreadsheet click loop detected; "
@@ -1253,7 +1345,9 @@ class RalphLoop:
                                 "browser_press_key", {"key": "Enter"}
                             )
                         self.loop_detector.reset()
-                        return
+                        return ActionOutcome(
+                            True, "loop_recovery_enter", used_fallback=True
+                        )
                 except Exception as enter_exc:
                     logger.warning(
                         "[RALPH] Enter fallback failed after Drive click loop: %s",
@@ -1280,7 +1374,7 @@ class RalphLoop:
                     )
                     self.loop_detector.reset()
                     self.visual_assist_used_this_iteration = False
-                    return  # Action succeeded, continue to next iteration
+                    return ActionOutcome(True, "visual_assist", used_fallback=True)
 
                 # Visual also failed - mark used, then continue to blacklisting
                 self.visual_assist_used_this_iteration = True
@@ -1313,6 +1407,7 @@ class RalphLoop:
 
                 # Try fallback if enabled - BOTH when loop detected and when not
                 # When stuck in a loop, fallback is even MORE important
+                used_fallback = False
                 if self.fallback_strategy:
                     # Get specific failure type from verification result
                     fallback_type = get_fallback_for_verification_failure(verified)
@@ -1321,6 +1416,7 @@ class RalphLoop:
                             fallback_type, params
                         )
                         if fallback:
+                            used_fallback = True
                             element_desc = params.get("element", params.get("ref", ""))
                             if (
                                 action == "browser_click"
@@ -1358,6 +1454,12 @@ class RalphLoop:
                                         )
                             except:
                                 pass  # Next iteration will handle it
+                detail = verified.get("details", "verification_failed")
+                return ActionOutcome(
+                    False, f"verification_failed: {detail}", used_fallback
+                )
+
+        return ActionOutcome(True, "executed")
 
     async def _try_dom_easy_apply_click(self) -> dict:
         """

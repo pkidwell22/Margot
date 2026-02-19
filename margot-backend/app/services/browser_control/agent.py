@@ -18,6 +18,7 @@ import os
 import re
 import urllib.error
 import urllib.request
+import uuid
 from typing import Callable, Optional, List, Dict, Any, Set
 from urllib.parse import urlparse
 from urllib.parse import quote
@@ -51,6 +52,11 @@ from .verification import ActionVerifier
 from .loop_detector import LoopDetector, StepCompletionTracker
 from .fallbacks import FallbackStrategy, get_fallback_for_verification_failure
 from .failure_taxonomy import classify_ralph_failure, emit_failure_telemetry
+from .trace_collector import (
+    Lobster2TraceCollector,
+    derive_resume_checkpoint,
+    emit_trace_telemetry,
+)
 
 # BROWSER-010: Memory system integration
 from app.services.memory.procedural import ProceduralMemory
@@ -331,6 +337,16 @@ class BrowserAgent:
                 "error": f"Failed to initialize browser control: {e}",
             }
 
+        # LOBSTER2-005: Create trace collector when enabled
+        run_id = uuid.uuid4().hex[:12]
+        trace_collector = None
+        if settings.browser_trace_enabled:
+            trace_collector = Lobster2TraceCollector(
+                run_id=run_id,
+                task_text=task,
+                runtime="ralph",
+            )
+
         task_lower = (task or "").lower()
         is_google_drive_sheets_task = self._is_google_drive_sheets_task(task_lower)
 
@@ -421,6 +437,7 @@ class BrowserAgent:
             model=settings.browser_model,
             fallback_model=settings.browser_model_fallback,
             tool_executor=self._execute_tool,
+            trace_collector=trace_collector,
         )
         logger.info(
             "[BROWSER] Ralph loop model=%s fallback=%s",
@@ -478,6 +495,43 @@ class BrowserAgent:
                 domain=domain,
                 elapsed_seconds=result.elapsed_seconds,
             )
+
+            # LOBSTER2-005: Persist trace artifact on failure
+            if trace_collector is not None:
+                trace_collector.set_failure(envelope.to_dict())
+
+                last_url = ""
+                last_iteration = 0
+                if trace_collector.steps:
+                    last_url = trace_collector.steps[-1].url
+                    last_iteration = trace_collector.steps[-1].iteration
+
+                completed_flows = [
+                    d["loop"] for d in (result.details or [])
+                    if d.get("success") and d.get("loop")
+                ]
+
+                checkpoint = derive_resume_checkpoint(
+                    details=result.details,
+                    failure_envelope=envelope.to_dict(),
+                    last_url=last_url,
+                    completed_flows=completed_flows,
+                    last_iteration=last_iteration,
+                )
+                trace_collector.set_checkpoint(**checkpoint)
+
+                trace_path = trace_collector.write_trace()
+                if trace_path is not None:
+                    response["trace_id"] = run_id
+                    response["trace_path"] = str(trace_path)
+                    emit_trace_telemetry(
+                        run_id=run_id,
+                        runtime="ralph",
+                        failure_code=envelope.code.value,
+                        trace_path=str(trace_path),
+                        step_count=len(trace_collector.steps),
+                        domain=domain,
+                    )
 
         return response
 
