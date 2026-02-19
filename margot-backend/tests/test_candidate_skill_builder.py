@@ -19,6 +19,7 @@ from app.services.skill_generator import (
     GENERATED_SKILLS_DIR,
     REGISTRY_FILE,
     SkillGenerator,
+    extract_trace_context,
 )
 
 
@@ -237,12 +238,12 @@ def test_selector_signature_deterministic():
 def test_extract_domain_from_steps():
     """Most frequent domain wins. No URLs → 'unknown'. www. stripped."""
     trace = _make_trace()
-    ctx = SkillGenerator._extract_trace_context(trace)
+    ctx = extract_trace_context(trace)
     assert ctx["domain"] == "linkedin.com"
 
     # No URLs
     trace_no_urls = _make_trace(steps=[{"action": "wait", "params": {}}])
-    ctx2 = SkillGenerator._extract_trace_context(trace_no_urls)
+    ctx2 = extract_trace_context(trace_no_urls)
     assert ctx2["domain"] == "unknown"
 
     # www. prefix stripped
@@ -251,7 +252,7 @@ def test_extract_domain_from_steps():
             {"action": "click", "params": {}, "url": "https://www.example.com/page"},
         ]
     )
-    ctx3 = SkillGenerator._extract_trace_context(trace_www)
+    ctx3 = extract_trace_context(trace_www)
     assert ctx3["domain"] == "example.com"
 
 
@@ -261,7 +262,7 @@ def test_extract_domain_from_steps():
 def test_extract_checkpoint_sequence():
     """Verification entries → loop_name:check_type in order. Empty → []."""
     trace = _make_trace()
-    ctx = SkillGenerator._extract_trace_context(trace)
+    ctx = extract_trace_context(trace)
     assert ctx["checkpoint_sequence"] == ["main:success_criteria"]
 
     # Multiple verifications
@@ -285,12 +286,12 @@ def test_extract_checkpoint_sequence():
             },
         ]
     )
-    ctx2 = SkillGenerator._extract_trace_context(trace_multi)
+    ctx2 = extract_trace_context(trace_multi)
     assert ctx2["checkpoint_sequence"] == ["main:pre_check", "main:success_criteria"]
 
     # Empty verifications
     trace_empty = _make_trace(verification=[])
-    ctx3 = SkillGenerator._extract_trace_context(trace_empty)
+    ctx3 = extract_trace_context(trace_empty)
     assert ctx3["checkpoint_sequence"] == []
 
 
@@ -300,7 +301,7 @@ def test_extract_checkpoint_sequence():
 def test_extract_fallback_selectors_recorded_flow():
     """Selector dicts → canonical key=value|key=value strings."""
     trace = _make_trace()
-    ctx = SkillGenerator._extract_trace_context(trace)
+    ctx = extract_trace_context(trace)
     # First step has selector dict: ariaLabel, role, text (sorted)
     assert (
         "ariaLabel=Continue to next step|role=button|text=Next"
@@ -314,7 +315,7 @@ def test_extract_fallback_selectors_recorded_flow():
 def test_extract_fallback_selectors_element_params():
     """Element string params extracted."""
     trace = _make_trace()
-    ctx = SkillGenerator._extract_trace_context(trace)
+    ctx = extract_trace_context(trace)
     assert "input[name=email]" in ctx["fallback_selectors"]
 
 
@@ -345,7 +346,7 @@ def test_extract_fallback_selectors_deduplication():
             },
         ]
     )
-    ctx = SkillGenerator._extract_trace_context(trace)
+    ctx = extract_trace_context(trace)
     assert ctx["fallback_selectors"] == ["button.submit", "button.cancel"]
 
 
@@ -748,7 +749,7 @@ def test_checkpoint_prefers_trace_checkpoint_id():
         "last_verified_state": {},
         "next_action_hint": "retry",
     }
-    ctx = SkillGenerator._extract_trace_context(trace)
+    ctx = extract_trace_context(trace)
     assert ctx["checkpoint"] == "loop:main"
 
 
@@ -763,7 +764,7 @@ def test_checkpoint_falls_back_to_verification():
         "last_verified_state": {},
         "next_action_hint": "",
     }
-    ctx = SkillGenerator._extract_trace_context(trace)
+    ctx = extract_trace_context(trace)
     # Should be derived from last verification entry: main:success_criteria
     assert ctx["checkpoint"] == "main:success_criteria"
 
@@ -776,7 +777,7 @@ def test_checkpoint_falls_back_to_verification():
             "next_action_hint": "",
         },
     )
-    ctx2 = SkillGenerator._extract_trace_context(trace_no_v)
+    ctx2 = extract_trace_context(trace_no_v)
     assert ctx2["checkpoint"] == "runtime:finalize"
 
 
@@ -859,3 +860,129 @@ def test_candidate_index_write_uses_file_lock(isolated_skills):
     assert skill_generator_module.fcntl.LOCK_EX in lock_ops
     assert skill_generator_module.fcntl.LOCK_UN in lock_ops
     assert (isolated_skills / ".candidates" / "index.lock").exists()
+
+
+# ── LOBSTER2-007: Status transition regression tests ─────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_candidate_status_transitions_to_validated(
+    isolated_skills, trace_dir, write_trace, mock_llm, monkeypatch,
+):
+    """Create candidate (quarantined) → validate → status becomes validated."""
+    import app.services.candidate_validation as cv_module
+
+    # Patch candidate_validation module constants too
+    candidates_dir = isolated_skills / ".candidates"
+    candidate_index = candidates_dir / "index.json"
+    monkeypatch.setattr(cv_module, "GENERATED_SKILLS_DIR", isolated_skills)
+    monkeypatch.setattr(cv_module, "REGISTRY_FILE", isolated_skills / "registry.json")
+    monkeypatch.setattr(cv_module, "CANDIDATES_DIR", candidates_dir)
+    monkeypatch.setattr(cv_module, "CANDIDATE_INDEX_FILE", candidate_index)
+    monkeypatch.setattr("app.config.settings.enable_candidate_skill_promotion", False)
+
+    trace = _make_trace()
+    write_trace("run-status-test", trace)
+
+    gen = SkillGenerator()
+    result = await gen.create_candidate_from_trace("run-status-test")
+    assert result["success"] is True
+    cid = result["candidate_id"]
+
+    # Verify initial status
+    record = json.loads(
+        (candidates_dir / cid / "candidate_record.json").read_text()
+    )
+    assert record["status"] == "quarantined"
+
+    # Validate
+    from app.services.candidate_validation import CandidateValidationService
+
+    svc = CandidateValidationService()
+    with patch.object(svc, "_run_tests", return_value={"passed": True, "output": "", "returncode": 0}), \
+         patch.object(svc, "_shadow_replay", return_value={"success": True, "result": {"success": True}}), \
+         patch.object(svc, "_check_regression_fixtures", return_value={"passed": True}):
+        val_result = await svc.validate_candidate(cid)
+
+    assert val_result["status"] == "validated"
+
+    # Verify updated status
+    record = json.loads(
+        (candidates_dir / cid / "candidate_record.json").read_text()
+    )
+    assert record["status"] == "validated"
+
+
+@pytest.mark.asyncio
+async def test_promoted_candidate_appears_in_live_registry(
+    isolated_skills, trace_dir, write_trace, mock_llm, monkeypatch,
+):
+    """After promotion, the skill appears in the live registry."""
+    import app.services.candidate_validation as cv_module
+
+    candidates_dir = isolated_skills / ".candidates"
+    candidate_index = candidates_dir / "index.json"
+    monkeypatch.setattr(cv_module, "GENERATED_SKILLS_DIR", isolated_skills)
+    monkeypatch.setattr(cv_module, "REGISTRY_FILE", isolated_skills / "registry.json")
+    monkeypatch.setattr(cv_module, "CANDIDATES_DIR", candidates_dir)
+    monkeypatch.setattr(cv_module, "CANDIDATE_INDEX_FILE", candidate_index)
+    monkeypatch.setattr("app.config.settings.enable_candidate_skill_promotion", True)
+
+    trace = _make_trace()
+    write_trace("run-promo-test", trace)
+
+    gen = SkillGenerator()
+    result = await gen.create_candidate_from_trace("run-promo-test")
+    assert result["success"] is True
+    cid = result["candidate_id"]
+
+    from app.services.candidate_validation import CandidateValidationService
+
+    svc = CandidateValidationService()
+    with patch.object(svc, "_run_tests", return_value={"passed": True, "output": "", "returncode": 0}), \
+         patch.object(svc, "_shadow_replay", return_value={"success": True, "result": {"success": True}}), \
+         patch.object(svc, "_check_regression_fixtures", return_value={"passed": True}):
+        val_result = await svc.validate_candidate(cid)
+
+    assert val_result["status"] == "promoted"
+
+    # Verify it appears in live registry
+    registry = json.loads((isolated_skills / "registry.json").read_text())
+    assert "candidate_handle_linkedin_ui_not_found" in registry["skills"]
+    assert registry["skills"]["candidate_handle_linkedin_ui_not_found"]["promoted_from_candidate"] == cid
+
+
+@pytest.mark.asyncio
+async def test_rejected_candidate_not_in_live_registry(
+    isolated_skills, trace_dir, write_trace, mock_llm, monkeypatch,
+):
+    """Rejected candidate remains absent from the live registry."""
+    import app.services.candidate_validation as cv_module
+
+    candidates_dir = isolated_skills / ".candidates"
+    candidate_index = candidates_dir / "index.json"
+    monkeypatch.setattr(cv_module, "GENERATED_SKILLS_DIR", isolated_skills)
+    monkeypatch.setattr(cv_module, "REGISTRY_FILE", isolated_skills / "registry.json")
+    monkeypatch.setattr(cv_module, "CANDIDATES_DIR", candidates_dir)
+    monkeypatch.setattr(cv_module, "CANDIDATE_INDEX_FILE", candidate_index)
+
+    trace = _make_trace()
+    write_trace("run-reject-test", trace)
+
+    gen = SkillGenerator()
+    result = await gen.create_candidate_from_trace("run-reject-test")
+    assert result["success"] is True
+    cid = result["candidate_id"]
+
+    # Corrupt skill.py to trigger static validation failure
+    (candidates_dir / cid / "skill.py").write_text("def not_execute(): pass\n")
+
+    from app.services.candidate_validation import CandidateValidationService
+
+    svc = CandidateValidationService()
+    val_result = await svc.validate_candidate(cid)
+    assert val_result["status"] == "rejected"
+
+    # Verify NOT in live registry
+    registry = json.loads((isolated_skills / "registry.json").read_text())
+    assert registry["skills"] == {}

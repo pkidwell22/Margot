@@ -143,6 +143,126 @@ You must produce a JSON response with exactly these keys:
 Respond with ONLY valid JSON. No markdown, no backticks, no explanation."""
 
 
+def extract_trace_context(trace: dict) -> Optional[dict]:
+    """
+    Extract structured context from a trace document.
+
+    Returns None if the failure code is not a canonical FailureCode.
+    """
+    from app.services.browser_control.failure_taxonomy import FailureCode
+
+    valid_codes = {fc.value for fc in FailureCode}
+
+    failure = trace.get("failure")
+    if not isinstance(failure, dict):
+        return None
+
+    raw_code = failure.get("code", "")
+    if raw_code not in valid_codes:
+        return None
+
+    failure_message = failure.get("message", "")
+
+    # Domain derivation: most frequent netloc from steps
+    steps = trace.get("steps")
+    if not isinstance(steps, list):
+        steps = []
+
+    domain_counts: Counter = Counter()
+    for step in steps:
+        url = step.get("url", "") if isinstance(step, dict) else ""
+        if url:
+            netloc = urlparse(url).netloc
+            if netloc.startswith("www."):
+                netloc = netloc[4:]
+            if netloc:
+                domain_counts[netloc] += 1
+    domain = domain_counts.most_common(1)[0][0] if domain_counts else "unknown"
+
+    # Checkpoint derivation (single value for fingerprint)
+    checkpoint_obj = trace.get("checkpoint")
+    if isinstance(checkpoint_obj, dict) and checkpoint_obj.get("checkpoint_id"):
+        checkpoint = checkpoint_obj["checkpoint_id"]
+    else:
+        # Derive from last verification entry
+        verifications = trace.get("verification")
+        if isinstance(verifications, list) and verifications:
+            last_v = verifications[-1]
+            ln = (
+                last_v.get("loop_name", "unknown")
+                if isinstance(last_v, dict)
+                else "unknown"
+            )
+            ct = (
+                last_v.get("check_type", "unknown")
+                if isinstance(last_v, dict)
+                else "unknown"
+            )
+            checkpoint = f"{ln}:{ct}"
+        else:
+            checkpoint = "runtime:finalize"
+
+    # Checkpoint sequence (ordered list)
+    verifications = trace.get("verification")
+    if not isinstance(verifications, list):
+        verifications = []
+    checkpoint_sequence = []
+    for v in verifications:
+        if not isinstance(v, dict):
+            continue
+        ln = v.get("loop_name", "unknown")
+        ct = v.get("check_type", "unknown")
+        checkpoint_sequence.append(f"{ln}:{ct}")
+
+    # Fallback selectors
+    fallback_selectors = []
+    seen: set = set()
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        params = step.get("params")
+        if not isinstance(params, dict):
+            continue
+
+        selector = params.get("selector")
+        if isinstance(selector, dict):
+            # Recorded flow selector dict → key=value|key=value
+            parts = []
+            for k in sorted(selector.keys()):
+                val = selector[k]
+                if isinstance(val, str) and val:
+                    parts.append(f"{k}={val}")
+            if parts:
+                canonical = "|".join(parts)
+                if canonical not in seen:
+                    seen.add(canonical)
+                    fallback_selectors.append(canonical)
+            continue
+
+        element = params.get("element")
+        if isinstance(element, str) and element:
+            if element not in seen:
+                seen.add(element)
+                fallback_selectors.append(element)
+            continue
+
+        ref = params.get("ref")
+        if isinstance(ref, str) and ref:
+            if ref not in seen:
+                seen.add(ref)
+                fallback_selectors.append(ref)
+
+    return {
+        "failure_code": raw_code,
+        "failure_message": failure_message,
+        "domain": domain,
+        "checkpoint": checkpoint,
+        "checkpoint_sequence": checkpoint_sequence,
+        "fallback_selectors": fallback_selectors,
+        "task_hash": trace.get("task_hash", ""),
+    }
+
+
 class SkillGenerator:
     """Generates, validates, tests, and persists executable skills."""
 
@@ -382,7 +502,7 @@ class SkillGenerator:
             return {"success": False, "error": f"Trace '{trace_id}' is corrupt"}
 
         # 2. Extract trace context
-        context = self._extract_trace_context(trace)
+        context = extract_trace_context(trace)
         if context is None:
             raw_code = trace.get("failure", {}).get("code", "")
             return {
@@ -517,126 +637,6 @@ class SkillGenerator:
             return json.loads(trace_path.read_text())
         except (json.JSONDecodeError, IOError):
             return None
-
-    @staticmethod
-    def _extract_trace_context(trace: dict) -> Optional[dict]:
-        """
-        Extract structured context from a trace document.
-
-        Returns None if the failure code is not a canonical FailureCode.
-        """
-        from app.services.browser_control.failure_taxonomy import FailureCode
-
-        valid_codes = {fc.value for fc in FailureCode}
-
-        failure = trace.get("failure")
-        if not isinstance(failure, dict):
-            return None
-
-        raw_code = failure.get("code", "")
-        if raw_code not in valid_codes:
-            return None
-
-        failure_message = failure.get("message", "")
-
-        # Domain derivation: most frequent netloc from steps
-        steps = trace.get("steps")
-        if not isinstance(steps, list):
-            steps = []
-
-        domain_counts: Counter = Counter()
-        for step in steps:
-            url = step.get("url", "") if isinstance(step, dict) else ""
-            if url:
-                netloc = urlparse(url).netloc
-                if netloc.startswith("www."):
-                    netloc = netloc[4:]
-                if netloc:
-                    domain_counts[netloc] += 1
-        domain = domain_counts.most_common(1)[0][0] if domain_counts else "unknown"
-
-        # Checkpoint derivation (single value for fingerprint)
-        checkpoint_obj = trace.get("checkpoint")
-        if isinstance(checkpoint_obj, dict) and checkpoint_obj.get("checkpoint_id"):
-            checkpoint = checkpoint_obj["checkpoint_id"]
-        else:
-            # Derive from last verification entry
-            verifications = trace.get("verification")
-            if isinstance(verifications, list) and verifications:
-                last_v = verifications[-1]
-                ln = (
-                    last_v.get("loop_name", "unknown")
-                    if isinstance(last_v, dict)
-                    else "unknown"
-                )
-                ct = (
-                    last_v.get("check_type", "unknown")
-                    if isinstance(last_v, dict)
-                    else "unknown"
-                )
-                checkpoint = f"{ln}:{ct}"
-            else:
-                checkpoint = "runtime:finalize"
-
-        # Checkpoint sequence (ordered list)
-        verifications = trace.get("verification")
-        if not isinstance(verifications, list):
-            verifications = []
-        checkpoint_sequence = []
-        for v in verifications:
-            if not isinstance(v, dict):
-                continue
-            ln = v.get("loop_name", "unknown")
-            ct = v.get("check_type", "unknown")
-            checkpoint_sequence.append(f"{ln}:{ct}")
-
-        # Fallback selectors
-        fallback_selectors = []
-        seen: set = set()
-        for step in steps:
-            if not isinstance(step, dict):
-                continue
-            params = step.get("params")
-            if not isinstance(params, dict):
-                continue
-
-            selector = params.get("selector")
-            if isinstance(selector, dict):
-                # Recorded flow selector dict → key=value|key=value
-                parts = []
-                for k in sorted(selector.keys()):
-                    val = selector[k]
-                    if isinstance(val, str) and val:
-                        parts.append(f"{k}={val}")
-                if parts:
-                    canonical = "|".join(parts)
-                    if canonical not in seen:
-                        seen.add(canonical)
-                        fallback_selectors.append(canonical)
-                continue
-
-            element = params.get("element")
-            if isinstance(element, str) and element:
-                if element not in seen:
-                    seen.add(element)
-                    fallback_selectors.append(element)
-                continue
-
-            ref = params.get("ref")
-            if isinstance(ref, str) and ref:
-                if ref not in seen:
-                    seen.add(ref)
-                    fallback_selectors.append(ref)
-
-        return {
-            "failure_code": raw_code,
-            "failure_message": failure_message,
-            "domain": domain,
-            "checkpoint": checkpoint,
-            "checkpoint_sequence": checkpoint_sequence,
-            "fallback_selectors": fallback_selectors,
-            "task_hash": trace.get("task_hash", ""),
-        }
 
     @staticmethod
     def _compute_candidate_id(
