@@ -13,7 +13,7 @@ from typing import List, Optional
 
 from app.services.skills_manager import get_skills_manager
 from app.services.skills import AgentType
-from app.services.skills_selector import select_skills
+from app.services.skills_selector import execute_partitioned_selection
 
 
 @dataclass
@@ -37,21 +37,20 @@ class BrowserSkillLoader:
 
     def match(self, task: str, domain: Optional[str] = None) -> List[BrowserSkillMatch]:
         """Return matched browser skills sorted by score."""
-        url = None
-        if domain:
-            url = f"https://{domain}"
+        url = f"https://{domain}" if domain else None
 
-        selection = select_skills(
+        partitioned = execute_partitioned_selection(
             task=task,
             url=url,
             agent_type=AgentType.BROWSER,
+            budget_tokens=2000,
             skills_manager=self.skills_manager,
-            max_skills=3,
-            include_content=True,
+            runtime="browser",
+            runtime_variant="browser_v2_loader",
         )
 
         matches: List[BrowserSkillMatch] = []
-        for selected in selection.selected:
+        for selected in partitioned.inject[:3]:  # Cap at 3 to match prior max_skills behavior
             metadata = self.skills_manager.skills.get(selected.name)
             if not metadata:
                 continue

@@ -10,6 +10,8 @@ Tests cover:
 - Skill selection with budget management
 """
 
+import json
+import logging
 import pytest
 from unittest.mock import MagicMock, patch
 
@@ -22,6 +24,7 @@ from app.services.skills import (
     SkillMatchReason,
     SelectedSkill,
     SkillSelectionResult,
+    PartitionedSkills,
 )
 from app.services.skills_selector import (
     estimate_tokens,
@@ -33,6 +36,7 @@ from app.services.skills_selector import (
     find_tag_matches,
     score_skill,
     select_skills,
+    execute_partitioned_selection,
 )
 
 
@@ -583,3 +587,117 @@ class TestV2FailureDegradation:
                 mock_settings.enable_skills_v2 = True
                 result = agent.initialize_for_task("apply for job")
                 assert result == ""
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# LOBSTER2-002: Shared Partitioned Selection Tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+class TestExecutePartitionedSelection:
+    """Tests for the shared execute_partitioned_selection() helper."""
+
+    def test_returns_partitioned_skills(self):
+        """Result is a PartitionedSkills instance."""
+        result = execute_partitioned_selection(
+            task="apply for jobs on linkedin",
+            url="https://linkedin.com/jobs/",
+            agent_type=AgentType.BROWSER,
+        )
+        assert isinstance(result, PartitionedSkills)
+
+    def test_same_inputs_same_output(self):
+        """Identical inputs produce identical inject_names ordering."""
+        kwargs = dict(
+            task="apply for jobs on linkedin",
+            url="https://linkedin.com/jobs/",
+            agent_type=AgentType.BROWSER,
+            budget_tokens=2000,
+        )
+        r1 = execute_partitioned_selection(**kwargs)
+        r2 = execute_partitioned_selection(**kwargs)
+        assert r1.inject_names == r2.inject_names
+
+    def test_different_inputs_different_output(self):
+        """Different task text can produce different results."""
+        r1 = execute_partitioned_selection(
+            task="apply for jobs on linkedin",
+            url="https://linkedin.com/jobs/",
+            agent_type=AgentType.BROWSER,
+        )
+        r2 = execute_partitioned_selection(
+            task="random unrelated task xyz",
+            agent_type=AgentType.BROWSER,
+        )
+        # At least one should differ (linkedin task matches linkedin skills)
+        assert r1.inject_names != r2.inject_names or r1.inject_names == r2.inject_names == []
+
+    def test_runtime_does_not_affect_ordering(self):
+        """Same inputs with different runtime produce same inject_names."""
+        kwargs = dict(
+            task="apply for jobs on linkedin",
+            url="https://linkedin.com/jobs/",
+            agent_type=AgentType.BROWSER,
+            budget_tokens=2000,
+        )
+        r_coord = execute_partitioned_selection(**kwargs, runtime="coordinator")
+        r_browser = execute_partitioned_selection(**kwargs, runtime="browser")
+        assert r_coord.inject_names == r_browser.inject_names
+
+    def test_telemetry_emitted(self, caplog):
+        """Telemetry log contains required fields."""
+        with caplog.at_level(logging.INFO, logger="app.services.skills_selector"):
+            execute_partitioned_selection(
+                task="apply for jobs on linkedin",
+                url="https://linkedin.com/jobs/",
+                agent_type=AgentType.BROWSER,
+                runtime="browser",
+            )
+
+        # Find the skills.selection.executed log line
+        executed_logs = [
+            r for r in caplog.records
+            if "skills.selection.executed" in r.getMessage()
+        ]
+        assert len(executed_logs) >= 1, "No skills.selection.executed log found"
+
+        # Parse the JSON payload
+        msg = executed_logs[0].getMessage()
+        json_str = msg.split("[SKILLS_SELECTION] ", 1)[1]
+        payload = json.loads(json_str)
+
+        assert payload["event"] == "skills.selection.executed"
+        assert payload["runtime"] == "browser"
+        assert "task_hash" in payload
+        assert "selected_names" in payload
+        assert "inject_token_total" in payload
+        assert "threshold_high" in payload
+        assert "threshold_low" in payload
+
+    def test_deterministic_task_hash_and_selection_id(self, caplog):
+        """Repeated identical calls produce identical task_hash and selection_id."""
+        kwargs = dict(
+            task="apply for jobs on linkedin",
+            url="https://linkedin.com/jobs/",
+            agent_type=AgentType.BROWSER,
+            budget_tokens=2000,
+            runtime="browser",
+        )
+
+        with caplog.at_level(logging.DEBUG, logger="app.services.skills_selector"):
+            execute_partitioned_selection(**kwargs)
+            execute_partitioned_selection(**kwargs)
+
+        trace_logs = [
+            r for r in caplog.records
+            if "skills.selection.trace" in r.getMessage()
+        ]
+        assert len(trace_logs) >= 2, "Expected 2 trace logs"
+
+        payloads = []
+        for record in trace_logs:
+            msg = record.getMessage()
+            payloads.append(json.loads(msg.split("[SKILLS_SELECTION] ", 1)[1]))
+
+        assert payloads[0]["task_hash"] == payloads[1]["task_hash"], "task_hash not stable"
+        assert payloads[0]["selection_id"] == payloads[1]["selection_id"], "selection_id not stable"

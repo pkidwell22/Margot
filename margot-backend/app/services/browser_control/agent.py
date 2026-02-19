@@ -69,14 +69,13 @@ from .orchestrator import (
 # SKILLS-V2: Unified skill selection
 from app.services.skills import (
     AgentType,
-    SkillSelectionResult,
+    PartitionedSkills,
     SkillReevalPolicy,
     DEFAULT_SKILL_TOKEN_BUDGET,
 )
 from app.services.skills_selector import (
-    select_skills,
+    execute_partitioned_selection,
     extract_domain,
-    log_skill_selection,
     log_skill_reeval,
 )
 
@@ -116,7 +115,7 @@ class BrowserAgent:
         # SKILLS-V2: Unified skill selection
         self.skill_reeval_policy = skill_reeval_policy or SkillReevalPolicy()
         self.skill_budget_tokens = skill_budget_tokens
-        self._current_skill_selection: Optional[SkillSelectionResult] = None
+        self._current_skill_selection: Optional[PartitionedSkills] = None
         self._consecutive_failures: int = 0
         self._last_domain: Optional[str] = None
 
@@ -988,24 +987,23 @@ class BrowserAgent:
 
     def _select_skills_for_task(
         self, task: str, url: Optional[str]
-    ) -> SkillSelectionResult:
+    ) -> PartitionedSkills:
         """
-        Select skills for a task using the unified skill selector.
+        Select skills for a task using the shared partitioned selector.
 
         Args:
             task: The task description
             url: Optional current URL
 
         Returns:
-            SkillSelectionResult with selected skills
+            PartitionedSkills with skills split into tiers
         """
-        return select_skills(
+        return execute_partitioned_selection(
             task=task,
             url=url,
             agent_type=AgentType.BROWSER,
             budget_tokens=self.skill_budget_tokens,
-            max_skills=3,
-            include_content=True,
+            runtime="browser",
         )
 
     def _legacy_load_skill(self, task: str, url: Optional[str]) -> Optional[str]:
@@ -1023,22 +1021,22 @@ class BrowserAgent:
             return self.skill_registry.load_skill("linkedin_jobs")
         return None
 
-    def _build_skill_context(self, selection: SkillSelectionResult) -> str:
+    def _build_skill_context(self, partitioned: PartitionedSkills) -> str:
         """
-        Build skill context string from selected skills.
+        Build skill context string from partitioned skills.
 
         Args:
-            selection: The skill selection result
+            partitioned: The partitioned skill selection result
 
         Returns:
             Concatenated skill content with headers
         """
-        if not selection.has_skills:
+        if not partitioned.has_inject_skills:
             logger.info("[BROWSER][SKILLS] selected=[] selected_count=0")
             return ""
 
-        skill_names = [s.name for s in selection.selected]
-        total_tokens = sum(s.token_estimate for s in selection.selected)
+        skill_names = [s.name for s in partitioned.inject]
+        total_tokens = sum(s.token_estimate for s in partitioned.inject)
         logger.info(
             f"[BROWSER][SKILLS] selected={skill_names} "
             f"selected_count={len(skill_names)} "
@@ -1046,7 +1044,7 @@ class BrowserAgent:
         )
 
         parts = []
-        for skill in selection.selected:
+        for skill in partitioned.inject:
             parts.append(f"### Skill: {skill.name}")
             if skill.description:
                 parts.append(f"_{skill.description}_")
@@ -1112,7 +1110,7 @@ class BrowserAgent:
             Updated skill context string
         """
         old_skills = (
-            self._current_skill_selection.skill_names
+            self._current_skill_selection.inject_names
             if self._current_skill_selection
             else []
         )
@@ -1121,7 +1119,7 @@ class BrowserAgent:
         self._last_domain = extract_domain(url) if url else None
         self._consecutive_failures = 0
 
-        new_skills = self._current_skill_selection.skill_names
+        new_skills = self._current_skill_selection.inject_names
 
         log_skill_reeval(
             reason="domain_change" if url else "consecutive_failures",
@@ -1141,12 +1139,12 @@ class BrowserAgent:
         """
         if (
             not self._current_skill_selection
-            or not self._current_skill_selection.has_skills
+            or not self._current_skill_selection.has_inject_skills
         ):
             return None
 
         allowed = set()
-        for skill in self._current_skill_selection.selected:
+        for skill in self._current_skill_selection.inject:
             if skill.allowed_tools:
                 allowed.update(skill.allowed_tools)
 
@@ -1194,7 +1192,9 @@ class BrowserAgent:
             self._last_domain = extract_domain(initial_url) if initial_url else None
             self._consecutive_failures = 0
 
-            log_skill_selection(self._current_skill_selection, context="task_init")
+            logger.info("[BROWSER][SKILLS] initialized inject=%s available=%s",
+                self._current_skill_selection.inject_names,
+                self._current_skill_selection.available_names)
 
             return self._build_skill_context(self._current_skill_selection)
         except Exception as e:

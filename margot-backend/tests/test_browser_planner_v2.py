@@ -1,5 +1,6 @@
 import pytest
 import asyncio
+from unittest.mock import patch, MagicMock
 
 from app.services.browser_v2.planner import service as planner_service
 from app.services.browser_v2.skills.loader import BrowserSkillLoader
@@ -7,6 +8,7 @@ from app.services.browser_v2.agent import BrowserAgentV2
 from app.services.browser_v2.core.plan import TaskPlan, PlanStep
 from app.services.browser_v2.telemetry.tracer import BrowserTraceLogger, TraceConfig
 from app.services.skills_manager import refresh_skills
+from app.services.skills import PartitionedSkills, AgentType
 
 
 class StubLLM:
@@ -187,3 +189,42 @@ def test_linkedin_routed_to_ralph(monkeypatch):
         browser_tool.handle_browser_control(task="Apply on LinkedIn", max_steps=5)
     )
     assert result["success"] is True
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# LOBSTER2-002: Guard tests — loader routes through shared helper
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+class TestLoaderUsesSharedHelper:
+    """Verify BrowserSkillLoader routes through execute_partitioned_selection."""
+
+    def test_loader_uses_execute_partitioned_selection(self):
+        """Loader.match() calls execute_partitioned_selection."""
+        mock_partitioned = PartitionedSkills(
+            inject=[], available=[], ignored=[],
+            agent_type=AgentType.BROWSER,
+        )
+        with patch(
+            "app.services.browser_v2.skills.loader.execute_partitioned_selection",
+            return_value=mock_partitioned,
+        ) as mock_eps:
+            loader = BrowserSkillLoader()
+            loader.match("apply for a job on LinkedIn", domain="linkedin.com")
+            mock_eps.assert_called_once()
+
+    def test_loader_does_not_call_select_skills(self):
+        """Loader.match() does NOT call the old select_skills path."""
+        with patch(
+            "app.services.browser_v2.skills.loader.execute_partitioned_selection",
+            return_value=PartitionedSkills(
+                inject=[], available=[], ignored=[],
+                agent_type=AgentType.BROWSER,
+            ),
+        ):
+            with patch(
+                "app.services.skills_selector.select_skills",
+            ) as mock_ss:
+                loader = BrowserSkillLoader()
+                loader.match("apply for a job on LinkedIn", domain="linkedin.com")
+                mock_ss.assert_not_called()

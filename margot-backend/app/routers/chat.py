@@ -38,7 +38,7 @@ import uuid
 
 # Skills V2 imports
 from app.services.skills import AgentType
-from app.services.skills_selector import score_all_candidates, partition_skills
+from app.services.skills_selector import execute_partitioned_selection
 from app.services.skills.prompt_builder import (
     build_skill_context,
     format_loaded_skill_for_injection,
@@ -135,23 +135,16 @@ async def prepare_skills_for_request(
                     len(canonical),
                 )
 
-        # Score all skills for this task
-        candidates = score_all_candidates(
+        # Score and partition skills via shared helper
+        partitioned = execute_partitioned_selection(
             task=task,
-            url=None,  # Coordinator doesn't have URL context
-            agent_type=AgentType.COORDINATOR,
-            skills_manager=skills_manager,
-            include_zero_score=False,
-        )
-
-        # Partition into inject/available/ignored tiers
-        partitioned = partition_skills(
-            candidates=candidates,
+            url=None,
             agent_type=AgentType.COORDINATOR,
             budget_tokens=settings.skill_inject_budget_tokens,
-            skills_manager=skills_manager,
             high_threshold=settings.skill_coordinator_high_threshold,
             low_threshold=settings.skill_coordinator_low_threshold,
+            skills_manager=skills_manager,
+            runtime="coordinator",
         )
 
         # Build context string for injection

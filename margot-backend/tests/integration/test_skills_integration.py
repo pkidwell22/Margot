@@ -13,8 +13,8 @@ from unittest.mock import patch
 from app.services.skills_manager import SkillsManager
 from app.services.coordinator_prompts import build_system_prompt, register_section
 import app.services.coordinator_prompts as coordinator_prompts_mod
-from app.services.skills_selector import select_skills
-from app.services.skills.types import AgentType
+from app.services.skills_selector import select_skills, execute_partitioned_selection
+from app.services.skills.types import AgentType, PartitionedSkills
 
 
 @pytest.fixture
@@ -404,3 +404,104 @@ class TestCanonicalInventoryIntegration:
             or agent_type_lower in [at.lower() for at in agent_types]
         )
         assert passes_filter
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# LOBSTER2-002: Shared Selection Parity Tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+import json
+import logging
+
+
+class TestSharedSelectionParity:
+    """Parity regression tests for shared partitioned selection."""
+
+    def test_browser_coordinator_both_produce_partitioned(self):
+        """Both runtimes return PartitionedSkills."""
+        kwargs = dict(
+            task="apply for jobs on linkedin",
+            url="https://linkedin.com/jobs/",
+            budget_tokens=2000,
+        )
+        r_coord = execute_partitioned_selection(
+            **kwargs, agent_type=AgentType.COORDINATOR, runtime="coordinator",
+        )
+        r_browser = execute_partitioned_selection(
+            **kwargs, agent_type=AgentType.BROWSER, runtime="browser",
+        )
+        assert isinstance(r_coord, PartitionedSkills)
+        assert isinstance(r_browser, PartitionedSkills)
+
+    def test_runtime_label_only_same_hash(self, caplog):
+        """Same task+url+agent_type+thresholds+budget, only runtime differs => same task_hash."""
+        kwargs = dict(
+            task="apply for jobs on linkedin",
+            url="https://linkedin.com/jobs/",
+            agent_type=AgentType.BROWSER,
+            budget_tokens=2000,
+        )
+
+        with caplog.at_level(logging.INFO, logger="app.services.skills_selector"):
+            execute_partitioned_selection(**kwargs, runtime="coordinator")
+            execute_partitioned_selection(**kwargs, runtime="browser")
+
+        executed_logs = [
+            r for r in caplog.records
+            if "skills.selection.executed" in r.getMessage()
+        ]
+        assert len(executed_logs) >= 2
+
+        hashes = []
+        for record in executed_logs:
+            msg = record.getMessage()
+            payload = json.loads(msg.split("[SKILLS_SELECTION] ", 1)[1])
+            hashes.append(payload["task_hash"])
+
+        assert hashes[0] == hashes[1], (
+            f"task_hash diverged across runtimes: {hashes[0][:12]} vs {hashes[1][:12]}"
+        )
+
+    def test_telemetry_shape_parity(self, caplog):
+        """Both runtimes emit skills.selection.executed with same field structure."""
+        kwargs = dict(
+            task="apply for jobs on linkedin",
+            url="https://linkedin.com/jobs/",
+            agent_type=AgentType.BROWSER,
+            budget_tokens=2000,
+        )
+        required_fields = {
+            "event", "runtime", "task_hash", "selected_names",
+            "inject_token_total", "threshold_high", "threshold_low",
+        }
+
+        with caplog.at_level(logging.INFO, logger="app.services.skills_selector"):
+            execute_partitioned_selection(**kwargs, runtime="coordinator")
+            execute_partitioned_selection(**kwargs, runtime="browser")
+
+        executed_logs = [
+            r for r in caplog.records
+            if "skills.selection.executed" in r.getMessage()
+        ]
+        assert len(executed_logs) >= 2
+
+        for record in executed_logs:
+            msg = record.getMessage()
+            json_str = msg.split("[SKILLS_SELECTION] ", 1)[1]
+            payload = json.loads(json_str)
+            assert required_fields.issubset(payload.keys()), (
+                f"Missing fields: {required_fields - payload.keys()}"
+            )
+
+    def test_browser_inject_from_partition(self):
+        """Browser inject tier skills come from partition, not a separate select_skills path."""
+        result = execute_partitioned_selection(
+            task="apply for jobs on linkedin",
+            url="https://linkedin.com/jobs/",
+            agent_type=AgentType.BROWSER,
+            runtime="browser",
+        )
+        assert isinstance(result, PartitionedSkills)
+        # If there are inject skills, verify they have content (loaded via partition path)
+        for skill in result.inject:
+            assert skill.content, f"Inject skill {skill.name} has no content"
