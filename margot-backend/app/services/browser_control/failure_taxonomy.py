@@ -377,3 +377,22 @@ def emit_failure_telemetry(
         "elapsed_seconds": round(elapsed_seconds, 2),
     }
     logger.info("[BROWSER_FAILURE] %s", json.dumps(event))
+
+
+def emit_failure_telemetry_from_dict(
+    envelope_dict: Dict[str, Any],
+    runtime: str,
+    domain: Optional[str],
+    elapsed_seconds: float = 0.0,
+) -> None:
+    """Emit failure telemetry from a dict envelope (avoids enum reconstruction)."""
+    envelope = FailureEnvelope(
+        code=FailureCode(envelope_dict["code"]),
+        retriable=envelope_dict["retriable"],
+        retry_class=RetryClass(envelope_dict["retry_class"]),
+        failure_origin=FailureOrigin(envelope_dict["failure_origin"]),
+        message=envelope_dict["message"],
+        checkpoint=envelope_dict["checkpoint"],
+        raw_reason=envelope_dict.get("raw_reason"),
+    )
+    emit_failure_telemetry(envelope, runtime, domain, elapsed_seconds)

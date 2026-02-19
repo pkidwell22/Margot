@@ -2130,3 +2130,18 @@ class TestFailureTaxonomyMapping:
             failure_reason="weird unknown thing happened",
         )
         assert env.code == FailureCode.ui_not_found
+
+
+# ── LOBSTER2-008: LinkedIn regression guard ──────────────────────────────────
+
+from app.services.browser_control.orchestrator import linkedin_apply_plan
+
+
+@pytest.mark.asyncio
+async def test_linkedin_apply_plan_unchanged_with_upwork_adapter():
+    """LOBSTER2-008 regression guard: LinkedIn apply plan is not affected."""
+    plan = linkedin_apply_plan("AI Engineer", 1)
+    assert plan.goal
+    assert "linkedin" in plan.goal.lower()
+    assert plan.skill_name == "linkedin_jobs"
+    assert len(plan.loops) >= 3

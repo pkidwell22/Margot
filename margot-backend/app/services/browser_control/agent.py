@@ -51,7 +51,8 @@ from .file_handler import get_file_handler, BrowserFileHandler
 from .verification import ActionVerifier
 from .loop_detector import LoopDetector, StepCompletionTracker
 from .fallbacks import FallbackStrategy, get_fallback_for_verification_failure
-from .failure_taxonomy import classify_ralph_failure, emit_failure_telemetry
+from .failure_taxonomy import classify_ralph_failure, emit_failure_telemetry, emit_failure_telemetry_from_dict
+from .upwork_adapter import run_upwork_adapter
 from .trace_collector import (
     Lobster2TraceCollector,
     derive_resume_checkpoint,
@@ -347,6 +348,63 @@ class BrowserAgent:
                 runtime="ralph",
             )
 
+        # LOBSTER2-008: Upwork adapter (deterministic state machine)
+        if settings.enable_upwork_adapter and self._is_upwork_task(task, context):
+            logger.info("[BROWSER] Routing to Upwork adapter v1")
+            adapter_result = await run_upwork_adapter(
+                playwright=self.playwright,
+                task=task,
+                trace_collector=trace_collector,
+                context=context,
+            )
+            # Assemble response — omit absent optional keys
+            response = {
+                "success": adapter_result.success,
+                "result": adapter_result.summary,
+                "completed": len(adapter_result.completed_checkpoints),
+                "total": adapter_result.total_checkpoints,
+                "details": adapter_result.details,
+            }
+            if adapter_result.failure_reason:
+                response["failure_reason"] = adapter_result.failure_reason
+            if not adapter_result.success and adapter_result.failure_envelope:
+                response["failure_code"] = adapter_result.failure_envelope.get("code")
+                response["failure"] = adapter_result.failure_envelope
+                emit_failure_telemetry_from_dict(
+                    adapter_result.failure_envelope,
+                    runtime="upwork_v1",
+                    domain="upwork.com",
+                    elapsed_seconds=adapter_result.elapsed_seconds,
+                )
+                # Trace persistence (same pattern as lines 499-534)
+                if trace_collector is not None:
+                    trace_collector.set_failure(adapter_result.failure_envelope)
+                    last_cp = (
+                        adapter_result.completed_checkpoints[-1]
+                        if adapter_result.completed_checkpoints
+                        else "init"
+                    )
+                    trace_collector.set_checkpoint(
+                        checkpoint_id=f"upwork:{last_cp}",
+                        last_verified_state={
+                            "completed_checkpoints": adapter_result.completed_checkpoints,
+                        },
+                        next_action_hint="Resume from last passed Upwork checkpoint",
+                    )
+                    trace_path = trace_collector.write_trace()
+                    if trace_path is not None:
+                        response["trace_id"] = run_id
+                        response["trace_path"] = str(trace_path)
+                        emit_trace_telemetry(
+                            run_id=run_id,
+                            runtime="upwork_v1",
+                            failure_code=adapter_result.failure_envelope.get("code", "unknown"),
+                            trace_path=str(trace_path),
+                            step_count=len(trace_collector.steps),
+                            domain="upwork.com",
+                        )
+            return response
+
         task_lower = (task or "").lower()
         is_google_drive_sheets_task = self._is_google_drive_sheets_task(task_lower)
 
@@ -546,12 +604,28 @@ class BrowserAgent:
         return None
 
     @staticmethod
+    def _is_upwork_task(task: str, context: Optional[dict] = None) -> bool:
+        """Detect whether this task should be routed to the Upwork adapter."""
+        task_lower = (task or "").lower()
+        if "upwork.com" in task_lower:
+            return True
+        if context:
+            ctx_url = (context.get("url") or context.get("current_url") or "").lower()
+            if "upwork.com" in ctx_url:
+                return True
+        return "upwork" in task_lower and any(
+            kw in task_lower for kw in ("apply", "proposal", "job")
+        )
+
+    @staticmethod
     def _extract_domain_from_task(task: str) -> Optional[str]:
         """Extract domain from task text for telemetry."""
         match = re.search(r"https?://([^\s/]+)", task or "")
         if match:
             return match.group(1)
         task_lower = (task or "").lower()
+        if "upwork" in task_lower:
+            return "upwork.com"
         if "linkedin" in task_lower:
             return "linkedin.com"
         if "drive" in task_lower or "sheet" in task_lower:
