@@ -26,6 +26,15 @@ from .types import (
     get_thresholds,
 )
 
+from .policy import (
+    ActiveCapability,
+    ActiveCapabilities,
+    build_active_skill_capabilities,
+    evaluate_tool_policy,
+    log_policy_violation,
+    EXEMPT_TOOLS,
+)
+
 __all__ = [
     # Constants
     "SCORING_WEIGHTS",
@@ -44,6 +53,13 @@ __all__ = [
     "SkillReevalPolicy",
     "AgentThresholds",
     "PartitionedSkills",
+    # Policy
+    "ActiveCapability",
+    "ActiveCapabilities",
+    "build_active_skill_capabilities",
+    "evaluate_tool_policy",
+    "log_policy_violation",
+    "EXEMPT_TOOLS",
     # Functions
     "get_thresholds",
 ]

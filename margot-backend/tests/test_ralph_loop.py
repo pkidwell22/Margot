@@ -1971,3 +1971,121 @@ async def test_linkedin_flow_unaffected_by_chaining(mock_llm):
     assert ralph.active_flow_name == "easy_apply"
     # Completed flows should be empty — flow has steps remaining
     assert len(ralph._completed_flow_set) == 0
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# LOBSTER2-003: Browser Agent (Ralph path) Policy Enforcement Tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+from app.services.skills.types import SelectedSkill, PartitionedSkills, AgentType
+from app.services.skills.policy import (
+    build_active_skill_capabilities,
+    evaluate_tool_policy,
+    log_policy_violation,
+)
+
+
+class TestBrowserAgentPolicyEnforcement:
+    """Test that BrowserAgent._execute_tool enforces skill policy."""
+
+    def _make_agent_with_skill_selection(self, allowed_tools, policy_mode="enforce"):
+        """Create a BrowserAgent mock with _current_skill_selection set."""
+        from app.services.browser_control.agent import BrowserAgent
+
+        agent = BrowserAgent.__new__(BrowserAgent)
+        agent.user_id = "test-user"
+        agent.playwright = None
+        agent.skill_registry = MagicMock()
+        agent.internal_tool_names = set()
+
+        inject_skill = SelectedSkill(
+            name="test-browser-skill",
+            score=200,
+            allowed_tools=allowed_tools,
+            content="test content",
+        )
+        agent._current_skill_selection = PartitionedSkills(
+            inject=[inject_skill],
+            available=[],
+            ignored=[],
+            agent_type=AgentType.BROWSER,
+        )
+        return agent
+
+    @pytest.mark.asyncio
+    async def test_enforce_blocks_disallowed_tool(self):
+        """Enforce mode blocks tool not in allowed_tools."""
+        agent = self._make_agent_with_skill_selection(["browser_click", "browser_type"])
+
+        with patch("app.services.browser_control.agent.settings") as mock_settings:
+            mock_settings.skills_policy_mode = "enforce"
+            result = await agent._execute_tool("browser_navigate", {})
+
+        assert result["success"] is False
+        assert result["error"] == "tool_not_allowed"
+        assert result["policy_violation"]["blocked"] is True
+        assert result["risk_governor"]["risk_class"] == "high"
+
+    @pytest.mark.asyncio
+    async def test_monitor_allows_disallowed_tool(self):
+        """Monitor mode logs violation but allows execution through."""
+        agent = self._make_agent_with_skill_selection(["browser_click"])
+
+        # Set up playwright mock for the tool to execute
+        mock_playwright = MagicMock()
+        mock_playwright.call_tool = AsyncMock(
+            return_value={"success": True, "content": "ok"}
+        )
+        agent.playwright = mock_playwright
+        agent._ensure_playwright = AsyncMock(return_value=mock_playwright)
+
+        with patch("app.services.browser_control.agent.settings") as mock_settings:
+            mock_settings.skills_policy_mode = "monitor"
+            result = await agent._execute_tool("browser_navigate", {})
+
+        # In monitor mode, tool should still execute
+        assert result["success"] is True
+        mock_playwright.call_tool.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_allowed_tool_proceeds_in_enforce(self):
+        """Allowed tool proceeds normally even in enforce mode."""
+        agent = self._make_agent_with_skill_selection(
+            ["browser_click", "browser_navigate"]
+        )
+
+        mock_playwright = MagicMock()
+        mock_playwright.call_tool = AsyncMock(
+            return_value={"success": True, "content": "ok"}
+        )
+        agent.playwright = mock_playwright
+        agent._ensure_playwright = AsyncMock(return_value=mock_playwright)
+
+        with patch("app.services.browser_control.agent.settings") as mock_settings:
+            mock_settings.skills_policy_mode = "enforce"
+            result = await agent._execute_tool("browser_navigate", {})
+
+        assert result["success"] is True
+        mock_playwright.call_tool.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_no_skill_selection_unrestricted(self):
+        """Without skill selection, all tools proceed."""
+        from app.services.browser_control.agent import BrowserAgent
+
+        agent = BrowserAgent.__new__(BrowserAgent)
+        agent.user_id = "test-user"
+        agent.playwright = None
+        agent.skill_registry = MagicMock()
+        agent.internal_tool_names = set()
+        agent._current_skill_selection = None
+
+        mock_playwright = MagicMock()
+        mock_playwright.call_tool = AsyncMock(
+            return_value={"success": True, "content": "ok"}
+        )
+        agent.playwright = mock_playwright
+        agent._ensure_playwright = AsyncMock(return_value=mock_playwright)
+
+        result = await agent._execute_tool("any_tool", {})
+        assert result["success"] is True

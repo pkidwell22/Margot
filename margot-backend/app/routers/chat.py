@@ -45,6 +45,11 @@ from app.services.skills.prompt_builder import (
     build_skill_summary,
 )
 from app.services.skills_manager import get_skills_manager
+from app.services.skills.policy import (
+    build_active_skill_capabilities,
+    evaluate_tool_policy,
+    log_policy_violation,
+)
 from app.mcp.tool_definitions import get_read_skill_tool
 
 logger = logging.getLogger(__name__)
@@ -124,8 +129,9 @@ async def prepare_skills_for_request(
     try:
         skills_manager = get_skills_manager()
 
-        if getattr(settings, 'enable_unified_skill_runtime', False):
+        if getattr(settings, "enable_unified_skill_runtime", False):
             from app.services.skill_inventory import list_canonical_skills
+
             canonical = list_canonical_skills(include_legacy_aliases=False)
             if canonical:
                 logger.debug(
@@ -1467,6 +1473,7 @@ async def execute_tools_parallel(
                 user_query=user_query,
                 user_id=user_id,
                 connection_id=connection_id,
+                request_context=request_context,
             )
 
     # Create tasks with semaphore wrapping
@@ -1495,6 +1502,7 @@ async def execute_tool_call(
     user_query: str = "",
     user_id: Optional[str] = None,
     connection_id: Optional[str] = None,
+    request_context: Optional[ChatRequestContext] = None,
 ) -> dict:
     """Route tool call to appropriate service (Firecrawl, Desktop Commander, Google Cloud, or GitHub)"""
     global _TOOLS_CACHE
@@ -1504,6 +1512,51 @@ async def execute_tool_call(
         function_name,
         summarize_tool_arguments(arguments),
     )
+
+    # LOBSTER2-003: Skill capability enforcement
+    if request_context:
+        inject_skills = None
+        if request_context.partitioned_skills:
+            inject_skills = getattr(request_context.partitioned_skills, "inject", None)
+
+        # Resolve read skills metadata from skills_read names
+        read_meta = []
+        if request_context.skills_read:
+            try:
+                sm = get_skills_manager()
+                for sname in request_context.skills_read:
+                    skill_data = sm.get_skill(sname)
+                    if skill_data:
+                        read_meta.append(skill_data)
+            except Exception:
+                pass
+
+        active_caps = build_active_skill_capabilities(
+            inject_skills=inject_skills,
+            read_skills_meta=read_meta,
+        )
+        if not active_caps.unrestricted:
+            policy_mode = settings.skills_policy_mode
+            result = evaluate_tool_policy(function_name, policy_mode, active_caps)
+            if result.get("reason") == "tool_not_allowed":
+                log_policy_violation(
+                    result, runtime="coordinator", user_id=user_id or ""
+                )
+                if result["blocked"]:
+                    violation_payload = {
+                        "error": "tool_not_allowed",
+                        "policy_violation": result,
+                        "risk_governor": {
+                            "risk_class": result["risk_class"],
+                            "policy_mode": result["policy_mode"],
+                            "blocked": result["blocked"],
+                            "reason": result["reason"],
+                        },
+                    }
+                    return {
+                        "success": False,
+                        "content": json.dumps(violation_payload),
+                    }
 
     # NOTE: execute_coding_task removed - Freya is now user-selected via use_freya flag
 
@@ -2499,6 +2552,7 @@ async def stream_with_tool_calling(
                                         user_query=user_query,
                                         user_id=user_id,
                                         connection_id=connection_id,
+                                        request_context=request_context,
                                     )
                                 results.append(result)
                             except json.JSONDecodeError as e:
@@ -2679,6 +2733,7 @@ async def stream_with_tool_calling(
                 user_query=user_query,
                 user_id=user_id,
                 connection_id=connection_id,
+                request_context=request_context,
             )
             yield emit_status("processing", "Analyzing results...")
             forced_content = forced_browser_result.get("content", "")
@@ -4704,6 +4759,7 @@ Write the essay:"""
                         user_query=user_query,
                         user_id=request.user_id,
                         connection_id=request.connection_id,
+                        request_context=request_context,
                     )
 
                 # Add assistant message with tool call

@@ -6,6 +6,7 @@ from .loop import (
     ExecutorResult,
     StepOutcome,
     PendingConfirmation,
+    PolicyContext,
 )
 from .gates import GateRequest, GateResponse, GateDecision
 
@@ -15,6 +16,7 @@ __all__ = [
     "ExecutorResult",
     "StepOutcome",
     "PendingConfirmation",
+    "PolicyContext",
     "GateRequest",
     "GateResponse",
     "GateDecision",

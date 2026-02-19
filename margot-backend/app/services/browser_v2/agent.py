@@ -12,13 +12,14 @@ from urllib.parse import urlparse
 
 from app.services.browser_control.connection import check_chrome_connection
 from app.services.browser_v2.planner.service import BrowserPlanner, PlannerConfig
-from app.services.browser_v2.executor.loop import BrowserExecutor, ExecutorConfig
+from app.services.browser_v2.executor.loop import BrowserExecutor, ExecutorConfig, PolicyContext
 from app.services.browser_v2.tools.adapter import BrowserToolAdapter
 from app.services.browser_v2.skills.loader import BrowserSkillLoader
 from app.services.browser_v2.models.router import ModelRouter, DEFAULT_ROUTING_CONFIG
 from app.services.browser_v2.telemetry.tracer import BrowserTraceLogger, default_trace_config
 from app.services.browser_v2.verifier.engine import BrowserVerifier
 from app.services.browser_v2.core.failures import FailureReason
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -103,10 +104,30 @@ class BrowserAgentV2:
                 "pending_confirmation": None,
             }
 
+        # LOBSTER2-003: Build policy context from selected skill metadata
+        # BrowserSkillMatch stores allowed_tools inside .metadata dict, not as
+        # a top-level attribute.
+        policy_ctx = None
+        if skill_match:
+            skill_allowed = (
+                skill_match.metadata.get("allowed_tools")
+                if skill_match.metadata
+                else None
+            )
+            if skill_allowed:
+                policy_ctx = PolicyContext(
+                    allowed_tools=sorted(skill_allowed),
+                    skill_names=[skill_match.name],
+                    mode=settings.skills_policy_mode,
+                )
+
         executor = BrowserExecutor(
             adapter=self.adapter,
             tracer=tracer,
-            config=ExecutorConfig(max_steps=self.max_steps),
+            config=ExecutorConfig(
+                max_steps=self.max_steps,
+                policy_context=policy_ctx,
+            ),
         )
 
         result = await executor.execute_plan(plan, on_step=on_step)

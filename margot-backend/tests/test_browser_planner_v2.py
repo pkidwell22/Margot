@@ -1,11 +1,14 @@
 import pytest
 import asyncio
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch, MagicMock, AsyncMock
 
 from app.services.browser_v2.planner import service as planner_service
-from app.services.browser_v2.skills.loader import BrowserSkillLoader
+from app.services.browser_v2.skills.loader import BrowserSkillLoader, BrowserSkillMatch
 from app.services.browser_v2.agent import BrowserAgentV2
 from app.services.browser_v2.core.plan import TaskPlan, PlanStep
+from app.services.browser_v2.core.types import ActionResult
+from app.services.browser_v2.executor.loop import BrowserExecutor, ExecutorConfig, PolicyContext
+from app.services.browser_v2.tools.adapter import BrowserToolAdapter, ToolResult
 from app.services.browser_v2.telemetry.tracer import BrowserTraceLogger, TraceConfig
 from app.services.skills_manager import refresh_skills
 from app.services.skills import PartitionedSkills, AgentType
@@ -228,3 +231,298 @@ class TestLoaderUsesSharedHelper:
                 loader = BrowserSkillLoader()
                 loader.match("apply for a job on LinkedIn", domain="linkedin.com")
                 mock_ss.assert_not_called()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# LOBSTER2-003: BrowserExecutor Policy Enforcement Tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+class TestBrowserExecutorPolicyEnforcement:
+    """Test that BrowserExecutor enforces skill policy in _perform_action."""
+
+    @pytest.fixture
+    def mock_adapter(self):
+        adapter = MagicMock(spec=BrowserToolAdapter)
+        adapter.navigate = AsyncMock(return_value=ToolResult(success=True, content="ok"))
+        adapter.click = AsyncMock(return_value=ToolResult(success=True, content="ok"))
+        adapter.snapshot = AsyncMock(return_value=ToolResult(success=True, content="page text"))
+        return adapter
+
+    @pytest.mark.asyncio
+    async def test_enforce_blocks_disallowed_action(self, mock_adapter):
+        """Enforce mode blocks an action whose tool is not in allowed_tools."""
+        policy_ctx = PolicyContext(
+            allowed_tools=["browser_click", "browser_type"],
+            skill_names=["test-skill"],
+            mode="enforce",
+        )
+        executor = BrowserExecutor(
+            adapter=mock_adapter,
+            config=ExecutorConfig(policy_context=policy_ctx),
+        )
+
+        step = PlanStep(
+            step_id="s1",
+            action="navigate",
+            description="Go to URL",
+            params={"url": "https://example.com"},
+        )
+
+        result, snapshot = await executor._perform_action(step)
+        assert result.success is False
+        assert result.error == "tool_not_allowed"
+        assert result.telemetry["policy_violation"]["blocked"] is True
+        assert result.telemetry["risk_governor"]["risk_class"] == "high"
+        # Adapter should NOT have been called
+        mock_adapter.navigate.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_monitor_allows_disallowed_action(self, mock_adapter):
+        """Monitor mode logs violation but allows execution."""
+        policy_ctx = PolicyContext(
+            allowed_tools=["browser_click"],
+            skill_names=["test-skill"],
+            mode="monitor",
+        )
+        executor = BrowserExecutor(
+            adapter=mock_adapter,
+            config=ExecutorConfig(policy_context=policy_ctx),
+        )
+
+        step = PlanStep(
+            step_id="s1",
+            action="navigate",
+            description="Go to URL",
+            params={"url": "https://example.com"},
+        )
+
+        result, snapshot = await executor._perform_action(step)
+        # In monitor mode, the action still executes
+        assert result.success is True
+        mock_adapter.navigate.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_allowed_action_proceeds(self, mock_adapter):
+        """Allowed actions proceed normally even with policy context."""
+        policy_ctx = PolicyContext(
+            allowed_tools=["browser_click", "browser_navigate"],
+            skill_names=["test-skill"],
+            mode="enforce",
+        )
+        executor = BrowserExecutor(
+            adapter=mock_adapter,
+            config=ExecutorConfig(policy_context=policy_ctx),
+        )
+
+        step = PlanStep(
+            step_id="s1",
+            action="navigate",
+            description="Go to URL",
+            params={"url": "https://example.com"},
+        )
+
+        result, snapshot = await executor._perform_action(step)
+        assert result.success is True
+        mock_adapter.navigate.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_no_policy_context_unrestricted(self, mock_adapter):
+        """Without policy context, all actions proceed."""
+        executor = BrowserExecutor(
+            adapter=mock_adapter,
+            config=ExecutorConfig(),
+        )
+
+        step = PlanStep(
+            step_id="s1",
+            action="navigate",
+            description="Go to URL",
+            params={"url": "https://example.com"},
+        )
+
+        result, snapshot = await executor._perform_action(step)
+        assert result.success is True
+        mock_adapter.navigate.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_monitor_annotates_action_telemetry(self, mock_adapter):
+        """Monitor mode annotates ActionResult.telemetry with violation payload."""
+        policy_ctx = PolicyContext(
+            allowed_tools=["browser_click"],
+            skill_names=["test-skill"],
+            mode="monitor",
+        )
+        executor = BrowserExecutor(
+            adapter=mock_adapter,
+            config=ExecutorConfig(policy_context=policy_ctx),
+        )
+
+        step = PlanStep(
+            step_id="s1",
+            action="navigate",
+            description="Go to URL",
+            params={"url": "https://example.com"},
+        )
+
+        result, snapshot = await executor._perform_action(step)
+        # Action still succeeds
+        assert result.success is True
+        mock_adapter.navigate.assert_called_once()
+        # But telemetry is annotated with the violation
+        assert "policy_violation" in result.telemetry
+        violation = result.telemetry["policy_violation"]
+        assert violation["tool_name"] == "browser_navigate"
+        assert violation["blocked"] is False
+        assert violation["risk_class"] == "medium"
+        assert violation["reason"] == "tool_not_allowed"
+
+    @pytest.mark.asyncio
+    async def test_monitor_no_annotation_when_tool_allowed(self, mock_adapter):
+        """When tool is allowed, no violation annotation in telemetry."""
+        policy_ctx = PolicyContext(
+            allowed_tools=["browser_navigate"],
+            skill_names=["test-skill"],
+            mode="monitor",
+        )
+        executor = BrowserExecutor(
+            adapter=mock_adapter,
+            config=ExecutorConfig(policy_context=policy_ctx),
+        )
+
+        step = PlanStep(
+            step_id="s1",
+            action="navigate",
+            description="Go to URL",
+            params={"url": "https://example.com"},
+        )
+
+        result, snapshot = await executor._perform_action(step)
+        assert result.success is True
+        assert "policy_violation" not in result.telemetry
+
+
+class TestBrowserAgentV2PolicyWiring:
+    """Integration test: BrowserAgentV2 correctly wires policy_ctx from real skill metadata."""
+
+    def test_policy_ctx_built_from_skill_match_metadata(self):
+        """Verify policy context is non-None when skill_match has allowed_tools in metadata."""
+        skill_match = BrowserSkillMatch(
+            name="linkedin-apply",
+            score=200,
+            content="# Apply skill",
+            metadata={
+                "name": "linkedin-apply",
+                "description": "Apply to jobs",
+                "domains": ["linkedin.com"],
+                "triggers": ["apply"],
+                "required_context": [],
+                "allowed_tools": ["browser_click", "browser_type", "browser_navigate"],
+                "success_criteria": "Applied",
+            },
+        )
+
+        # Extract allowed_tools the same way agent.py does
+        skill_allowed = (
+            skill_match.metadata.get("allowed_tools")
+            if skill_match.metadata
+            else None
+        )
+        assert skill_allowed is not None
+        assert "browser_click" in skill_allowed
+
+        policy_ctx = PolicyContext(
+            allowed_tools=sorted(skill_allowed),
+            skill_names=[skill_match.name],
+            mode="enforce",
+        )
+        assert policy_ctx.allowed_tools == ["browser_click", "browser_navigate", "browser_type"]
+        assert policy_ctx.skill_names == ["linkedin-apply"]
+
+    def test_policy_ctx_none_when_no_allowed_tools(self):
+        """No policy_ctx when skill has no allowed_tools."""
+        skill_match = BrowserSkillMatch(
+            name="generic-skill",
+            score=100,
+            content="# Generic",
+            metadata={
+                "name": "generic-skill",
+                "description": "Generic skill",
+                "domains": [],
+                "triggers": [],
+                "required_context": [],
+                "allowed_tools": [],
+                "success_criteria": "",
+            },
+        )
+
+        skill_allowed = (
+            skill_match.metadata.get("allowed_tools")
+            if skill_match.metadata
+            else None
+        )
+        # Empty list is falsy, so policy_ctx stays None
+        assert not skill_allowed
+
+    def test_policy_ctx_none_when_no_metadata(self):
+        """No policy_ctx when skill has no metadata."""
+        skill_match = BrowserSkillMatch(
+            name="bare-skill",
+            score=50,
+            content="# Bare",
+            metadata={},
+        )
+
+        skill_allowed = (
+            skill_match.metadata.get("allowed_tools")
+            if skill_match.metadata
+            else None
+        )
+        assert not skill_allowed
+
+    @pytest.mark.asyncio
+    async def test_full_wiring_enforce_blocks_disallowed(self):
+        """End-to-end: real metadata → PolicyContext → executor enforce blocks."""
+        skill_match = BrowserSkillMatch(
+            name="test-skill",
+            score=200,
+            content="# Test",
+            metadata={
+                "name": "test-skill",
+                "description": "Test",
+                "domains": [],
+                "triggers": [],
+                "required_context": [],
+                "allowed_tools": ["browser_click"],
+                "success_criteria": "",
+            },
+        )
+
+        # Build policy_ctx same as agent.py does
+        skill_allowed = skill_match.metadata.get("allowed_tools")
+        policy_ctx = PolicyContext(
+            allowed_tools=sorted(skill_allowed),
+            skill_names=[skill_match.name],
+            mode="enforce",
+        )
+
+        mock_adapter = MagicMock(spec=BrowserToolAdapter)
+        mock_adapter.navigate = AsyncMock(return_value=ToolResult(success=True, content="ok"))
+
+        executor = BrowserExecutor(
+            adapter=mock_adapter,
+            config=ExecutorConfig(policy_context=policy_ctx),
+        )
+
+        step = PlanStep(
+            step_id="s1",
+            action="navigate",
+            description="Go somewhere",
+            params={"url": "https://example.com"},
+        )
+
+        result, _ = await executor._perform_action(step)
+        assert result.success is False
+        assert result.error == "tool_not_allowed"
+        assert result.telemetry["policy_violation"]["blocked"] is True
+        mock_adapter.navigate.assert_not_called()

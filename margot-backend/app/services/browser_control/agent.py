@@ -73,6 +73,11 @@ from app.services.skills import (
     SkillReevalPolicy,
     DEFAULT_SKILL_TOKEN_BUDGET,
 )
+from app.services.skills.policy import (
+    build_active_skill_capabilities,
+    evaluate_tool_policy,
+    log_policy_violation,
+)
 from app.services.skills_selector import (
     execute_partitioned_selection,
     extract_domain,
@@ -1510,6 +1515,33 @@ class BrowserAgent:
         Execute a tool - routes to internal tools or Playwright.
         Passed to BrowserOrchestrator/RalphLoop as tool_executor.
         """
+        # LOBSTER2-003: Skill capability enforcement
+        if self._current_skill_selection and self._current_skill_selection.has_inject_skills:
+            active_caps = build_active_skill_capabilities(
+                inject_skills=self._current_skill_selection.inject,
+            )
+            if not active_caps.unrestricted:
+                policy_mode = settings.skills_policy_mode
+                policy_result = evaluate_tool_policy(tool_name, policy_mode, active_caps)
+                if policy_result.get("reason") == "tool_not_allowed":
+                    log_policy_violation(
+                        policy_result,
+                        runtime="browser",
+                        user_id=self.user_id or "",
+                    )
+                    if policy_result["blocked"]:
+                        return {
+                            "success": False,
+                            "error": "tool_not_allowed",
+                            "policy_violation": policy_result,
+                            "risk_governor": {
+                                "risk_class": policy_result["risk_class"],
+                                "policy_mode": policy_result["policy_mode"],
+                                "blocked": policy_result["blocked"],
+                                "reason": policy_result["reason"],
+                            },
+                        }
+
         # Check if internal tool
         if tool_name in self.internal_tool_names:
             file_handler = await self._ensure_file_handler()
