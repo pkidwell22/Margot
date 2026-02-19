@@ -28,6 +28,7 @@ from app.services.browser_v2.telemetry.tracer import (
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
+
 def _make_step(**overrides) -> TraceStep:
     """Create a TraceStep with sensible defaults."""
     defaults = dict(
@@ -63,6 +64,7 @@ def _make_verification(**overrides) -> TraceVerification:
 
 # ── E.1: Trace artifact written on failed Ralph run ─────────────────────────
 
+
 def test_trace_written_on_failed_run(tmp_path):
     """Failed run with tracing enabled writes one trace JSON file."""
     collector = Lobster2TraceCollector(
@@ -80,6 +82,7 @@ def test_trace_written_on_failed_run(tmp_path):
 
 # ── E.2: Trace artifact contains required keys ──────────────────────────────
 
+
 def test_trace_contains_all_contract_keys(tmp_path):
     """Trace document has all required Section 3.3 + 8.1 keys."""
     collector = Lobster2TraceCollector(
@@ -87,8 +90,16 @@ def test_trace_contains_all_contract_keys(tmp_path):
     )
     trace = collector.build_trace()
     required = {
-        "schema_version", "run_id", "runtime", "task_hash", "task_text",
-        "steps", "verification", "failure", "recovery_attempts", "created_at",
+        "schema_version",
+        "run_id",
+        "runtime",
+        "task_hash",
+        "task_text",
+        "steps",
+        "verification",
+        "failure",
+        "recovery_attempts",
+        "created_at",
     }
     assert required.issubset(trace.keys())
     assert trace["schema_version"] == 1
@@ -102,15 +113,18 @@ def test_trace_contains_all_contract_keys(tmp_path):
 
 # ── E.3: Redaction removes emails/phones/query tokens ───────────────────────
 
+
 def test_redaction_removes_pii_from_steps(tmp_path):
     """PII in steps is redacted before trace write."""
     collector = Lobster2TraceCollector(
         run_id="x", task_text="email user@test.com", artifacts_dir=str(tmp_path)
     )
-    collector.record_step(_make_step(
-        params={"value": "user@secret.com"},
-        url="https://example.com?token=abc123",
-    ))
+    collector.record_step(
+        _make_step(
+            params={"value": "user@secret.com"},
+            url="https://example.com?token=abc123",
+        )
+    )
     trace = collector.build_trace()
     trace_str = json.dumps(trace)
     assert "user@secret.com" not in trace_str
@@ -120,6 +134,7 @@ def test_redaction_removes_pii_from_steps(tmp_path):
 
 
 # ── E.4: Redaction removes auth IDs from failure envelope ───────────────────
+
 
 def test_redaction_scrubs_failure_raw_reason(tmp_path):
     """Emails in failure envelope are redacted."""
@@ -136,7 +151,7 @@ def test_redaction_scrubs_failure_raw_reason(tmp_path):
 def test_key_based_redaction_scrubs_sensitive_keys():
     """Keys like token, session_id, account_id have values fully redacted."""
     data = {
-        "token": "eyJhbGciOiJIUzI1NiJ9.secret",
+        "token": "token_test_value",
         "session_id": "sess_abc123",
         "account_id": 12345,
         "action": "browser_click",
@@ -150,11 +165,10 @@ def test_key_based_redaction_scrubs_sensitive_keys():
 
 # ── E.5: Resume payload fields present with sane defaults ───────────────────
 
+
 def test_resume_checkpoint_present_with_defaults():
     """Empty details produce sensible default checkpoint."""
-    cp = derive_resume_checkpoint(
-        details=[], failure_envelope={"code": "ui_not_found"}
-    )
+    cp = derive_resume_checkpoint(details=[], failure_envelope={"code": "ui_not_found"})
     assert cp["checkpoint_id"] == "runtime:finalize"
     assert cp["last_verified_state"]["url"] == ""
     assert cp["last_verified_state"]["success_criteria_met"] is False
@@ -182,6 +196,7 @@ def test_resume_checkpoint_from_failed_loop():
 
 # ── E.6: trace_id/trace_path included when tracing enabled ──────────────────
 
+
 def test_trace_fields_in_response_when_enabled(tmp_path):
     """Mock agent failure path — verify trace_id/trace_path in response dict."""
     collector = Lobster2TraceCollector(
@@ -200,6 +215,7 @@ def test_trace_fields_in_response_when_enabled(tmp_path):
 
 # ── E.7: No trace fields when disabled ──────────────────────────────────────
 
+
 def test_no_trace_fields_when_disabled():
     """When browser_trace_enabled=False, response has no trace_id/trace_path."""
     response = {"success": False, "failure_code": "ui_not_found"}
@@ -209,6 +225,7 @@ def test_no_trace_fields_when_disabled():
 
 
 # ── E.8: Retention cleanup behavior ─────────────────────────────────────────
+
 
 def test_retention_cleanup_removes_old_files(tmp_path):
     """Files older than retention window are cleaned up; recent files kept."""
@@ -233,6 +250,7 @@ def test_retention_cleanup_removes_old_files(tmp_path):
 
 # ── E.9: Trace write failure does not crash primary flow ────────────────────
 
+
 def test_write_failure_returns_none(tmp_path):
     """Permission error on write returns None without raising."""
     collector = Lobster2TraceCollector(
@@ -244,6 +262,7 @@ def test_write_failure_returns_none(tmp_path):
 
 
 # ── E.10: browser.trace.persisted event emitted ─────────────────────────────
+
 
 def test_emit_trace_telemetry(caplog):
     """emit_trace_telemetry emits structured log event."""
@@ -262,13 +281,18 @@ def test_emit_trace_telemetry(caplog):
 
 # ── E.11: Task hash determinism ─────────────────────────────────────────────
 
+
 def test_task_hash_deterministic(tmp_path):
     """Same task text always produces same hash."""
     c1 = Lobster2TraceCollector(
-        run_id="a", task_text="Apply to 10 jobs on LinkedIn", artifacts_dir=str(tmp_path)
+        run_id="a",
+        task_text="Apply to 10 jobs on LinkedIn",
+        artifacts_dir=str(tmp_path),
     )
     c2 = Lobster2TraceCollector(
-        run_id="b", task_text="Apply to 10 jobs on LinkedIn", artifacts_dir=str(tmp_path)
+        run_id="b",
+        task_text="Apply to 10 jobs on LinkedIn",
+        artifacts_dir=str(tmp_path),
     )
     assert c1.task_hash == c2.task_hash
     assert len(c1.task_hash) == 64  # Full SHA-256 hex
@@ -286,6 +310,7 @@ def test_task_hash_differs(tmp_path):
 
 
 # ── E.12: Module-level redaction backward compatibility ──────────────────────
+
 
 def test_browser_trace_logger_redact_text_still_works():
     """BrowserTraceLogger._redact_text delegates to module-level function."""
@@ -307,6 +332,7 @@ def test_module_level_redact_value_nested():
 
 # ── E.13: created_at format is ISO-8601 with Z suffix ───────────────────────
 
+
 def test_created_at_format(tmp_path):
     """created_at is ISO-8601 with Z suffix."""
     collector = Lobster2TraceCollector(
@@ -321,6 +347,7 @@ def test_created_at_format(tmp_path):
 
 
 # ── E.14: Checkpoint hint mapping ───────────────────────────────────────────
+
 
 class TestCheckpointHints:
     def test_captcha_hint(self):
@@ -367,6 +394,7 @@ class TestCheckpointHints:
 
 
 # ── E.15: Cycle and step recording integration ──────────────────────────────
+
 
 def test_set_cycle(tmp_path):
     """set_cycle updates current_cycle."""
@@ -446,6 +474,7 @@ def test_full_write_read_cycle(tmp_path):
 
 # ── Completed-flows extraction ──────────────────────────────────────────────
 
+
 def test_completed_flows_extraction():
     """derive_resume_checkpoint accepts completed_flows list."""
     cp = derive_resume_checkpoint(
@@ -463,11 +492,14 @@ def test_completed_flows_extraction():
 
 # ── ActionOutcome in trace recording ────────────────────────────────────────
 
+
 def test_action_outcome_records_failure():
     """ActionOutcome failure propagates to trace step."""
     from app.services.browser_control.ralph_loop import ActionOutcome
 
-    outcome = ActionOutcome(success=False, detail="Element not found", used_fallback=False)
+    outcome = ActionOutcome(
+        success=False, detail="Element not found", used_fallback=False
+    )
     assert outcome.success is False
     assert outcome.detail == "Element not found"
     assert outcome.used_fallback is False
@@ -477,7 +509,9 @@ def test_action_outcome_records_fallback():
     """ActionOutcome with fallback flag."""
     from app.services.browser_control.ralph_loop import ActionOutcome
 
-    outcome = ActionOutcome(success=False, detail="verification_failed: no state change", used_fallback=True)
+    outcome = ActionOutcome(
+        success=False, detail="verification_failed: no state change", used_fallback=True
+    )
     assert outcome.used_fallback is True
     assert "verification_failed" in outcome.detail
 
@@ -494,6 +528,7 @@ def test_action_outcome_default_success():
 
 # ── Integration: BrowserAgent.run() failure path writes trace ────────────────
 
+
 @pytest.mark.asyncio
 async def test_agent_failure_writes_trace_integration(tmp_path, monkeypatch):
     """Real BrowserAgent.run() failure path with tracing enabled
@@ -501,10 +536,21 @@ async def test_agent_failure_writes_trace_integration(tmp_path, monkeypatch):
     from app.services.browser_control.agent import BrowserAgent
     from app.services.browser_control.orchestrator import OrchestrationResult
 
-    monkeypatch.setattr("app.services.browser_control.agent.settings.browser_trace_enabled", True)
-    monkeypatch.setattr("app.services.browser_control.agent.settings.lobster2_artifacts_dir", str(tmp_path))
-    monkeypatch.setattr("app.services.browser_control.trace_collector.settings.lobster2_artifacts_dir", str(tmp_path))
-    monkeypatch.setattr("app.services.browser_control.trace_collector.settings.browser_trace_retention_days", 7)
+    monkeypatch.setattr(
+        "app.services.browser_control.agent.settings.browser_trace_enabled", True
+    )
+    monkeypatch.setattr(
+        "app.services.browser_control.agent.settings.lobster2_artifacts_dir",
+        str(tmp_path),
+    )
+    monkeypatch.setattr(
+        "app.services.browser_control.trace_collector.settings.lobster2_artifacts_dir",
+        str(tmp_path),
+    )
+    monkeypatch.setattr(
+        "app.services.browser_control.trace_collector.settings.browser_trace_retention_days",
+        7,
+    )
 
     # Build a minimal agent without real API keys
     agent = BrowserAgent.__new__(BrowserAgent)
@@ -534,25 +580,36 @@ async def test_agent_failure_writes_trace_integration(tmp_path, monkeypatch):
     agent._ensure_playwright = AsyncMock(return_value=mock_pw)
 
     # Mock _is_google_drive_sheets_task to False
-    monkeypatch.setattr(BrowserAgent, "_is_google_drive_sheets_task", staticmethod(lambda t: False))
+    monkeypatch.setattr(
+        BrowserAgent, "_is_google_drive_sheets_task", staticmethod(lambda t: False)
+    )
 
     # Mock _load_skill_for_task
     agent._load_skill_for_task = lambda task: None
 
     # Mock _create_execution_plan to return a simple single-loop plan
-    from app.services.browser_control.orchestrator import OrchestrationPlan, LoopTask, FailureMode
+    from app.services.browser_control.orchestrator import (
+        OrchestrationPlan,
+        LoopTask,
+        FailureMode,
+    )
 
     async def mock_plan(*a, **kw):
         return OrchestrationPlan(
-            goal="test", loops=[LoopTask(name="main", task="t", success_criteria="done")],
+            goal="test",
+            loops=[LoopTask(name="main", task="t", success_criteria="done")],
         )
 
     agent._create_execution_plan = mock_plan
 
     # Mock orchestrator.execute_plan to return a failed result
     failed_result = OrchestrationResult(
-        success=False, completed_cycles=0, total_cycles=1,
-        completed_loops=0, total_loops=1, iterations_used=5,
+        success=False,
+        completed_cycles=0,
+        total_cycles=1,
+        completed_loops=0,
+        total_loops=1,
+        iterations_used=5,
         elapsed_seconds=10.0,
         summary="Aborted: Required loop 'main' failed",
         details=[{"loop": "main", "success": False, "exit_reason": "max_iterations"}],
@@ -580,11 +637,21 @@ async def test_agent_failure_writes_trace_integration(tmp_path, monkeypatch):
     assert trace_path.exists()
     trace = json.loads(trace_path.read_text())
     required_keys = {
-        "schema_version", "run_id", "runtime", "task_hash", "task_text",
-        "steps", "verification", "failure", "recovery_attempts",
-        "created_at", "checkpoint",
+        "schema_version",
+        "run_id",
+        "runtime",
+        "task_hash",
+        "task_text",
+        "steps",
+        "verification",
+        "failure",
+        "recovery_attempts",
+        "created_at",
+        "checkpoint",
     }
-    assert required_keys.issubset(trace.keys()), f"Missing keys: {required_keys - trace.keys()}"
+    assert required_keys.issubset(trace.keys()), (
+        f"Missing keys: {required_keys - trace.keys()}"
+    )
     assert trace["schema_version"] == 1
     assert trace["runtime"] == "ralph"
     assert trace["checkpoint"]["checkpoint_id"]  # Non-empty
@@ -598,8 +665,13 @@ async def test_agent_success_no_trace(tmp_path, monkeypatch):
     from app.services.browser_control.agent import BrowserAgent
     from app.services.browser_control.orchestrator import OrchestrationResult
 
-    monkeypatch.setattr("app.services.browser_control.agent.settings.browser_trace_enabled", True)
-    monkeypatch.setattr("app.services.browser_control.agent.settings.lobster2_artifacts_dir", str(tmp_path))
+    monkeypatch.setattr(
+        "app.services.browser_control.agent.settings.browser_trace_enabled", True
+    )
+    monkeypatch.setattr(
+        "app.services.browser_control.agent.settings.lobster2_artifacts_dir",
+        str(tmp_path),
+    )
 
     agent = BrowserAgent.__new__(BrowserAgent)
     agent.user_id = "test-user"
@@ -622,22 +694,30 @@ async def test_agent_success_no_trace(tmp_path, monkeypatch):
         "app.services.browser_control.agent.check_chrome_connection",
         AsyncMock(return_value=True),
     )
-    monkeypatch.setattr(BrowserAgent, "_is_google_drive_sheets_task", staticmethod(lambda t: False))
+    monkeypatch.setattr(
+        BrowserAgent, "_is_google_drive_sheets_task", staticmethod(lambda t: False)
+    )
     agent._load_skill_for_task = lambda task: None
 
     from app.services.browser_control.orchestrator import OrchestrationPlan, LoopTask
 
     async def mock_plan(*a, **kw):
         return OrchestrationPlan(
-            goal="test", loops=[LoopTask(name="main", task="t", success_criteria="done")],
+            goal="test",
+            loops=[LoopTask(name="main", task="t", success_criteria="done")],
         )
 
     agent._create_execution_plan = mock_plan
 
     success_result = OrchestrationResult(
-        success=True, completed_cycles=1, total_cycles=1,
-        completed_loops=1, total_loops=1, iterations_used=3,
-        elapsed_seconds=5.0, summary="Completed",
+        success=True,
+        completed_cycles=1,
+        total_cycles=1,
+        completed_loops=1,
+        total_loops=1,
+        iterations_used=3,
+        elapsed_seconds=5.0,
+        summary="Completed",
         details=[{"loop": "main", "success": True}],
     )
 
