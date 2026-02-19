@@ -351,6 +351,10 @@ async def handle_browser_control(
 
     task_lower = task.lower()
     is_linkedin_task = "linkedin" in task_lower or "linkedin.com" in task_lower
+    is_upwork_task = "upwork.com" in task_lower or (
+        "upwork" in task_lower
+        and any(keyword in task_lower for keyword in ("job", "apply", "proposal"))
+    )
     is_google_drive_sheets_task = (
         "drive.google.com" in task_lower
         or "docs.google.com" in task_lower
@@ -360,9 +364,14 @@ async def handle_browser_control(
             and ("sheet" in task_lower or "spreadsheet" in task_lower)
         )
     )
-    use_ralph = is_linkedin_task or is_google_drive_sheets_task
+    use_ralph = is_linkedin_task or is_google_drive_sheets_task or is_upwork_task
     if use_ralph:
-        route_label = "LinkedIn" if is_linkedin_task else "Google Drive/Sheets"
+        if is_linkedin_task:
+            route_label = "LinkedIn"
+        elif is_google_drive_sheets_task:
+            route_label = "Google Drive/Sheets"
+        else:
+            route_label = "Upwork"
         logger.info(f"[BROWSER] Routing {route_label} task to Ralph loop agent")
 
     try:
@@ -387,7 +396,9 @@ async def handle_browser_control(
 
     # LOBSTER2-004: Boundary safety net — ensure every failure has canonical code
     if result.get("success") is False and "failure_code" not in result:
-        logger.warning("[BROWSER] Boundary safety net: agent did not classify failure, applying fallback")
+        logger.warning(
+            "[BROWSER] Boundary safety net: agent did not classify failure, applying fallback"
+        )
         if use_ralph:
             envelope = classify_ralph_failure(
                 failure_reason=result.get("failure_reason"),

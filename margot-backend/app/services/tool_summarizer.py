@@ -3,6 +3,7 @@ Tool Result Summarizer for reducing context bloat.
 
 Uses the configured fast model to summarize large tool results.
 """
+
 from typing import Dict, Optional
 import json
 import logging
@@ -37,16 +38,20 @@ class ToolResultSummarizer:
 
         # Thresholds for when to summarize (characters)
         self.thresholds = {
-            "search_web": 5000,           # 10 results × ~500 chars each
+            "search_web": 5000,  # 10 results × ~500 chars each
             "gcloud_run_ga4_report": 10000,  # Large GA4 reports
-            "run_ga4_report": 10000,      # GA4 tool variant
-            "read_file": 5000,            # Large files
-            "file_read": 5000,            # File read variant
+            "run_ga4_report": 10000,  # GA4 tool variant
+            "read_file": 5000,  # Large files
+            "file_read": 5000,  # File read variant
             "github_search_repos": 5000,  # Many repos
             "gcloud_gmail_search_messages": 3000,  # Email threads
             "gmail_search_messages": 3000,  # Gmail variant
+            "gcloud_gmail_get_message": 12000,  # Full email body + links
+            "gmail_get_message": 12000,  # Full email body + links
+            "gcloud_gmail_get_thread": 15000,  # Thread with full bodies + links
+            "gmail_get_thread": 15000,  # Thread with full bodies + links
             "gcloud_drive_search_files": 3000,  # Drive search
-            "drive_search_files": 3000,   # Drive variant
+            "drive_search_files": 3000,  # Drive variant
             "default": 5000,
         }
 
@@ -67,11 +72,15 @@ class ToolResultSummarizer:
             should_summarize = len(result_str) > threshold
 
             if should_summarize:
-                logger.info(f"Tool result {tool_name} exceeds threshold ({len(result_str)} > {threshold} chars)")
+                logger.info(
+                    f"Tool result {tool_name} exceeds threshold ({len(result_str)} > {threshold} chars)"
+                )
 
             return should_summarize
         except (TypeError, ValueError) as e:
-            logger.warning(f"Failed to check summarization threshold for {tool_name}: {e}")
+            logger.warning(
+                f"Failed to check summarization threshold for {tool_name}: {e}"
+            )
             return False
 
     async def summarize(
@@ -96,7 +105,9 @@ class ToolResultSummarizer:
         result_str = json.dumps(result, indent=2)
         if len(result_str) > 20000:
             result_str = result_str[:20000] + "\n\n... (truncated)"
-            logger.info(f"Truncated {tool_name} result to 20K chars before summarization")
+            logger.info(
+                f"Truncated {tool_name} result to 20K chars before summarization"
+            )
 
         # Create summarization prompt
         messages = [
@@ -108,12 +119,12 @@ class ToolResultSummarizer:
                     "Be concise but comprehensive. "
                     "Focus on actionable information and important metrics. "
                     "Use bullet points and clear structure."
-                )
+                ),
             },
             {
                 "role": "user",
-                "content": self._get_summarization_prompt(tool_name, result_str)
-            }
+                "content": self._get_summarization_prompt(tool_name, result_str),
+            },
         ]
 
         # Call cheap model for summarization
@@ -126,7 +137,9 @@ class ToolResultSummarizer:
             )
 
             summary = response.get("content", "")
-            logger.info(f"Summarized {tool_name} result: {len(result_str)} chars → {len(summary)} chars")
+            logger.info(
+                f"Summarized {tool_name} result: {len(result_str)} chars → {len(summary)} chars"
+            )
             return summary
 
         except Exception as e:
@@ -213,6 +226,25 @@ Email Results:
 {result_str}
 """
 
+        elif tool_name in [
+            "gcloud_gmail_get_message",
+            "gmail_get_message",
+            "gcloud_gmail_get_thread",
+            "gmail_get_thread",
+        ]:
+            return f"""Summarize this email content. Include:
+- Sender, subject, and date
+- Short summary of the actual message intent
+- Any actionable next step
+- ALL URL links exactly as full URLs (do not shorten)
+- Explicitly call out Upwork links if present
+
+Keep under 220 words.
+
+Email Content:
+{result_str}
+"""
+
         elif tool_name in ["gcloud_drive_search_files", "drive_search_files"]:
             return f"""Summarize these Drive search results. Include:
 - Number of files found
@@ -268,7 +300,9 @@ Tool Result:
         threshold = self.thresholds.get(tool_name, self.thresholds["default"])
 
         if len(result_str) > threshold:
-            logger.info(f"Tool result {tool_name} exceeds threshold ({len(result_str)} > {threshold} chars)")
+            logger.info(
+                f"Tool result {tool_name} exceeds threshold ({len(result_str)} > {threshold} chars)"
+            )
             # Summarize large result using pre-serialized string
             try:
                 summary = await self._summarize_from_string(tool_name, result_str)
@@ -276,7 +310,10 @@ Tool Result:
             except Exception as e:
                 # Fallback to truncated JSON if summarization fails
                 logger.error(f"Summarization failed, using truncated fallback: {e}")
-                return result_str[:5000] + "\n\n... (truncated due to size, summarization failed)"
+                return (
+                    result_str[:5000]
+                    + "\n\n... (truncated due to size, summarization failed)"
+                )
         else:
             # Small result - return pre-serialized string
             return result_str
@@ -301,7 +338,9 @@ Tool Result:
         # Truncate very large results before sending to summarizer
         if len(result_str) > 20000:
             result_str = result_str[:20000] + "\n\n... (truncated)"
-            logger.info(f"Truncated {tool_name} result to 20K chars before summarization")
+            logger.info(
+                f"Truncated {tool_name} result to 20K chars before summarization"
+            )
 
         # Create summarization prompt
         messages = [
@@ -313,12 +352,12 @@ Tool Result:
                     "Be concise but comprehensive. "
                     "Focus on actionable information and important metrics. "
                     "Use bullet points and clear structure."
-                )
+                ),
             },
             {
                 "role": "user",
-                "content": self._get_summarization_prompt(tool_name, result_str)
-            }
+                "content": self._get_summarization_prompt(tool_name, result_str),
+            },
         ]
 
         # Call cheap model for summarization
@@ -330,7 +369,9 @@ Tool Result:
         )
 
         summary = response.get("content", "")
-        logger.info(f"Summarized {tool_name} result: {len(result_str)} chars -> {len(summary)} chars")
+        logger.info(
+            f"Summarized {tool_name} result: {len(result_str)} chars -> {len(summary)} chars"
+        )
         return summary
 
 
