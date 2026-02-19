@@ -125,3 +125,36 @@ async def test_trusted_click_without_new_tab_stays_assumed(monkeypatch):
     assert result["verified"] is True
     assert result["assumed"] is True
     assert result["changed"] is False
+
+
+# ── LOBSTER2-004: Form Validation Detection ──────────────────────────────────
+
+
+class TestFormValidationDetection:
+    """Tests for ActionVerifier.detect_form_validation()."""
+
+    def test_required_field_positive(self):
+        assert ActionVerifier.detect_form_validation(
+            "Error: This field is required"
+        ) is True
+
+    def test_please_enter_valid_positive(self):
+        assert ActionVerifier.detect_form_validation(
+            "Please enter a valid phone number"
+        ) is True
+
+    def test_validation_error_positive(self):
+        assert ActionVerifier.detect_form_validation(
+            "Validation error: name cannot be empty"
+        ) is True
+
+    def test_normal_page_negative(self):
+        assert ActionVerifier.detect_form_validation(
+            "Welcome to LinkedIn Jobs"
+        ) is False
+
+    def test_empty_string_negative(self):
+        assert ActionVerifier.detect_form_validation("") is False
+
+    def test_none_negative(self):
+        assert ActionVerifier.detect_form_validation(None) is False

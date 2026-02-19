@@ -214,6 +214,12 @@ class ActionVerifier:
         }
 
     @staticmethod
+    def detect_form_validation(snapshot: str) -> bool:
+        """Return True when *snapshot* contains common form-validation markers."""
+        from .failure_taxonomy import detect_form_validation_in_snapshot
+        return detect_form_validation_in_snapshot(snapshot)
+
+    @staticmethod
     def _detect_easy_apply_dialog(snapshot: str) -> bool:
         if not snapshot:
             return False

@@ -50,6 +50,7 @@ from .file_handler import get_file_handler, BrowserFileHandler
 from .verification import ActionVerifier
 from .loop_detector import LoopDetector, StepCompletionTracker
 from .fallbacks import FallbackStrategy, get_fallback_for_verification_failure
+from .failure_taxonomy import classify_ralph_failure, emit_failure_telemetry
 
 # BROWSER-010: Memory system integration
 from app.services.memory.procedural import ProceduralMemory
@@ -450,7 +451,7 @@ class BrowserAgent:
         # Execute plan
         result = await orchestrator.execute_plan(plan, on_progress=progress_bridge)
 
-        return {
+        response = {
             "success": result.success,
             "result": result.summary,
             "completed": result.completed_cycles,
@@ -458,6 +459,50 @@ class BrowserAgent:
             "details": result.details,
             "failure_reason": result.failure_reason,
         }
+
+        # LOBSTER2-004: Classify every failed run into canonical envelope
+        if not result.success:
+            exit_reason = self._extract_exit_reason_from_details(result.details)
+            domain = self._extract_domain_from_task(task)
+            envelope = classify_ralph_failure(
+                exit_reason=exit_reason,
+                final_message=result.summary,
+                details=result.details,
+                failure_reason=result.failure_reason,
+            )
+            response["failure_code"] = envelope.code.value
+            response["failure"] = envelope.to_dict()
+            emit_failure_telemetry(
+                envelope,
+                runtime="ralph",
+                domain=domain,
+                elapsed_seconds=result.elapsed_seconds,
+            )
+
+        return response
+
+    @staticmethod
+    def _extract_exit_reason_from_details(details: Optional[List[dict]]) -> Optional[str]:
+        """Extract exit_reason from the last failed detail entry."""
+        if not details:
+            return None
+        for detail in reversed(details):
+            if not detail.get("success", True):
+                return detail.get("exit_reason")
+        return None
+
+    @staticmethod
+    def _extract_domain_from_task(task: str) -> Optional[str]:
+        """Extract domain from task text for telemetry."""
+        match = re.search(r"https?://([^\s/]+)", task or "")
+        if match:
+            return match.group(1)
+        task_lower = (task or "").lower()
+        if "linkedin" in task_lower:
+            return "linkedin.com"
+        if "drive" in task_lower or "sheet" in task_lower:
+            return "drive.google.com"
+        return None
 
     async def _report_progress(self, on_step_callback, completed, total, status):
         """Async wrapper for progress reporting."""

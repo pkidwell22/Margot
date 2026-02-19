@@ -16,6 +16,11 @@ from urllib.parse import urlparse
 
 from app.services.browser_v2.agent import BrowserAgentV2
 from app.services.browser_control.agent import BrowserAgent as RalphBrowserAgent
+from app.services.browser_control.failure_taxonomy import (
+    classify_ralph_failure,
+    classify_v2_failure,
+    emit_failure_telemetry,
+)
 from app.mcp.playwright_client import get_playwright_client
 from app.services.browser_control.recording import (
     start_recording,
@@ -380,10 +385,46 @@ async def handle_browser_control(
         context=context if context else None,
     )
 
+    # LOBSTER2-004: Boundary safety net — ensure every failure has canonical code
+    if result.get("success") is False and "failure_code" not in result:
+        logger.warning("[BROWSER] Boundary safety net: agent did not classify failure, applying fallback")
+        if use_ralph:
+            envelope = classify_ralph_failure(
+                failure_reason=result.get("failure_reason"),
+                final_message=result.get("result") or result.get("message"),
+                details=result.get("details"),
+            )
+        else:
+            envelope = classify_v2_failure(
+                failure_reason_value=result.get("failure_reason"),
+                details=result.get("details"),
+                message=result.get("result") or result.get("message"),
+            )
+        result["failure_code"] = envelope.code.value
+        result["failure"] = envelope.to_dict()
+        runtime = "ralph" if use_ralph else "browser_v2"
+        boundary_domain = _extract_domain_from_task(task)
+        emit_failure_telemetry(envelope, runtime=runtime, domain=boundary_domain)
+
     logger.info(
         f"[BROWSER] Task result: success={result.get('success')}, completed={result.get('completed')}/{result.get('total')}"
     )
     return result
+
+
+def _extract_domain_from_task(task: str) -> Optional[str]:
+    """Best-effort domain extraction from task text for telemetry."""
+    match = re.search(r"https?://([^\s/]+)", task or "")
+    if match:
+        return match.group(1)
+    task_lower = (task or "").lower()
+    if "linkedin" in task_lower:
+        return "linkedin.com"
+    if "drive" in task_lower or "sheet" in task_lower:
+        return "drive.google.com"
+    if "pagespeed" in task_lower:
+        return "pagespeed.web.dev"
+    return None
 
 
 def _extract_task_field(task: str, label: str) -> str:

@@ -2089,3 +2089,44 @@ class TestBrowserAgentPolicyEnforcement:
 
         result = await agent._execute_tool("any_tool", {})
         assert result["success"] is True
+
+
+# ── LOBSTER2-004: Failure Taxonomy Mapping ───────────────────────────────────
+
+from app.services.browser_control.failure_taxonomy import (
+    classify_ralph_failure,
+    FailureCode,
+)
+
+
+class TestFailureTaxonomyMapping:
+    """Verify Ralph failure reasons map to correct canonical codes."""
+
+    def test_cannot_complete_sign_in_maps_to_auth_required(self):
+        env = classify_ralph_failure(
+            exit_reason="cannot_complete",
+            final_message="The page is showing a sign in prompt",
+        )
+        assert env.code == FailureCode.auth_required
+
+    def test_max_iterations_maps_to_navigation_loop(self):
+        env = classify_ralph_failure(exit_reason="max_iterations")
+        assert env.code == FailureCode.navigation_loop
+
+    def test_captcha_text_maps_to_captcha_blocked(self):
+        env = classify_ralph_failure(
+            failure_reason="Blocked by captcha verification",
+        )
+        assert env.code == FailureCode.captcha_blocked
+
+    def test_form_validation_maps_to_form_validation_blocked(self):
+        env = classify_ralph_failure(
+            failure_reason="this field is required",
+        )
+        assert env.code == FailureCode.form_validation_blocked
+
+    def test_unknown_reason_maps_to_ui_not_found(self):
+        env = classify_ralph_failure(
+            failure_reason="weird unknown thing happened",
+        )
+        assert env.code == FailureCode.ui_not_found

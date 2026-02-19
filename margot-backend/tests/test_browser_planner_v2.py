@@ -526,3 +526,66 @@ class TestBrowserAgentV2PolicyWiring:
         assert result.error == "tool_not_allowed"
         assert result.telemetry["policy_violation"]["blocked"] is True
         mock_adapter.navigate.assert_not_called()
+
+
+# ── LOBSTER2-004: V2 Failure Taxonomy ────────────────────────────────────────
+
+from app.services.browser_control.failure_taxonomy import (
+    classify_v2_failure,
+    FailureCode,
+    FailureOrigin,
+    RetryClass,
+    classify_ralph_failure,
+    emit_failure_telemetry,
+)
+
+
+class TestV2FailureTaxonomy:
+    """Verify V2 FailureReason values map to correct canonical codes."""
+
+    def test_login_required_maps_correctly(self):
+        env = classify_v2_failure(failure_reason_value="login_required")
+        assert env.code == FailureCode.auth_required
+        assert env.retriable is False
+
+    def test_permission_denied_maps_correctly(self):
+        env = classify_v2_failure(failure_reason_value="permission_denied")
+        assert env.code == FailureCode.permission_blocked
+        assert env.retriable is False
+
+    def test_captcha_maps_correctly(self):
+        env = classify_v2_failure(failure_reason_value="captcha")
+        assert env.code == FailureCode.captcha_blocked
+
+    def test_deterministic_checkpoint_from_step_details(self):
+        details = [
+            {"step_id": "nav-1", "success": True},
+            {"step_id": "click-2", "success": False},
+        ]
+        env = classify_v2_failure(
+            failure_reason_value="element_not_found",
+            details=details,
+        )
+        assert env.checkpoint == "step:click-2"
+
+    def test_boundary_safety_net_adds_envelope(self):
+        """Simulate handle_browser_control boundary: failed result gets envelope."""
+        result = {
+            "success": False,
+            "failure_reason": "login_required",
+            "result": "Please sign in",
+            "details": [{"step_id": "s1", "success": False}],
+        }
+        # Simulate the boundary guard
+        if result.get("success") is False and "failure_code" not in result:
+            envelope = classify_v2_failure(
+                failure_reason_value=result.get("failure_reason"),
+                details=result.get("details"),
+                message=result.get("result"),
+            )
+            result["failure_code"] = envelope.code.value
+            result["failure"] = envelope.to_dict()
+
+        assert result["failure_code"] == "auth_required"
+        assert result["failure"]["retriable"] is False
+        assert result["failure_reason"] == "login_required"  # preserved
