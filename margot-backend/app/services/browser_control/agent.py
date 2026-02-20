@@ -139,6 +139,7 @@ class BrowserAgent:
 
         # File handler (lazy init)
         self.file_handler: Optional[BrowserFileHandler] = None
+        self._active_context: Dict[str, Any] = {}
 
         # Internal tool names for routing
         self.internal_tool_names = get_internal_tool_names()
@@ -423,6 +424,16 @@ class BrowserAgent:
         if context is None:
             context = {}
 
+        if "resume_path" not in context:
+            inferred_resume_path = self._extract_resume_path_from_task(task)
+            if inferred_resume_path:
+                context["resume_path"] = inferred_resume_path
+                logger.info(
+                    "[BROWSER] Inferred resume_path from task: %s",
+                    inferred_resume_path,
+                )
+        self._active_context = context
+
         if is_google_drive_sheets_task:
             self._apply_google_defaults(context)
             self._overlay_google_targets_from_task(task, context)
@@ -501,9 +512,16 @@ class BrowserAgent:
         # Create execution plan
         plan = await self._create_execution_plan(task, context, skill_content)
 
+        playwright = self.playwright
+        if playwright is None:
+            return {
+                "success": False,
+                "error": "Playwright client unavailable after initialization",
+            }
+
         # Create orchestrator
         orchestrator = BrowserOrchestrator(
-            self.playwright,
+            playwright,
             model=settings.browser_model,
             fallback_model=settings.browser_model_fallback,
             tool_executor=self._execute_tool,
@@ -1562,6 +1580,25 @@ class BrowserAgent:
         # Default to 1 (safer than 10)
         return 1
 
+    @staticmethod
+    def _extract_resume_path_from_task(task: str) -> Optional[str]:
+        """Extract a local resume path from natural-language task text."""
+        if not task:
+            return None
+
+        pattern = re.compile(
+            r"(/[^\n]+?\.(?:pdf|docx|doc|rtf|txt))(?=$|[\s,);\]])",
+            re.IGNORECASE,
+        )
+
+        for match in pattern.finditer(task):
+            candidate = match.group(1).strip().rstrip(".,);")
+            normalized = os.path.abspath(os.path.expanduser(candidate))
+            if os.path.isfile(normalized):
+                return normalized
+
+        return None
+
     async def _create_execution_plan(
         self, task: str, context: Optional[Dict[str, Any]], skill_content: Optional[str]
     ) -> OrchestrationPlan:
@@ -1770,7 +1807,11 @@ class BrowserAgent:
                 temperature=0.1,
             )
 
-            data = json.loads(response.choices[0].message.content)
+            response_content = response.choices[0].message.content
+            if response_content is None:
+                raise ValueError("LLM returned empty plan content")
+
+            data = json.loads(str(response_content))
 
             loops = []
             for l in data.get("loops", []):
@@ -1860,9 +1901,47 @@ class BrowserAgent:
         # Otherwise, it's a Playwright browser tool
         try:
             playwright = await self._ensure_playwright()
+            if tool_name == "browser_file_upload":
+                params = self._normalize_file_upload_params(params)
+                if not params.get("paths"):
+                    return {
+                        "success": False,
+                        "error": (
+                            "browser_file_upload requires a valid local file path. "
+                            "No usable resume_path was found in the current task/context."
+                        ),
+                    }
+
             result = await playwright.call_tool(tool_name, params)
             result_error = self._extract_playwright_error(result)
             if result_error:
+                modal_recovery = await self._recover_modal_state_if_needed(
+                    playwright=playwright,
+                    tool_name=tool_name,
+                    params=params,
+                    result_error=result_error,
+                )
+                if modal_recovery:
+                    if tool_name == "browser_click":
+                        try:
+                            retried = await playwright.call_tool(tool_name, params)
+                            retried_error = self._extract_playwright_error(retried)
+                            if not retried_error:
+                                return {
+                                    "success": retried.get("success", True),
+                                    "result": retried,
+                                    "modal_recovery": modal_recovery.get(
+                                        "modal_recovery"
+                                    ),
+                                    "retried_action": True,
+                                }
+                        except Exception as retry_exc:
+                            logger.warning(
+                                "[BROWSER] Retry after modal recovery failed: %s",
+                                retry_exc,
+                            )
+                    return modal_recovery
+
                 if (
                     "No open pages available" in result_error
                     or "Frame has been detached" in result_error
@@ -1900,6 +1979,138 @@ class BrowserAgent:
                         }
 
             return {"success": False, "error": error_text}
+
+    def _normalize_file_upload_params(self, params: Optional[dict]) -> dict:
+        """Convert file-upload params into Playwright's expected schema."""
+        normalized_paths: List[str] = []
+
+        if isinstance(params, dict):
+            raw_paths = params.get("paths")
+            if isinstance(raw_paths, list):
+                for item in raw_paths:
+                    if isinstance(item, str) and item.strip():
+                        candidate = os.path.abspath(os.path.expanduser(item.strip()))
+                        if os.path.isfile(candidate):
+                            normalized_paths.append(candidate)
+            elif isinstance(raw_paths, str) and raw_paths.strip():
+                candidate = os.path.abspath(os.path.expanduser(raw_paths.strip()))
+                if os.path.isfile(candidate):
+                    normalized_paths.append(candidate)
+
+        if not normalized_paths:
+            inferred = self._resolve_resume_path_for_modal_recovery(params)
+            if inferred:
+                normalized_paths.append(inferred)
+
+        return {"paths": normalized_paths}
+
+    def _resolve_resume_path_for_modal_recovery(
+        self, params: Optional[dict]
+    ) -> Optional[str]:
+        """Resolve an existing resume path from tool params or run context."""
+        candidates: List[str] = []
+
+        if isinstance(params, dict):
+            raw_paths = params.get("paths")
+            if isinstance(raw_paths, list):
+                for item in raw_paths:
+                    if isinstance(item, str) and item.strip():
+                        candidates.append(item)
+            elif isinstance(raw_paths, str) and raw_paths.strip():
+                candidates.append(raw_paths)
+
+            for key in ("resume_path", "path", "file_path"):
+                value = params.get(key)
+                if isinstance(value, str) and value.strip():
+                    candidates.append(value)
+
+        if isinstance(self._active_context, dict):
+            for key in ("resume_path", "path", "file_path"):
+                value = self._active_context.get(key)
+                if isinstance(value, str) and value.strip():
+                    candidates.append(value)
+
+        for raw_path in candidates:
+            normalized = os.path.abspath(os.path.expanduser(raw_path.strip()))
+            if os.path.isfile(normalized):
+                return normalized
+
+        return None
+
+    async def _recover_modal_state_if_needed(
+        self,
+        playwright: PlaywrightMCPClient,
+        tool_name: str,
+        params: dict,
+        result_error: str,
+    ) -> Optional[dict]:
+        """Recover from Playwright modal-state errors during browser actions."""
+        error_lower = (result_error or "").lower()
+        if "does not handle the modal state" not in error_lower:
+            return None
+
+        # File chooser modal recovery for resume upload steps.
+        if tool_name == "browser_click":
+            resume_path = self._resolve_resume_path_for_modal_recovery(params)
+            upload_params = {"paths": [resume_path]} if resume_path else {}
+            try:
+                upload_result = await playwright.call_tool(
+                    "browser_file_upload", upload_params
+                )
+                upload_error = self._extract_playwright_error(upload_result)
+                if upload_error:
+                    logger.warning(
+                        "[BROWSER] browser_file_upload modal recovery returned error: %s",
+                        upload_error,
+                    )
+                elif upload_result.get("success", True):
+                    if resume_path:
+                        logger.info(
+                            "[BROWSER] Recovered modal state via browser_file_upload (%s)",
+                            resume_path,
+                        )
+                        recovery_mode = "browser_file_upload"
+                    else:
+                        logger.info(
+                            "[BROWSER] Recovered modal state via browser_file_upload cancel"
+                        )
+                        recovery_mode = "browser_file_upload_cancel"
+                    return {
+                        "success": True,
+                        "result": upload_result,
+                        "modal_recovery": recovery_mode,
+                    }
+            except Exception as exc:
+                logger.warning(
+                    "[BROWSER] browser_file_upload modal recovery failed: %s",
+                    exc,
+                )
+
+        # Generic JS dialog recovery (alert/confirm/prompt).
+        try:
+            dialog_result = await playwright.call_tool(
+                "browser_handle_dialog", {"accept": True}
+            )
+            dialog_error = self._extract_playwright_error(dialog_result)
+            if dialog_error:
+                logger.warning(
+                    "[BROWSER] browser_handle_dialog modal recovery returned error: %s",
+                    dialog_error,
+                )
+                return None
+            if dialog_result.get("success", True):
+                logger.info("[BROWSER] Recovered modal state via browser_handle_dialog")
+                return {
+                    "success": True,
+                    "result": dialog_result,
+                    "modal_recovery": "browser_handle_dialog",
+                }
+        except Exception as exc:
+            logger.warning(
+                "[BROWSER] browser_handle_dialog modal recovery failed: %s", exc
+            )
+
+        return None
 
 
 # Convenience function for simple usage
