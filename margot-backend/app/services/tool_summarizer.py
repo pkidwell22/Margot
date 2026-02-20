@@ -44,8 +44,10 @@ class ToolResultSummarizer:
             "read_file": 5000,  # Large files
             "file_read": 5000,  # File read variant
             "github_search_repos": 5000,  # Many repos
-            "gcloud_gmail_search_messages": 3000,  # Email threads
-            "gmail_search_messages": 3000,  # Gmail variant
+            "gcloud_gmail_search_messages": 10000,  # Email search + links
+            "gmail_search_messages": 10000,  # Gmail variant
+            "gcloud_gmail_list_messages": 10000,  # Inbox listing + links
+            "gmail_list_messages": 10000,  # Gmail variant
             "gcloud_gmail_get_message": 12000,  # Full email body + links
             "gmail_get_message": 12000,  # Full email body + links
             "gcloud_gmail_get_thread": 15000,  # Thread with full bodies + links
@@ -212,13 +214,20 @@ GitHub Results:
 {result_str}
 """
 
-        elif tool_name in ["gcloud_gmail_search_messages", "gmail_search_messages"]:
+        elif tool_name in [
+            "gcloud_gmail_search_messages",
+            "gmail_search_messages",
+            "gcloud_gmail_list_messages",
+            "gmail_list_messages",
+        ]:
             return f"""Summarize these email search results. Include:
 - Number of emails found
 - Key senders and subjects
 - Date range
 - Main topics or themes
 - Important action items
+- ALL URL links exactly as full URLs (do not shorten)
+- Explicitly list any Upwork links from `primary_upwork_link` / `upwork_links`
 
 Keep under 200 words.
 

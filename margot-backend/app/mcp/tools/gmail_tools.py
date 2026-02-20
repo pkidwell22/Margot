@@ -897,6 +897,12 @@ class GmailTools:
                 h["name"]: h["value"] for h in msg.get("payload", {}).get("headers", [])
             }
 
+            snippet = msg.get("snippet", "")
+            links = self._extract_links(snippet=snippet)
+            if not links and self._looks_like_upwork_job_message(headers, snippet):
+                links = self._extract_links_from_full_message(message_id)
+            upwork_links = self._prioritize_upwork_links(links)
+
             return {
                 "id": msg["id"],
                 "thread_id": msg["threadId"],
@@ -904,12 +910,63 @@ class GmailTools:
                 "from": headers.get("From", ""),
                 "to": headers.get("To", "").split(",") if headers.get("To") else [],
                 "date": headers.get("Date", ""),
-                "snippet": msg.get("snippet", ""),
+                "internal_date": msg.get("internalDate"),
+                "snippet": snippet,
                 "labels": msg.get("labelIds", []),
+                "links": links,
+                "upwork_links": upwork_links,
+                "primary_upwork_link": upwork_links[0] if upwork_links else None,
             }
         except HttpError as e:
             logger.error(f"Error getting message metadata: {e}")
             return {}
+
+    def _looks_like_upwork_job_message(
+        self, headers: Dict[str, str], snippet: str
+    ) -> bool:
+        """Detect likely Upwork job alert emails that need link enrichment."""
+        haystack = " ".join(
+            [
+                headers.get("From", ""),
+                headers.get("Subject", ""),
+                snippet or "",
+            ]
+        ).lower()
+
+        return "upwork" in haystack and any(
+            token in haystack
+            for token in (
+                "job",
+                "apply",
+                "proposal",
+                "invitation",
+                "match",
+            )
+        )
+
+    def _extract_links_from_full_message(self, message_id: str) -> List[str]:
+        """Best-effort full-message link extraction for metadata responses."""
+        try:
+            message = (
+                self.service.users()
+                .messages()
+                .get(userId=self.user_id, id=message_id, format="full")
+                .execute()
+            )
+
+            body = self._extract_body(message.get("payload", {}))
+            return self._extract_links(
+                body_text=body.get("text", ""),
+                body_html=body.get("html", ""),
+                snippet=message.get("snippet", ""),
+            )
+        except HttpError as e:
+            logger.warning(
+                "Could not enrich metadata links from full message %s: %s",
+                message_id,
+                e,
+            )
+            return []
 
     def _parse_message(self, message: Dict) -> Dict[str, Any]:
         """Parse full message data."""

@@ -88,6 +88,88 @@ class TestSearchAndListing:
         assert results["result_count"] == 1
         assert results["next_page_token"] == "next-token"
 
+    def test_search_messages_extracts_upwork_links_from_snippet(self, gmail_tools):
+        """Search metadata should surface Upwork links from snippet text."""
+        upwork_url = "https://www.upwork.com/jobs/~snippet123"
+
+        gmail_tools.service.users().messages().list().execute.return_value = {
+            "messages": [{"id": "msg-1"}],
+            "resultSizeEstimate": 1,
+        }
+
+        gmail_tools.service.users().messages().get().execute.return_value = {
+            "id": "msg-1",
+            "threadId": "thread-1",
+            "payload": {
+                "headers": [
+                    {"name": "From", "value": "alerts@upwork.com"},
+                    {"name": "Subject", "value": "New job match"},
+                    {"name": "Date", "value": "2026-02-19"},
+                ]
+            },
+            "snippet": f"Apply now: {upwork_url}",
+            "labelIds": ["INBOX", "UNREAD"],
+        }
+
+        results = gmail_tools.search_messages(
+            "is:unread from:upwork.com", max_results=5
+        )
+
+        msg = results["messages"][0]
+        assert msg["primary_upwork_link"] == upwork_url
+        assert upwork_url in msg["upwork_links"]
+
+    def test_search_messages_enriches_upwork_links_from_full_message(self, gmail_tools):
+        """Search metadata should fetch full message when Upwork snippet has no URL."""
+        upwork_url = "https://www.upwork.com/ab/proposals/job/98765/apply"
+
+        gmail_tools.service.users().messages().list().execute.return_value = {
+            "messages": [{"id": "msg-1"}],
+            "resultSizeEstimate": 1,
+        }
+
+        metadata_msg = {
+            "id": "msg-1",
+            "threadId": "thread-1",
+            "payload": {
+                "headers": [
+                    {"name": "From", "value": "alerts@upwork.com"},
+                    {"name": "Subject", "value": "New Upwork Job"},
+                    {"name": "Date", "value": "2026-02-19"},
+                ]
+            },
+            "snippet": "You have a new job recommendation",
+            "labelIds": ["INBOX", "UNREAD"],
+        }
+
+        full_msg = {
+            "id": "msg-1",
+            "threadId": "thread-1",
+            "payload": {
+                "mimeType": "text/plain",
+                "body": {
+                    "data": base64.urlsafe_b64encode(
+                        f"Apply here: {upwork_url}".encode()
+                    ).decode()
+                },
+            },
+            "snippet": "",
+            "labelIds": ["INBOX", "UNREAD"],
+        }
+
+        gmail_tools.service.users().messages().get().execute.side_effect = [
+            metadata_msg,
+            full_msg,
+        ]
+
+        results = gmail_tools.search_messages(
+            "is:unread from:upwork.com", max_results=5
+        )
+
+        msg = results["messages"][0]
+        assert msg["primary_upwork_link"] == upwork_url
+        assert upwork_url in msg["upwork_links"]
+
     def test_list_threads(self, gmail_tools):
         """Test listing threads."""
         gmail_tools.service.users().threads().list().execute.return_value = {

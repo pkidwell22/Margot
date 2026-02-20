@@ -80,6 +80,72 @@ def summarize_tool_arguments(arguments: dict) -> str:
     return " | ".join(parts)
 
 
+def _parse_browser_control_evidence(tool_content: str) -> Optional[Dict[str, Any]]:
+    """Parse structured browser_control tool content when available."""
+    if not tool_content or not isinstance(tool_content, str):
+        return None
+
+    try:
+        payload = json.loads(tool_content)
+    except (TypeError, ValueError):
+        return None
+
+    if not isinstance(payload, dict):
+        return None
+    if payload.get("tool") != "browser_control":
+        return None
+
+    result = payload.get("result")
+    if not isinstance(result, dict):
+        return None
+
+    return result
+
+
+def _build_browser_evidence_report(evidence: Dict[str, Any]) -> str:
+    """Build deterministic, evidence-bound browser status text."""
+    success = bool(evidence.get("success"))
+    completed = evidence.get("completed")
+    total = evidence.get("total")
+    steps = evidence.get("steps")
+
+    progress = ""
+    if isinstance(completed, int) and isinstance(total, int):
+        progress = f"completed {completed}/{total} target cycles"
+
+    step_text = ""
+    if isinstance(steps, int):
+        step_text = f"in {steps} steps"
+
+    outcome = (
+        evidence.get("result")
+        or evidence.get("message")
+        or evidence.get("failure_reason")
+        or evidence.get("error")
+        or "No additional detail returned"
+    )
+    outcome = str(outcome).strip()
+
+    if success:
+        parts = ["Browser execution evidence: success."]
+        if progress:
+            parts.append(progress + ".")
+        if step_text:
+            parts.append(step_text + ".")
+        parts.append(f"Outcome: {outcome}")
+        return " ".join(parts)
+
+    failure_code = evidence.get("failure_code")
+    code_text = f" (code: {failure_code})" if failure_code else ""
+    parts = [f"Browser execution evidence: failed{code_text}."]
+    if progress:
+        parts.append(progress + ".")
+    if step_text:
+        parts.append(step_text + ".")
+    parts.append(f"Reason: {outcome}")
+    return " ".join(parts)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Skills V2: Request Context for Skill Management
 # ─────────────────────────────────────────────────────────────────────────────
@@ -169,11 +235,17 @@ async def prepare_skills_for_request(
         logger.info(f"[SKILLS_V2] Prepared skills for request: {summary}")
 
         # LOBSTER2-012: Log runtime context when browser skills are present
-        if any(
-            getattr(s, "agent_types", None) and "browser" in (getattr(s, "agent_types", None) or [])
-            for s in partitioned.inject
-        ) or "browser" in task.lower():
-            logger.info("[LOBSTER2] runtime_context domain=browser mode=%s", _lobster2_mode())
+        if (
+            any(
+                getattr(s, "agent_types", None)
+                and "browser" in (getattr(s, "agent_types", None) or [])
+                for s in partitioned.inject
+            )
+            or "browser" in task.lower()
+        ):
+            logger.info(
+                "[LOBSTER2] runtime_context domain=browser mode=%s", _lobster2_mode()
+            )
 
         return skill_context, context
 
@@ -1864,22 +1936,23 @@ Found {len(results)} results from {function_name.replace("_", " ").replace("look
                 connection_id=connection_id,
             )
 
-            if result.get("success"):
-                return {
-                    "success": True,
-                    "content": f"Task completed in {result.get('steps', '?')} steps: {result.get('result', '')}",
-                }
-            else:
-                failure_reason = (
-                    result.get("error")
-                    or result.get("failure_reason")
-                    or result.get("result")
-                    or "Unknown error"
-                )
-                return {
-                    "success": False,
-                    "content": f"Browser task failed: {failure_reason}",
-                }
+            summary = (
+                result.get("result")
+                or result.get("message")
+                or result.get("failure_reason")
+                or result.get("error")
+                or "Browser task completed"
+            )
+            envelope = {
+                "tool": "browser_control",
+                "summary": str(summary),
+                "result": result,
+            }
+
+            return {
+                "success": bool(result.get("success")),
+                "content": json.dumps(envelope),
+            }
 
         except Exception as e:
             logger.error(f"Browser Agent error: {e}")
@@ -2265,6 +2338,7 @@ async def stream_with_tool_calling(
         conversation_history = messages[:-1]  # All messages except current query
         browser_control_requested = "[browser control mode]" in user_query_lower
         browser_control_executed = False
+        last_browser_evidence: Optional[Dict[str, Any]] = None
         last_tool_result_preview = ""
 
         log_timing("Starting tool preparation")
@@ -2633,6 +2707,11 @@ async def stream_with_tool_calling(
 
                         if function_name == "browser_control":
                             browser_control_executed = True
+                            parsed_browser_evidence = _parse_browser_control_evidence(
+                                result.get("content", "")
+                            )
+                            if parsed_browser_evidence:
+                                last_browser_evidence = parsed_browser_evidence
 
                         # Log result
                         result_preview = (
@@ -2759,7 +2838,16 @@ async def stream_with_tool_calling(
                 request_context=request_context,
             )
             yield emit_status("processing", "Analyzing results...")
-            forced_content = forced_browser_result.get("content", "")
+            forced_content_raw = forced_browser_result.get("content", "")
+            parsed_browser_evidence = _parse_browser_control_evidence(
+                forced_content_raw
+            )
+            if parsed_browser_evidence:
+                last_browser_evidence = parsed_browser_evidence
+                forced_content = _build_browser_evidence_report(parsed_browser_evidence)
+            else:
+                forced_content = forced_content_raw
+
             if not forced_content:
                 forced_content = (
                     f"Browser task returned no content. "
@@ -2807,6 +2895,15 @@ async def stream_with_tool_calling(
 
             complete_assistant_response = fallback_message
             yield f"data: {json.dumps({'content': fallback_message})}\n\n"
+
+        if browser_control_executed and last_browser_evidence:
+            evidence_line = _build_browser_evidence_report(last_browser_evidence)
+            if evidence_line not in complete_assistant_response:
+                evidence_chunk = "\n\n" + evidence_line
+                complete_assistant_response = (
+                    complete_assistant_response.rstrip() + evidence_chunk
+                )
+                yield f"data: {json.dumps({'content': evidence_chunk})}\n\n"
 
         # Save assistant's response to database (if memory enabled)
         if memory_manager and conv_id and complete_assistant_response:
@@ -4766,6 +4863,7 @@ Write the essay:"""
         )
 
         # Handle tool calls in non-streaming mode
+        last_browser_evidence: Optional[Dict[str, Any]] = None
         if "tool_calls" in result and result["tool_calls"]:
             for tool_call in result["tool_calls"]:
                 function_name = tool_call.function.name
@@ -4784,6 +4882,13 @@ Write the essay:"""
                         connection_id=request.connection_id,
                         request_context=request_context,
                     )
+
+                if function_name == "browser_control":
+                    parsed_browser_evidence = _parse_browser_control_evidence(
+                        tool_result.get("content", "")
+                    )
+                    if parsed_browser_evidence:
+                        last_browser_evidence = parsed_browser_evidence
 
                 # Add assistant message with tool call
                 messages.append(
@@ -4822,6 +4927,14 @@ Write the essay:"""
                 tools=[SEARCH_TOOL],
                 tool_choice="auto",
             )
+
+        if last_browser_evidence:
+            evidence_line = _build_browser_evidence_report(last_browser_evidence)
+            model_content = result.get("content", "") or ""
+            if evidence_line not in model_content:
+                result["content"] = (
+                    model_content.rstrip() + "\n\n" + evidence_line
+                ).strip()
 
         # Store assistant response (ALWAYS persist when user_id provided)
         if memory_manager and conv_id:
