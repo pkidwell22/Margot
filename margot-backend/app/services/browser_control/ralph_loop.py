@@ -213,8 +213,8 @@ class RalphLoop:
                         else None,
                     )
 
-            # Brief pause between iterations
-            await asyncio.sleep(0.3)
+            # Brief pause between iterations (kept small to reduce UI lag)
+            await asyncio.sleep(0.1)
 
         start = self.start_time or time()
         return RalphResult(
@@ -1119,7 +1119,15 @@ class RalphLoop:
         before_state = None
         current_url = "unknown"
         if is_browser_action and self.verifier:
-            before_state = await self.verifier.capture_state()
+            # Most clicks are trusted (BROWSER-016), so a lightweight pre-state
+            # capture avoids an expensive extra DOM snapshot before action.
+            element_desc = str(params.get("element", "")).lower()
+            if action == "browser_click" and "easy apply" not in element_desc:
+                before_state = await self.verifier.capture_lightweight_state()
+                if (before_state or {}).get("url") in ("", "unknown", None):
+                    before_state = await self.verifier.capture_state()
+            else:
+                before_state = await self.verifier.capture_state()
             current_url = before_state.get("url", "unknown")
 
         # Build action dict for LoopDetector (matches existing API)
@@ -1852,36 +1860,18 @@ class RalphLoop:
             elif isinstance(snapshot_result, str):
                 snapshot_content = snapshot_result
 
-            # If LinkedIn modal is open, try to extract modal-only DOM content for LLM
+            # If LinkedIn modal is open, try to extract modal-only DOM content for LLM.
+            # Avoid extra browser_evaluate calls when no modal markers are present.
             modal_only = None
-            if "linkedin.com/jobs" in (url or ""):
+            if "linkedin.com/jobs" in (url or "") and self._detect_modal_in_snapshot(
+                snapshot_content
+            ):
                 modal_only = await self._get_modal_only_content()
             if modal_only:
                 logger.info(
                     f"[RALPH] Using modal-only DOM snapshot ({len(modal_only)} chars)"
                 )
                 snapshot_content = modal_only
-            elif self._detect_modal_in_snapshot(snapshot_content):
-                modal_only = await self._get_modal_only_content()
-                if modal_only:
-                    logger.info(
-                        f"[RALPH] Using modal-only DOM snapshot ({len(modal_only)} chars)"
-                    )
-                    snapshot_content = modal_only
-
-            # DEBUG: Save raw snapshot to file for modal analysis
-            if snapshot_content and "dialog" in snapshot_content.lower():
-                try:
-                    debug_path = "/Users/user/Desktop/Margot/margot/terminal_logs/modal_snapshot.txt"
-                    with open(debug_path, "w") as f:
-                        f.write(f"=== SNAPSHOT ITERATION {self.iteration} ===\n")
-                        f.write(f"URL: {url}\n")
-                        f.write(f"LENGTH: {len(snapshot_content)} chars\n")
-                        f.write("=" * 50 + "\n\n")
-                        f.write(snapshot_content)
-                    logger.info(f"[RALPH DEBUG] Saved modal snapshot to {debug_path}")
-                except Exception as e:
-                    logger.warning(f"[RALPH DEBUG] Could not save snapshot: {e}")
 
             return {
                 "url": url,
