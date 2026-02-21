@@ -129,6 +129,7 @@ async def init_db():
         # Import all models to ensure they're registered
         from app.models import memory  # noqa: F401
         from app.models import task_trace  # noqa: F401
+        from app.models import failure_diagnosis  # noqa: F401
 
         await conn.run_sync(Base.metadata.create_all)
         logger.info("Database tables created")
