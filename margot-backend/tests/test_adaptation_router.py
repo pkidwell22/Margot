@@ -4,14 +4,18 @@ Covers:
 - Gate: unknown strategy -> skip
 - Gate: low confidence -> skip
 - Handler: update_procedure (resolve consulted IDs, update workflow, skip cases)
-- Handler: new_procedure (create workflow, dedup blocks, tags)
+- Handler: new_procedure (create workflow, template validation, tags)
 - Handler: new_skill (create skill, cap, failure handling)
 - Handler: human review (prompt_update, needs_human)
 - Handler: no_action (explicit skip)
 - _mark_processed (sets processed=True, stores result in meta)
 - Exception handling (returns error, does NOT mark processed)
+
+Updated for 006: gates are now in config.py, inline dedup moved to G4,
+router integration tests mock the new DB-querying gates.
 """
 
+import contextlib
 import uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -22,9 +26,6 @@ import pytest
 from app.services.learning.adaptation import (
     adaptation_router,
     AdaptationResult,
-    MIN_CONFIDENCE,
-    DEDUP_SIMILARITY_THRESHOLD,
-    MAX_ACTIVE_SKILLS,
     _handle_update_procedure,
     _handle_new_procedure,
     _handle_new_skill,
@@ -33,6 +34,7 @@ from app.services.learning.adaptation import (
     _mark_processed,
     _resolve_consulted_procedures,
 )
+from app.services.learning.config import LEARNING_CONFIG
 
 # ── Patch targets ────────────────────────────────────────────────────────
 
@@ -40,6 +42,12 @@ _RESOLVE_PATH = "app.services.learning.adaptation._resolve_consulted_procedures"
 _LOAD_PROC_PATH = "app.services.learning.adaptation._load_procedure"
 _PROC_MEM_PATH = "app.services.memory.procedural.ProceduralMemory"
 _SKILL_GEN_PATH = "app.services.skill_generator.SkillGenerator"
+_AUDIT_PATH = "app.services.learning.adaptation.log_learning_decision"
+
+# Gate mocks for router-level tests
+_NOISE_GATE = "app.services.learning.adaptation.check_noise_filter"
+_RATE_GATE = "app.services.learning.adaptation.check_rate_limits"
+_DEDUP_GATE = "app.services.learning.adaptation.check_dedup"
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────
@@ -100,6 +108,18 @@ def _procedure(
     )
 
 
+@contextlib.contextmanager
+def _pass_all_gates():
+    """Context manager that mocks all DB-querying gates to pass."""
+    with (
+        patch(_NOISE_GATE, new_callable=AsyncMock, return_value=(True, "")),
+        patch(_RATE_GATE, new_callable=AsyncMock, return_value=(True, "")),
+        patch(_DEDUP_GATE, new_callable=AsyncMock, return_value=(True, "")),
+        patch(_AUDIT_PATH, new_callable=AsyncMock),
+    ):
+        yield
+
+
 # ============================================================
 # AdaptationResult
 # ============================================================
@@ -125,9 +145,18 @@ class TestAdaptationResult:
         assert d["procedure_id"] == "abc-123"
         assert d["confidence"] == 0.9
 
+    def test_gate_that_stopped_included_when_set(self):
+        result = AdaptationResult(
+            action="skipped",
+            reason="low",
+            gate_that_stopped="confidence",
+        )
+        d = result.to_dict()
+        assert d["gate_that_stopped"] == "confidence"
+
 
 # ============================================================
-# Gates
+# Gates (router level)
 # ============================================================
 
 
@@ -137,10 +166,12 @@ class TestAdaptationRouterGates:
         diag = _diagnosis(fix_strategy="cosmic_rays")
         db = _mock_db()
 
-        result = await adaptation_router(diag, db)
+        with patch(_AUDIT_PATH, new_callable=AsyncMock):
+            result = await adaptation_router(diag, db)
 
         assert result.action == "skipped"
         assert "unknown" in result.reason
+        assert result.gate_that_stopped == "unknown_strategy"
         assert diag.processed is True
 
     @pytest.mark.asyncio
@@ -148,7 +179,8 @@ class TestAdaptationRouterGates:
         diag = _diagnosis(confidence=0.1)
         db = _mock_db()
 
-        result = await adaptation_router(diag, db)
+        with patch(_AUDIT_PATH, new_callable=AsyncMock):
+            result = await adaptation_router(diag, db)
 
         assert result.action == "skipped"
         assert "confidence" in result.reason
@@ -156,14 +188,21 @@ class TestAdaptationRouterGates:
 
     @pytest.mark.asyncio
     async def test_confidence_at_threshold_passes_gate(self):
-        """Confidence exactly at MIN_CONFIDENCE should NOT be skipped."""
+        """Confidence exactly at threshold should NOT be skipped."""
+        # update_procedure has the lowest threshold (0.5)
         diag = _diagnosis(
             fix_strategy="no_action",
-            confidence=MIN_CONFIDENCE,
+            confidence=LEARNING_CONFIG.min_diagnosis_confidence,
         )
         db = _mock_db()
 
-        result = await adaptation_router(diag, db)
+        with (
+            patch(_NOISE_GATE, new_callable=AsyncMock, return_value=(True, "")),
+            patch(_RATE_GATE, new_callable=AsyncMock, return_value=(True, "")),
+            patch(_DEDUP_GATE, new_callable=AsyncMock, return_value=(True, "")),
+            patch(_AUDIT_PATH, new_callable=AsyncMock),
+        ):
+            result = await adaptation_router(diag, db)
 
         assert result.action == "skipped"  # no_action handler returns skip
         assert result.reason == "no_action strategy"  # but it went through the handler
@@ -239,26 +278,21 @@ class TestHandleUpdateProcedure:
 class TestHandleNewProcedure:
     @pytest.mark.asyncio
     async def test_creates_workflow(self):
+        """Handler creates workflow (dedup now handled by G4 in router)."""
         diag = _diagnosis(fix_strategy="new_procedure")
         db = _mock_db()
         new_id = str(uuid.uuid4())
 
-        with (
-            patch(
-                f"{_PROC_MEM_PATH}.retrieve", new_callable=AsyncMock, return_value=[]
-            ) as mock_retrieve,
-            patch(
-                f"{_PROC_MEM_PATH}.create_workflow",
-                new_callable=AsyncMock,
-                return_value=new_id,
-            ) as mock_create,
-        ):
+        with patch(
+            f"{_PROC_MEM_PATH}.create_workflow",
+            new_callable=AsyncMock,
+            return_value=new_id,
+        ) as mock_create:
             result = await _handle_new_procedure(diag, db)
 
         assert result.action == "created_procedure"
         assert result.procedure_id == new_id
         assert result.confidence == diag.confidence
-        mock_retrieve.assert_called_once()
         mock_create.assert_called_once()
 
         # Verify tags include auto-generated + diagnosis-based
@@ -270,43 +304,6 @@ class TestHandleNewProcedure:
         assert diag.failing_tool in tags
 
     @pytest.mark.asyncio
-    async def test_dedup_blocks_on_high_similarity(self):
-        diag = _diagnosis(fix_strategy="new_procedure")
-        db = _mock_db()
-
-        existing = [{"name": "existing_proc", "similarity": 0.90}]
-        with patch(
-            f"{_PROC_MEM_PATH}.retrieve", new_callable=AsyncMock, return_value=existing
-        ):
-            result = await _handle_new_procedure(diag, db)
-
-        assert result.action == "skipped"
-        assert "similar procedure exists" in result.reason
-
-    @pytest.mark.asyncio
-    async def test_dedup_allows_below_threshold(self):
-        diag = _diagnosis(fix_strategy="new_procedure")
-        db = _mock_db()
-        new_id = str(uuid.uuid4())
-
-        existing = [{"name": "different_proc", "similarity": 0.5}]
-        with (
-            patch(
-                f"{_PROC_MEM_PATH}.retrieve",
-                new_callable=AsyncMock,
-                return_value=existing,
-            ),
-            patch(
-                f"{_PROC_MEM_PATH}.create_workflow",
-                new_callable=AsyncMock,
-                return_value=new_id,
-            ),
-        ):
-            result = await _handle_new_procedure(diag, db)
-
-        assert result.action == "created_procedure"
-
-    @pytest.mark.asyncio
     async def test_name_includes_root_cause_and_tool(self):
         diag = _diagnosis(
             fix_strategy="new_procedure",
@@ -315,16 +312,11 @@ class TestHandleNewProcedure:
         )
         db = _mock_db()
 
-        with (
-            patch(
-                f"{_PROC_MEM_PATH}.retrieve", new_callable=AsyncMock, return_value=[]
-            ),
-            patch(
-                f"{_PROC_MEM_PATH}.create_workflow",
-                new_callable=AsyncMock,
-                return_value="id",
-            ) as mock_create,
-        ):
+        with patch(
+            f"{_PROC_MEM_PATH}.create_workflow",
+            new_callable=AsyncMock,
+            return_value="id",
+        ) as mock_create:
             await _handle_new_procedure(diag, db)
 
         call_kwargs = mock_create.call_args
@@ -409,7 +401,7 @@ class TestHandleNewSkill:
         with patch(_SKILL_GEN_PATH) as MockGen:
             instance = MockGen.return_value
             instance.list_skills.return_value = [
-                {"name": f"skill_{i}"} for i in range(MAX_ACTIVE_SKILLS)
+                {"name": f"skill_{i}"} for i in range(LEARNING_CONFIG.max_auto_skills_total)
             ]
 
             result = await _handle_new_skill(diag, db)
@@ -556,12 +548,13 @@ class TestExceptionHandling:
         diag = _diagnosis(fix_strategy="new_procedure", confidence=0.9)
         db = _mock_db()
 
-        with patch(
-            f"{_PROC_MEM_PATH}.retrieve",
-            new_callable=AsyncMock,
-            side_effect=RuntimeError("DB connection lost"),
-        ):
-            result = await adaptation_router(diag, db)
+        with _pass_all_gates():
+            with patch(
+                f"{_PROC_MEM_PATH}.create_workflow",
+                new_callable=AsyncMock,
+                side_effect=RuntimeError("DB connection lost"),
+            ):
+                result = await adaptation_router(diag, db)
 
         assert result.action == "error"
         assert "DB connection lost" in result.error
@@ -571,12 +564,13 @@ class TestExceptionHandling:
         diag = _diagnosis(fix_strategy="new_procedure", confidence=0.9, processed=False)
         db = _mock_db()
 
-        with patch(
-            f"{_PROC_MEM_PATH}.retrieve",
-            new_callable=AsyncMock,
-            side_effect=RuntimeError("timeout"),
-        ):
-            await adaptation_router(diag, db)
+        with _pass_all_gates():
+            with patch(
+                f"{_PROC_MEM_PATH}.create_workflow",
+                new_callable=AsyncMock,
+                side_effect=RuntimeError("timeout"),
+            ):
+                await adaptation_router(diag, db)
 
         # Diagnosis should NOT be marked processed on transient error
         assert diag.processed is False
@@ -586,7 +580,13 @@ class TestExceptionHandling:
         diag = _diagnosis(fix_strategy="no_action", confidence=0.8, processed=False)
         db = _mock_db()
 
-        await adaptation_router(diag, db)
+        with (
+            patch(_NOISE_GATE, new_callable=AsyncMock, return_value=(True, "")),
+            patch(_RATE_GATE, new_callable=AsyncMock, return_value=(True, "")),
+            patch(_DEDUP_GATE, new_callable=AsyncMock, return_value=(True, "")),
+            patch(_AUDIT_PATH, new_callable=AsyncMock),
+        ):
+            await adaptation_router(diag, db)
 
         assert diag.processed is True
 
@@ -599,22 +599,20 @@ class TestExceptionHandling:
 class TestRouterIntegration:
     @pytest.mark.asyncio
     async def test_new_procedure_end_to_end(self):
-        """Full path: router -> gate -> handler -> mark_processed."""
+        """Full path: router -> gates -> handler -> mark_processed."""
         diag = _diagnosis(fix_strategy="new_procedure", confidence=0.9)
         db = _mock_db()
         new_id = str(uuid.uuid4())
 
-        with (
-            patch(
-                f"{_PROC_MEM_PATH}.retrieve", new_callable=AsyncMock, return_value=[]
-            ),
-            patch(
-                f"{_PROC_MEM_PATH}.create_workflow",
-                new_callable=AsyncMock,
-                return_value=new_id,
-            ),
-        ):
-            result = await adaptation_router(diag, db)
+        with _pass_all_gates():
+            with (
+                patch(
+                    f"{_PROC_MEM_PATH}.create_workflow",
+                    new_callable=AsyncMock,
+                    return_value=new_id,
+                ),
+            ):
+                result = await adaptation_router(diag, db)
 
         assert result.action == "created_procedure"
         assert result.procedure_id == new_id
@@ -628,16 +626,17 @@ class TestRouterIntegration:
         diag = _diagnosis(fix_strategy="update_procedure", confidence=0.7)
         db = _mock_db()
 
-        with (
-            patch(_RESOLVE_PATH, new_callable=AsyncMock, return_value=[str(proc_id)]),
-            patch(_LOAD_PROC_PATH, new_callable=AsyncMock, return_value=proc),
-            patch(
-                f"{_PROC_MEM_PATH}.update_workflow",
-                new_callable=AsyncMock,
-                return_value=True,
-            ),
-        ):
-            result = await adaptation_router(diag, db)
+        with _pass_all_gates():
+            with (
+                patch(_RESOLVE_PATH, new_callable=AsyncMock, return_value=[str(proc_id)]),
+                patch(_LOAD_PROC_PATH, new_callable=AsyncMock, return_value=proc),
+                patch(
+                    f"{_PROC_MEM_PATH}.update_workflow",
+                    new_callable=AsyncMock,
+                    return_value=True,
+                ),
+            ):
+                result = await adaptation_router(diag, db)
 
         assert result.action == "updated_procedure"
         assert diag.processed is True
@@ -647,7 +646,13 @@ class TestRouterIntegration:
         diag = _diagnosis(fix_strategy="needs_human", confidence=0.6)
         db = _mock_db()
 
-        result = await adaptation_router(diag, db)
+        with (
+            patch(_NOISE_GATE, new_callable=AsyncMock, return_value=(True, "")),
+            patch(_RATE_GATE, new_callable=AsyncMock, return_value=(True, "")),
+            patch(_DEDUP_GATE, new_callable=AsyncMock, return_value=(True, "")),
+            patch(_AUDIT_PATH, new_callable=AsyncMock),
+        ):
+            result = await adaptation_router(diag, db)
 
         assert result.action == "flagged_for_review"
         assert diag.processed is True

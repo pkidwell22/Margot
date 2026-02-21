@@ -22,6 +22,7 @@ from app.database import Base, get_database_url
 from app.models import memory  # noqa: F401
 from app.models import task_trace  # noqa: F401
 from app.models import failure_diagnosis  # noqa: F401
+from app.models import learning_audit_log  # noqa: F401
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

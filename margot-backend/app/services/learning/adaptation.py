@@ -1,7 +1,11 @@
-"""Adaptive response router for failure diagnoses (LOBSTER3-005).
+"""Adaptive response router for failure diagnoses (LOBSTER3-005 + 006).
 
 Maps each FailureDiagnosis.fix_strategy to a concrete action:
 update procedure, create procedure, generate skill, flag for review, or no-op.
+
+Quality gates (006) run before handler dispatch:
+G1 confidence -> G2 noise -> G3 rate-limit -> G4 dedup.
+G5 (template validation) runs inside _handle_new_procedure.
 
 Pure service layer -- 007 wires orchestration.
 """
@@ -10,20 +14,28 @@ import logging
 from dataclasses import dataclass, asdict
 from datetime import datetime
 from typing import Optional
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.failure_diagnosis import FailureDiagnosis
 from app.models.memory import ProceduralMemory as ProceduralMemoryModel
+from app.services.learning.config import (
+    LEARNING_CONFIG,
+    AuditAction,
+    GateName,
+)
+from app.services.learning.gates import (
+    check_confidence,
+    check_noise_filter,
+    check_rate_limits,
+    check_dedup,
+    validate_workflow_template,
+)
+from app.services.learning.audit import log_learning_decision
 
 logger = logging.getLogger(__name__)
-
-# ── Constants ────────────────────────────────────────────────────────────
-
-MIN_CONFIDENCE = 0.4
-DEDUP_SIMILARITY_THRESHOLD = 0.85
-MAX_ACTIVE_SKILLS = 18  # leave 2 slots for manual skills
 
 
 # ── Result ───────────────────────────────────────────────────────────────
@@ -40,6 +52,7 @@ class AdaptationResult:
     confidence: float = 0.0
     reason: Optional[str] = None
     error: Optional[str] = None
+    gate_that_stopped: Optional[str] = None  # GateName value or None
 
     def to_dict(self) -> dict:
         return {k: v for k, v in asdict(self).items() if v is not None}
@@ -54,36 +67,79 @@ async def adaptation_router(
 ) -> AdaptationResult:
     """Route a diagnosis to the appropriate adaptation handler.
 
-    Gates:
-        - Unknown fix_strategy -> skip (mark processed)
-        - confidence < MIN_CONFIDENCE -> skip (mark processed)
+    Quality gates (006):
+        G0 - Unknown fix_strategy -> skip
+        G1 - Confidence below strategy-specific threshold -> skip
+        G2 - Noise filter (insufficient repeated failures) -> skip
+        G3 - Rate limit (daily/conversation caps) -> skip
+        G4 - Dedup (similar procedure/skill exists) -> skip
 
     On transient/system errors the diagnosis is NOT marked processed
     so 007 can retry on the next cycle.
     """
+    config = LEARNING_CONFIG
     strategy = diagnosis.fix_strategy
 
-    # Gate: unknown strategy
+    # G0: unknown strategy
     handler = STRATEGY_HANDLERS.get(strategy)
     if handler is None:
         result = AdaptationResult(
             action="skipped",
             reason=f"unknown fix_strategy: {strategy}",
+            gate_that_stopped=GateName.UNKNOWN_STRATEGY.value,
         )
-        await _mark_processed(diagnosis, result, db)
+        await _audit_and_mark(diagnosis, result, db, gate=GateName.UNKNOWN_STRATEGY)
         return result
 
-    # Gate: low confidence
-    if diagnosis.confidence < MIN_CONFIDENCE:
+    # G1: confidence
+    passed, reason = check_confidence(diagnosis, config)
+    if not passed:
         result = AdaptationResult(
             action="skipped",
             confidence=diagnosis.confidence,
-            reason=f"confidence {diagnosis.confidence} below threshold {MIN_CONFIDENCE}",
+            reason=reason,
+            gate_that_stopped=GateName.CONFIDENCE.value,
         )
-        await _mark_processed(diagnosis, result, db)
+        await _audit_and_mark(diagnosis, result, db, gate=GateName.CONFIDENCE)
         return result
 
-    # Dispatch
+    # G2: noise filter (user-scoped)
+    passed, reason = await check_noise_filter(diagnosis, db, config)
+    if not passed:
+        result = AdaptationResult(
+            action="skipped",
+            confidence=diagnosis.confidence,
+            reason=reason,
+            gate_that_stopped=GateName.NOISE_FILTER.value,
+        )
+        await _audit_and_mark(diagnosis, result, db, gate=GateName.NOISE_FILTER)
+        return result
+
+    # G3: rate limit
+    passed, reason = await check_rate_limits(diagnosis, db, config)
+    if not passed:
+        result = AdaptationResult(
+            action="skipped",
+            confidence=diagnosis.confidence,
+            reason=reason,
+            gate_that_stopped=GateName.RATE_LIMIT.value,
+        )
+        await _audit_and_mark(diagnosis, result, db, gate=GateName.RATE_LIMIT)
+        return result
+
+    # G4: dedup
+    passed, reason = await check_dedup(diagnosis, db, config)
+    if not passed:
+        result = AdaptationResult(
+            action="skipped",
+            confidence=diagnosis.confidence,
+            reason=reason,
+            gate_that_stopped=GateName.DEDUP.value,
+        )
+        await _audit_and_mark(diagnosis, result, db, gate=GateName.DEDUP)
+        return result
+
+    # All gates passed — dispatch to handler
     try:
         result = await handler(diagnosis, db)
     except Exception as exc:
@@ -99,7 +155,8 @@ async def adaptation_router(
             error=str(exc),
         )
 
-    await _mark_processed(diagnosis, result, db)
+    # Deterministic processed marking + best-effort audit
+    await _audit_and_mark(diagnosis, result, db)
     return result
 
 
@@ -159,8 +216,14 @@ async def _handle_new_procedure(
     diagnosis: FailureDiagnosis,
     db: AsyncSession,
 ) -> AdaptationResult:
-    """Create a new procedural memory from the diagnosis suggested fix."""
+    """Create a new procedural memory from the diagnosis suggested fix.
+
+    Dedup has already been checked by G4 in the router.
+    G5 (template validation) runs here before create_workflow().
+    """
     from app.services.memory.procedural import ProceduralMemory
+
+    config = LEARNING_CONFIG
 
     # Preserve per-user ownership of generated procedures.
     if not diagnosis.user_id or diagnosis.user_id == "system":
@@ -168,20 +231,6 @@ async def _handle_new_procedure(
             action="skipped",
             confidence=diagnosis.confidence,
             reason="cannot create procedure without non-system user_id",
-        )
-
-    proc = ProceduralMemory(user_id=diagnosis.user_id)
-
-    # Dedup: check for similar existing procedures
-    existing = await proc.retrieve(
-        query=diagnosis.diagnosis_text,
-        db=db,
-        top_k=1,
-    )
-    if existing and existing[0].get("similarity", 0) >= DEDUP_SIMILARITY_THRESHOLD:
-        return AdaptationResult(
-            action="skipped",
-            reason=f"similar procedure exists: {existing[0]['name']}",
         )
 
     # Build workflow template from diagnosis
@@ -196,6 +245,16 @@ async def _handle_new_procedure(
         "root_cause": diagnosis.root_cause_category,
     }
 
+    # G5: template validation
+    valid, reason = validate_workflow_template(template, config)
+    if not valid:
+        return AdaptationResult(
+            action="skipped",
+            confidence=diagnosis.confidence,
+            reason=f"template validation failed: {reason}",
+            gate_that_stopped=GateName.TEMPLATE_VALIDATION.value,
+        )
+
     tags = ["auto-generated", "from-diagnosis"]
     if diagnosis.root_cause_category:
         tags.append(diagnosis.root_cause_category)
@@ -206,6 +265,7 @@ async def _handle_new_procedure(
     if diagnosis.failing_tool:
         name += f"_{diagnosis.failing_tool}"
 
+    proc = ProceduralMemory(user_id=diagnosis.user_id)
     procedure_id = await proc.create_workflow(
         db=db,
         name=name,
@@ -228,14 +288,15 @@ async def _handle_new_skill(
     """Trigger skill generation pipeline."""
     from app.services.skill_generator import SkillGenerator
 
+    config = LEARNING_CONFIG
     gen = SkillGenerator()
 
     # Check skill cap
     current_skills = gen.list_skills()
-    if len(current_skills) >= MAX_ACTIVE_SKILLS:
+    if len(current_skills) >= config.max_auto_skills_total:
         return AdaptationResult(
             action="skipped",
-            reason=f"skill registry near capacity ({len(current_skills)}/{MAX_ACTIVE_SKILLS + 2})",
+            reason=f"skill registry near capacity ({len(current_skills)}/{config.max_auto_skills_total + 2})",
         )
 
     description = diagnosis.suggested_fix or diagnosis.diagnosis_text
@@ -377,3 +438,62 @@ async def _mark_processed(
         "processed_at": datetime.utcnow().isoformat(),
     }
     await db.flush()
+
+
+def _infer_artifact_type(result: AdaptationResult) -> Optional[str]:
+    """Derive artifact type from the adaptation result action."""
+    if result.procedure_id:
+        return "procedure"
+    if result.skill_id:
+        return "skill"
+    return None
+
+
+def _parse_uuid(value: Optional[str]) -> Optional[UUID]:
+    """Safely parse a string to UUID, returning None on failure."""
+    if not value:
+        return None
+    try:
+        return UUID(value)
+    except (ValueError, AttributeError):
+        return None
+
+
+async def _audit_and_mark(
+    diagnosis,
+    result: AdaptationResult,
+    db: AsyncSession,
+    gate: Optional[GateName] = None,
+) -> None:
+    """Mark processed (deterministic), then audit (best-effort).
+
+    _mark_processed runs first and bubbles on failure.
+    Audit write is wrapped in try/except — failure does not affect processed state.
+    """
+    await _mark_processed(diagnosis, result, db)
+
+    try:
+        action_str = result.action
+        audit_action = (
+            AuditAction(action_str)
+            if action_str in AuditAction._value2member_map_
+            else AuditAction.SKIPPED
+        )
+        await log_learning_decision(
+            db=db,
+            diagnosis_id=getattr(diagnosis, "id", None),
+            action=audit_action,
+            gate_that_stopped=gate,
+            reason=result.reason,
+            confidence=result.confidence,
+            conversation_id=getattr(diagnosis, "conversation_id", None),
+            user_id=getattr(diagnosis, "user_id", None),
+            artifact_type=_infer_artifact_type(result),
+            artifact_id=_parse_uuid(result.procedure_id or result.skill_id),
+        )
+    except Exception:
+        logger.warning(
+            "Audit log write failed for diagnosis %s",
+            getattr(diagnosis, "id", "?"),
+            exc_info=True,
+        )
