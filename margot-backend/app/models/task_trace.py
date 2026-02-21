@@ -31,6 +31,13 @@ class TaskTrace(Base):
         ForeignKey("conversations.id", ondelete="CASCADE"),
         nullable=True,
     )
+    # LOBSTER3-002: Links trace to the triggering user message for per-turn
+    # consulted-procedure attribution. 007 joins on this to get consulted IDs.
+    user_message_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("messages.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     user_id = Column(String(255), nullable=False, default="system")
     iteration = Column(Integer, nullable=True)
 
@@ -82,4 +89,6 @@ class TaskTrace(Base):
         ),
         # Cleanup: old non-coordinator traces
         Index("idx_task_traces_source_created", "source", "created_at"),
+        # LOBSTER3-002: 007 lookups by user_message_id for consulted-procedure attribution
+        Index("idx_task_traces_user_message_id", "user_message_id"),
     )

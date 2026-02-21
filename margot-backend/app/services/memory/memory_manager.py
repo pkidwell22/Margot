@@ -1,6 +1,7 @@
 """Memory Manager - orchestrates all memory layers for Margot."""
 
 import logging
+from datetime import datetime, timezone
 from typing import List, Dict, Any, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +14,125 @@ from .extractor import MemoryExtractor
 from .types import MemoryCategory
 
 logger = logging.getLogger(__name__)
+
+
+def format_procedural_context(
+    workflows: list[dict],
+    max_chars: int = 800,
+) -> str:
+    """Format procedural memories as actionable playbook context.
+
+    Each workflow rendered as:
+      1. **Name** (success: XX%, confidence: HIGH/LOW)
+         Description (truncated to 80 chars)
+         Steps: tool1 -> tool2 -> tool3
+
+    Returns empty string if workflows is empty.
+    """
+    if not workflows:
+        return ""
+
+    lines = ["## Relevant Procedures\n"]
+    char_count = len(lines[0])
+
+    for i, wf in enumerate(workflows[:3], 1):
+        success_rate = wf.get("success_rate", 0) or 0
+        confidence = "HIGH" if success_rate >= 0.7 else "LOW"
+        pct = int(success_rate * 100)
+
+        header = f"{i}. **{wf.get('name', 'Unnamed')}** (success: {pct}%, confidence: {confidence})"
+        entry_lines = [header]
+
+        desc = wf.get("description", "")
+        if desc:
+            if len(desc) > 80:
+                desc = desc[:77] + "..."
+            entry_lines.append(f"   {desc}")
+
+        template = wf.get("workflow_template") or {}
+        steps = template.get("steps")
+        if steps and isinstance(steps, list):
+            step_str = " -> ".join(str(s) for s in steps)
+            entry_lines.append(f"   Steps: {step_str}")
+
+        entry = "\n".join(entry_lines)
+
+        if char_count + len(entry) + 1 > max_chars:
+            break
+
+        lines.append(entry)
+        char_count += len(entry) + 1
+
+    return "\n".join(lines) + "\n"
+
+
+def format_episodic_context(
+    episodes: list[dict],
+    max_chars: int = 500,
+) -> str:
+    """Format past conversation summaries as reference context.
+
+    Each episode rendered as:
+      1. [Nd ago] Summary (truncated to 150 chars)
+         Topics: topic1, topic2, topic3, topic4
+
+    Returns empty string if episodes is empty.
+    """
+    if not episodes:
+        return ""
+
+    lines = ["## Related Past Conversations\n"]
+    char_count = len(lines[0])
+    now = datetime.now(timezone.utc)
+
+    for i, ep in enumerate(episodes[:2], 1):
+        # Calculate days ago
+        day_label = ""
+        created = ep.get("created_at", "")
+        if created:
+            try:
+                if isinstance(created, str):
+                    # Handle ISO format with or without timezone
+                    dt = datetime.fromisoformat(created.replace("Z", "+00:00"))
+                else:
+                    dt = created
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                days = (now - dt).days
+                if days == 0:
+                    day_label = "today"
+                elif days == 1:
+                    day_label = "yesterday"
+                else:
+                    day_label = f"{days}d ago"
+            except (ValueError, TypeError):
+                day_label = ""
+
+        summary = ep.get("summary", "")
+        if len(summary) > 150:
+            summary = summary[:147] + "..."
+
+        if day_label:
+            header = f"{i}. [{day_label}] {summary}"
+        else:
+            header = f"{i}. {summary}"
+
+        entry_lines = [header]
+
+        topics = ep.get("key_topics") or ep.get("topics") or []
+        if topics:
+            topic_str = ", ".join(str(t) for t in topics[:4])
+            entry_lines.append(f"   Topics: {topic_str}")
+
+        entry = "\n".join(entry_lines)
+
+        if char_count + len(entry) + 1 > max_chars:
+            break
+
+        lines.append(entry)
+        char_count += len(entry) + 1
+
+    return "\n".join(lines) + "\n"
 
 
 class MemoryManager:
@@ -182,25 +302,37 @@ class MemoryManager:
 
         # 3. Get relevant episodic memories (if enabled) with threshold filtering
         if include_episodic and has_query:
-            episodic_results = await self.episodic.retrieve(query, db, top_k=3)
-            # Filter by weighted_score threshold (similarity already weighted by importance)
-            context["episodic"] = [
-                mem
-                for mem in episodic_results
-                if mem.get("similarity", 0) >= episodic_threshold
-            ]
+            try:
+                episodic_results = await self.episodic.retrieve(
+                    query, db, top_k=2, min_importance=0.5
+                )
+                # Filter by weighted_score threshold (similarity already weighted by importance)
+                context["episodic"] = [
+                    mem
+                    for mem in episodic_results
+                    if mem.get("similarity", 0) >= episodic_threshold
+                ]
+            except Exception as e:
+                logger.warning(f"Episodic retrieval failed, falling back to []: {e}")
+                context["episodic"] = []
         else:
             context["episodic"] = []
 
         # 4. Get applicable workflows (if enabled) with threshold filtering
         if include_procedural and has_query:
-            procedural_results = await self.procedural.retrieve(query, db, top_k=2)
-            # Filter by similarity threshold
-            context["procedural"] = [
-                mem
-                for mem in procedural_results
-                if mem.get("similarity", 0) >= procedural_threshold
-            ]
+            try:
+                procedural_results = await self.procedural.retrieve(
+                    query, db, top_k=3, filters={"min_success_rate": 0.3}
+                )
+                # Filter by similarity threshold
+                context["procedural"] = [
+                    mem
+                    for mem in procedural_results
+                    if mem.get("similarity", 0) >= procedural_threshold
+                ]
+            except Exception as e:
+                logger.warning(f"Procedural retrieval failed, falling back to []: {e}")
+                context["procedural"] = []
         else:
             context["procedural"] = []
 
@@ -414,38 +546,15 @@ class MemoryManager:
                 parts.append("\n")
             parts.append("\n")
 
-        # 2. Format episodic memories (past conversations)
-        episodic = context.get("episodic", [])
-        if episodic:
-            parts.append("## Related Past Conversations\n\n")
-            parts.append("The user has had these relevant past conversations:\n\n")
-            for i, mem in enumerate(episodic, 1):
-                parts.append(f"{i}. {mem['summary']}")
-                if mem.get("key_topics"):
-                    parts.append(f"\n   Topics: {', '.join(mem['key_topics'])}")
-                if include_metadata:
-                    parts.append(
-                        f"\n   [importance: {mem.get('importance_score', 0):.2f}, "
-                        f"similarity: {mem.get('similarity', 0):.2f}]"
-                    )
-                parts.append("\n\n")
+        # 2. Format episodic memories (past conversations) — LOBSTER3-002
+        episodic_section = format_episodic_context(context.get("episodic", []))
+        if episodic_section:
+            parts.append(episodic_section)
 
-        # 3. Format procedural memories (workflows)
-        procedural = context.get("procedural", [])
-        if procedural:
-            parts.append("## Applicable Workflows\n\n")
-            parts.append("These learned workflows may be relevant:\n\n")
-            for i, mem in enumerate(procedural, 1):
-                parts.append(f"{i}. **{mem['name']}**")
-                if mem.get("description"):
-                    parts.append(f": {mem['description']}")
-                if include_metadata:
-                    parts.append(
-                        f"\n   [success rate: {mem.get('success_rate', 1.0):.0%}, "
-                        f"used {mem.get('usage_count', 0)} times, "
-                        f"similarity: {mem.get('similarity', 0):.2f}]"
-                    )
-                parts.append("\n\n")
+        # 3. Format procedural memories (workflows) — LOBSTER3-002
+        procedural_section = format_procedural_context(context.get("procedural", []))
+        if procedural_section:
+            parts.append(procedural_section)
 
         # 4. Format short-term messages (recent conversation)
         short_term = context.get("short_term", [])
@@ -456,7 +565,7 @@ class MemoryManager:
                 parts.append(f"**{role}**: {msg['content']}\n\n")
 
         # Add summary if no context found
-        if not (semantic or episodic or procedural or short_term):
+        if not (semantic or episodic_section or procedural_section or short_term):
             parts.append("No relevant memory context found.\n")
 
         return "".join(parts)

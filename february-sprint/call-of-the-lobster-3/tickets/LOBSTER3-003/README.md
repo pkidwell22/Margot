@@ -211,48 +211,43 @@ async def worker_learning_sequence(
 
 LOBSTER3-002 injects procedures into context, but we need to know WHICH ones were injected so we can update their success rates. The worker (007) runs asynchronously after the HTTP request ends, so `request_context` (an in-memory dict) is no longer available. **Consulted procedure IDs must be persisted durably.**
 
-**Solution**: Store in the conversation's `meta` JSONB field (already exists on the `Conversation` model):
+**Solution (updated by LOBSTER3-002 hardening)**: Store on the **triggering user message's** `metadata` JSONB field (the `messages` table row for the user message that initiated the turn). This is per-turn by construction — each user message is a separate DB row, so multi-turn conversations get independent consulted sets with no stale-ID or race-condition risks.
+
+Additionally, each `task_trace` row carries a `user_message_id` FK pointing to the triggering user message. This provides a deterministic join path from traces to consulted IDs without ambiguous text matching.
 
 ```python
-# In the pre-check path (LOBSTER3-002), after retrieving procedures:
-consulted_ids = [p["id"] for p in matched_procedures]
-
-# Persist to conversation meta for async worker access
-await db.execute(
-    update(Conversation)
-    .where(Conversation.id == conversation_id)
-    .values(meta=func.jsonb_set(
-        func.coalesce(Conversation.meta, text("'{}'::jsonb")),
-        '{consulted_procedure_ids}',
-        cast(json.dumps(consulted_ids), JSONB),
-    ))
-)
-await db.flush()
+# 002 persists this on the user message's metadata JSONB:
+{
+    "consulted_procedure_ids": ["uuid-1", "uuid-2"],
+    "consulted_at": "2026-02-21T03:00:00+00:00",
+    "consulted_schema_version": 1
+}
 ```
 
-**Retrieval in 007's worker** (`get_consulted_procedures`):
+**Retrieval in 007's worker** (`get_consulted_procedures`) — joins via `task_traces.user_message_id`:
 
 ```python
-async def get_consulted_procedures(conversation_id: UUID, db: AsyncSession) -> list[UUID]:
-    """Retrieve consulted procedure IDs from conversation meta."""
+async def get_consulted_procedures(
+    user_message_id: UUID, db: AsyncSession
+) -> list[UUID]:
+    """Retrieve consulted procedure IDs from the triggering user message's metadata."""
     result = await db.execute(
-        select(Conversation.meta).where(Conversation.id == conversation_id)
+        select(Message.meta).where(Message.id == user_message_id)
     )
-    meta = result.scalar_one_or_none()
-    if meta and "consulted_procedure_ids" in meta:
-        return [UUID(pid) for pid in meta["consulted_procedure_ids"]]
-    return []
+    meta = result.scalar_one_or_none() or {}
+    ids = meta.get("consulted_procedure_ids", [])
+    return [UUID(pid) for pid in ids]
 ```
 
-**Why not a separate table?** A dedicated `conversation_consulted_procedures` join table would be cleaner but adds a migration, model, and query for a field that's only read once per conversation. The JSONB approach reuses existing infrastructure and is adequate for the expected cardinality (≤3 procedures per conversation).
+**Why per-message, not per-conversation?** Conversation-level storage (`Conversation.meta`) is overwritten each turn, causing two production bugs in multi-turn conversations: (1) stale IDs when turn N matches no procedures but turn N-1's IDs remain, and (2) race conditions when turn N+1 arrives before 007 processes turn N. Per-message storage eliminates both by construction.
 
 ## Files/Modules Likely Touched
 
 - `margot-backend/app/services/learning/outcome.py` — New: outcome classification logic
 - `margot-backend/app/services/learning/feedback.py` — New: procedural memory update + novel workflow extraction
 - `margot-backend/app/services/memory/memory_manager.py` — Disable procedural writes in `extract_and_store_memories()` (guard `identify_workflow_patterns()` behind a feature flag or skip the procedural creation path). Semantic and episodic extraction remain untouched. This is required by Option 1 above — without this change, two independent paths create procedural memories from the same conversations.
-- `margot-backend/app/routers/chat.py` — Capture consulted_procedure_ids during pre-check and persist to `Conversation.meta` for async worker access
-- `margot-backend/app/models/task_trace.py` — Add conversation_outcome column or separate table
+- `margot-backend/app/routers/chat.py` — Consulted procedure IDs already persisted on `Message.meta` by 002; `user_message_id` already threaded to traces
+- `margot-backend/app/models/task_trace.py` — `user_message_id` FK added by 002 migration; add conversation_outcome column or separate table
 - `margot-backend/tests/test_outcome_classification.py` — Unit tests
 - `margot-backend/tests/test_procedural_feedback.py` — Unit tests
 

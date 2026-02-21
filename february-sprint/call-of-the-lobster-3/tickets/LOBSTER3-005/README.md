@@ -136,10 +136,10 @@ async def _handle_update_procedure(
 ) -> AdaptationResult:
     """Update an existing procedure based on what the diagnosis learned."""
     
-    # Find procedures consulted in this conversation.
-    # IDs are persisted in conversations.metadata.consulted_procedure_ids (003/007),
-    # not request_context (worker runs asynchronously).
-    consulted_ids = await get_consulted_procedures(diagnosis.conversation_id, db)
+    # Find procedures consulted for the diagnosed turn.
+    # IDs are persisted per-turn on messages.metadata and resolved via
+    # task_traces.user_message_id linkage (003/007), not request_context.
+    consulted_ids = await get_consulted_procedures_for_diagnosis(diagnosis, db)
     if not consulted_ids:
         return AdaptationResult(action="skipped", reason="no consulted procedure to update")
 

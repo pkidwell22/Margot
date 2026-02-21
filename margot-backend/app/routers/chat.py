@@ -1527,6 +1527,8 @@ async def execute_tools_parallel(
     source: str = "coordinator",
     conversation_id: Optional["UUID"] = None,
     iteration: Optional[int] = None,
+    # --- LOBSTER3-002: per-turn trace linkage ---
+    user_message_id: Optional[str] = None,
 ) -> list[dict]:
     """
     Execute multiple tool calls in parallel using asyncio.gather() with concurrency limit.
@@ -1578,6 +1580,7 @@ async def execute_tools_parallel(
                 conversation_id=conversation_id,
                 iteration=iteration,
                 tool_call_id=tool_call.get("id"),
+                user_message_id=user_message_id,
             )
 
     # Create tasks with semaphore wrapping
@@ -1612,6 +1615,8 @@ async def execute_tool_call(
     conversation_id: Optional["UUID"] = None,
     iteration: Optional[int] = None,
     tool_call_id: Optional[str] = None,
+    # --- LOBSTER3-002: per-turn trace linkage ---
+    user_message_id: Optional[str] = None,
 ) -> dict:
     """Route tool call to appropriate service, with execution tracing."""
     import time as _time
@@ -1646,6 +1651,7 @@ async def execute_tool_call(
             source=source,
             tool_call_id=tool_call_id,
             user_intent=user_query,
+            user_message_id=user_message_id,
         )
 
 
@@ -2367,6 +2373,8 @@ async def stream_with_tool_calling(
     connection_id: Optional[str] = None,
     enable_reasoning: bool = False,
     request_context: Optional[ChatRequestContext] = None,
+    # --- LOBSTER3-002: per-turn trace linkage ---
+    user_message_id: Optional[str] = None,
 ):
     """Stream response with intelligent tool routing via meta-router and ReAct loop."""
     # Track complete assistant response for saving to database
@@ -2677,6 +2685,7 @@ async def stream_with_tool_calling(
                             source="coordinator",
                             conversation_id=_trace_conv_id,
                             iteration=iteration,
+                            user_message_id=user_message_id,
                         )
                     else:
                         if len(tool_calls_list) > 1:
@@ -2717,6 +2726,7 @@ async def stream_with_tool_calling(
                                         conversation_id=_trace_conv_id,
                                         iteration=iteration,
                                         tool_call_id=tool_call.get("id"),
+                                        user_message_id=user_message_id,
                                     )
                                 results.append(result)
                             except json.JSONDecodeError as e:
@@ -2924,6 +2934,7 @@ async def stream_with_tool_calling(
                 source="coordinator",
                 conversation_id=_trace_conv_id,
                 iteration=iteration + 1 if iteration >= 0 else 0,
+                user_message_id=user_message_id,
             )
             yield emit_status("processing", "Analyzing results...")
             forced_content_raw = forced_browser_result.get("content", "")
@@ -3124,6 +3135,7 @@ async def inject_memory_context(
     current_query: str,
     messages: List[Dict[str, Any]],
     skill_context: str = "",
+    user_message_id: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """
     Inject memory context and skill context into conversation messages.
@@ -3134,6 +3146,7 @@ async def inject_memory_context(
         current_query: User's current query
         messages: Existing messages list
         skill_context: Optional skill context from Skills V2 (active/available skills)
+        user_message_id: Optional user message ID for persisting consulted_procedure_ids (LOBSTER3-002)
 
     Returns:
         Updated messages list with memory and skill context in system prompt
@@ -3146,6 +3159,43 @@ async def inject_memory_context(
             query=current_query,
             max_messages=20,  # Last 20 messages for context
         )
+
+        # LOBSTER3-002: Persist consulted procedure IDs on the triggering user message.
+        # Stored per-message (not per-conversation) so 007 can map traces to the
+        # correct consulted set deterministically, even across multi-turn backlogs.
+        # Schema v1: {consulted_procedure_ids, consulted_at, consulted_schema_version}
+        consulted_ids = [p["id"] for p in context.get("procedural", [])]
+        if user_message_id:
+            try:
+                from datetime import datetime, timezone
+                from sqlalchemy import text
+
+                await db.execute(
+                    text(
+                        "UPDATE messages "
+                        "SET metadata = COALESCE(metadata, '{}'::jsonb) "
+                        "|| :new_meta::jsonb "
+                        "WHERE id = :msg_id"
+                    ),
+                    {
+                        "msg_id": user_message_id,
+                        "new_meta": json.dumps({
+                            "consulted_procedure_ids": consulted_ids,
+                            "consulted_at": datetime.now(timezone.utc).isoformat(),
+                            "consulted_schema_version": 1,
+                        }),
+                    },
+                )
+                await db.commit()
+                logger.info(
+                    f"[MEMORY] Persisted {len(consulted_ids)} consulted procedure IDs "
+                    f"on message {user_message_id}"
+                )
+            except Exception as e:
+                await db.rollback()
+                logger.warning(
+                    f"[MEMORY] Failed to persist consulted_procedure_ids: {e}"
+                )
 
         # Format context for LLM
         memory_context = await memory_manager.format_context_for_llm(
@@ -4615,6 +4665,7 @@ Write the essay:"""
             user_id=request.user_id,
         )
 
+    user_msg_id = None  # LOBSTER3-002: captured for consulted_procedure_ids persistence
     if request.user_id:
         try:
             # Initialize memory manager for user (handles persistence)
@@ -4654,10 +4705,10 @@ Write the essay:"""
                     logger.info(f"[PERSISTENCE] Created new conversation {conv_id}")
 
                 # Store user message (ALWAYS persist when user_id provided)
-                await memory_manager.add_message(
+                user_msg_id = await memory_manager.add_message(
                     db, conv_id, role="user", content=user_message_content
                 )
-                logger.info(f"[PERSISTENCE] Stored user message")
+                logger.info(f"[PERSISTENCE] Stored user message {user_msg_id}")
 
             # Only inject memory context if memory is enabled
             if request.enable_memory:
@@ -4667,6 +4718,7 @@ Write the essay:"""
                     user_message_content,
                     messages,
                     skill_context=skill_context,
+                    user_message_id=user_msg_id,
                 )
                 logger.info(f"[MEMORY] Injected memory context")
             else:
@@ -4926,6 +4978,7 @@ Write the essay:"""
                 connection_id=request.connection_id,
                 enable_reasoning=request.enable_reasoning,
                 request_context=request_context,
+                user_message_id=user_msg_id,
             ),
             media_type="text/event-stream",
             headers=response_headers,
@@ -4982,6 +5035,7 @@ Write the essay:"""
                         source="coordinator",
                         conversation_id=_trace_conv_id,
                         tool_call_id=tool_call.id,
+                        user_message_id=user_msg_id,
                     )
 
                 if function_name == "browser_control":

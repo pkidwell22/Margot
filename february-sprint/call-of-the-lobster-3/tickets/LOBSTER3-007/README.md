@@ -116,7 +116,9 @@ class DiagnosisWorker:
             outcome = await classify_conversation_outcome(traces, final_response, user_query)
             
             # 2. Update procedural feedback (LOBSTER3-003)
-            consulted = await get_consulted_procedures(conversation_id, db)
+            # Resolve consulted procedures from per-turn message metadata using
+            # undiagnosed traces' user_message_id linkage.
+            consulted = await get_consulted_procedures_for_traces(undiagnosed, db)
             await update_procedural_feedback(conversation_id, outcome, consulted, db)
             
             # 3. Diagnose if failure/partial (LOBSTER3-004)
@@ -201,19 +203,49 @@ async def get_conversation_bookends(conversation_id: UUID, db: AsyncSession) -> 
 
 ### Consulted Procedure Retrieval Contract
 
-`get_consulted_procedures(conversation_id, db)` reads IDs persisted by 002/003 in
-`conversations.metadata.consulted_procedure_ids`. The worker must not rely on
-request-local `request_context`.
+**(Updated by LOBSTER3-002 hardening)** Consulted IDs are stored **per-turn** on the
+triggering user message's `metadata` JSONB, not on `Conversation.meta`. Each
+`task_trace` row carries a `user_message_id` FK that provides a deterministic
+join path — no ambiguous text matching required.
+
+The worker groups traces by `user_message_id`, then reads the consulted set from
+the linked message's metadata:
 
 ```python
-async def get_consulted_procedures(conversation_id: UUID, db: AsyncSession) -> list[UUID]:
+async def get_consulted_procedures(
+    user_message_id: UUID, db: AsyncSession
+) -> list[UUID]:
+    """Retrieve consulted procedure IDs from the triggering user message's metadata.
+
+    Schema v1 (set by 002):
+        messages.metadata = {
+            "consulted_procedure_ids": ["uuid-1", ...],
+            "consulted_at": "2026-02-21T03:00:00+00:00",
+            "consulted_schema_version": 1,
+        }
+    """
     result = await db.execute(
-        select(Conversation.meta).where(Conversation.id == conversation_id)
+        select(Message.meta).where(Message.id == user_message_id)
     )
     meta = result.scalar_one_or_none() or {}
     ids = meta.get("consulted_procedure_ids", [])
     return [UUID(pid) for pid in ids]
+
+
+async def get_consulted_procedures_for_traces(
+    traces: list[TaskTrace], db: AsyncSession
+) -> list[UUID]:
+    """Union consulted IDs across all unique user_message_id values in traces."""
+    consulted: set[UUID] = set()
+    for t in traces:
+        if not t.user_message_id:
+            continue
+        consulted.update(await get_consulted_procedures(t.user_message_id, db))
+    return list(consulted)
 ```
+
+The worker must NOT rely on `Conversation.meta` (stale-ID risk in multi-turn)
+or request-local `request_context` (unavailable in async worker).
 
 ### 2. Application Lifecycle Hooks
 

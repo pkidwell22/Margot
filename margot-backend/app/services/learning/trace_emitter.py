@@ -167,6 +167,7 @@ async def emit_trace(
     source: str = "coordinator",
     tool_call_id: str | None = None,
     user_intent: str | None = None,
+    user_message_id: UUID | str | None = None,
 ) -> None:
     """Classify outcome, create TaskTrace, buffer for batch persist.
 
@@ -177,6 +178,15 @@ async def emit_trace(
         # set the column at all. Since we always set it, normalize here.
         user_id = user_id or "system"
 
+        # Normalize user_message_id to UUID if passed as string
+        _user_msg_id: UUID | None = None
+        if user_message_id is not None:
+            _user_msg_id = (
+                user_message_id
+                if isinstance(user_message_id, UUID)
+                else UUID(str(user_message_id))
+            )
+
         outcome = classify_outcome(tool_name, result)
         result_summary = _extract_result_summary(result, outcome)
         error_message, error_type = _extract_error_info(result, outcome)
@@ -186,6 +196,7 @@ async def emit_trace(
         trace = TaskTrace(
             id=trace_id,
             conversation_id=conversation_id,
+            user_message_id=_user_msg_id,
             user_id=user_id,
             iteration=iteration,
             source=source,
