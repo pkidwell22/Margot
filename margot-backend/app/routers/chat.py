@@ -3092,10 +3092,14 @@ async def stream_with_tool_calling(
         error_data = json.dumps({"error": str(e)})
         yield f"data: {error_data}\n\n"
     finally:
-        # LOBSTER3-001: Flush buffered traces and clear correlation map
+        # LOBSTER3-001/007: Flush buffered traces, notify worker, clear correlation
         try:
             from app.services.learning.trace_emitter import flush_traces, clear_correlation
-            await flush_traces()
+            from app.services.learning.worker import diagnosis_worker
+            flushed_ids = await flush_traces()
+            for cid in flushed_ids:
+                if cid is not None:
+                    diagnosis_worker.notify(cid)
             if conv_id:
                 clear_correlation(UUID(conv_id) if isinstance(conv_id, str) else conv_id)
         except Exception:
@@ -5131,10 +5135,14 @@ Write the essay:"""
             except Exception as e:
                 logger.error(f"[PERSISTENCE] Failed to store assistant response: {e}")
 
-        # LOBSTER3-001: Flush traces for non-streaming path
+        # LOBSTER3-001/007: Flush traces, notify worker, clear correlation
         try:
             from app.services.learning.trace_emitter import flush_traces, clear_correlation
-            await flush_traces()
+            from app.services.learning.worker import diagnosis_worker
+            flushed_ids = await flush_traces()
+            for cid in flushed_ids:
+                if cid is not None:
+                    diagnosis_worker.notify(cid)
             if conv_id:
                 clear_correlation(UUID(conv_id) if isinstance(conv_id, str) else conv_id)
         except Exception:

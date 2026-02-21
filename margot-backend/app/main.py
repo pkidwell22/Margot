@@ -304,6 +304,18 @@ async def lifespan(app: FastAPI):
         logger.error(f"[TRACE] Failed to start periodic flush: {e}")
         print(f"[TRACE] Failed to start periodic flush: {e}")
 
+    # LOBSTER3-007: Start diagnosis worker and digest scheduler
+    try:
+        from app.services.learning.worker import diagnosis_worker
+        from app.services.learning.digest import digest_scheduler
+        await diagnosis_worker.start()
+        await digest_scheduler.start()
+        logger.info("[LEARNING] DiagnosisWorker and DigestScheduler started")
+        print("[LEARNING] DiagnosisWorker and DigestScheduler started")
+    except Exception as e:
+        logger.error(f"[LEARNING] Failed to start learning loop: {e}")
+        print(f"[LEARNING] Failed to start learning loop: {e}")
+
     # Start heartbeat service if enabled
     if settings.heartbeat_enabled:
         try:
@@ -321,6 +333,22 @@ async def lifespan(app: FastAPI):
     yield
 
     # Cleanup on shutdown
+
+    # LOBSTER3-007: Final flush → notify worker → stop worker → stop digest
+    try:
+        from app.services.learning.trace_emitter import flush_traces
+        from app.services.learning.worker import diagnosis_worker
+        from app.services.learning.digest import digest_scheduler
+
+        flushed = await flush_traces()
+        for conv_id in flushed:
+            if conv_id is not None:
+                diagnosis_worker.notify(conv_id)
+        await diagnosis_worker.stop()
+        await digest_scheduler.stop()
+        logger.info("[LEARNING] DiagnosisWorker and DigestScheduler stopped")
+    except Exception as e:
+        logger.warning(f"[LEARNING] Cleanup error: {e}")
 
     # LOBSTER3-001: Stop trace emitter periodic flush and drain buffer
     try:
