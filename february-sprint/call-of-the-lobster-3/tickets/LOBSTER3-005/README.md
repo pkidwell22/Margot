@@ -210,22 +210,19 @@ async def _handle_new_skill(
     # Call LOBSTER 1's skill generation pipeline
     # This is the existing pipeline from LOBSTER-04/05:
     # generate code → AST validate → pytest run → hot-register
-    try:
-        skill_result = await skill_generator.generate_and_register(
-            name=skill_request["name"],
-            description=skill_request["description"],
-            context=skill_request["trigger_context"],
-        )
-        
+    gen = SkillGenerator()
+    result = await gen.create_skill(description=skill_request["description"])
+
+    if result.get("success"):
         return AdaptationResult(
             action="created_skill",
-            skill_id=skill_result.skill_id,
+            skill_id=result["skill_name"],
             confidence=diagnosis.confidence,
         )
-    except SkillValidationError as e:
+    else:
         return AdaptationResult(
             action="skill_failed",
-            reason=str(e),
+            reason=result.get("error", "skill generation failed"),
             confidence=diagnosis.confidence,
         )
 ```
@@ -297,7 +294,7 @@ The pseudocode in this ticket references methods that **do not exist** in the cu
 
 | Pseudocode Call | Actual State | File Reference | Resolution |
 |---|---|---|---|
-| `skill_generator.generate_and_register()` | **Does not exist.** Skill generation is a multi-step pipeline (generate → validate → test → register), not a single method. | `skill_generator.py:274` | Implementer must write a façade method that wraps the existing pipeline, OR call the pipeline steps directly from the handler. |
+| `SkillGenerator.create_skill(description)` | **Exists.** Runs the full generation pipeline (generate → validate → test → persist) and returns a result dict with `success`/`skill_name`/`error`. | `skill_generator.py:274` | Call directly from adaptation handler; branch on `result["success"]` (not exception-driven). |
 | `procedural_memory.update_workflow()` | **Exists** at `procedural.py:450`. Accepts `(memory_id, db, workflow_template=None, increment_version=True, **kwargs)` for partial updates. | `procedural.py:450` | Use as-is with `memory_id=str(id)`. Let `increment_version=True` handle versioning. |
 | `procedural_memory.record_usage(db, workflow_id, success)` | **Exists but signature differs.** Actual: `record_usage(memory_id: str, db: AsyncSession, success: bool = True)` at `procedural.py:237`. | `procedural.py:237` | Use `record_usage(memory_id=str(id), db=db, success=success)`. Ticket 003 has been updated to match. |
 
@@ -307,7 +304,7 @@ The pseudocode in this ticket references methods that **do not exist** in the cu
 
 - `margot-backend/app/services/learning/adaptation.py` — New: router + handlers
 - `margot-backend/app/services/learning/worker.py` (or 007 integration module) — call adaptation router after diagnosis
-- `margot-backend/app/services/skill_generator.py` — Verify skill pipeline API; may need a `generate_and_register()` façade
+- `margot-backend/app/services/skill_generator.py` — Use `create_skill(description)` and check returned `success`/`error`
 - `margot-backend/app/services/memory/procedural.py` — Use existing `update_workflow()`/`record_usage()` APIs with verified signatures
 - `margot-backend/tests/test_adaptation_router.py` — Unit tests per handler
 
@@ -318,7 +315,7 @@ The pseudocode in this ticket references methods that **do not exist** in the cu
 - **Pass**: A diagnosis with `fix_strategy="needs_human"` logs for review and does NOT auto-modify anything.
 - **Pass**: Duplicate procedures are detected and not created (similarity > 0.85 blocks creation).
 - **Pass**: Skill cap is respected (stops generating at 18/20).
-- **Pass**: Each diagnosis is marked `processed=True` after routing, regardless of outcome.
+- **Pass**: Successful routes and terminal business skips are marked `processed=True`; transient/system handler failures remain unprocessed for retry by 007.
 - **Fail**: Adaptation router crashes and prevents the rest of the background task from completing.
 - **Fail**: Low-confidence diagnoses (< threshold) trigger adaptations.
 
