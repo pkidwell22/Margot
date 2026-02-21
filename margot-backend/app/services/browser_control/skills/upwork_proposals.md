@@ -153,3 +153,114 @@ Use these as alternative opening lines depending on the job post:
 - "Want me to put together a brief technical outline before we talk? Happy to invest the time upfront."
 - "I've got availability to start {{TIMEFRAME}}. Let me know if you'd like to discuss further."
 - "If you'd like to see how I've solved similar problems, I'm happy to share relevant code or demos."
+
+## Deterministic Flows (Recorded)
+```json
+{
+  "upwork_apply": {
+    "anchors": [
+      "hourly rate",
+      "cover letter",
+      "send for",
+      "connects"
+    ],
+    "scope": "page",
+    "priority": 100,
+    "order": 1,
+    "dry_run_before_submit": true,
+    "version": 1,
+    "recorded_at": "2026-02-21T00:00:00Z",
+    "steps": [
+      {
+        "action": "fill",
+        "selector": "hourly rate input",
+        "value": "{{hourly_rate}}"
+      },
+      {
+        "action": "select",
+        "selector": "rate increase schedule",
+        "value": "Never"
+      },
+      {
+        "action": "click",
+        "selector": "cover letter section toggle"
+      },
+      {
+        "action": "fill",
+        "selector": "cover letter textarea",
+        "value": "{{cover_letter}}"
+      },
+      {
+        "action": "fill",
+        "selector": "attach resume file input",
+        "value": "{{resume_path}}"
+      },
+      {
+        "action": "click",
+        "selector": "add portfolio project",
+        "value": "{{portfolio_project}}"
+      },
+      {
+        "action": "fill",
+        "selector": "boost connects input",
+        "value": "0"
+      },
+      {
+        "action": "click",
+        "selector": "send for connects button"
+      },
+      {
+        "action": "click",
+        "selector": "confirm submission button"
+      }
+    ],
+    "checkpoints": [
+      {
+        "after_step": 0,
+        "name": "rate_confirmed",
+        "expect": {
+          "value_not_empty": "hourly rate"
+        },
+        "retry_budget": 2
+      },
+      {
+        "after_step": 3,
+        "name": "cover_letter_filled",
+        "expect": {
+          "value_not_empty": "cover letter"
+        },
+        "retry_budget": 2
+      },
+      {
+        "after_step": 4,
+        "name": "resume_attached",
+        "expect": {
+          "selector_visible": "resume"
+        },
+        "retry_budget": 2
+      },
+      {
+        "after_step": 6,
+        "name": "pre_submit",
+        "expect": {
+          "selector_visible": "send for",
+          "text_present": "connects"
+        },
+        "retry_budget": 1,
+        "dry_run_halt": true
+      },
+      {
+        "after_step": 7,
+        "name": "submission_confirmed",
+        "expect": {
+          "url_changed": true
+        },
+        "retry_budget": 1
+      }
+    ],
+    "success_signal": {
+      "text_present": "proposal sent"
+    }
+  }
+}
+```

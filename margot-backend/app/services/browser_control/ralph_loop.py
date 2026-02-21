@@ -29,6 +29,7 @@ from .loop_detector import LoopDetector
 from .fallbacks import FallbackStrategy, get_fallback_for_verification_failure
 from .visual_click import get_visual_click_assistant
 from .screenshot_utils import extract_base64_from_screenshot_result
+from . import teach_telemetry
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,8 @@ class LoopExitReason(Enum):
     TIMEOUT = "timeout"
     CANNOT_COMPLETE = "cannot_complete"
     ERROR = "error"
+    CHECKPOINT_BLOCKED = "checkpoint_blocked"  # TEACH-007
+    DRY_RUN_HALT = "dry_run_halt"  # TEACH-007
 
 
 @dataclass
@@ -54,6 +57,7 @@ class RalphResult:
     completed_flows: Optional[list] = (
         None  # BROWSER-020: ordered list of completed flow names
     )
+    blocker_report: Optional[dict] = None  # TEACH-007: structured checkpoint failure
 
 
 @dataclass
@@ -157,6 +161,13 @@ class RalphLoop:
         self.placeholder_overrides = config.placeholder_overrides
         self.external_reference_data: str = ""
 
+        # TEACH-007: Checkpoint execution state
+        self._checkpoint_index: int = 0  # Next checkpoint to verify
+        self._checkpoint_retries: int = 0  # Retries for current checkpoint
+        self._checkpoint_start_url: Optional[str] = None  # URL at segment start
+        self._checkpoint_flex_used: bool = False  # Flex iteration consumed this segment
+        self._use_checkpoints: bool = False  # Set per-flow in _select_and_gate
+
     async def run(
         self, on_iteration: Optional[Callable[[int, str], None]] = None
     ) -> RalphResult:
@@ -169,12 +180,12 @@ class RalphLoop:
         self.start_time = time()
 
         try:
-            return await asyncio.wait_for(
+            result = await asyncio.wait_for(
                 self._run_loop(on_iteration), timeout=self.config.timeout_seconds
             )
         except asyncio.TimeoutError:
             elapsed = time() - (self.start_time or time())
-            return RalphResult(
+            result = RalphResult(
                 success=False,
                 exit_reason=LoopExitReason.TIMEOUT,
                 iterations=self.iteration,
@@ -184,6 +195,10 @@ class RalphLoop:
                 if self._completed_flow_order
                 else None,
             )
+
+        # TEACH-010: Flow-level telemetry
+        self._emit_flow_telemetry(result)
+        return result
 
     async def _run_loop(self, on_iteration: Optional[Callable]) -> RalphResult:
         """Internal loop implementation."""
@@ -342,7 +357,28 @@ class RalphLoop:
 
                 if step_result.get("success"):
                     self.recorded_flow_index += 1
+
+                    # TEACH-007: Check if we've reached a checkpoint gate
+                    if self._use_checkpoints:
+                        cp_result = await self._check_checkpoint_gate(page_state)
+                        if cp_result is not None:
+                            return cp_result
+
                     return None
+
+                # TEACH-007: On step failure with checkpoints, allow one flex
+                # iteration (LLM handles dynamic content) before disabling flow
+                if self._use_checkpoints and not self._checkpoint_flex_used:
+                    self._checkpoint_flex_used = True
+                    logger.info(
+                        f"[RALPH] Checkpoint mode: step {self.recorded_flow_index} "
+                        f"failed ({step_result.get('reason')}), "
+                        f"granting 1 flex iteration"
+                    )
+                    # Don't advance index or disable — let LLM handle it,
+                    # then retry the same step next iteration
+                    return None  # Fall through to LLM decision below
+
                 # Step hard-failed: disable THIS flow only
                 if self.active_flow_name:
                     self.disabled_flows.add(self.active_flow_name)
@@ -352,7 +388,16 @@ class RalphLoop:
                 )
                 self._release_active_flow()
             else:
-                # Flow complete (all steps done) or empty: mark completed and release
+                # Flow complete (all steps done) or empty
+
+                # TEACH-008: Strict terminal confirmation via success_signal
+                if self._use_checkpoints and self.active_flow:
+                    terminal_result = await self._verify_terminal_signal(
+                        self.active_flow, page_state
+                    )
+                    if terminal_result is not None:
+                        return terminal_result
+
                 completed_name = self.active_flow_name
                 if completed_name and completed_name not in self._completed_flow_set:
                     self._completed_flow_set.add(completed_name)
@@ -510,6 +555,12 @@ class RalphLoop:
         self.active_flow_name = None
         self.active_flow_miss_count = 0
         self.recorded_flow_index = 0
+        # TEACH-007: Reset checkpoint state
+        self._checkpoint_index = 0
+        self._checkpoint_retries = 0
+        self._checkpoint_start_url = None
+        self._checkpoint_flex_used = False
+        self._use_checkpoints = False
 
     def _reset_recorded_flow(self) -> None:
         """Full reset: clear active flow AND re-enable all disabled flows.
@@ -589,7 +640,293 @@ class RalphLoop:
             self.active_flow_name = flow_name
             self.recorded_flow_index = 0
 
+            # TEACH-007: Activate checkpoint execution if flow declares checkpoints
+            # AND the feature flag is enabled
+            self._use_checkpoints = bool(
+                flow_dict.get("checkpoints")
+                and settings.enable_checkpoint_execution
+            )
+            self._checkpoint_index = 0
+            self._checkpoint_retries = 0
+            self._checkpoint_flex_used = False
+            if self._use_checkpoints:
+                logger.info(
+                    f"[RALPH] Checkpoint execution enabled for '{flow_name}' "
+                    f"({len(flow_dict['checkpoints'])} checkpoints)"
+                )
+
         return True
+
+    # ------------------------------------------------------------------
+    # TEACH-007: Checkpoint gate verification
+    # ------------------------------------------------------------------
+
+    async def _check_checkpoint_gate(
+        self, page_state: dict
+    ) -> Optional[RalphResult]:
+        """After a step succeeds, check if the new step index hits a checkpoint.
+
+        If the just-completed step index matches a checkpoint's ``after_step``,
+        verify the checkpoint's ``expect`` clauses.  On failure, retry up to
+        ``retry_budget``.  On exhaustion, halt with a blocker report.
+
+        Returns ``RalphResult`` if the loop should exit (blocked or dry_run_halt),
+        or ``None`` to continue.
+        """
+        from .checkpoint_verifier import (
+            verify_checkpoint,
+            build_blocker_report,
+        )
+
+        if not self.active_flow:
+            return None
+
+        checkpoints = self.active_flow.get("checkpoints") or []
+        if self._checkpoint_index >= len(checkpoints):
+            return None
+
+        current_cp = checkpoints[self._checkpoint_index]
+        # ``after_step`` is 0-based; ``recorded_flow_index`` was just
+        # incremented, so it now equals the completed step index + 1.
+        # The checkpoint fires when we've completed step ``after_step``
+        # (i.e., recorded_flow_index == after_step + 1).
+        trigger_index = current_cp.get("after_step", -1) + 1
+        if self.recorded_flow_index != trigger_index:
+            return None
+
+        # Record checkpoint start URL on first encounter for url_changed clause
+        if self._checkpoint_start_url is None:
+            self._checkpoint_start_url = page_state.get("url", "")
+
+        # Re-fetch fresh page state for verification
+        fresh_state = await self._get_fresh_state()
+        content = fresh_state.get("content", "") or ""
+        url = fresh_state.get("url", "") or ""
+
+        cp_result = verify_checkpoint(
+            current_cp,
+            content,
+            url,
+            checkpoint_start_url=self._checkpoint_start_url,
+        )
+
+        logger.info(
+            f"[RALPH] Checkpoint '{cp_result.checkpoint_name}' "
+            f"{'PASSED' if cp_result.passed else 'FAILED'}: {cp_result.detail}"
+        )
+
+        # TEACH-010: Telemetry
+        teach_telemetry.checkpoint_verified(
+            flow_name=self.active_flow_name or "",
+            checkpoint_name=cp_result.checkpoint_name,
+            passed=cp_result.passed,
+            retry_attempt=self._checkpoint_retries,
+            clause_results=cp_result.clause_results,
+        )
+
+        if cp_result.passed:
+            # TEACH-007: Check for dry_run_halt before advancing
+            if current_cp.get("dry_run_halt") and self.active_flow.get(
+                "dry_run_before_submit", False
+            ):
+                logger.info(
+                    f"[RALPH] Dry run halt at checkpoint "
+                    f"'{cp_result.checkpoint_name}'"
+                )
+                return RalphResult(
+                    success=False,
+                    exit_reason=LoopExitReason.DRY_RUN_HALT,
+                    iterations=self.iteration,
+                    elapsed_seconds=0,
+                    final_message=(
+                        f"Dry run halt at checkpoint "
+                        f"'{cp_result.checkpoint_name}'. "
+                        f"Confirm to proceed with final submit."
+                    ),
+                    extracted_data={
+                        "halted_checkpoint": cp_result.checkpoint_name,
+                        "next_step_index": self.recorded_flow_index,
+                        "page_url": url,
+                    },
+                    completed_flows=list(self._completed_flow_order)
+                    if self._completed_flow_order
+                    else None,
+                )
+
+            # Checkpoint passed — advance to next checkpoint
+            self._checkpoint_index += 1
+            self._checkpoint_retries = 0
+            self._checkpoint_start_url = None
+            self._checkpoint_flex_used = False
+            return None
+
+        # Checkpoint FAILED — retry logic
+        retry_budget = current_cp.get("retry_budget", 2)
+        self._checkpoint_retries += 1
+
+        if self._checkpoint_retries <= retry_budget:
+            # Retry: reset step index to re-execute the segment
+            segment_start = current_cp.get("after_step", 0)
+            # Find where the previous checkpoint ended (or 0)
+            if self._checkpoint_index > 0:
+                prev_cp = checkpoints[self._checkpoint_index - 1]
+                segment_start = prev_cp.get("after_step", 0) + 1
+            else:
+                segment_start = 0
+
+            logger.warning(
+                f"[RALPH] Checkpoint '{cp_result.checkpoint_name}' failed "
+                f"(retry {self._checkpoint_retries}/{retry_budget}), "
+                f"re-executing from step {segment_start}"
+            )
+            self.recorded_flow_index = segment_start
+            return None
+
+        # Retries exhausted — halt with blocker report
+        logger.error(
+            f"[RALPH] Checkpoint '{cp_result.checkpoint_name}' BLOCKED "
+            f"after {retry_budget} retries"
+        )
+        report = build_blocker_report(
+            current_cp, cp_result, retry_budget, url, content
+        )
+        # TEACH-010: Telemetry
+        teach_telemetry.checkpoint_blocked(
+            flow_name=self.active_flow_name or "",
+            checkpoint_name=cp_result.checkpoint_name,
+            expected=current_cp.get("expect"),
+            actual_summary=content[:200] if content else "",
+            retries_exhausted=retry_budget,
+        )
+        return RalphResult(
+            success=False,
+            exit_reason=LoopExitReason.CHECKPOINT_BLOCKED,
+            iterations=self.iteration,
+            elapsed_seconds=0,
+            final_message=(
+                f"Blocked at checkpoint '{report.blocked_at_checkpoint}': "
+                f"{report.suggestion}"
+            ),
+            blocker_report={
+                "blocked_at_checkpoint": report.blocked_at_checkpoint,
+                "expected": report.expected,
+                "actual_state": report.actual_state,
+                "retries_exhausted": report.retries_exhausted,
+                "suggestion": report.suggestion,
+            },
+            completed_flows=list(self._completed_flow_order)
+            if self._completed_flow_order
+            else None,
+        )
+
+    # ------------------------------------------------------------------
+    # TEACH-008: Strict terminal confirmation
+    # ------------------------------------------------------------------
+
+    async def _verify_terminal_signal(
+        self, flow: Dict[str, Any], page_state: dict
+    ) -> Optional[RalphResult]:
+        """Verify ``success_signal`` after all recorded steps complete.
+
+        If the flow declares a ``success_signal``, verify it deterministically.
+        If it fails, the flow is marked as failed — no LLM fallthrough.
+
+        Returns ``RalphResult`` on failure, or ``None`` to continue normally.
+        """
+        success_signal = flow.get("success_signal")
+        if not success_signal:
+            return None  # No terminal signal declared, proceed normally
+
+        from .checkpoint_verifier import verify_checkpoint
+
+        # Re-fetch fresh page state for verification
+        fresh_state = await self._get_fresh_state()
+        content = fresh_state.get("content", "") or ""
+        url = fresh_state.get("url", "") or ""
+
+        # Build a synthetic checkpoint for verification
+        terminal_cp = {
+            "name": "terminal_verification",
+            "expect": success_signal,
+        }
+        result = verify_checkpoint(terminal_cp, content, url)
+
+        if result.passed:
+            logger.info(
+                f"[RALPH] Terminal verification PASSED for flow "
+                f"'{self.active_flow_name}': {result.detail}"
+            )
+            return None  # Continue → flow will be marked completed
+
+        logger.warning(
+            f"[RALPH] Terminal verification FAILED for flow "
+            f"'{self.active_flow_name}': {result.detail}"
+        )
+        # TEACH-010: Telemetry
+        teach_telemetry.checkpoint_blocked(
+            flow_name=self.active_flow_name or "",
+            checkpoint_name="terminal_verification",
+            expected=success_signal,
+            actual_summary=content[:200] if content else "",
+        )
+        return RalphResult(
+            success=False,
+            exit_reason=LoopExitReason.CHECKPOINT_BLOCKED,
+            iterations=self.iteration,
+            elapsed_seconds=0,
+            final_message=(
+                f"Flow '{self.active_flow_name}' completed all steps but "
+                f"terminal verification failed: {result.detail}"
+            ),
+            blocker_report={
+                "blocked_at_checkpoint": "terminal_verification",
+                "expected": success_signal,
+                "actual_state": {
+                    "page_url": url,
+                    "content_preview": content[:500],
+                },
+                "retries_exhausted": 0,
+                "suggestion": (
+                    "All recorded steps executed but the expected success "
+                    "signal was not found. The page may not have updated yet, "
+                    "or the layout may have changed."
+                ),
+            },
+            completed_flows=list(self._completed_flow_order)
+            if self._completed_flow_order
+            else None,
+        )
+
+    # ------------------------------------------------------------------
+    # TEACH-010: Flow-level telemetry
+    # ------------------------------------------------------------------
+
+    def _emit_flow_telemetry(self, result: RalphResult) -> None:
+        """Emit flow.completed or flow.failed telemetry after the loop exits."""
+        if not self._use_checkpoints:
+            return  # Only emit for checkpoint-enabled flows
+
+        flow_name = self.active_flow_name or ""
+        if result.success or result.exit_reason == LoopExitReason.SUCCESS:
+            teach_telemetry.flow_completed(
+                flow_name=flow_name,
+                iterations=result.iterations,
+                elapsed_s=result.elapsed_seconds,
+                checkpoints_passed=self._checkpoint_index,
+            )
+        else:
+            blocker = None
+            if result.blocker_report:
+                blocker = result.blocker_report.get("blocked_at_checkpoint")
+            teach_telemetry.flow_failed(
+                flow_name=flow_name,
+                exit_reason=result.exit_reason.value
+                if isinstance(result.exit_reason, LoopExitReason)
+                else str(result.exit_reason),
+                blocker_checkpoint=blocker,
+                iterations=result.iterations,
+                elapsed_s=result.elapsed_seconds,
+            )
 
     def _get_current_recorded_step(self) -> Optional[dict]:
         if not self.active_flow:

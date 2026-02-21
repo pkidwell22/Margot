@@ -16,6 +16,12 @@ test-artifacts/lobster2/recovery/
 # Runtime browser traces
 browser_traces/
 
+# Ephemeral recording sessions (Teach Margot)
+data/recording_sessions/
+
+# Flow version archives (Teach Margot)
+**/flows/versions/
+
 # Generated skill temp dirs
 generated_skills/.tmp_*/
 generated_skills/.candidates/

@@ -41,6 +41,7 @@ if __name__ == "__main__":
         backend_dir / "test-artifacts",
         backend_dir / "browser_traces",
         backend_dir / "terminal_logs",
+        backend_dir / "data" / "recording_sessions",
         backend_dir / "app" / "services" / "browser_control" / "skills",
     ]
 

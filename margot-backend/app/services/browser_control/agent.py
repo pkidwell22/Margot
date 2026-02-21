@@ -19,6 +19,7 @@ import re
 import urllib.error
 import urllib.request
 import uuid
+from pathlib import Path
 from typing import Callable, Optional, List, Dict, Any, Set
 from urllib.parse import urlparse
 from urllib.parse import quote
@@ -43,6 +44,7 @@ from .skills.recorded_flows import (
     load_recorded_flow_from_text,
     load_recorded_flow_from_file,
     parse_recorded_flows_from_text,
+    load_flows_with_precedence,
 )
 from .tools import get_internal_tool_names, execute_internal_tool
 from .file_handler import get_file_handler, BrowserFileHandler
@@ -491,14 +493,24 @@ class BrowserAgent:
         # Load skill if needed (for site knowledge in decomposition)
         skill_content = self._load_skill_for_task(task)
 
-        # BROWSER-018: Load ALL recorded flows from whatever skill was selected
+        # TEACH-004: Load recorded flows with JSON-first precedence
         recorded_flows = None
-        if skill_content:
+        skill_path = self._resolve_skill_path(task)
+        if skill_path:
+            recorded_flows = load_flows_with_precedence(skill_path)
+            if recorded_flows:
+                logger.info(
+                    f"[BROWSER] Loaded {len(recorded_flows)} recorded flow(s) "
+                    f"from skill (JSON-first): {list(recorded_flows.keys())}"
+                )
+
+        # Markdown fallback from skill_content if no JSON flows found
+        if not recorded_flows and skill_content:
             recorded_flows = parse_recorded_flows_from_text(skill_content)
             if recorded_flows:
                 logger.info(
                     f"[BROWSER] Loaded {len(recorded_flows)} recorded flow(s) "
-                    f"from skill: {list(recorded_flows.keys())}"
+                    f"from skill markdown: {list(recorded_flows.keys())}"
                 )
 
         # Legacy fallback: only if no skill was loaded AND task is explicitly LinkedIn apply
@@ -508,9 +520,11 @@ class BrowserAgent:
                 from .skills.recorded_flows import LINKEDIN_SKILL_PATH
 
                 if LINKEDIN_SKILL_PATH.exists():
-                    recorded_flows = parse_recorded_flows_from_text(
-                        LINKEDIN_SKILL_PATH.read_text()
-                    )
+                    recorded_flows = load_flows_with_precedence(LINKEDIN_SKILL_PATH)
+                    if not recorded_flows:
+                        recorded_flows = parse_recorded_flows_from_text(
+                            LINKEDIN_SKILL_PATH.read_text()
+                        )
                     if recorded_flows:
                         logger.info(
                             f"[BROWSER] Loaded recorded flows from LinkedIn fallback: "
@@ -888,6 +902,52 @@ class BrowserAgent:
             )
         except Exception as e:
             logger.warning(f"on_step callback failed: {e}")
+
+    def _resolve_skill_path(self, task: str) -> Optional[Path]:
+        """Resolve the skill file path for a task (for JSON flow loading)."""
+        task_lower = (task or "").lower()
+        try:
+            from app.services.skills_manager import get_skills_manager
+
+            manager = get_skills_manager()
+            # Try to find matching skill by keyword
+            for skill_name_guess in self._skill_name_candidates(task_lower):
+                for variant in [
+                    skill_name_guess,
+                    skill_name_guess.replace("_", "-"),
+                    skill_name_guess.replace("-", "_"),
+                ]:
+                    metadata = manager.get_skill(variant)
+                    if metadata and metadata.path:
+                        skill_md = metadata.path / "SKILL.md"
+                        if skill_md.exists():
+                            return skill_md
+        except Exception:
+            pass
+
+        # Legacy browser_control skills
+        from .skills.recorded_flows import SKILLS_DIR
+
+        for skill_name_guess in self._skill_name_candidates(task_lower):
+            legacy = SKILLS_DIR / f"{skill_name_guess.replace('-', '_')}.md"
+            if legacy.exists():
+                return legacy
+        return None
+
+    @staticmethod
+    def _skill_name_candidates(task_lower: str) -> List[str]:
+        """Extract likely skill names from task text."""
+        candidates = []
+        if "linkedin" in task_lower:
+            candidates.append("linkedin_apply")
+            candidates.append("linkedin-apply")
+        if "upwork" in task_lower:
+            candidates.append("upwork_proposals")
+            candidates.append("upwork-proposals")
+        if "google" in task_lower and ("sheet" in task_lower or "spreadsheet" in task_lower):
+            candidates.append("google_sheets")
+            candidates.append("google-sheets")
+        return candidates
 
     def _load_skill_for_task(self, task: str) -> Optional[str]:
         """Load relevant skill if task matches a known domain."""

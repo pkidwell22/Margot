@@ -20,7 +20,7 @@ cp .env.example .env
 python run_dev.py
 
 # Alternative direct uvicorn command (same watch exclusions)
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir app --reload-exclude "generated_skills/**" --reload-exclude "test-artifacts/**" --reload-exclude "browser_traces/**" --reload-exclude "terminal_logs/**" --reload-exclude "app/services/browser_control/skills/**"
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir app --reload-exclude "generated_skills/**" --reload-exclude "test-artifacts/**" --reload-exclude "browser_traces/**" --reload-exclude "terminal_logs/**" --reload-exclude "data/recording_sessions/**" --reload-exclude "app/services/browser_control/skills/**"
 ```
 
 ## API Endpoints

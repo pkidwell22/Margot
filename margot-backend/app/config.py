@@ -191,6 +191,7 @@ class Settings(BaseSettings):
     browser_trace_retention_days: int = 7
     max_recovery_attempts: int = 2
     enable_candidate_skill_promotion: bool = False
+    enable_checkpoint_execution: bool = False  # TEACH-007: checkpoint gates in ralph_loop
     lobster2_artifacts_dir: str = "test-artifacts/lobster2"
 
     @field_validator(

@@ -30,6 +30,8 @@ from app.routers import (
     browser,
     notifications_ws,
     generated_skills,
+    recording,
+    flows,
 )
 
 # Configure logging
@@ -517,6 +519,12 @@ app.include_router(
 app.include_router(
     browser.router, prefix="/api", tags=["browser"]
 )  # Browser control status
+app.include_router(
+    recording.router, prefix="/api", tags=["recording"]
+)  # Teach Margot recording
+app.include_router(
+    flows.router, prefix="/api", tags=["flows"]
+)  # Flow versioning (TEACH-004)
 app.include_router(
     notifications_ws.router, tags=["notifications-ws"]
 )  # WebSocket notifications (no prefix — path includes /api/ws/)

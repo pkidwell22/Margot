@@ -308,6 +308,12 @@ async def start_recording(
     };
   };
 
+  const isVisible = (el) => {
+    if (!el || !el.getBoundingClientRect) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+
   const findClickTarget = (evt) => {
     const direct = evt.target && evt.target.closest(
       "button, a, input, select, textarea, " +
@@ -1039,3 +1045,115 @@ def infer_anchors(steps: List[Dict[str, Any]]) -> List[str]:
         if text and len(text) <= 40:
             anchors.append(text)
     return list(dict.fromkeys(anchors))[:3]
+
+
+# ---------------------------------------------------------------------------
+# TEACH-006: Auto-checkpoint inference
+# ---------------------------------------------------------------------------
+
+# Click text patterns that typically indicate submit-type actions
+_SUBMIT_PATTERNS = re.compile(
+    r"\b(submit|send|apply|confirm|save|post|publish|continue|next|done|finish|complete)\b",
+    re.IGNORECASE,
+)
+
+
+def infer_checkpoints(
+    steps: List[Dict[str, Any]],
+    events: Optional[List[Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
+    """Auto-infer checkpoint locations from recorded steps.
+
+    Conservative default: only flag submit-type clicks and page-boundary
+    transitions. Users can add more in the preview modal.
+
+    Returns a list of checkpoint dicts:
+        { "after_step": int, "name": str, "reason": str }
+    """
+    checkpoints: List[Dict[str, Any]] = []
+    seen_names: set = set()
+
+    for i, step in enumerate(steps):
+        action = step.get("action", "")
+        sel = step.get("selector", {})
+        if not isinstance(sel, dict):
+            sel = {}
+
+        # 1. Submit-type click detection
+        if action == "click":
+            text = sel.get("text", "") or ""
+            role = sel.get("role", "") or ""
+            aria = sel.get("ariaLabel", "") or ""
+            combined = f"{text} {aria}"
+
+            if _SUBMIT_PATTERNS.search(combined) or role == "submit":
+                name = _checkpoint_name(text or aria or "submit", seen_names)
+                checkpoints.append({
+                    "after_step": i,
+                    "name": name,
+                    "reason": "submit_click",
+                })
+
+    # 2. Page-boundary transitions from events (URL changes)
+    if events:
+        url_change_steps = _detect_url_change_steps(steps, events)
+        for step_idx, from_url, to_url in url_change_steps:
+            name = _checkpoint_name("page_transition", seen_names)
+            checkpoints.append({
+                "after_step": step_idx,
+                "name": name,
+                "reason": "url_change",
+            })
+
+    # Sort by step index and deduplicate positions
+    checkpoints.sort(key=lambda c: c["after_step"])
+    return checkpoints
+
+
+def _checkpoint_name(base: str, seen: set) -> str:
+    """Generate a unique checkpoint name from base text."""
+    # Sanitize: lowercase, replace spaces/special chars with underscore
+    name = re.sub(r"[^a-z0-9]+", "_", base.lower()).strip("_")
+    if not name:
+        name = "checkpoint"
+    # Truncate
+    name = name[:30]
+    # Deduplicate
+    if name not in seen:
+        seen.add(name)
+        return name
+    counter = 2
+    while f"{name}_{counter}" in seen:
+        counter += 1
+    final = f"{name}_{counter}"
+    seen.add(final)
+    return final
+
+
+def _detect_url_change_steps(
+    steps: List[Dict[str, Any]],
+    events: List[Dict[str, Any]],
+) -> List[Tuple[int, str, str]]:
+    """Detect URL changes between events and map them to step indices.
+
+    Returns list of (step_index, from_url, to_url).
+    """
+    results = []
+    prev_url = None
+    # Map event indices to step indices (approximate: events -> steps is
+    # many-to-one due to input deduplication, so we track click counts)
+    step_idx = -1
+    for event in events:
+        etype = event.get("type")
+        if etype in ("click", "input", "select"):
+            step_idx += 1
+
+        url = event.get("url") or event.get("metadata", {}).get("url")
+        if url and prev_url and url != prev_url:
+            # URL changed — the step that triggered this is the current one
+            if step_idx >= 0 and step_idx < len(steps):
+                results.append((step_idx, prev_url, url))
+        if url:
+            prev_url = url
+
+    return results

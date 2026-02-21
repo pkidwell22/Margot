@@ -21,16 +21,6 @@ from app.services.browser_control.failure_taxonomy import (
     classify_v2_failure,
     emit_failure_telemetry,
 )
-from app.mcp.playwright_client import get_playwright_client
-from app.services.browser_control.recording import (
-    start_recording,
-    stop_recording_any_tab,
-    open_new_tab_for_recording,
-    build_script_from_events,
-    infer_anchors,
-)
-from app.services.browser_control.skills.recorded_flows import upsert_recorded_flow
-
 logger = logging.getLogger(__name__)
 
 TEMPLATE_V2_HEADERS = [
@@ -220,89 +210,30 @@ async def handle_browser_control(
     stop_match = re.match(r"^stop recording$", stripped_task, flags=re.IGNORECASE)
 
     if start_match:
+        # Delegate to recording service (backward-compat chat-message path)
+        from app.services.browser_control.recording_service import service_start_recording
+
         flow_name, skill_name, start_url = _parse_start_recording_args(stripped_task)
-        try:
-            client = await get_playwright_client(use_cdp=True)
-            open_result = None
-            retry_url = start_url
-            if not retry_url and skill_name:
-                retry_url = _get_skill_start_url(skill_name)
-            if start_url:
-                open_result = await open_new_tab_for_recording(client, start_url)
-                if not open_result.get("success"):
-                    return {
-                        "success": False,
-                        "error": open_result.get("error", "open_tab_failed"),
-                        "message": f"Failed to open recording tab ({open_result.get('error', 'open_tab_failed')})",
-                    }
-            result = await start_recording(client, flow_name, skill_name=skill_name)
-            if (
-                not result.get("success")
-                and result.get("error") == "unscriptable_context"
-                and retry_url
-            ):
-                logger.info(
-                    "[BROWSER] Unscriptable current tab; navigating to start URL and retrying recording"
-                )
-                try:
-                    await client.call_tool("browser_navigate", {"url": retry_url})
-                except Exception as exc:
-                    logger.warning(
-                        f"[BROWSER] Failed to navigate to start URL after unscriptable context: {exc}"
-                    )
-                result = await start_recording(client, flow_name, skill_name=skill_name)
-        except Exception as exc:
-            return {
-                "success": False,
-                "error": str(exc),
-                "message": "Failed to start recording",
-            }
-        if not result.get("success"):
-            error = result.get("error", "unknown")
-            if error == "unscriptable_context":
-                return {
-                    "success": False,
-                    "error": error,
-                    "message": (
-                        "Failed to start recording (unscriptable_context). "
-                        "Open a normal webpage first (not chrome:// or about:blank), "
-                        "or pass --url (or a skill with browser.start_url) to start on a target page."
-                    ),
-                }
-            return {
-                "success": False,
-                "error": error,
-                "message": f"Failed to start recording ({error})",
-            }
-        message = f"Recording started: {flow_name}"
-        if start_url:
-            message += f" (opened {start_url})"
-            if open_result and open_result.get("attached_to_current"):
-                message += " [attached to current tab]"
-        return {"success": True, "message": message}
+        return await service_start_recording(
+            flow_name=flow_name,
+            skill_name=skill_name,
+            target_url=start_url,
+        )
 
     if stop_match:
-        try:
-            client = await get_playwright_client(use_cdp=True)
-            result = await stop_recording_any_tab(client)
-        except Exception as exc:
-            return {
-                "success": False,
-                "error": str(exc),
-                "message": "Failed to stop recording",
-            }
-        if not result.get("success"):
-            error = result.get("error", "unknown")
-            return {
-                "success": False,
-                "error": error,
-                "message": f"Failed to stop recording ({error})",
-            }
+        # Delegate to recording service (backward-compat chat-message path)
+        from app.services.browser_control.recording_service import (
+            service_stop_recording,
+            service_save_recording,
+        )
 
-        events = result.get("events", [])
-        steps = build_script_from_events(events)
-        flow_name = result.get("flow_name") or "easy_apply"
+        result = await service_stop_recording()
+        if not result.get("success"):
+            return result
+
+        steps = result.get("steps", [])
         if not steps:
+            flow_name = result.get("flow_name", "easy_apply")
             return {
                 "success": False,
                 "error": "No steps recorded",
@@ -313,17 +244,24 @@ async def handle_browser_control(
                 ),
             }
 
-        anchors = infer_anchors(steps)
-        skill_name = result.get("skill_name")
-        skill_path = _get_skill_recording_path(skill_name) if skill_name else None
-        path = upsert_recorded_flow(flow_name, anchors, steps, skill_path=skill_path)
+        # Chat-message path auto-saves (REST path uses separate /save)
+        save_result = await service_save_recording(
+            session_id=result.get("session_id"),
+            steps=steps,
+            anchors=result.get("anchors", []),
+            flow_name=result.get("flow_name"),
+            skill_name=result.get("skill_name"),
+        )
+
+        if not save_result.get("success"):
+            return save_result
 
         return {
             "success": True,
-            "message": f"Recording saved: {flow_name} ({len(steps)} steps)",
-            "flow_name": flow_name,
+            "message": f"Recording saved: {save_result['flow_name']} ({len(steps)} steps)",
+            "flow_name": save_result["flow_name"],
             "steps": len(steps),
-            "path": str(path),
+            "path": save_result.get("skill_path", ""),
         }
 
     logger.info(f"[BROWSER] Executing task: {task}")
@@ -1542,71 +1480,6 @@ def _parse_start_recording_args(task: str) -> Tuple[str, Optional[str], Optional
         i += 1
 
     return flow_name or "easy_apply", skill_name, start_url
-
-
-def _get_skill_start_url(skill_name: str) -> Optional[str]:
-    if not skill_name:
-        return None
-    try:
-        from app.services.skills_manager import get_skills_manager
-
-        manager = get_skills_manager()
-        for name_variant in [
-            skill_name,
-            skill_name.replace("_", "-"),
-            skill_name.replace("-", "_"),
-        ]:
-            metadata = manager.get_skill(name_variant)
-            if not metadata:
-                continue
-            browser_meta = metadata.browser or {}
-            if isinstance(browser_meta, dict):
-                start_url = browser_meta.get("start_url")
-                if start_url:
-                    return start_url
-                start_urls = browser_meta.get("start_urls")
-                if isinstance(start_urls, list) and start_urls:
-                    return start_urls[0]
-    except Exception as exc:
-        logger.warning(f"[BROWSER] Failed to resolve start_url for {skill_name}: {exc}")
-    return None
-
-
-def _get_skill_recording_path(skill_name: str) -> Optional[Path]:
-    """Resolve target skill file path for recorded flow upserts."""
-    if not skill_name:
-        return None
-    try:
-        from app.services.skills_manager import get_skills_manager
-
-        manager = get_skills_manager()
-        for name_variant in [
-            skill_name,
-            skill_name.replace("_", "-"),
-            skill_name.replace("-", "_"),
-        ]:
-            metadata = manager.get_skill(name_variant)
-            if metadata and metadata.path:
-                skill_md = metadata.path / "SKILL.md"
-                if skill_md.exists():
-                    return skill_md
-    except Exception as exc:
-        logger.warning(
-            f"[BROWSER] Failed to resolve recording path for skill '{skill_name}': {exc}"
-        )
-
-    # Legacy fallback for browser_control skills directory
-    legacy_name = skill_name.replace("-", "_")
-    legacy_path = (
-        Path(__file__).resolve().parents[2]
-        / "services"
-        / "browser_control"
-        / "skills"
-        / f"{legacy_name}.md"
-    )
-    if legacy_path.exists():
-        return legacy_path
-    return None
 
 
 def get_browser_control_tool_definition() -> dict:

@@ -1,0 +1,463 @@
+"""
+Recording service: shared logic for Teach Margot recording lifecycle.
+
+Called by both the REST router (primary) and the chat-message handler (backward compat).
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
+
+from app.mcp.playwright_client import get_playwright_client
+from app.services.browser_control.recording import (
+    build_script_from_events,
+    infer_anchors,
+    infer_checkpoints,
+    open_new_tab_for_recording,
+    start_recording,
+    stop_recording_any_tab,
+)
+from app.services.browser_control.recording_session import (
+    RecordingSessionStore,
+    get_session_store,
+)
+from app.services.browser_control.skills.recorded_flows import (
+    save_flow_json,
+    list_flow_versions,
+    upsert_recorded_flow,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def _get_skill_start_url(skill_name: str) -> Optional[str]:
+    """Resolve start URL from skill metadata."""
+    if not skill_name:
+        return None
+    try:
+        from app.services.skills_manager import get_skills_manager
+
+        manager = get_skills_manager()
+        for name_variant in [
+            skill_name,
+            skill_name.replace("_", "-"),
+            skill_name.replace("-", "_"),
+        ]:
+            metadata = manager.get_skill(name_variant)
+            if not metadata:
+                continue
+            browser_meta = metadata.browser or {}
+            if isinstance(browser_meta, dict):
+                start_url = browser_meta.get("start_url")
+                if start_url:
+                    return start_url
+                start_urls = browser_meta.get("start_urls")
+                if isinstance(start_urls, list) and start_urls:
+                    return start_urls[0]
+    except Exception as exc:
+        logger.warning(
+            f"[RECORDING_SVC] Failed to resolve start_url for {skill_name}: {exc}"
+        )
+    return None
+
+
+def _get_skill_recording_path(skill_name: str):
+    """Resolve target skill file path for recorded flow upserts."""
+    from pathlib import Path
+
+    if not skill_name:
+        return None
+    try:
+        from app.services.skills_manager import get_skills_manager
+
+        manager = get_skills_manager()
+        for name_variant in [
+            skill_name,
+            skill_name.replace("_", "-"),
+            skill_name.replace("-", "_"),
+        ]:
+            metadata = manager.get_skill(name_variant)
+            if metadata and metadata.path:
+                skill_md = metadata.path / "SKILL.md"
+                if skill_md.exists():
+                    return skill_md
+    except Exception as exc:
+        logger.warning(
+            f"[RECORDING_SVC] Failed to resolve recording path for skill '{skill_name}': {exc}"
+        )
+
+    # Legacy fallback for browser_control skills directory
+    legacy_name = skill_name.replace("-", "_")
+    legacy_path = Path(__file__).resolve().parent / "skills" / f"{legacy_name}.md"
+    if legacy_path.exists():
+        return legacy_path
+    return None
+
+
+async def service_start_recording(
+    flow_name: str,
+    skill_name: str,
+    target_url: Optional[str] = None,
+    user_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Start a recording session.
+
+    Returns dict with: success, session_id, flow_name, message (or error).
+    """
+    store = get_session_store()
+
+    # Check for already-active session
+    active = store.get_active_session()
+    if active is not None:
+        return {
+            "success": False,
+            "error": "recording_already_active",
+            "active_session": active["session_id"],
+        }
+
+    flow_name = flow_name or "easy_apply"
+
+    try:
+        client = await get_playwright_client(use_cdp=True)
+    except Exception as exc:
+        return {
+            "success": False,
+            "error": str(exc),
+            "message": "Failed to connect to browser",
+        }
+
+    # Resolve start URL
+    start_url = target_url
+    retry_url = start_url
+    if not retry_url and skill_name:
+        retry_url = _get_skill_start_url(skill_name)
+
+    open_result = None
+    if start_url:
+        open_result = await open_new_tab_for_recording(client, start_url)
+        if not open_result.get("success"):
+            return {
+                "success": False,
+                "error": open_result.get("error", "open_tab_failed"),
+                "message": f"Failed to open recording tab ({open_result.get('error', 'open_tab_failed')})",
+            }
+
+    # Inject recording listeners
+    result = await start_recording(client, flow_name, skill_name=skill_name)
+
+    # Retry on unscriptable context
+    if (
+        not result.get("success")
+        and result.get("error") == "unscriptable_context"
+        and retry_url
+    ):
+        logger.info(
+            "[RECORDING_SVC] Unscriptable context; navigating to start URL and retrying"
+        )
+        try:
+            await client.call_tool("browser_navigate", {"url": retry_url})
+        except Exception as exc:
+            logger.warning(
+                f"[RECORDING_SVC] Failed to navigate after unscriptable context: {exc}"
+            )
+        result = await start_recording(client, flow_name, skill_name=skill_name)
+
+    if not result.get("success"):
+        error = result.get("error", "unknown")
+        if error == "unscriptable_context":
+            return {
+                "success": False,
+                "error": error,
+                "message": (
+                    "Failed to start recording (unscriptable_context). "
+                    "Open a normal webpage first (not chrome:// or about:blank), "
+                    "or provide a target_url to start on."
+                ),
+            }
+        return {
+            "success": False,
+            "error": error,
+            "message": f"Failed to start recording ({error})",
+        }
+
+    # Create session record
+    session = store.create_session(
+        flow_name=flow_name,
+        skill_name=skill_name,
+        user_id=user_id,
+        start_url=start_url or retry_url,
+    )
+
+    message = f"Recording started: {flow_name}"
+    if start_url:
+        message += f" (opened {start_url})"
+        if open_result and open_result.get("attached_to_current"):
+            message += " [attached to current tab]"
+
+    return {
+        "success": True,
+        "session_id": session["session_id"],
+        "flow_name": flow_name,
+        "message": message,
+    }
+
+
+async def service_stop_recording(
+    user_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Stop recording and return events + built steps.
+
+    Does NOT save to skill file — caller should use service_save_recording for that.
+    """
+    store = get_session_store()
+    active = store.get_active_session()
+
+    # Ownership check
+    if active and user_id and active.get("user_id"):
+        if active["user_id"] != user_id:
+            return {"success": False, "error": "session_ownership_mismatch"}
+
+    try:
+        client = await get_playwright_client(use_cdp=True)
+        result = await stop_recording_any_tab(client)
+    except Exception as exc:
+        return {
+            "success": False,
+            "error": str(exc),
+            "message": "Failed to stop recording",
+        }
+
+    if not result.get("success"):
+        error = result.get("error", "unknown")
+        return {
+            "success": False,
+            "error": error,
+            "message": f"Failed to stop recording ({error})",
+        }
+
+    events = result.get("events", [])
+    steps = build_script_from_events(events)
+    flow_name = result.get("flow_name") or "easy_apply"
+    skill_name = result.get("skill_name") or ""
+    anchors = infer_anchors(steps)
+    auto_checkpoints = infer_checkpoints(steps, events)
+
+    # Detect placeholders in values
+    placeholders_detected = set()
+    for step in steps:
+        value = step.get("value", "")
+        if value and value.startswith("{{") and value.endswith("}}"):
+            placeholders_detected.add(value)
+
+    # Update session
+    session_id = None
+    duration_seconds = None
+    start_url = None
+    if active:
+        session_id = active["session_id"]
+        start_url = active.get("start_url")
+        started_at = active.get("started_at")
+        if started_at:
+            try:
+                start_dt = datetime.fromisoformat(started_at)
+                duration_seconds = (
+                    datetime.now(timezone.utc) - start_dt
+                ).total_seconds()
+            except (ValueError, TypeError):
+                pass
+        store.update_session(
+            session_id,
+            status="stopped",
+            stopped_at=datetime.now(timezone.utc).isoformat(),
+            event_count=len(events),
+            steps_built=len(steps),
+        )
+
+    return {
+        "success": True,
+        "session_id": session_id,
+        "flow_name": flow_name,
+        "skill_name": skill_name,
+        "raw_event_count": len(events),
+        "steps": steps,
+        "anchors": anchors,
+        "placeholders_detected": sorted(placeholders_detected),
+        "auto_checkpoints": auto_checkpoints,
+        "metadata": {
+            "duration_seconds": duration_seconds,
+            "start_url": start_url,
+            "stop_url": result.get("metadata", {}).get("url"),
+        },
+    }
+
+
+async def service_save_recording(
+    session_id: Optional[str],
+    steps: list,
+    anchors: list,
+    flow_name: Optional[str] = None,
+    skill_name: Optional[str] = None,
+    checkpoints: Optional[list] = None,
+    scope: str = "page",
+    dry_run_before_submit: bool = False,
+    priority: int = 999,
+    order: int = 999,
+    user_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Save recorded steps to the skill file."""
+    store = get_session_store()
+
+    # Resolve from session if available
+    if session_id:
+        session = store.get_session(session_id)
+        if session:
+            if user_id and session.get("user_id") and session["user_id"] != user_id:
+                return {"success": False, "error": "session_ownership_mismatch"}
+            flow_name = flow_name or session.get("flow_name")
+            skill_name = skill_name or session.get("skill_name")
+
+    if not steps:
+        return {
+            "success": False,
+            "error": "no_steps",
+            "message": "No steps to save.",
+        }
+
+    flow_name = flow_name or "easy_apply"
+    skill_path = _get_skill_recording_path(skill_name) if skill_name else None
+
+    # Build flow data with all metadata
+    flow_data = {
+        "anchors": anchors,
+        "steps": steps,
+        "scope": scope,
+        "priority": priority,
+        "order": order,
+    }
+    if user_id:
+        flow_data["owner_user_id"] = user_id
+    if checkpoints:
+        flow_data["checkpoints"] = checkpoints
+    if dry_run_before_submit:
+        flow_data["dry_run_before_submit"] = True
+
+    # Save via JSON-first path (archives previous version automatically)
+    if skill_path:
+        json_path, archived_version = save_flow_json(
+            skill_path, flow_name, flow_data, archive_previous=True
+        )
+        previous_archived = archived_version is not None
+        versions = list_flow_versions(skill_path, flow_name)
+        current_version = (archived_version or 0) + 1
+    else:
+        # No skill path resolved — fall back to upsert (legacy path)
+        path = upsert_recorded_flow(flow_name, anchors, steps)
+        previous_archived = False
+        current_version = 1
+        skill_path = path
+
+    # Update session
+    if session_id:
+        store.update_session(session_id, status="saved")
+
+    return {
+        "success": True,
+        "flow_name": flow_name,
+        "skill_path": str(skill_path),
+        "version": current_version,
+        "previous_version_archived": previous_archived,
+    }
+
+
+async def service_cancel_recording(
+    user_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Cancel active recording and discard events."""
+    store = get_session_store()
+    active = store.get_active_session()
+
+    if not active:
+        return {"success": False, "error": "no_active_recording"}
+
+    # Ownership check
+    if user_id and active.get("user_id") and active["user_id"] != user_id:
+        return {"success": False, "error": "session_ownership_mismatch"}
+
+    session_id = active["session_id"]
+
+    # Try to stop the recording in the browser (cleanup listeners)
+    try:
+        client = await get_playwright_client(use_cdp=True)
+        await stop_recording_any_tab(client)
+    except Exception:
+        pass  # Best-effort cleanup
+
+    store.update_session(
+        session_id,
+        status="cancelled",
+        stopped_at=datetime.now(timezone.utc).isoformat(),
+    )
+
+    return {
+        "success": True,
+        "session_id": session_id,
+        "events_discarded": active.get("event_count", 0),
+    }
+
+
+async def service_get_status() -> Dict[str, Any]:
+    """Get current recording status."""
+    store = get_session_store()
+    active = store.get_active_session()
+
+    if active:
+        duration_seconds = None
+        started_at = active.get("started_at")
+        if started_at:
+            try:
+                start_dt = datetime.fromisoformat(started_at)
+                duration_seconds = (
+                    datetime.now(timezone.utc) - start_dt
+                ).total_seconds()
+            except (ValueError, TypeError):
+                pass
+
+        # Try to get live event count from browser
+        event_count = active.get("event_count", 0)
+        current_url = None
+        try:
+            client = await get_playwright_client(use_cdp=True)
+            from app.services.browser_control.recording import (
+                _verify_recorder_active,
+                _get_page_context,
+            )
+
+            context = await _get_page_context(client)
+            current_url = context.get("url")
+        except Exception:
+            pass
+
+        return {
+            "active": True,
+            "session_id": active["session_id"],
+            "flow_name": active.get("flow_name"),
+            "event_count": event_count,
+            "duration_seconds": duration_seconds,
+            "current_url": current_url,
+        }
+
+    # Check for last completed session
+    last = store.get_last_session()
+    if last:
+        return {
+            "active": False,
+            "last_session": {
+                "session_id": last["session_id"],
+                "status": last.get("status"),
+                "completed_at": last.get("stopped_at"),
+            },
+        }
+
+    return {"active": False}
