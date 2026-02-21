@@ -16,8 +16,11 @@ pip install -r requirements.txt
 cp .env.example .env
 # Edit .env and add your OPENROUTER_API_KEY
 
-# Run server
-uvicorn app.main:app --reload
+# Run server (recommended: watch app/ only, avoids reload on traces/artifacts)
+python run_dev.py
+
+# Alternative direct uvicorn command (same watch exclusions)
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir app --reload-exclude "generated_skills/**" --reload-exclude "test-artifacts/**" --reload-exclude "browser_traces/**" --reload-exclude "terminal_logs/**" --reload-exclude "app/services/browser_control/skills/**"
 ```
 
 ## API Endpoints

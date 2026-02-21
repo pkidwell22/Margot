@@ -6,7 +6,17 @@ generated_skills/*/
 
 # Generated eval artifacts (runtime output, not fixtures)
 test-artifacts/lobster2/evals/
+test-artifacts/lobster2/traces/
+test-artifacts/lobster2/inventory_state.json
 
 # Generated gate/recovery artifacts (runtime output, not fixtures)
 test-artifacts/lobster2/gates/
 test-artifacts/lobster2/recovery/
+
+# Runtime browser traces
+browser_traces/
+
+# Generated skill temp dirs
+generated_skills/.tmp_*/
+generated_skills/.candidates/
+generated_skills/.skill_generator.lock

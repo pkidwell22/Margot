@@ -5,6 +5,68 @@ from app.services.browser_control.agent import BrowserAgent
 from app.services.browser_control.orchestrator import OrchestrationPlan, LoopTask
 
 
+def test_canonicalize_upwork_job_url_strips_query_and_fragment():
+    url = (
+        "https://www.upwork.com/jobs/~022025140304045275465?link=new_job"
+        "&utm_source=mailgun#fragment"
+    )
+    canonical = BrowserAgent._canonicalize_upwork_job_url(url)
+    assert canonical == "https://www.upwork.com/jobs/~022025140304045275465"
+
+
+def test_extract_upwork_job_url_prefers_context_value():
+    task = "Apply to this link https://www.upwork.com/jobs/~022025140304045275465?utm=x"
+    context = {"job_url": "https://www.upwork.com/jobs/~022025140304045275465?utm=y"}
+
+    extracted = BrowserAgent._extract_upwork_job_url(task, context)
+
+    assert extracted == "https://www.upwork.com/jobs/~022025140304045275465"
+
+
+@pytest.mark.asyncio
+async def test_prime_upwork_job_context_navigates_canonical_url(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+
+    agent = BrowserAgent(max_steps=10)
+    mock_playwright = AsyncMock()
+
+    async def call_tool_dispatcher(tool_name, args=None):
+        if tool_name == "browser_navigate":
+            return {"success": True}
+        if tool_name == "browser_wait_for":
+            return {"success": True, "content": "Submit a Proposal"}
+        return {"success": True}
+
+    mock_playwright.call_tool = AsyncMock(side_effect=call_tool_dispatcher)
+    agent._ensure_playwright = AsyncMock(return_value=mock_playwright)
+    agent._ensure_open_browser_page = AsyncMock(return_value=True)
+
+    context = {}
+    task = (
+        "Open https://www.upwork.com/jobs/~022025140304045275465?link=new_job"
+        "&utm_source=mailgun and apply"
+    )
+
+    ready = await agent._prime_upwork_job_context(task, context)
+
+    assert ready is True
+    assert (
+        context["upwork_job_url"]
+        == "https://www.upwork.com/jobs/~022025140304045275465"
+    )
+
+    navigate_calls = [
+        call
+        for call in mock_playwright.call_tool.call_args_list
+        if call.args and call.args[0] == "browser_navigate"
+    ]
+    assert navigate_calls
+    assert (
+        navigate_calls[0].args[1]["url"]
+        == "https://www.upwork.com/jobs/~022025140304045275465"
+    )
+
+
 @pytest.mark.asyncio
 async def test_prime_google_account_uses_account_chooser(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")

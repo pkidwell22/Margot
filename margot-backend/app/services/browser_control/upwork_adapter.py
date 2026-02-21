@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 # ── Checkpoint enum & ordering ───────────────────────────────────────────────
 
+
 class UpworkCheckpoint(str, Enum):
     open_search_results = "open_search_results"
     open_job_detail = "open_job_detail"
@@ -56,6 +57,7 @@ CHECKPOINT_ORDER: List[UpworkCheckpoint] = [
 
 
 # ── Dataclasses ──────────────────────────────────────────────────────────────
+
 
 @dataclass
 class CheckpointResult:
@@ -133,9 +135,7 @@ def _build_envelope(
     ).to_dict()
 
 
-def detect_upwork_auth_wall(
-    snapshot: str, url: str
-) -> Optional[Dict[str, Any]]:
+def detect_upwork_auth_wall(snapshot: str, url: str) -> Optional[Dict[str, Any]]:
     """Detect login/auth wall in page snapshot or URL."""
     url_lower = (url or "").lower()
     if "/login" in url_lower or "/account-security" in url_lower:
@@ -159,9 +159,7 @@ def detect_upwork_auth_wall(
     return None
 
 
-def detect_upwork_captcha(
-    snapshot: str, url: str
-) -> Optional[Dict[str, Any]]:
+def detect_upwork_captcha(snapshot: str, url: str) -> Optional[Dict[str, Any]]:
     """Detect captcha/bot challenge in page snapshot."""
     if _CAPTCHA_PATTERN.search(snapshot or ""):
         return _build_envelope(
@@ -191,9 +189,7 @@ def detect_upwork_permission_block(
     return None
 
 
-def detect_upwork_blocker(
-    snapshot: str, url: str
-) -> Optional[Dict[str, Any]]:
+def detect_upwork_blocker(snapshot: str, url: str) -> Optional[Dict[str, Any]]:
     """Run all blocker detectors in priority order: auth → captcha → permission."""
     return (
         detect_upwork_auth_wall(snapshot, url)
@@ -203,6 +199,7 @@ def detect_upwork_blocker(
 
 
 # ── UpworkAdapter ────────────────────────────────────────────────────────────
+
 
 class UpworkAdapter:
     """Deterministic state machine for Upwork proposal submission."""
@@ -222,6 +219,7 @@ class UpworkAdapter:
         self.start_time: float = 0.0
         self._current_url: str = ""
         self._current_snapshot: str = ""
+        self._direct_job_mode: bool = False
 
     # ── Page helpers ─────────────────────────────────────────────────────
 
@@ -230,18 +228,27 @@ class UpworkAdapter:
         snapshot_result = {}
         tab_result = {}
         try:
-            snapshot_result = await self.playwright.call_tool(
-                "browser_snapshot", {}
-            )
+            snapshot_result = await self.playwright.call_tool("browser_snapshot", {})
         except Exception as exc:
             logger.warning("[UPWORK] Snapshot capture failed: %s", exc)
 
         try:
-            tab_result = await self.playwright.call_tool(
-                "browser_tab_list", {}
-            )
+            tab_result = await self.playwright.call_tool("browser_tab_list", {})
         except Exception as exc:
             logger.warning("[UPWORK] Tab list capture failed: %s", exc)
+
+        # Newer Playwright MCP deployments expose browser_tabs(action=list)
+        if not (
+            isinstance(tab_result, dict)
+            and tab_result.get("success", True)
+            and tab_result.get("content")
+        ):
+            try:
+                tab_result = await self.playwright.call_tool(
+                    "browser_tabs", {"action": "list"}
+                )
+            except Exception:
+                pass
 
         self._current_snapshot = ""
         if isinstance(snapshot_result, dict):
@@ -250,18 +257,17 @@ class UpworkAdapter:
         self._current_url = ""
         if isinstance(tab_result, dict):
             tab_content = tab_result.get("content", "")
-            url_match = re.search(r"https?://[^\s]+", tab_content)
-            if url_match:
-                self._current_url = url_match.group(0)
+            urls = re.findall(r"https?://[^\s'\"\]>]+", tab_content)
+            if urls:
+                upwork_urls = [u for u in urls if "upwork.com" in u.lower()]
+                self._current_url = upwork_urls[0] if upwork_urls else urls[0]
 
         return {"snapshot": self._current_snapshot, "url": self._current_url}
 
     async def _navigate(self, url: str) -> bool:
         """Navigate to URL. Returns True on success."""
         try:
-            result = await self.playwright.call_tool(
-                "browser_navigate", {"url": url}
-            )
+            result = await self.playwright.call_tool("browser_navigate", {"url": url})
             if isinstance(result, dict) and result.get("success", True):
                 return True
             return False
@@ -272,15 +278,13 @@ class UpworkAdapter:
     async def _click_by_text(self, text: str) -> bool:
         """Find element by text in snapshot and click it."""
         try:
-            snapshot_result = await self.playwright.call_tool(
-                "browser_snapshot", {}
-            )
+            snapshot_result = await self.playwright.call_tool("browser_snapshot", {})
             snapshot = ""
             if isinstance(snapshot_result, dict):
                 snapshot = snapshot_result.get("content", "")
 
             ref_match = re.search(
-                rf'\[ref=(\w+)\][^[]*{re.escape(text)}',
+                rf"\[ref=(\w+)\][^[]*{re.escape(text)}",
                 snapshot,
                 re.IGNORECASE,
             )
@@ -289,7 +293,7 @@ class UpworkAdapter:
                 lines = snapshot.split("\n")
                 for line in lines:
                     if text.lower() in line.lower():
-                        ref_in_line = re.search(r'\[ref=(\w+)\]', line)
+                        ref_in_line = re.search(r"\[ref=(\w+)\]", line)
                         if ref_in_line:
                             ref_match = ref_in_line
                             break
@@ -301,9 +305,7 @@ class UpworkAdapter:
             click_result = await self.playwright.call_tool(
                 "browser_click", {"ref": ref}
             )
-            return isinstance(click_result, dict) and click_result.get(
-                "success", True
-            )
+            return isinstance(click_result, dict) and click_result.get("success", True)
         except Exception as exc:
             logger.warning("[UPWORK] Click by text failed: %s", exc)
             return False
@@ -359,9 +361,7 @@ class UpworkAdapter:
 
     # ── Telemetry ────────────────────────────────────────────────────────
 
-    def _emit_checkpoint_event(
-        self, result: CheckpointResult, elapsed_ms: int
-    ) -> None:
+    def _emit_checkpoint_event(self, result: CheckpointResult, elapsed_ms: int) -> None:
         """Emit structured checkpoint log event."""
         event = {
             "event": "browser.upwork.checkpoint",
@@ -452,28 +452,101 @@ class UpworkAdapter:
             return match.group(1).strip()
         return "developer"
 
+    @staticmethod
+    def _extract_direct_job_url(
+        task: str, context: Optional[Dict[str, Any]]
+    ) -> Optional[str]:
+        """Extract a direct Upwork job/proposal URL from context or task text."""
+        if isinstance(context, dict):
+            for key in ("job_url", "apply_url", "upwork_job_url", "url"):
+                value = context.get(key)
+                if isinstance(value, str) and "upwork.com" in value.lower():
+                    return value.strip()
+
+        text = task or ""
+        matches = re.findall(r"https?://[^\s'\"\]>]+", text)
+        for url in matches:
+            lowered = url.lower()
+            if "upwork.com" not in lowered:
+                continue
+            if any(
+                seg in lowered for seg in ("/jobs/~", "/job/", "/ab/proposals/job/")
+            ):
+                return url.strip()
+        return None
+
+    @staticmethod
+    def _looks_like_job_detail(url: str, snapshot: str) -> bool:
+        """Best-effort check for Upwork job detail/proposal context."""
+        url_lower = (url or "").lower()
+        if any(seg in url_lower for seg in ("/jobs/~", "/job/", "/ab/proposals/job/")):
+            return True
+
+        snapshot_lower = (snapshot or "").lower()
+        return any(
+            marker in snapshot_lower
+            for marker in (
+                "submit a proposal",
+                "apply now",
+                "about the client",
+                "job details",
+                "proposal",
+            )
+        )
+
     # ── Checkpoint implementations ───────────────────────────────────────
 
     async def _checkpoint_open_search_results(
-        self, query: str
+        self, query: str, direct_job_url: Optional[str] = None
     ) -> CheckpointResult:
         """Navigate to Upwork job search and verify listings present."""
-        cp_start = time.monotonic()
         from urllib.parse import quote
 
-        search_url = f"https://www.upwork.com/nx/search/jobs/?q={quote(query)}&sort=recency"
-        nav_ok = await self._navigate(search_url)
+        target_url = (
+            direct_job_url
+            or f"https://www.upwork.com/nx/search/jobs/?q={quote(query)}&sort=recency"
+        )
+        nav_ok = await self._navigate(target_url)
         if not nav_ok:
             return CheckpointResult(
                 adapter=self.ADAPTER_NAME,
                 checkpoint=UpworkCheckpoint.open_search_results.value,
                 status="failed",
                 timestamp=_now_iso(),
-                details="Navigation to search page failed",
+                details="Navigation to target Upwork page failed",
                 url=self._current_url,
             )
 
         await self._capture_state()
+        if direct_job_url:
+            if self._looks_like_job_detail(self._current_url, self._current_snapshot):
+                self._direct_job_mode = True
+                return CheckpointResult(
+                    adapter=self.ADAPTER_NAME,
+                    checkpoint=UpworkCheckpoint.open_search_results.value,
+                    status="passed",
+                    timestamp=_now_iso(),
+                    details="Direct Upwork job URL loaded",
+                    url=self._current_url,
+                )
+
+            return CheckpointResult(
+                adapter=self.ADAPTER_NAME,
+                checkpoint=UpworkCheckpoint.open_search_results.value,
+                status="failed",
+                timestamp=_now_iso(),
+                details="Direct job URL did not load expected Upwork job page",
+                url=self._current_url,
+                failure_envelope=_build_envelope(
+                    FailureCode.ui_not_found,
+                    True,
+                    RetryClass.bounded_retry,
+                    FailureOrigin.site_ui,
+                    checkpoint=f"upwork:{UpworkCheckpoint.open_search_results.value}",
+                    raw_reason="direct_job_url_not_loaded",
+                ),
+            )
+
         snapshot_lower = self._current_snapshot.lower()
         has_results = (
             "results found" in snapshot_lower
@@ -511,6 +584,19 @@ class UpworkAdapter:
 
     async def _checkpoint_open_job_detail(self) -> CheckpointResult:
         """Click first job tile and verify job detail page."""
+        await self._capture_state()
+        if self._direct_job_mode and self._looks_like_job_detail(
+            self._current_url, self._current_snapshot
+        ):
+            return CheckpointResult(
+                adapter=self.ADAPTER_NAME,
+                checkpoint=UpworkCheckpoint.open_job_detail.value,
+                status="passed",
+                timestamp=_now_iso(),
+                details="Direct job detail already open",
+                url=self._current_url,
+            )
+
         clicked = await self._click_by_text("job")
         if not clicked:
             # Try broader click on first listing
@@ -557,10 +643,7 @@ class UpworkAdapter:
         """Check snapshot for Submit a Proposal or Apply Now text."""
         await self._capture_state()
         snapshot_lower = self._current_snapshot.lower()
-        has_cta = (
-            "submit a proposal" in snapshot_lower
-            or "apply now" in snapshot_lower
-        )
+        has_cta = "submit a proposal" in snapshot_lower or "apply now" in snapshot_lower
 
         if has_cta:
             return CheckpointResult(
@@ -600,7 +683,9 @@ class UpworkAdapter:
         # Post-click blocker check (CTA click may redirect to login/captcha)
         blocker = detect_upwork_blocker(self._current_snapshot, self._current_url)
         if blocker:
-            blocker["checkpoint"] = f"upwork:{UpworkCheckpoint.open_proposal_form.value}"
+            blocker["checkpoint"] = (
+                f"upwork:{UpworkCheckpoint.open_proposal_form.value}"
+            )
             return CheckpointResult(
                 adapter=self.ADAPTER_NAME,
                 checkpoint=UpworkCheckpoint.open_proposal_form.value,
@@ -613,8 +698,7 @@ class UpworkAdapter:
 
         snapshot_lower = self._current_snapshot.lower()
         has_form = (
-            "cover letter" in snapshot_lower
-            or "proposal" in snapshot_lower
+            "cover letter" in snapshot_lower or "proposal" in snapshot_lower
         ) and (
             "rate" in snapshot_lower
             or "amount" in snapshot_lower
@@ -661,7 +745,10 @@ class UpworkAdapter:
 
         # Find cover letter textarea ref
         cl_ref = None
-        for pattern in [r'\[ref=(\w+)\][^[]*(?:cover letter|textarea)', r'\[ref=(\w+)\][^[]*(?:proposal|message)']:
+        for pattern in [
+            r"\[ref=(\w+)\][^[]*(?:cover letter|textarea)",
+            r"\[ref=(\w+)\][^[]*(?:proposal|message)",
+        ]:
             match = re.search(pattern, snapshot, re.IGNORECASE)
             if match:
                 cl_ref = match.group(1)
@@ -672,7 +759,10 @@ class UpworkAdapter:
 
         # Find rate input ref
         rate_ref = None
-        for pattern in [r'\[ref=(\w+)\][^[]*(?:rate|amount|bid|hour)', r'\[ref=(\w+)\][^[]*(?:\$|per hour)']:
+        for pattern in [
+            r"\[ref=(\w+)\][^[]*(?:rate|amount|bid|hour)",
+            r"\[ref=(\w+)\][^[]*(?:\$|per hour)",
+        ]:
             match = re.search(pattern, snapshot, re.IGNORECASE)
             if match:
                 rate_ref = match.group(1)
@@ -822,10 +912,13 @@ class UpworkAdapter:
         """Execute all 6 checkpoints in order."""
         self.start_time = time.monotonic()
         query = self._extract_search_query(task)
+        direct_job_url = self._extract_direct_job_url(task, self.context)
         completed: List[str] = []
 
         checkpoint_funcs = {
-            UpworkCheckpoint.open_search_results: lambda: self._checkpoint_open_search_results(query),
+            UpworkCheckpoint.open_search_results: lambda: self._checkpoint_open_search_results(
+                query, direct_job_url
+            ),
             UpworkCheckpoint.open_job_detail: lambda: self._checkpoint_open_job_detail(),
             UpworkCheckpoint.verify_apply_cta: lambda: self._checkpoint_verify_apply_cta(),
             UpworkCheckpoint.open_proposal_form: lambda: self._checkpoint_open_proposal_form(),
@@ -926,6 +1019,7 @@ class UpworkAdapter:
 
 
 # ── Public entry point ───────────────────────────────────────────────────────
+
 
 async def run_upwork_adapter(
     playwright: Any,

@@ -218,6 +218,17 @@ class BrowserOrchestrator:
                 if result.success:
                     completed_loops += 1
                 elif loop_task.required:
+                    if self._should_soften_required_failure(loop_task, result):
+                        details[-1]["softened_failure"] = True
+                        details[-1]["softened_reason"] = "auth_loop_transient"
+                        completed_loops += 1
+                        logger.warning(
+                            "[ORCHESTRATOR] Softening required auth-loop failure '%s' (exit=%s)",
+                            loop_task.name,
+                            result.exit_reason.value,
+                        )
+                        continue
+
                     # Required loop failed
                     cycle_success = False
                     failure_reason = f"Required loop '{loop_task.name}' failed: {result.final_message}"
@@ -379,6 +390,41 @@ class BrowserOrchestrator:
                 return True
 
         return False
+
+    @staticmethod
+    def _is_authentication_loop(loop_task: LoopTask) -> bool:
+        """Heuristic detection for login/auth loops."""
+        loop_text = (
+            f"{loop_task.name} {loop_task.task} {loop_task.success_criteria}".lower()
+        )
+        markers = (
+            "navigate_login",
+            "login",
+            "log in",
+            "sign in",
+            "sign-in",
+            "signin",
+            "authenticate",
+            "authentication",
+            "auth required",
+            "session expired",
+            "2fa",
+            "otp",
+        )
+        return any(marker in loop_text for marker in markers)
+
+    @classmethod
+    def _should_soften_required_failure(
+        cls, loop_task: LoopTask, result: RalphResult
+    ) -> bool:
+        """Soften transient auth failures to avoid premature aborts."""
+        if not cls._is_authentication_loop(loop_task):
+            return False
+
+        return result.exit_reason in {
+            LoopExitReason.TIMEOUT,
+            LoopExitReason.CANNOT_COMPLETE,
+        }
 
     def _generate_summary(
         self, completed_cycles: int, total_cycles: int, details: List[dict]

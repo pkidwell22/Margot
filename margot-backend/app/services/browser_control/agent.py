@@ -354,8 +354,10 @@ class BrowserAgent:
                 runtime="ralph",
             )
 
+        is_upwork_task = self._is_upwork_task(task, context)
+
         # LOBSTER2-008: Upwork adapter (deterministic state machine)
-        if settings.enable_upwork_adapter and self._is_upwork_task(task, context):
+        if settings.enable_upwork_adapter and is_upwork_task:
             logger.info("[BROWSER] Routing to Upwork adapter v1")
             adapter_result = await run_upwork_adapter(
                 playwright=self.playwright,
@@ -433,6 +435,12 @@ class BrowserAgent:
                     inferred_resume_path,
                 )
         self._active_context = context
+
+        if is_upwork_task and not settings.enable_upwork_adapter:
+            try:
+                await self._prime_upwork_job_context(task, context)
+            except Exception as exc:
+                logger.warning("[BROWSER] Upwork preflight failed: %s", exc)
 
         if is_google_drive_sheets_task:
             self._apply_google_defaults(context)
@@ -751,6 +759,105 @@ class BrowserAgent:
         )
 
     @staticmethod
+    def _canonicalize_upwork_job_url(url: str) -> str:
+        """Strip tracking params from Upwork job URLs for stable navigation."""
+        if not url:
+            return ""
+        try:
+            parsed = urlparse(url)
+            return urlunparse(parsed._replace(query="", fragment=""))
+        except Exception:
+            return url
+
+    @classmethod
+    def _extract_upwork_job_url(
+        cls, task: str, context: Optional[Dict[str, Any]] = None
+    ) -> Optional[str]:
+        """Extract a direct Upwork job/proposal URL from context or task text."""
+        if isinstance(context, dict):
+            for key in ("job_url", "apply_url", "upwork_job_url", "url", "current_url"):
+                value = context.get(key)
+                if isinstance(value, str) and "upwork.com" in value.lower():
+                    return cls._canonicalize_upwork_job_url(value.strip())
+
+        text = task or ""
+        matches = re.findall(r"https?://[^\s'\"\]>]+", text)
+        for url in matches:
+            lowered = url.lower()
+            if "upwork.com" not in lowered:
+                continue
+            if any(
+                seg in lowered for seg in ("/jobs/~", "/job/", "/ab/proposals/job/")
+            ):
+                return cls._canonicalize_upwork_job_url(url.strip())
+        return None
+
+    async def _prime_upwork_job_context(
+        self, task: str, context: Dict[str, Any]
+    ) -> bool:
+        """Best-effort preflight for direct Upwork job links before planning."""
+        direct_job_url = self._extract_upwork_job_url(task, context)
+        if not direct_job_url:
+            return True
+
+        context["upwork_job_url"] = direct_job_url
+        logger.info("[BROWSER] Upwork preflight: direct job URL %s", direct_job_url)
+
+        try:
+            playwright = await self._ensure_playwright()
+            await self._ensure_open_browser_page()
+
+            for attempt in range(2):
+                nav_result = await playwright.call_tool(
+                    "browser_navigate", {"url": direct_job_url}
+                )
+                nav_error = self._extract_playwright_error(nav_result)
+                if nav_error:
+                    logger.warning(
+                        "[BROWSER] Upwork preflight navigate error (attempt %s): %s",
+                        attempt + 1,
+                        nav_error,
+                    )
+                    if (
+                        "No open pages available" in nav_error
+                        or "Frame has been detached" in nav_error
+                    ):
+                        await self._ensure_open_browser_page(force_new=True)
+                        continue
+
+                await asyncio.sleep(0.8)
+
+                for marker in (
+                    "Submit a Proposal",
+                    "Apply now",
+                    "Apply Now",
+                    "Job details",
+                    "Client's questions",
+                ):
+                    try:
+                        wait_result = await playwright.call_tool(
+                            "browser_wait_for", {"text": marker, "timeout": 6000}
+                        )
+                    except Exception:
+                        continue
+
+                    wait_error = self._extract_playwright_error(wait_result)
+                    if not wait_error:
+                        logger.info(
+                            "[BROWSER] Upwork preflight ready marker detected: %s",
+                            marker,
+                        )
+                        return True
+
+            logger.warning(
+                "[BROWSER] Upwork preflight did not detect ready markers after retries"
+            )
+            return False
+        except Exception as exc:
+            logger.warning("[BROWSER] Upwork preflight exception: %s", exc)
+            return False
+
+    @staticmethod
     def _extract_domain_from_task(task: str) -> Optional[str]:
         """Extract domain from task text for telemetry."""
         match = re.search(r"https?://([^\s/]+)", task or "")
@@ -799,6 +906,8 @@ class BrowserAgent:
         task_lower = task.lower()
         if "linkedin" in task_lower:
             return self.skill_registry.load_skill("linkedin_jobs")
+        if "upwork" in task_lower:
+            return self.skill_registry.load_skill("upwork_proposals")
         if "google sheets" in task_lower or "spreadsheet" in task_lower:
             return self.skill_registry.load_skill("google_sheets")
         return None
@@ -1636,7 +1745,8 @@ class BrowserAgent:
             logger.info(
                 f"[BROWSER] LinkedIn apply plan: count={count}, query='{job_query}'"
             )
-            return linkedin_apply_plan(job_query, count)
+            plan = linkedin_apply_plan(job_query, count)
+            return self._harden_auth_loops(plan)
 
         if "pagespeed" in task_lower and "audit" in task_lower:
             # Need URLs from context or extraction
@@ -1644,7 +1754,8 @@ class BrowserAgent:
             pass
 
         if self._is_google_drive_sheets_task(task_lower):
-            return self._google_drive_sheets_plan(task, context or {})
+            plan = self._google_drive_sheets_plan(task, context or {})
+            return self._harden_auth_loops(plan)
 
         # For unknown tasks, have LLM create the plan
         plan = await self._llm_create_plan(task, skill_content)
@@ -1655,6 +1766,59 @@ class BrowserAgent:
             for loop in plan.loops:
                 loop.max_iterations = max(loop.max_iterations, 20)
                 loop.timeout_seconds = max(loop.timeout_seconds, 180)
+
+        return self._harden_auth_loops(plan)
+
+    @staticmethod
+    def _is_login_loop_text(loop_text: str) -> bool:
+        """Detect login/auth loops that often fail on transient auth walls."""
+        if not loop_text:
+            return False
+
+        markers = (
+            "navigate_login",
+            "login",
+            "log in",
+            "sign in",
+            "sign-in",
+            "signin",
+            "authenticate",
+            "authentication",
+            "auth required",
+            "session expired",
+            "account chooser",
+            "2fa",
+            "otp",
+        )
+        normalized = loop_text.lower()
+        return any(marker in normalized for marker in markers)
+
+    @classmethod
+    def _harden_auth_loops(cls, plan: OrchestrationPlan) -> OrchestrationPlan:
+        """Reduce brittle fail-fast behavior for auth/login loops."""
+        for loop in plan.loops:
+            loop_text = f"{loop.name} {loop.task} {loop.success_criteria}"
+            if not cls._is_login_loop_text(loop_text):
+                continue
+
+            old_timeout = loop.timeout_seconds
+            old_iterations = loop.max_iterations
+            was_required = loop.required
+
+            loop.timeout_seconds = max(loop.timeout_seconds, 180)
+            loop.max_iterations = max(loop.max_iterations, 10)
+            loop.required = False
+
+            logger.info(
+                "[BROWSER] Softened auth loop '%s': required %s->%s timeout %ss->%ss iterations %s->%s",
+                loop.name,
+                was_required,
+                loop.required,
+                old_timeout,
+                loop.timeout_seconds,
+                old_iterations,
+                loop.max_iterations,
+            )
 
         return plan
 

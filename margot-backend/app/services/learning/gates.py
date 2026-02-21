@@ -8,7 +8,7 @@ G5 (template validation) runs inside ``_handle_new_procedure``.
 
 import difflib
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Tuple
 
 from sqlalchemy import select, func, and_
@@ -19,6 +19,11 @@ from app.models.learning_audit_log import LearningAuditLog
 from app.services.learning.config import AuditAction, LearningConfig
 
 logger = logging.getLogger(__name__)
+
+
+def _utcnow_naive() -> datetime:
+    """Return UTC now as a naive datetime for TIMESTAMP WITHOUT TIME ZONE columns."""
+    return datetime.utcnow()
 
 
 # ── G1: Confidence gate ─────────────────────────────────────────────────
@@ -66,7 +71,7 @@ async def check_noise_filter(
     category = getattr(diagnosis, "root_cause_category", None)
     tool = getattr(diagnosis, "failing_tool", None)
 
-    cutoff = datetime.now(timezone.utc) - timedelta(
+    cutoff = _utcnow_naive() - timedelta(
         hours=config.transient_error_cooldown_hours,
     )
 
@@ -115,8 +120,11 @@ async def check_rate_limits(
     user_id = getattr(diagnosis, "user_id", None)
     conversation_id = getattr(diagnosis, "conversation_id", None)
 
-    midnight_utc = datetime.now(timezone.utc).replace(
-        hour=0, minute=0, second=0, microsecond=0,
+    midnight_utc = _utcnow_naive().replace(
+        hour=0,
+        minute=0,
+        second=0,
+        microsecond=0,
     )
 
     # Per-conversation cap (any creation/update action)
