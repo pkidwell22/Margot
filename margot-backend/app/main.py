@@ -294,6 +294,16 @@ async def lifespan(app: FastAPI):
         )
         print(f"[MAINTENANCE] Periodic cleanup enabled (interval={settings.periodic_maintenance_interval_seconds}s)")
 
+    # LOBSTER3-001: Start trace emitter periodic flush
+    try:
+        from app.services.learning.trace_emitter import start_periodic_flush
+        await start_periodic_flush()
+        logger.info("[TRACE] Periodic flush task started")
+        print("[TRACE] Periodic flush task started")
+    except Exception as e:
+        logger.error(f"[TRACE] Failed to start periodic flush: {e}")
+        print(f"[TRACE] Failed to start periodic flush: {e}")
+
     # Start heartbeat service if enabled
     if settings.heartbeat_enabled:
         try:
@@ -311,6 +321,14 @@ async def lifespan(app: FastAPI):
     yield
 
     # Cleanup on shutdown
+
+    # LOBSTER3-001: Stop trace emitter periodic flush and drain buffer
+    try:
+        from app.services.learning.trace_emitter import stop_periodic_flush
+        await stop_periodic_flush()
+        logger.info("[TRACE] Periodic flush stopped and buffer drained")
+    except Exception as e:
+        logger.warning(f"[TRACE] Cleanup error: {e}")
 
     # Stop periodic maintenance
     if maintenance_task:

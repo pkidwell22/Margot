@@ -35,6 +35,7 @@ import logging
 import re
 import time
 import uuid
+from uuid import UUID
 
 # Skills V2 imports
 from app.services.skills import AgentType
@@ -1522,6 +1523,10 @@ async def execute_tools_parallel(
     user_id: Optional[str],
     connection_id: Optional[str],
     request_context: Optional[ChatRequestContext] = None,
+    # --- Trace parameters (LOBSTER3-001) ---
+    source: str = "coordinator",
+    conversation_id: Optional["UUID"] = None,
+    iteration: Optional[int] = None,
 ) -> list[dict]:
     """
     Execute multiple tool calls in parallel using asyncio.gather() with concurrency limit.
@@ -1569,6 +1574,10 @@ async def execute_tools_parallel(
                 user_id=user_id,
                 connection_id=connection_id,
                 request_context=request_context,
+                source=source,
+                conversation_id=conversation_id,
+                iteration=iteration,
+                tool_call_id=tool_call.get("id"),
             )
 
     # Create tasks with semaphore wrapping
@@ -1592,6 +1601,55 @@ async def execute_tools_parallel(
 
 
 async def execute_tool_call(
+    function_name: str,
+    arguments: dict,
+    user_query: str = "",
+    user_id: Optional[str] = None,
+    connection_id: Optional[str] = None,
+    request_context: Optional[ChatRequestContext] = None,
+    # --- Trace parameters (LOBSTER3-001) ---
+    source: str = "coordinator",
+    conversation_id: Optional["UUID"] = None,
+    iteration: Optional[int] = None,
+    tool_call_id: Optional[str] = None,
+) -> dict:
+    """Route tool call to appropriate service, with execution tracing."""
+    import time as _time
+    from app.services.learning.trace_emitter import emit_trace
+
+    start_time = _time.monotonic()
+    result = None
+    try:
+        result = await _execute_tool_call_impl(
+            function_name,
+            arguments,
+            user_query=user_query,
+            user_id=user_id,
+            connection_id=connection_id,
+            request_context=request_context,
+        )
+        return result
+    except Exception as e:
+        result = {"success": False, "content": f"Unexpected error: {type(e).__name__}: {e}"}
+        logger.exception(f"Unexpected error in execute_tool_call({function_name})")
+        return result
+    finally:
+        duration_ms = int((_time.monotonic() - start_time) * 1000)
+        await emit_trace(
+            tool_name=function_name,
+            tool_arguments=arguments,
+            result=result or {"success": False, "content": "no result"},
+            duration_ms=duration_ms,
+            conversation_id=conversation_id,
+            user_id=user_id,
+            iteration=iteration,
+            source=source,
+            tool_call_id=tool_call_id,
+            user_intent=user_query,
+        )
+
+
+async def _execute_tool_call_impl(
     function_name: str,
     arguments: dict,
     user_query: str = "",
@@ -2609,12 +2667,16 @@ async def stream_with_tool_calling(
                         )
 
                         # Execute all tools in parallel
+                        _trace_conv_id = UUID(conv_id) if conv_id else None
                         results = await execute_tools_parallel(
                             tool_calls_list,
                             user_query=user_query,
                             user_id=user_id,
                             connection_id=connection_id,
                             request_context=request_context,
+                            source="coordinator",
+                            conversation_id=_trace_conv_id,
+                            iteration=iteration,
                         )
                     else:
                         if len(tool_calls_list) > 1:
@@ -2643,6 +2705,7 @@ async def stream_with_tool_calling(
                                         skill_name, request_context
                                     )
                                 else:
+                                    _trace_conv_id = UUID(conv_id) if conv_id else None
                                     result = await execute_tool_call(
                                         function_name,
                                         arguments,
@@ -2650,6 +2713,10 @@ async def stream_with_tool_calling(
                                         user_id=user_id,
                                         connection_id=connection_id,
                                         request_context=request_context,
+                                        source="coordinator",
+                                        conversation_id=_trace_conv_id,
+                                        iteration=iteration,
+                                        tool_call_id=tool_call.get("id"),
                                     )
                                 results.append(result)
                             except json.JSONDecodeError as e:
@@ -2759,6 +2826,7 @@ async def stream_with_tool_calling(
 
                         # Summarize large tool results to reduce context bloat
                         tool_content = result["content"]
+                        _was_summarized = False
                         if isinstance(result, dict) and result.get("success"):
                             # Try to parse as JSON and summarize if needed
                             try:
@@ -2772,9 +2840,25 @@ async def stream_with_tool_calling(
                                         function_name, result_data
                                     )
                                 )
+                                _was_summarized = tool_content != result["content"]
                             except (json.JSONDecodeError, TypeError):
                                 # Not JSON or already a string - use as-is
                                 pass
+
+                        # LOBSTER3-001: Update trace with summarizer info
+                        if _was_summarized and tool_call.get("id"):
+                            try:
+                                from app.services.learning.trace_emitter import (
+                                    get_trace_id,
+                                    update_trace_summarizer_fields,
+                                )
+                                _tid = get_trace_id(tool_call["id"])
+                                if _tid:
+                                    await update_trace_summarizer_fields(
+                                        _tid, was_summarized=True
+                                    )
+                            except Exception:
+                                pass  # best-effort
 
                         # Add tool result message
                         messages.append(
@@ -2829,6 +2913,7 @@ async def stream_with_tool_calling(
                 "[REACT] Browser control requested but not executed; forcing browser_control handoff"
             )
             yield emit_status("tool_call", "Using Browser Control...")
+            _trace_conv_id = UUID(conv_id) if conv_id else None
             forced_browser_result = await execute_tool_call(
                 "browser_control",
                 {"task": user_query, "max_steps": 75},
@@ -2836,6 +2921,9 @@ async def stream_with_tool_calling(
                 user_id=user_id,
                 connection_id=connection_id,
                 request_context=request_context,
+                source="coordinator",
+                conversation_id=_trace_conv_id,
+                iteration=iteration + 1 if iteration >= 0 else 0,
             )
             yield emit_status("processing", "Analyzing results...")
             forced_content_raw = forced_browser_result.get("content", "")
@@ -2992,6 +3080,15 @@ async def stream_with_tool_calling(
         logger.exception(f"[ERROR] Error in streaming: {e}")
         error_data = json.dumps({"error": str(e)})
         yield f"data: {error_data}\n\n"
+    finally:
+        # LOBSTER3-001: Flush buffered traces and clear correlation map
+        try:
+            from app.services.learning.trace_emitter import flush_traces, clear_correlation
+            await flush_traces()
+            if conv_id:
+                clear_correlation(UUID(conv_id) if isinstance(conv_id, str) else conv_id)
+        except Exception:
+            logger.exception("[TRACE] Error in conversation-end trace flush")
 
 
 async def stream_sse_response(
@@ -4874,6 +4971,7 @@ Write the essay:"""
                     skill_name = arguments.get("skill_name", "")
                     tool_result = await handle_read_skill(skill_name, request_context)
                 else:
+                    _trace_conv_id = UUID(conv_id) if conv_id else None
                     tool_result = await execute_tool_call(
                         function_name,
                         arguments,
@@ -4881,6 +4979,9 @@ Write the essay:"""
                         user_id=request.user_id,
                         connection_id=request.connection_id,
                         request_context=request_context,
+                        source="coordinator",
+                        conversation_id=_trace_conv_id,
+                        tool_call_id=tool_call.id,
                     )
 
                 if function_name == "browser_control":
@@ -4975,6 +5076,15 @@ Write the essay:"""
 
             except Exception as e:
                 logger.error(f"[PERSISTENCE] Failed to store assistant response: {e}")
+
+        # LOBSTER3-001: Flush traces for non-streaming path
+        try:
+            from app.services.learning.trace_emitter import flush_traces, clear_correlation
+            await flush_traces()
+            if conv_id:
+                clear_correlation(UUID(conv_id) if isinstance(conv_id, str) else conv_id)
+        except Exception:
+            logger.exception("[TRACE] Error in non-streaming trace flush")
 
         # Add conversation_id to result if persistence is enabled (user_id provided)
         if conv_id:
