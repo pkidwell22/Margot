@@ -137,9 +137,13 @@ async def _handle_update_procedure(
     """Update an existing procedure based on what the diagnosis learned."""
     
     # Find procedures consulted for the diagnosed turn.
-    # IDs are persisted per-turn on messages.metadata and resolved via
-    # task_traces.user_message_id linkage (003/007), not request_context.
-    consulted_ids = await get_consulted_procedures_for_diagnosis(diagnosis, db)
+    # Primary key: diagnosis.user_message_id -> messages.metadata.consulted_procedure_ids.
+    # Fallback: resolve from trace linkage if user_message_id is missing.
+    consulted_ids = await get_consulted_procedures_for_diagnosis_turn(
+        user_message_id=diagnosis.user_message_id,
+        conversation_id=diagnosis.conversation_id,
+        db=db,
+    )
     if not consulted_ids:
         return AdaptationResult(action="skipped", reason="no consulted procedure to update")
 
@@ -320,4 +324,4 @@ The pseudocode in this ticket references methods that **do not exist** in the cu
 
 ## Rollback
 
-Remove the adaptation chain from post-conversation learning. Diagnoses still get created (LOBSTER3-004) but nothing acts on them. Any auto-generated procedures or skills remain but stop being created.
+Remove the adaptation step from LOBSTER3-007's DiagnosisWorker sequence. Diagnoses still get created (LOBSTER3-004) but nothing acts on them. Any auto-generated procedures or skills remain but stop being created.

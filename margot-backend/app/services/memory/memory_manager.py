@@ -455,23 +455,15 @@ class MemoryManager:
             except Exception as e:
                 logger.error(f"Episodic summary creation failed: {e}")
 
-        # 3. Identify workflow patterns (if conversation has tool usage)
-        try:
-            workflow = await self.extractor.identify_workflow_patterns(messages)
-
-            if workflow:
-                await self.procedural.create_workflow(
-                    db=db,
-                    name=workflow["name"],
-                    description=workflow.get("description", ""),
-                    workflow_template=workflow.get("workflow_template", {}),
-                    tags=workflow.get("tags", []),
-                )
-                stats["procedural_created"] = 1
-                logger.info(f"Created procedural workflow: {workflow['name']}")
-
-        except Exception as e:
-            logger.error(f"Workflow pattern detection failed: {e}")
+        # 3. Procedural workflow creation — DISABLED (LOBSTER3-003).
+        # Trace-based extraction in learning/feedback.py replaces this path.
+        # The legacy LLM-conversation-based extraction lacks ground truth from
+        # tool outcomes. Semantic and episodic extraction above remain active.
+        logger.debug(
+            "Skipping legacy procedural extraction for %s "
+            "(replaced by LOBSTER3-003 trace-based pipeline)",
+            conversation_id,
+        )
 
         # Log summary
         logger.info(

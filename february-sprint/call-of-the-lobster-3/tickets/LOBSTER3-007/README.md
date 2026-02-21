@@ -120,6 +120,12 @@ class DiagnosisWorker:
             # undiagnosed traces' user_message_id linkage.
             consulted = await get_consulted_procedures_for_traces(undiagnosed, db)
             await update_procedural_feedback(conversation_id, outcome, consulted, db)
+
+            # Derive a real user_id for procedural creation (003 rejects blank/system).
+            workflow_user_id = next(
+                (t.user_id for t in undiagnosed if t.user_id and t.user_id != "system"),
+                "",
+            )
             
             # 3. Diagnose if failure/partial (LOBSTER3-004)
             # Signature: diagnose_failure(conversation_id, traces, user_query, final_response, db)
@@ -133,9 +139,13 @@ class DiagnosisWorker:
                     await adaptation_router.process_diagnosis(diagnosis, db)
             
             # 5. Maybe extract novel workflow from success (LOBSTER3-003)
-            # Signature: maybe_create_procedural_memory(traces, outcome, user_query, consulted_procedures, db)
+            # Signature: maybe_create_procedural_memory(
+            #   traces, outcome, user_query, consulted_procedures, db, user_id
+            # )
             elif outcome == ConversationOutcome.SUCCESS:
-                await maybe_create_procedural_memory(traces, outcome, user_query, consulted, db)
+                await maybe_create_procedural_memory(
+                    traces, outcome, user_query, consulted, db, user_id=workflow_user_id
+                )
             
             # Mark traces as diagnosed
             for t in undiagnosed:
@@ -144,7 +154,10 @@ class DiagnosisWorker:
             
             # Increment daily counters
             COUNTERS["traces_processed"] += len(undiagnosed)
-            COUNTERS["diagnoses_run"] += 1 if outcome in ("failure", "partial") else 0
+            COUNTERS["diagnoses_run"] += 1 if outcome in (
+                ConversationOutcome.FAILURE,
+                ConversationOutcome.PARTIAL,
+            ) else 0
 
 
 # Singleton instance

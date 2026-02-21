@@ -51,6 +51,15 @@ class FailureDiagnosis(Base):
     id = Column(UUID, primary_key=True, default=uuid4)
     conversation_id = Column(UUID, ForeignKey("conversations.id"), nullable=False, index=True)
     user_id = Column(String, nullable=False, index=True)
+    # Per-turn linkage (LOBSTER3-002 hardening): tie diagnosis to the triggering
+    # user message when available so downstream adaptation can resolve consulted
+    # procedures deterministically.
+    user_message_id = Column(
+        UUID,
+        ForeignKey("messages.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     
     # Root cause classification
     root_cause_category = Column(String, nullable=False)
@@ -149,20 +158,36 @@ async def diagnose_failure(
         final_response_excerpt=final_response[:1000],
         outcome="FAILURE",  # or PARTIAL
     )
+
+    # Derive identity/linkage from traces for deterministic downstream routing.
+    resolved_user_id = next(
+        (t.user_id for t in traces if t.user_id and t.user_id != "system"),
+        "system",
+    )
+    resolved_user_message_id = next(
+        (t.user_message_id for t in traces if t.user_message_id),
+        None,
+    )
     
-    # Use worker model for cost efficiency
-    response = await worker_service.get_completion(
-        prompt=prompt,
-        model="openai/gpt-4o-mini",
+    # Use fast worker model for cost efficiency
+    llm_service = get_llm_service()
+    fast_model = settings.fast_model
+    if "/" not in fast_model:
+        fast_model = f"openai/{fast_model}"
+
+    response = await llm_service.get_completion(
+        messages=[{"role": "user", "content": prompt}],
+        model=fast_model,
         temperature=0.1,  # Low creativity for diagnosis
         max_tokens=500,
     )
     
-    diagnosis_data = parse_json_response(response)
+    diagnosis_data = parse_json_response(response["content"])
     
     diagnosis = FailureDiagnosis(
         conversation_id=conversation_id,
-        user_id=user_id,
+        user_id=resolved_user_id,
+        user_message_id=resolved_user_message_id,
         root_cause_category=diagnosis_data["root_cause_category"],
         failing_tool=diagnosis_data.get("failing_tool"),
         failing_step=diagnosis_data.get("failing_step"),
@@ -227,7 +252,7 @@ Diagnosis only runs on failures (minority of conversations). At gpt-4o-mini rate
 - **Pass**: `fix_strategy` matches the root cause (e.g., "missing_tool" → "new_skill").
 - **Pass**: Confidence is set LOW for ambiguous failures and HIGH for clear-cut ones.
 - **Pass**: Diagnosis uses gpt-4o-mini and costs <$0.002 per diagnosis.
-- **Pass**: Conversations classified as SUCCESS or INFORMATIONAL are NOT diagnosed (no wasted compute).
+- **Pass**: Conversations classified as SUCCESS, INFORMATIONAL, or ABANDONED are NOT diagnosed (no wasted compute).
 - **Fail**: Diagnosis takes >10s per conversation.
 - **Fail**: JSON parsing failures from the LLM crash the background task instead of graceful fallback.
 
