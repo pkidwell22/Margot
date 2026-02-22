@@ -7,8 +7,10 @@ Called by both the REST router (primary) and the chat-message handler (backward 
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
+from urllib.parse import urlparse
 
 from app.mcp.playwright_client import get_playwright_client
 from app.services.browser_control.recording import (
@@ -30,6 +32,67 @@ from app.services.browser_control.skills.recorded_flows import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+async def _get_current_url(playwright: Any) -> Optional[str]:
+    """Best-effort current URL probe from active browser context."""
+    try:
+        result = await playwright.call_tool(
+            "browser_evaluate", {"function": "() => window.location.href"}
+        )
+    except Exception:
+        return None
+
+    if not isinstance(result, dict) or not result.get("success"):
+        return None
+
+    content = result.get("content")
+    if not isinstance(content, str):
+        return None
+
+    content = content.strip()
+    # Some MCP servers wrap output; extract first URL token if present.
+    match = re.search(r"https?://[^\s'\"]+", content)
+    if match:
+        return match.group(0)
+    if content.startswith("http://") or content.startswith("https://"):
+        return content
+    return None
+
+
+def _same_origin(url_a: Optional[str], url_b: Optional[str]) -> bool:
+    if not url_a or not url_b:
+        return False
+    try:
+        a = urlparse(url_a)
+        b = urlparse(url_b)
+        return bool(a.netloc and b.netloc and a.netloc == b.netloc)
+    except Exception:
+        return False
+
+
+def _parse_event_count_payload(content: Any) -> Optional[int]:
+    if isinstance(content, dict):
+        value = content.get("eventCount")
+        return value if isinstance(value, int) else None
+    if not isinstance(content, str):
+        return None
+
+    # Try direct JSON first.
+    try:
+        import json
+
+        parsed = json.loads(content)
+        if isinstance(parsed, dict) and isinstance(parsed.get("eventCount"), int):
+            return parsed["eventCount"]
+    except Exception:
+        pass
+
+    # Fallback for wrapped markdown/strings.
+    match = re.search(r'"eventCount"\s*:\s*(\d+)', content)
+    if match:
+        return int(match.group(1))
+    return None
 
 
 def _get_skill_start_url(skill_name: str) -> Optional[str]:
@@ -128,21 +191,27 @@ async def service_start_recording(
             "message": "Failed to connect to browser",
         }
 
-    # Resolve start URL
-    start_url = target_url
+    # Resolve start URL (explicit target takes precedence over skill default)
+    start_url = target_url or (_get_skill_start_url(skill_name) if skill_name else None)
     retry_url = start_url
-    if not retry_url and skill_name:
-        retry_url = _get_skill_start_url(skill_name)
 
     open_result = None
     if start_url:
-        open_result = await open_new_tab_for_recording(client, start_url)
-        if not open_result.get("success"):
-            return {
-                "success": False,
-                "error": open_result.get("error", "open_tab_failed"),
-                "message": f"Failed to open recording tab ({open_result.get('error', 'open_tab_failed')})",
-            }
+        current_url = await _get_current_url(client)
+        should_navigate = not _same_origin(current_url, start_url)
+        if should_navigate:
+            open_result = await open_new_tab_for_recording(client, start_url)
+            if not open_result.get("success"):
+                return {
+                    "success": False,
+                    "error": open_result.get("error", "open_tab_failed"),
+                    "message": f"Failed to open recording tab ({open_result.get('error', 'open_tab_failed')})",
+                }
+        else:
+            logger.info(
+                "[RECORDING_SVC] Start URL origin matches current tab; reusing current page (%s)",
+                current_url,
+            )
 
     # Inject recording listeners
     result = await start_recording(client, flow_name, skill_name=skill_name)
@@ -191,7 +260,7 @@ async def service_start_recording(
     )
 
     message = f"Recording started: {flow_name}"
-    if start_url:
+    if open_result and start_url:
         message += f" (opened {start_url})"
         if open_result and open_result.get("attached_to_current"):
             message += " [attached to current tab]"
@@ -429,13 +498,37 @@ async def service_get_status() -> Dict[str, Any]:
         current_url = None
         try:
             client = await get_playwright_client(use_cdp=True)
-            from app.services.browser_control.recording import (
-                _verify_recorder_active,
-                _get_page_context,
-            )
+            from app.services.browser_control.recording import _get_page_context
 
             context = await _get_page_context(client)
             current_url = context.get("url")
+
+            count_result = await client.call_tool(
+                "browser_evaluate",
+                {
+                    "function": """
+() => {
+  const recorder = window.__margotRecorder;
+  if (recorder && Array.isArray(recorder.events)) {
+    return JSON.stringify({ eventCount: recorder.events.length });
+  }
+  try {
+    const raw = window.localStorage.getItem("__margotRecorder");
+    if (raw) {
+      const payload = JSON.parse(raw);
+      const events = Array.isArray(payload && payload.events) ? payload.events : [];
+      return JSON.stringify({ eventCount: events.length });
+    }
+  } catch (e) {}
+  return JSON.stringify({ eventCount: 0 });
+}
+"""
+                },
+            )
+            if isinstance(count_result, dict) and count_result.get("success"):
+                parsed_count = _parse_event_count_payload(count_result.get("content"))
+                if isinstance(parsed_count, int):
+                    event_count = parsed_count
         except Exception:
             pass
 

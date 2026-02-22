@@ -4380,7 +4380,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Status Snapshot
 
-**Last Reviewed**: 2026-02-19 (`call-of-the-lobster`)
+**Last Reviewed**: 2026-02-21 (`call-of-the-lobster`)
 
 **Current Baseline**:
 - Coordinator model is `x-ai/grok-4.1-fast` (see `margot-backend/app/config.py`).
@@ -4388,6 +4388,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 - iOS chat UX/performance stabilization is merged to main (`35d05a1`) and validated with simulator builds.
 - Reminder/notification pipeline is validated end-to-end with APNs production delivery acceptance and dedicated worker mode.
 - Browser control, research tiers, Google Cloud multi-connection, and specialized generation agents are active architecture components.
+- Teach Margot recording/execution now treats file upload as a first-class deterministic action (`file_upload` -> `upload_file`) with Upwork resume-attach compatibility safeguards.
 - Call-of-the-Lobster sprint (LOBSTER-01 through LOBSTER-13) is merged to `main` (merge commit `3b143e9`) — adds unrestricted computer use, self-extending skills, and proactive behavior extensions.
 - Call-of-the-Lobster-2 sprint (LOBSTER2-001 through LOBSTER2-012) is complete on `call-of-the-lobster` (`0382d9a`) with deterministic browser recovery, eval gates, scorecard reporting, and operations runbook.
 - Latest backend unit baseline on Python 3.11: 1248 passed, 1 skipped, 0 failed (excluding e2e/integration).
@@ -4395,6 +4396,34 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 **Doc Scope Note**:
 - This document now prioritizes current architecture and recent, relevant changelog entries.
 - Highly granular implementation logs from earlier phases were trimmed to reduce drift and redundancy; canonical details remain in git history and ticket docs.
+
+---
+
+## Recent Updates (2026-02-21)
+
+### TEACH Upload Reliability (Upwork + Recorded Flows)
+
+**Status**: ✅ **IMPLEMENTED** (local branch changes validated by tests)
+
+Improved recording and deterministic replay for file uploads (resume/attachments), with backward compatibility for legacy flows:
+
+- Recorder now captures `input[type=file]` changes as `file_upload` events (including fallback input-event handling).
+- Event-to-script conversion now emits explicit `upload_file` steps and infers stable placeholders (`resume_path`, `cover_letter_path`, `portfolio_path`, or slug fallback).
+- Checkpoint inference now emits `file_upload` checkpoints for upload steps.
+- Ralph deterministic executor now supports `upload_file` directly via `browser_file_upload`, with clearer error extraction and reporting.
+- Legacy recorded steps (`fill`/`type` with upload-like selectors + path placeholders) are auto-normalized to `upload_file` to avoid silent replay failures.
+- Upload execution primes likely upload controls before sending files and falls back to `resume_path` if unresolved placeholder keys survive resolution.
+- Upwork deterministic flow definitions were aligned to use explicit `upload_file` resume-attach steps.
+
+**Files updated**:
+- `margot-backend/app/services/browser_control/recording.py`
+- `margot-backend/app/services/browser_control/ralph_loop.py`
+- `margot-backend/app/services/browser_control/skills/flows/upwork_apply.json`
+- `margot-backend/app/services/browser_control/skills/upwork_proposals.md`
+
+**Validation**:
+- `./venv/bin/pytest tests/test_ralph_loop.py`
+- `./venv/bin/pytest tests/test_recording_flows.py tests/test_checkpoint_inference.py`
 
 ---
 

@@ -191,8 +191,10 @@ Use these as alternative opening lines depending on the job post:
         "value": "{{cover_letter}}"
       },
       {
-        "action": "fill",
-        "selector": "attach resume file input",
+        "action": "upload_file",
+        "selector": {
+          "label": "attach resume file input"
+        },
         "value": "{{resume_path}}"
       },
       {

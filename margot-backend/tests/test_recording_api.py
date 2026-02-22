@@ -128,12 +128,15 @@ class TestRecordingService:
         mock_client = AsyncMock()
         mock_client.call_tool = AsyncMock(return_value={"success": True})
 
-        with patch(
-            "app.services.browser_control.recording_service.get_playwright_client",
-            return_value=mock_client,
-        ), patch(
-            "app.services.browser_control.recording_service.start_recording",
-            return_value={"success": True},
+        with (
+            patch(
+                "app.services.browser_control.recording_service.get_playwright_client",
+                return_value=mock_client,
+            ),
+            patch(
+                "app.services.browser_control.recording_service.start_recording",
+                return_value={"success": True},
+            ),
         ):
             from app.services.browser_control.recording_service import (
                 service_start_recording,
@@ -165,6 +168,45 @@ class TestRecordingService:
         assert result["error"] == "recording_already_active"
 
     @pytest.mark.asyncio
+    async def test_start_recording_uses_skill_start_url_when_current_tab_differs(self):
+        mock_client = AsyncMock()
+
+        with (
+            patch(
+                "app.services.browser_control.recording_service.get_playwright_client",
+                return_value=mock_client,
+            ),
+            patch(
+                "app.services.browser_control.recording_service._get_skill_start_url",
+                return_value="https://www.upwork.com",
+            ),
+            patch(
+                "app.services.browser_control.recording_service._get_current_url",
+                return_value="https://www.linkedin.com/jobs/",
+            ),
+            patch(
+                "app.services.browser_control.recording_service.open_new_tab_for_recording",
+                return_value={"success": True, "attached_to_current": True},
+            ) as mock_open,
+            patch(
+                "app.services.browser_control.recording_service.start_recording",
+                return_value={"success": True},
+            ),
+        ):
+            from app.services.browser_control.recording_service import (
+                service_start_recording,
+            )
+
+            result = await service_start_recording(
+                flow_name="upwork-proposals",
+                skill_name="upwork-proposals",
+                user_id="user1",
+            )
+
+            assert result["success"] is True
+            mock_open.assert_awaited_once_with(mock_client, "https://www.upwork.com")
+
+    @pytest.mark.asyncio
     async def test_stop_recording_returns_steps(self):
         session = self.store.create_session(flow_name="f1", user_id="u1")
 
@@ -179,18 +221,23 @@ class TestRecordingService:
             "metadata": {"url": "https://example.com"},
         }
 
-        with patch(
-            "app.services.browser_control.recording_service.get_playwright_client",
-            return_value=AsyncMock(),
-        ), patch(
-            "app.services.browser_control.recording_service.stop_recording_any_tab",
-            return_value=fake_stop_result,
-        ), patch(
-            "app.services.browser_control.recording_service.build_script_from_events",
-            return_value=[{"action": "click", "selector": "#btn"}],
-        ), patch(
-            "app.services.browser_control.recording_service.infer_anchors",
-            return_value=["btn"],
+        with (
+            patch(
+                "app.services.browser_control.recording_service.get_playwright_client",
+                return_value=AsyncMock(),
+            ),
+            patch(
+                "app.services.browser_control.recording_service.stop_recording_any_tab",
+                return_value=fake_stop_result,
+            ),
+            patch(
+                "app.services.browser_control.recording_service.build_script_from_events",
+                return_value=[{"action": "click", "selector": "#btn"}],
+            ),
+            patch(
+                "app.services.browser_control.recording_service.infer_anchors",
+                return_value=["btn"],
+            ),
         ):
             from app.services.browser_control.recording_service import (
                 service_stop_recording,
@@ -218,12 +265,15 @@ class TestRecordingService:
     async def test_cancel_recording_success(self):
         session = self.store.create_session(flow_name="f1", user_id="u1")
 
-        with patch(
-            "app.services.browser_control.recording_service.get_playwright_client",
-            return_value=AsyncMock(),
-        ), patch(
-            "app.services.browser_control.recording_service.stop_recording_any_tab",
-            return_value={"success": True},
+        with (
+            patch(
+                "app.services.browser_control.recording_service.get_playwright_client",
+                return_value=AsyncMock(),
+            ),
+            patch(
+                "app.services.browser_control.recording_service.stop_recording_any_tab",
+                return_value={"success": True},
+            ),
         ):
             from app.services.browser_control.recording_service import (
                 service_cancel_recording,
@@ -378,18 +428,23 @@ class TestRecordingService:
             {"action": "click", "selector": "#submit"},
         ]
 
-        with patch(
-            "app.services.browser_control.recording_service.get_playwright_client",
-            return_value=AsyncMock(),
-        ), patch(
-            "app.services.browser_control.recording_service.stop_recording_any_tab",
-            return_value=fake_stop_result,
-        ), patch(
-            "app.services.browser_control.recording_service.build_script_from_events",
-            return_value=steps_with_placeholders,
-        ), patch(
-            "app.services.browser_control.recording_service.infer_anchors",
-            return_value=[],
+        with (
+            patch(
+                "app.services.browser_control.recording_service.get_playwright_client",
+                return_value=AsyncMock(),
+            ),
+            patch(
+                "app.services.browser_control.recording_service.stop_recording_any_tab",
+                return_value=fake_stop_result,
+            ),
+            patch(
+                "app.services.browser_control.recording_service.build_script_from_events",
+                return_value=steps_with_placeholders,
+            ),
+            patch(
+                "app.services.browser_control.recording_service.infer_anchors",
+                return_value=[],
+            ),
         ):
             from app.services.browser_control.recording_service import (
                 service_stop_recording,

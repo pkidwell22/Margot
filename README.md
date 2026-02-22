@@ -8,7 +8,7 @@ Margot is a multi-agent AI desktop assistant with a Mem0-inspired four-layer mem
 margot-backend/          FastAPI backend — agents, tools, memory, prompts, DB migrations
 margot-ui/               React + TypeScript desktop UI (Tauri shell)
 IOS-APP/                 Native iOS client (SwiftUI, iOS 17+)
-agents.md                Full architecture reference (~4000 lines)
+agents.md                Full architecture reference (living document)
 ```
 
 ## Architecture
@@ -36,6 +36,13 @@ agents.md                Full architecture reference (~4000 lines)
 │ • Procedur │ │ • Voice TTS    │ │  • Light Research V2     │
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
+
+## Recent Updates (2026-02-21)
+
+- **Teach Margot upload reliability**: recording now captures `input[type=file]` events as first-class `file_upload` actions and persists deterministic `upload_file` steps.
+- **Replay compatibility**: Ralph loop auto-normalizes legacy upload steps (`fill`/`type` + file-path placeholders) into deterministic uploads.
+- **Safer execution**: recorded uploads now prime likely upload controls, fall back to `resume_path` when placeholders are unresolved, and return clearer upload failure reasons.
+- **Upwork flow alignment**: deterministic Upwork flow definitions were updated to explicit `upload_file` actions for resume attach steps.
 
 ## Core Agents
 
@@ -203,12 +210,19 @@ Common optional integrations:
 | `POST` | `/api/images/blend` | Nano Banana image blending |
 | `GET` | `/api/conversations` | Conversation list and history |
 | `POST` | `/api/files/upload` | File uploads |
+| `POST` | `/api/recording/start` | Start Teach recording session |
+| `POST` | `/api/recording/stop` | Stop recording and build deterministic steps |
+| `POST` | `/api/recording/save` | Save recorded flow to skill JSON/markdown |
+| `POST` | `/api/recording/cancel` | Cancel active recording session |
+| `GET` | `/api/recording/status` | Get active recording session status |
 | `POST` | `/api/light-research/start` | Light Research V2 |
 | `POST` | `/api/deep-research-v2/start` | Deep Research V2 |
 | `POST` | `/api/tts/synthesize` | ElevenLabs text-to-speech |
 | `GET` | `/api/browser/status` | Browser control connection status |
 | `POST` | `/api/devices/register` | iOS device registration (APNs) |
 | `GET` | `/api/skills` | Browser skill definitions |
+| `GET` | `/api/skills/{skill_name}/flows` | List recorded deterministic flows + versions |
+| `POST` | `/api/skills/{skill_name}/flows/{flow_name}/rollback` | Roll back a flow to prior version |
 | `GET` | `/api/generated-skills` | List generated skills (self-extending) |
 | `DELETE` | `/api/generated-skills/{name}` | Delete a generated skill |
 

@@ -12,6 +12,7 @@ IMPORTANT: This integrates with existing reliability layers from BROWSER-007:
 import asyncio
 import json
 import logging
+import os
 import re
 from dataclasses import dataclass
 from typing import Optional, Callable, Any, Dict, List, Union, cast, TYPE_CHECKING
@@ -643,8 +644,7 @@ class RalphLoop:
             # TEACH-007: Activate checkpoint execution if flow declares checkpoints
             # AND the feature flag is enabled
             self._use_checkpoints = bool(
-                flow_dict.get("checkpoints")
-                and settings.enable_checkpoint_execution
+                flow_dict.get("checkpoints") and settings.enable_checkpoint_execution
             )
             self._checkpoint_index = 0
             self._checkpoint_retries = 0
@@ -661,9 +661,7 @@ class RalphLoop:
     # TEACH-007: Checkpoint gate verification
     # ------------------------------------------------------------------
 
-    async def _check_checkpoint_gate(
-        self, page_state: dict
-    ) -> Optional[RalphResult]:
+    async def _check_checkpoint_gate(self, page_state: dict) -> Optional[RalphResult]:
         """After a step succeeds, check if the new step index hits a checkpoint.
 
         If the just-completed step index matches a checkpoint's ``after_step``,
@@ -730,8 +728,7 @@ class RalphLoop:
                 "dry_run_before_submit", False
             ):
                 logger.info(
-                    f"[RALPH] Dry run halt at checkpoint "
-                    f"'{cp_result.checkpoint_name}'"
+                    f"[RALPH] Dry run halt at checkpoint '{cp_result.checkpoint_name}'"
                 )
                 return RalphResult(
                     success=False,
@@ -787,9 +784,7 @@ class RalphLoop:
             f"[RALPH] Checkpoint '{cp_result.checkpoint_name}' BLOCKED "
             f"after {retry_budget} retries"
         )
-        report = build_blocker_report(
-            current_cp, cp_result, retry_budget, url, content
-        )
+        report = build_blocker_report(current_cp, cp_result, retry_budget, url, content)
         # TEACH-010: Telemetry
         teach_telemetry.checkpoint_blocked(
             flow_name=self.active_flow_name or "",
@@ -1006,6 +1001,40 @@ class RalphLoop:
         """Resolve placeholders in all relevant string fields of a step dict."""
         resolved = dict(step)
 
+        # Normalize common aliases from legacy/generated flows
+        action = str(resolved.get("action") or "").strip().lower()
+        if action == "fill":
+            resolved["action"] = "type"
+
+        # Normalize selector payloads that may be stored as plain strings
+        selector_raw = resolved.get("selector")
+        if isinstance(selector_raw, str):
+            parsed_selector: Optional[dict] = None
+            selector_text = selector_raw.strip()
+            if selector_text.startswith("{") and selector_text.endswith("}"):
+                try:
+                    parsed = json.loads(selector_text)
+                    if isinstance(parsed, dict):
+                        parsed_selector = parsed
+                except json.JSONDecodeError:
+                    parsed_selector = None
+
+            if parsed_selector is None:
+                parsed_selector = {
+                    "text": selector_text,
+                    "label": selector_text,
+                    "ariaLabel": selector_text,
+                    "name": selector_text,
+                    "placeholder": selector_text,
+                }
+
+            resolved["selector"] = parsed_selector
+
+        # Normalize legacy upload steps recorded as fill/type into upload_file.
+        action = str(resolved.get("action") or "").strip().lower()
+        if action in {"fill", "type"} and RalphLoop._looks_like_upload_step(resolved):
+            resolved["action"] = "upload_file"
+
         # Top-level string fields
         for field in ("value", "url"):
             if isinstance(resolved.get(field), str):
@@ -1031,12 +1060,225 @@ class RalphLoop:
 
         return resolved
 
+    @staticmethod
+    def _looks_like_upload_step(step: dict) -> bool:
+        """Heuristic for legacy file-upload steps captured as fill/type."""
+        value = str(step.get("value") or "").strip().lower()
+        selector = step.get("selector")
+
+        selector_text = ""
+        if isinstance(selector, dict):
+            selector_text = " ".join(
+                [
+                    str(selector.get("text") or ""),
+                    str(selector.get("label") or ""),
+                    str(selector.get("ariaLabel") or ""),
+                    str(selector.get("name") or ""),
+                    str(selector.get("placeholder") or ""),
+                    str(selector.get("title") or ""),
+                ]
+            ).lower()
+        elif isinstance(selector, str):
+            selector_text = selector.lower()
+
+        selector_has_upload_hints = any(
+            token in selector_text
+            for token in (
+                "upload",
+                "attach",
+                "resume",
+                "cv",
+                "file",
+                "document",
+                "portfolio",
+                "cover letter",
+            )
+        )
+        value_has_path_hints = bool(
+            re.search(r"\{\{[a-z0-9_]*_path\}\}", value)
+            or re.search(r"\.(pdf|doc|docx|txt|rtf)$", value)
+            or value.startswith("/")
+            or value.startswith("~/")
+        )
+
+        return selector_has_upload_hints and value_has_path_hints
+
+    @staticmethod
+    def _extract_playwright_error_content(result: Any) -> str:
+        """Extract embedded MCP error text from tool payloads."""
+        if not isinstance(result, dict):
+            return ""
+        content = result.get("content")
+        if not isinstance(content, str):
+            return ""
+        if "### Error" not in content:
+            return ""
+
+        match = re.search(r"### Error\s*(.+?)(?:\n###|\Z)", content, re.DOTALL)
+        if match:
+            return match.group(1).strip()
+        return content.strip()
+
+    async def _prime_upload_target(self, selector: Any) -> None:
+        """Best-effort click on likely upload control before file upload."""
+        if not isinstance(selector, dict):
+            return
+
+        js_template = """
+() => {
+  const selector = __SELECTOR__;
+
+  const norm = (v) => String(v || "").toLowerCase().trim();
+  const tokens = [
+    norm(selector.text),
+    norm(selector.label),
+    norm(selector.ariaLabel),
+    norm(selector.name),
+    norm(selector.placeholder),
+  ].filter(Boolean);
+
+  if (!tokens.length) {
+    return JSON.stringify({ success: false, reason: "no_selector_tokens" });
+  }
+
+  const getLabelText = (inputEl) => {
+    if (!inputEl) return "";
+    const aria = inputEl.getAttribute("aria-label") || "";
+    const name = inputEl.getAttribute("name") || "";
+    const placeholder = inputEl.getAttribute("placeholder") || "";
+    const id = inputEl.getAttribute("id") || "";
+    if (aria) return aria;
+    if (placeholder) return placeholder;
+    if (name) return name;
+    if (id) {
+      const label = document.querySelector(`label[for="${id}"]`);
+      if (label && (label.innerText || label.textContent)) {
+        return (label.innerText || label.textContent || "").trim();
+      }
+    }
+    return "";
+  };
+
+  const score = (text) => {
+    const hay = norm(text);
+    if (!hay) return 0;
+    let points = 0;
+    for (const token of tokens) {
+      if (hay.includes(token)) points += 3;
+      if (token.includes(hay) && hay.length > 3) points += 1;
+    }
+    return points;
+  };
+
+  let bestInput = null;
+  let bestScore = 0;
+  for (const input of Array.from(document.querySelectorAll('input[type="file"]'))) {
+    const s = Math.max(
+      score(getLabelText(input)),
+      score(input.getAttribute("aria-label") || ""),
+      score(input.getAttribute("name") || ""),
+      score(input.getAttribute("placeholder") || "")
+    );
+    if (s > bestScore) {
+      bestScore = s;
+      bestInput = input;
+    }
+  }
+
+  if (bestInput && bestScore > 0) {
+    const id = bestInput.getAttribute("id") || "";
+    const label = id ? document.querySelector(`label[for="${id}"]`) : null;
+    if (label && typeof label.click === "function") {
+      label.click();
+      return JSON.stringify({ success: true, reason: "clicked_input_label" });
+    }
+    if (typeof bestInput.click === "function") {
+      bestInput.click();
+      return JSON.stringify({ success: true, reason: "clicked_file_input" });
+    }
+  }
+
+  let bestTrigger = null;
+  let bestTriggerScore = 0;
+  const triggerSelector = [
+    'button',
+    '[role="button"]',
+    'a',
+    'label',
+    '[data-test]',
+    '[data-testid]',
+  ].join(', ');
+  for (const el of Array.from(document.querySelectorAll(triggerSelector))) {
+    const t = (el.innerText || el.textContent || "").trim();
+    const s = Math.max(score(t), score(el.getAttribute("aria-label") || ""));
+    if (s > bestTriggerScore) {
+      bestTriggerScore = s;
+      bestTrigger = el;
+    }
+  }
+
+  if (bestTrigger && bestTriggerScore > 0 && typeof bestTrigger.click === "function") {
+    bestTrigger.click();
+    return JSON.stringify({ success: true, reason: "clicked_upload_trigger" });
+  }
+
+  return JSON.stringify({ success: false, reason: "no_upload_target" });
+}
+"""
+
+        js = js_template.replace("__SELECTOR__", json.dumps(selector))
+        try:
+            await self.playwright.call_tool("browser_evaluate", {"function": js})
+        except Exception:
+            return
+
     async def _execute_recorded_step(self, step: dict) -> dict:
         """Execute a deterministic recorded step via DOM evaluation."""
         if not step:
             return {"success": False, "reason": "empty_step"}
 
         resolved = self._resolve_step_placeholders(step, self.placeholder_overrides)
+        action = str(resolved.get("action") or "").strip().lower()
+
+        if action == "upload_file":
+            raw_path = str(resolved.get("value") or "").strip()
+            if not raw_path:
+                return {"success": False, "reason": "missing_file_path"}
+
+            # If an unknown placeholder survives resolution, default to resume_path.
+            if re.fullmatch(r"\{\{[^{}]+\}\}", raw_path):
+                fallback_resume = self._resolve_placeholders(
+                    "{{resume_path}}", self.placeholder_overrides
+                ).strip()
+                if fallback_resume and not re.fullmatch(
+                    r"\{\{[^{}]+\}\}", fallback_resume
+                ):
+                    raw_path = fallback_resume
+
+            path = os.path.abspath(os.path.expanduser(raw_path))
+            if not os.path.isfile(path):
+                return {"success": False, "reason": "file_not_found"}
+
+            await self._prime_upload_target(resolved.get("selector"))
+
+            try:
+                result = await self.playwright.call_tool(
+                    "browser_file_upload", {"paths": [path]}
+                )
+            except Exception as exc:
+                return {"success": False, "reason": str(exc)}
+
+            mcp_error = self._extract_playwright_error_content(result)
+            if mcp_error:
+                return {"success": False, "reason": mcp_error}
+
+            if not isinstance(result, dict) or not result.get("success"):
+                reason = "browser_file_upload_failed"
+                if isinstance(result, dict) and isinstance(result.get("error"), str):
+                    reason = result.get("error")
+                return {"success": False, "reason": reason}
+
+            return {"success": True, "reason": "uploaded"}
 
         js_template = """
 () => {

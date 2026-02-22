@@ -1693,6 +1693,89 @@ def test_resolve_step_placeholders_unresolved_no_crash(mock_llm):
     assert "February 2026" in resolved["selector"]["ariaLabel"]
 
 
+def test_resolve_step_placeholders_normalizes_legacy_upload_fill_step(mock_llm):
+    step = {
+        "action": "fill",
+        "selector": "Resume",
+        "value": "{{resume_path}}",
+    }
+
+    resolved = RalphLoop._resolve_step_placeholders(step)
+
+    assert resolved["action"] == "upload_file"
+    assert isinstance(resolved["selector"], dict)
+    assert resolved["selector"]["label"] == "Resume"
+
+
+def test_resolve_step_placeholders_non_upload_fill_stays_type(mock_llm):
+    step = {
+        "action": "fill",
+        "selector": "Hourly rate",
+        "value": "{{hourly_rate}}",
+    }
+
+    resolved = RalphLoop._resolve_step_placeholders(step)
+
+    assert resolved["action"] == "type"
+
+
+@pytest.mark.asyncio
+async def test_execute_recorded_step_upload_file_success(tmp_path, mock_llm):
+    upload_file = tmp_path / "resume.pdf"
+    upload_file.write_text("resume", encoding="utf-8")
+
+    config = LoopConfig(task="upload", success_criteria="uploaded")
+    mock_playwright = AsyncMock()
+    mock_playwright.call_tool = AsyncMock(
+        return_value={"success": True, "content": "uploaded"}
+    )
+    ralph = RalphLoop(config, mock_playwright)
+
+    result = await ralph._execute_recorded_step(
+        {
+            "action": "upload_file",
+            "value": str(upload_file),
+            "selector": {"label": "Upload resume"},
+        }
+    )
+
+    assert result["success"] is True
+    assert result["reason"] == "uploaded"
+    calls = mock_playwright.call_tool.await_args_list
+    assert len(calls) >= 2
+    assert calls[-1].args[0] == "browser_file_upload"
+    assert calls[-1].args[1]["paths"] == [str(upload_file)]
+
+
+@pytest.mark.asyncio
+async def test_execute_recorded_step_upload_file_placeholder_falls_back_to_resume_path(
+    tmp_path, mock_llm
+):
+    resume = tmp_path / "resume.pdf"
+    resume.write_text("resume", encoding="utf-8")
+
+    config = LoopConfig(task="upload", success_criteria="uploaded")
+    mock_playwright = AsyncMock()
+    mock_playwright.call_tool = AsyncMock(
+        return_value={"success": True, "content": "uploaded"}
+    )
+    ralph = RalphLoop(config, mock_playwright)
+    ralph.placeholder_overrides = {"resume_path": str(resume)}
+
+    result = await ralph._execute_recorded_step(
+        {
+            "action": "upload_file",
+            "value": "{{unknown_upload_path}}",
+            "selector": {"label": "Upload attachment"},
+        }
+    )
+
+    assert result["success"] is True
+    calls = mock_playwright.call_tool.await_args_list
+    assert calls[-1].args[0] == "browser_file_upload"
+    assert calls[-1].args[1]["paths"] == [str(resume)]
+
+
 # ---------------------------------------------------------------------------
 # BROWSER-020: Flow chaining tests
 # ---------------------------------------------------------------------------

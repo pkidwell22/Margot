@@ -429,18 +429,32 @@ function App() {
           flowName: result.flow_name || flowName,
           conversationId: null, // REST path doesn't need a conversation
         });
+        showToast('success', `Teach recording started: ${result.flow_name || flowName}`);
+      } else if (result.error === 'recording_already_active') {
+        const status = await recordingApi.status().catch(() => null);
+        setTeachRecording({
+          active: true,
+          flowName: status?.flow_name || result.flow_name || flowName,
+          conversationId: null,
+        });
+        showToast(
+          'warning',
+          `Recording already active${result.active_session ? ` (${result.active_session})` : ''}. Use Stop to continue.`
+        );
       } else {
         console.error('[TEACH] Start recording failed:', result.error, result.message);
+        showToast('error', result.message || result.error || 'Failed to start Teach recording');
       }
     } catch (err) {
       console.error('[TEACH] Start recording error:', err);
+      showToast('error', 'Teach recording start failed; falling back to chat mode');
       // Fallback to chat-message path
       handleNewChat();
       setTeachPendingFlow(flowName);
       const message = `[BROWSER CONTROL MODE]\nstart recording ${flowName} --skill ${skillName}`;
       sendMessage(message);
     }
-  }, [isStreaming, handleNewChat, sendMessage]);
+  }, [isStreaming, handleNewChat, sendMessage, showToast]);
 
   const handleTeachMargotStop = useCallback(async () => {
     if (!teachRecording.active) {
@@ -469,8 +483,17 @@ function App() {
         setFlowPreviewOpen(true);
       } else if (result.success) {
         console.warn('[TEACH] No steps recorded');
+        showToast('warning', 'Recording stopped, but no steps were captured');
+      } else if (result.error === 'not_active' || result.error === 'no_active_recording') {
+        const cancelResult = await recordingApi.cancel().catch(() => ({ success: false }));
+        if (cancelResult.success) {
+          showToast('info', 'Cleared stale Teach recording session');
+        } else {
+          showToast('error', 'Teach recording session was stale and could not be cleared automatically');
+        }
       } else {
         console.error('[TEACH] Stop recording failed:', result.error);
+        showToast('error', result.message || result.error || 'Failed to stop Teach recording');
       }
     } catch (err) {
       console.error('[TEACH] Stop recording error:', err);
@@ -485,7 +508,37 @@ function App() {
     }
 
     setTeachRecording((prev) => ({ ...prev, active: false }));
-  }, [teachRecording, currentId, setCurrentId, loadConversation, sendMessage]);
+  }, [teachRecording, currentId, setCurrentId, loadConversation, sendMessage, showToast]);
+
+  // Restore active Teach session across UI refreshes.
+  useEffect(() => {
+    if (!USE_REST_RECORDING) {
+      return;
+    }
+    let cancelled = false;
+
+    const restore = async () => {
+      try {
+        const status = await recordingApi.status();
+        if (cancelled || !status.active) {
+          return;
+        }
+        setTeachRecording({
+          active: true,
+          flowName: status.flow_name || null,
+          conversationId: null,
+        });
+        setTeachEventCount(status.event_count || 0);
+      } catch {
+        // Ignore status restore errors
+      }
+    };
+
+    restore();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleFlowPreviewSaved = useCallback((flowName: string, version: number) => {
     console.log(`[TEACH] Flow saved: ${flowName} v${version}`);
@@ -520,6 +573,11 @@ function App() {
         const status = await recordingApi.status();
         if (status.active) {
           setTeachEventCount(status.event_count || 0);
+        } else {
+          setTeachEventCount(0);
+          setTeachRecording((prev) =>
+            prev.active ? { ...prev, active: false, flowName: null } : prev
+          );
         }
       } catch {
         // Silently ignore polling errors

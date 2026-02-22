@@ -21,7 +21,10 @@ class TestSubmitClickDetection:
 
     def test_send_button(self):
         steps = [
-            {"action": "click", "selector": {"text": "Send for 6 Connects", "role": "button"}},
+            {
+                "action": "click",
+                "selector": {"text": "Send for 6 Connects", "role": "button"},
+            },
         ]
         cps = infer_checkpoints(steps)
         assert len(cps) == 1
@@ -37,7 +40,10 @@ class TestSubmitClickDetection:
 
     def test_continue_button(self):
         steps = [
-            {"action": "click", "selector": {"text": "Continue to next step", "role": "button"}},
+            {
+                "action": "click",
+                "selector": {"text": "Continue to next step", "role": "button"},
+            },
         ]
         cps = infer_checkpoints(steps)
         assert len(cps) == 1
@@ -56,7 +62,10 @@ class TestSubmitClickDetection:
             {"action": "type", "selector": {"label": "Rate"}, "value": "50"},
             {"action": "click", "selector": {"text": "Continue", "role": "button"}},
             {"action": "type", "selector": {"label": "Cover Letter"}, "value": "..."},
-            {"action": "click", "selector": {"text": "Submit Proposal", "role": "button"}},
+            {
+                "action": "click",
+                "selector": {"text": "Submit Proposal", "role": "button"},
+            },
         ]
         cps = infer_checkpoints(steps)
         assert len(cps) == 2
@@ -65,7 +74,14 @@ class TestSubmitClickDetection:
 
     def test_aria_label_detection(self):
         steps = [
-            {"action": "click", "selector": {"text": "", "ariaLabel": "Confirm application", "role": "button"}},
+            {
+                "action": "click",
+                "selector": {
+                    "text": "",
+                    "ariaLabel": "Confirm application",
+                    "role": "button",
+                },
+            },
         ]
         cps = infer_checkpoints(steps)
         assert len(cps) == 1
@@ -87,7 +103,11 @@ class TestURLChangeDetection:
             {"action": "click", "selector": {"text": "Next Page", "role": "link"}},
         ]
         events = [
-            {"type": "click", "selector": {"text": "Next Page"}, "url": "https://example.com/page1"},
+            {
+                "type": "click",
+                "selector": {"text": "Next Page"},
+                "url": "https://example.com/page1",
+            },
             {"type": "navigation", "url": "https://example.com/page2"},
         ]
         cps = infer_checkpoints(steps, events)
@@ -101,7 +121,11 @@ class TestURLChangeDetection:
             {"action": "click", "selector": {"text": "Open", "role": "button"}},
         ]
         events = [
-            {"type": "click", "selector": {"text": "Open"}, "url": "https://example.com"},
+            {
+                "type": "click",
+                "selector": {"text": "Open"},
+                "url": "https://example.com",
+            },
         ]
         cps = infer_checkpoints(steps, events)
         assert len(cps) == 0
@@ -131,7 +155,10 @@ class TestCheckpointNaming:
 
     def test_special_chars_sanitized(self):
         steps = [
-            {"action": "click", "selector": {"text": "Send for 6 Connects!", "role": "button"}},
+            {
+                "action": "click",
+                "selector": {"text": "Send for 6 Connects!", "role": "button"},
+            },
         ]
         cps = infer_checkpoints(steps)
         name = cps[0]["name"]
@@ -148,10 +175,17 @@ class TestCombinedDetection:
 
     def test_submit_and_url_change_at_same_step(self):
         steps = [
-            {"action": "click", "selector": {"text": "Submit Application", "role": "button"}},
+            {
+                "action": "click",
+                "selector": {"text": "Submit Application", "role": "button"},
+            },
         ]
         events = [
-            {"type": "click", "selector": {"text": "Submit Application"}, "url": "https://example.com/form"},
+            {
+                "type": "click",
+                "selector": {"text": "Submit Application"},
+                "url": "https://example.com/form",
+            },
             {"type": "navigation", "url": "https://example.com/confirmation"},
         ]
         cps = infer_checkpoints(steps, events)
@@ -171,3 +205,20 @@ class TestCombinedDetection:
         cps = infer_checkpoints(steps)
         indices = [c["after_step"] for c in cps]
         assert indices == sorted(indices)
+
+
+def test_file_upload_checkpoint_reason():
+    steps = [
+        {
+            "action": "upload_file",
+            "selector": {"label": "Resume"},
+            "value": "{{resume_path}}",
+        }
+    ]
+
+    cps = infer_checkpoints(steps)
+
+    assert len(cps) == 1
+    assert cps[0]["after_step"] == 0
+    assert cps[0]["reason"] == "file_upload"
+    assert cps[0]["name"] == "resume_attached"

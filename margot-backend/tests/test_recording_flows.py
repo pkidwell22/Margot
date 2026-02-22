@@ -2,34 +2,37 @@ import json
 
 from app.services.browser_control import recording
 from app.services.browser_control.skills import recorded_flows
-from app.services.browser_control.skills.recorded_flows import select_best_flow, SelectionInfo
+from app.services.browser_control.skills.recorded_flows import (
+    select_best_flow,
+    SelectionInfo,
+)
 
 
 def test_build_script_from_events_placeholders(monkeypatch):
-    monkeypatch.setattr(recording, "USER_PROFILE", {
-        "name": "Jane Doe",
-        "email": "jane@example.com",
-        "phone": "123",
-        "location": "Bradenton, Florida",
-        "resume_path": "/tmp/resume.pdf"
-    })
+    monkeypatch.setattr(
+        recording,
+        "USER_PROFILE",
+        {
+            "name": "Jane Doe",
+            "email": "jane@example.com",
+            "phone": "123",
+            "location": "Bradenton, Florida",
+            "resume_path": "/tmp/resume.pdf",
+        },
+    )
 
     events = [
         {
             "type": "input",
             "selector": {"label": "Location (city)"},
-            "value": "Bradenton, Florida"
+            "value": "Bradenton, Florida",
         },
-        {
-            "type": "select",
-            "selector": {"label": "Education"},
-            "value": "Bachelor's"
-        },
+        {"type": "select", "selector": {"label": "Education"}, "value": "Bachelor's"},
         {
             "type": "input",
             "selector": {"label": "Location (city)"},
-            "value": "Bradenton, Florida"
-        }
+            "value": "Bradenton, Florida",
+        },
     ]
 
     steps = recording.build_script_from_events(events)
@@ -39,13 +42,71 @@ def test_build_script_from_events_placeholders(monkeypatch):
     assert steps[1]["action"] == "select"
 
 
+def test_build_script_from_events_file_upload_resume_placeholder(monkeypatch):
+    monkeypatch.setattr(
+        recording,
+        "USER_PROFILE",
+        {
+            "resume_path": "/Users/test/Documents/resume.pdf",
+        },
+    )
+
+    events = [
+        {
+            "type": "file_upload",
+            "selector": {"label": "Upload resume"},
+            "fileName": "resume.pdf",
+        }
+    ]
+
+    steps = recording.build_script_from_events(events)
+
+    assert steps[0]["action"] == "upload_file"
+    assert steps[0]["value"] == "{{resume_path}}"
+    assert steps[0]["file_name"] == "resume.pdf"
+
+
+def test_build_script_from_events_file_upload_slug_fallback(monkeypatch):
+    monkeypatch.setattr(recording, "USER_PROFILE", {"resume_path": ""})
+
+    events = [
+        {
+            "type": "file_upload",
+            "selector": {"label": "Work Sample"},
+            "fileName": "sample.pdf",
+        }
+    ]
+
+    steps = recording.build_script_from_events(events)
+
+    assert steps[0]["action"] == "upload_file"
+    assert steps[0]["value"] == "{{work_sample_path}}"
+
+
+def test_build_script_from_events_file_upload_attach_defaults_resume(monkeypatch):
+    monkeypatch.setattr(recording, "USER_PROFILE", {"resume_path": "/tmp/resume.pdf"})
+
+    events = [
+        {
+            "type": "file_upload",
+            "selector": {"label": "Attach file"},
+            "fileName": "application.pdf",
+        }
+    ]
+
+    steps = recording.build_script_from_events(events)
+
+    assert steps[0]["action"] == "upload_file"
+    assert steps[0]["value"] == "{{resume_path}}"
+
+
 def test_update_recorded_flows_content_appends_when_missing():
     content = "Intro text"
     updated = recorded_flows.update_recorded_flows_content(
         content,
         "easy_apply",
         ["Apply to"],
-        [{"action": "click", "selector": {"text": "Next"}}]
+        [{"action": "click", "selector": {"text": "Next"}}],
     )
 
     assert recorded_flows.SECTION_HEADER in updated
@@ -58,10 +119,13 @@ def test_update_recorded_flows_content_replaces_flow():
         "Intro\n\n"
         "## Deterministic Flows (Recorded)\n"
         "```json\n"
-        + json.dumps({
-            "easy_apply": {"anchors": ["Old"], "steps": []},
-            "other": {"anchors": ["Keep"], "steps": []}
-        }, indent=2)
+        + json.dumps(
+            {
+                "easy_apply": {"anchors": ["Old"], "steps": []},
+                "other": {"anchors": ["Keep"], "steps": []},
+            },
+            indent=2,
+        )
         + "\n```\n\nFooter\n"
     )
 
@@ -69,7 +133,7 @@ def test_update_recorded_flows_content_replaces_flow():
         content,
         "easy_apply",
         ["Apply to"],
-        [{"action": "click", "selector": {"text": "Next"}}]
+        [{"action": "click", "selector": {"text": "Next"}}],
     )
     flows = recorded_flows.parse_recorded_flows_from_text(updated)
     assert flows["easy_apply"]["anchors"] == ["Apply to"]
@@ -80,6 +144,7 @@ def test_update_recorded_flows_content_replaces_flow():
 # BROWSER-018: select_best_flow tests
 # ---------------------------------------------------------------------------
 
+
 def test_select_best_flow_modal_scoped_blocked_without_modal():
     """Modal-scoped flow should NOT be selected when modal_open=False."""
     flows = {
@@ -89,7 +154,9 @@ def test_select_best_flow_modal_scoped_blocked_without_modal():
             # scope omitted → defaults to "modal"
         }
     }
-    result, info = select_best_flow(flows, "Apply to Software Engineer", modal_open=False)
+    result, info = select_best_flow(
+        flows, "Apply to Software Engineer", modal_open=False
+    )
     assert result is None
     assert info.reason == "scope_blocked"
 
@@ -103,7 +170,9 @@ def test_select_best_flow_page_scoped_no_modal_needed():
             "steps": [{"action": "click"}],
         }
     }
-    result, info = select_best_flow(flows, "Open Google Sheets document", modal_open=False)
+    result, info = select_best_flow(
+        flows, "Open Google Sheets document", modal_open=False
+    )
     assert result is not None
     name, flow = result
     assert name == "navigate_sheet"
@@ -172,12 +241,16 @@ def test_select_best_flow_default_scope_is_modal():
         }
     }
     # Should work when modal is open
-    result_open, info_open = select_best_flow(flows, "Apply to Engineer", modal_open=True)
+    result_open, info_open = select_best_flow(
+        flows, "Apply to Engineer", modal_open=True
+    )
     assert result_open is not None
     assert info_open.scope == "modal"
 
     # Should not work when modal is closed
-    result_closed, info_closed = select_best_flow(flows, "Apply to Engineer", modal_open=False)
+    result_closed, info_closed = select_best_flow(
+        flows, "Apply to Engineer", modal_open=False
+    )
     assert result_closed is None
 
 
@@ -204,7 +277,9 @@ def test_select_best_flow_returns_selection_info():
             "steps": [{"action": "click"}],
         }
     }
-    result, info = select_best_flow(flows, "Apply to Engineer\nContact info\nResume", modal_open=True)
+    result, info = select_best_flow(
+        flows, "Apply to Engineer\nContact info\nResume", modal_open=True
+    )
     assert result is not None
     assert isinstance(info, SelectionInfo)
     assert info.flow_name == "easy_apply"
@@ -237,7 +312,9 @@ def test_select_best_flow_resolves_placeholder_anchors():
         return text
 
     page = "Google Sheets\nFebruary 2026\nsome data"
-    result, info = select_best_flow(flows, page, modal_open=False, resolve_placeholder=resolver)
+    result, info = select_best_flow(
+        flows, page, modal_open=False, resolve_placeholder=resolver
+    )
     assert result is not None
     name, _ = result
     assert name == "sheets_select_tab"
@@ -261,7 +338,9 @@ def test_select_best_flow_resolved_anchor_no_match():
         return text
 
     page = "Google Sheets\nFebruary 2026"
-    result, info = select_best_flow(flows, page, modal_open=False, resolve_placeholder=resolver)
+    result, info = select_best_flow(
+        flows, page, modal_open=False, resolve_placeholder=resolver
+    )
     assert result is None
 
 
@@ -295,7 +374,9 @@ def test_select_best_flow_mixed_resolved_and_literal_anchors():
         return text
 
     page = "Google Sheets - Gate Depot Reports\nFebruary 2026"
-    result, info = select_best_flow(flows, page, modal_open=False, resolve_placeholder=resolver)
+    result, info = select_best_flow(
+        flows, page, modal_open=False, resolve_placeholder=resolver
+    )
     assert result is not None
     assert info.score == 3
 
@@ -321,7 +402,9 @@ def test_select_best_flow_order_tiebreaks_equal_anchors():
             "steps": [],
         },
     }
-    result, info = select_best_flow(flows, "Google Sheets landing page", modal_open=False)
+    result, info = select_best_flow(
+        flows, "Google Sheets landing page", modal_open=False
+    )
     assert result is not None
     name, _ = result
     assert name == "flow_early"
@@ -382,6 +465,8 @@ def test_select_best_flow_resolved_anchor_normalization():
         return text
 
     page = "Tab: february 2026"
-    result, info = select_best_flow(flows, page, modal_open=False, resolve_placeholder=resolver)
+    result, info = select_best_flow(
+        flows, page, modal_open=False, resolve_placeholder=resolver
+    )
     assert result is not None
     assert info.reason == "selected"

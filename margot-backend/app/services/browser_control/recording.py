@@ -233,6 +233,54 @@ def _replace_placeholders(value: str) -> str:
     return value
 
 
+def _slugify_placeholder_base(value: str) -> str:
+    text = (value or "").lower().strip()
+    text = re.sub(r"\.[a-z0-9]{1,6}$", "", text)
+    text = re.sub(r"[^a-z0-9]+", "_", text).strip("_")
+    if not text:
+        return "uploaded_file"
+    if text.endswith("_path"):
+        return text
+    return f"{text}_path"
+
+
+def _infer_file_upload_placeholder(selector: Dict[str, Any], file_name: str) -> str:
+    """Infer stable placeholder key for upload actions.
+
+    Prioritizes common document intents (resume, cover letter, portfolio),
+    then falls back to a slug derived from field label or filename.
+    """
+    label = " ".join(
+        [
+            _normalize_text((selector or {}).get("label")),
+            _normalize_text((selector or {}).get("ariaLabel")),
+            _normalize_text((selector or {}).get("name")),
+            _normalize_text((selector or {}).get("placeholder")),
+        ]
+    ).lower()
+    file_name_l = (file_name or "").lower()
+    combined = f"{label} {file_name_l}".strip()
+
+    resume_path = str(USER_PROFILE.get("resume_path") or "")
+    if resume_path and file_name_l:
+        if file_name_l in resume_path.lower():
+            return "{{resume_path}}"
+
+    if any(k in combined for k in ("resume", "cv")):
+        return "{{resume_path}}"
+    if "cover" in combined and "letter" in combined:
+        return "{{cover_letter_path}}"
+    if "portfolio" in combined:
+        return "{{portfolio_path}}"
+
+    # Most hiring-form attachment controls are effectively resume uploads.
+    if any(k in combined for k in ("upload", "attach", "file", "document")):
+        return "{{resume_path}}"
+
+    source = _normalize_text((selector or {}).get("label")) or file_name
+    return "{{" + _slugify_placeholder_base(source) + "}}"
+
+
 async def start_recording(
     playwright: Any,
     flow_name: str,
@@ -362,6 +410,26 @@ async def start_recording(
       if (type === "password" || label.includes("password")) {
         return;
       }
+
+      if (type === "file") {
+        const files = Array.from(target.files || []);
+        if (!files.length) return;
+        events.push({
+          type: "file_upload",
+          timestamp: now(),
+          selector: {
+            label: getLabel(target),
+            ariaLabel: target.getAttribute("aria-label") || "",
+            name: target.getAttribute("name") || "",
+            placeholder: target.getAttribute("placeholder") || ""
+          },
+          fileName: files[0].name || "",
+          fileCount: files.length
+        });
+        persist();
+        return;
+      }
+
       const eventType = tag === "SELECT" ? "select" : "input";
       events.push({
         type: eventType,
@@ -378,6 +446,15 @@ async def start_recording(
     }
   };
 
+  const onInput = (evt) => {
+    const target = evt && evt.target;
+    if (!target || (target.tagName || "") !== "INPUT") return;
+    const type = (target.getAttribute("type") || "").toLowerCase();
+    if (type === "file") {
+      onChange(evt);
+    }
+  };
+
   window.__margotRecorder = {
     active: true,
     events,
@@ -386,12 +463,14 @@ async def start_recording(
     sessionId,
     storageKey,
     onClick,
-    onChange
+    onChange,
+    onInput
   };
 
   document.addEventListener("click", onClick, true);
   document.addEventListener("change", onChange, true);
   document.addEventListener("blur", onChange, true);
+  document.addEventListener("input", onInput, true);
 
   persist();
   return JSON.stringify({started: true});
@@ -473,6 +552,7 @@ async def stop_recording(playwright: Any) -> Dict[str, Any]:
   document.removeEventListener("click", recorder.onClick, true);
   document.removeEventListener("change", recorder.onChange, true);
   document.removeEventListener("blur", recorder.onChange, true);
+  document.removeEventListener("input", recorder.onInput, true);
   recorder.active = false;
   const events = recorder.events || [];
   const flowName = recorder.flowName || "easy_apply";
@@ -1034,6 +1114,25 @@ def build_script_from_events(events: List[Dict[str, Any]]) -> List[Dict[str, Any
             else:
                 last_input_index[signature] = len(steps)
                 steps.append(step)
+        elif etype == "file_upload":
+            selector = event.get("selector", {})
+            placeholder = _infer_file_upload_placeholder(
+                selector,
+                _normalize_text(event.get("fileName", "")),
+            )
+            steps.append(
+                {
+                    "action": "upload_file",
+                    "selector": {
+                        "label": _normalize_text(selector.get("label")),
+                        "ariaLabel": _normalize_text(selector.get("ariaLabel")),
+                        "name": _normalize_text(selector.get("name")),
+                        "placeholder": _normalize_text(selector.get("placeholder")),
+                    },
+                    "value": placeholder,
+                    "file_name": _normalize_text(event.get("fileName", "")),
+                }
+            )
     return steps
 
 
@@ -1088,22 +1187,40 @@ def infer_checkpoints(
 
             if _SUBMIT_PATTERNS.search(combined) or role == "submit":
                 name = _checkpoint_name(text or aria or "submit", seen_names)
-                checkpoints.append({
+                checkpoints.append(
+                    {
+                        "after_step": i,
+                        "name": name,
+                        "reason": "submit_click",
+                    }
+                )
+
+        # 1b. File upload checkpoint candidate
+        if action == "upload_file":
+            label = (
+                sel.get("label") or sel.get("ariaLabel") or sel.get("name") or "file"
+            )
+            name = _checkpoint_name(f"{label}_attached", seen_names)
+            checkpoints.append(
+                {
                     "after_step": i,
                     "name": name,
-                    "reason": "submit_click",
-                })
+                    "reason": "file_upload",
+                }
+            )
 
     # 2. Page-boundary transitions from events (URL changes)
     if events:
         url_change_steps = _detect_url_change_steps(steps, events)
         for step_idx, from_url, to_url in url_change_steps:
             name = _checkpoint_name("page_transition", seen_names)
-            checkpoints.append({
-                "after_step": step_idx,
-                "name": name,
-                "reason": "url_change",
-            })
+            checkpoints.append(
+                {
+                    "after_step": step_idx,
+                    "name": name,
+                    "reason": "url_change",
+                }
+            )
 
     # Sort by step index and deduplicate positions
     checkpoints.sort(key=lambda c: c["after_step"])
