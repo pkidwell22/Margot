@@ -1,0 +1,136 @@
+{
+  "anchors": [
+    "Select highlight",
+    "Add to highlights",
+    "Send for 24 Connects"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": {
+        "role": "textarea",
+        "text": "",
+        "ariaLabel": "",
+        "title": "",
+        "dataControlName": "",
+        "dataTest": ""
+      }
+    },
+    {
+      "action": "type",
+      "selector": {
+        "label": "",
+        "ariaLabel": "",
+        "name": "",
+        "placeholder": ""
+      },
+      "value": "agree"
+    },
+    {
+      "action": "click",
+      "selector": {
+        "role": "textarea",
+        "text": "",
+        "ariaLabel": "",
+        "title": "",
+        "dataControlName": "",
+        "dataTest": ""
+      }
+    },
+    {
+      "action": "click",
+      "selector": {
+        "role": "textarea",
+        "text": "",
+        "ariaLabel": "",
+        "title": "",
+        "dataControlName": "",
+        "dataTest": ""
+      }
+    },
+    {
+      "action": "click",
+      "selector": {
+        "role": "button",
+        "text": "Select highlight",
+        "ariaLabel": "",
+        "title": "",
+        "dataControlName": "",
+        "dataTest": ""
+      }
+    },
+    {
+      "action": "click",
+      "selector": {
+        "role": "button",
+        "text": "Select highlight",
+        "ariaLabel": "",
+        "title": "",
+        "dataControlName": "",
+        "dataTest": ""
+      }
+    },
+    {
+      "action": "click",
+      "selector": {
+        "role": "button",
+        "text": "Add to highlights",
+        "ariaLabel": "",
+        "title": "",
+        "dataControlName": "",
+        "dataTest": ""
+      }
+    },
+    {
+      "action": "click",
+      "selector": {
+        "role": "button",
+        "text": "Send for 24 Connects",
+        "ariaLabel": "",
+        "title": "",
+        "dataControlName": "",
+        "dataTest": ""
+      }
+    },
+    {
+      "action": "click",
+      "selector": {
+        "role": "input",
+        "text": "",
+        "ariaLabel": "",
+        "title": "",
+        "dataControlName": "",
+        "dataTest": ""
+      }
+    },
+    {
+      "action": "click",
+      "selector": {
+        "role": "button",
+        "text": "Continue",
+        "ariaLabel": "",
+        "title": "",
+        "dataControlName": "",
+        "dataTest": ""
+      }
+    }
+  ],
+  "scope": "page",
+  "priority": 999,
+  "order": 999,
+  "owner_user_id": "c1d707fd-3cee-4ad4-a20d-3ba4eda2258e",
+  "checkpoints": [
+    {
+      "after_step": 7,
+      "name": "send_for_24_connects",
+      "expect": {},
+      "retry_budget": 2
+    },
+    {
+      "after_step": 9,
+      "name": "continue",
+      "expect": {},
+      "retry_budget": 2
+    }
+  ]
+}
