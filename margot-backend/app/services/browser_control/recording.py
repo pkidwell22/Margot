@@ -141,6 +141,18 @@ def _is_unscriptable_url(url: str) -> bool:
     )
 
 
+def _is_modal_state_error(content: Any) -> bool:
+    """Detect Playwright MCP modal-state evaluation block messages."""
+    if not isinstance(content, str):
+        return False
+    lowered = content.lower()
+    return (
+        "does not handle the modal state" in lowered
+        or "modal state" in lowered
+        and "file chooser" in lowered
+    )
+
+
 async def _get_page_context(playwright: Any) -> Dict[str, Any]:
     js = "() => JSON.stringify({ url: window.location.href, title: document.title, readyState: document.readyState })"
     try:
@@ -152,8 +164,14 @@ async def _get_page_context(playwright: Any) -> Dict[str, Any]:
     return {}
 
 
-async def _verify_recorder_active(playwright: Any) -> bool:
-    """Check if the recorder is active on the current page."""
+async def _verify_recorder_active(playwright: Any) -> Optional[bool]:
+    """Check if the recorder is actively attached on the current page.
+
+    Returns:
+        True: recorder listeners are active in-page.
+        False: recorder is not active.
+        None: state cannot be determined (e.g., file chooser modal blocks evaluate).
+    """
     js = """
     () => {
       const recorder = window.__margotRecorder;
@@ -182,6 +200,11 @@ async def _verify_recorder_active(playwright: Any) -> bool:
         result = await playwright.call_tool("browser_evaluate", {"function": js})
         if isinstance(result, dict) and result.get("success"):
             raw_content = result.get("content", "{}")
+            if _is_modal_state_error(raw_content):
+                logger.info(
+                    "[RECORDING] Recorder verify deferred: modal state blocks evaluate"
+                )
+                return None
             payload = _parse_json_from_content(raw_content)
             active = payload.get("active")
             stored_active = payload.get("storedActive")
@@ -197,7 +220,9 @@ async def _verify_recorder_active(playwright: Any) -> bool:
                 payload.get("url"),
                 payload.get("readyState"),
             )
-            if active or stored_active:
+            # For recording correctness, require active in-page listeners.
+            # localStorage active state alone may be stale after navigation.
+            if active:
                 return True
             fallback_bool = _content_to_bool(raw_content)
             if fallback_bool is True:
@@ -212,9 +237,12 @@ async def _verify_recorder_active(playwright: Any) -> bool:
                 snippet,
             )
             return False
+        if isinstance(result, dict) and _is_modal_state_error(result.get("content")):
+            logger.info("[RECORDING] Recorder verify deferred by modal-state error")
+            return None
     except Exception as exc:
         logger.debug(f"[RECORDING] Recorder verify failed: {exc}")
-    return False
+    return None
 
 
 def _replace_placeholders(value: str) -> str:
@@ -285,6 +313,7 @@ async def start_recording(
     playwright: Any,
     flow_name: str,
     skill_name: Optional[str] = None,
+    preserve_existing: bool = False,
 ) -> Dict[str, Any]:
     """Inject recording listeners into the page."""
     flow_name = flow_name or "easy_apply"
@@ -308,9 +337,29 @@ async def start_recording(
     return JSON.stringify({started: false, reason: "already_active"});
   }
   const storageKey = "__margotRecorder";
+  const preserveExisting = __PRESERVE_EXISTING__;
   const events = [];
   const now = () => new Date().toISOString();
-  const sessionId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  let sessionId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+  if (preserveExisting) {
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (raw) {
+        const payload = JSON.parse(raw);
+        const storedEvents = Array.isArray(payload && payload.events) ? payload.events : [];
+        if (storedEvents.length) {
+          events.push(...storedEvents);
+        }
+        const storedSessionId = payload && payload.sessionId;
+        if (storedSessionId) {
+          sessionId = String(storedSessionId);
+        }
+      }
+    } catch (e) {
+      // ignore restore failures
+    }
+  }
   const persist = () => {
     try {
       const payload = {
@@ -389,15 +438,38 @@ async def start_recording(
     return null;
   };
 
-  const onClick = (evt) => {
-    const target = findClickTarget(evt);
+  let lastClickSig = "";
+  let lastClickAt = 0;
+
+  const recordClick = (target) => {
     if (!target) return;
+    const selector = getClickMeta(target);
+    const nowMs = Date.now();
+    const signature = JSON.stringify(selector);
+    if (signature === lastClickSig && nowMs - lastClickAt < 350) {
+      return;
+    }
+    lastClickSig = signature;
+    lastClickAt = nowMs;
+
     events.push({
       type: "click",
       timestamp: now(),
-      selector: getClickMeta(target)
+      selector
     });
     persist();
+  };
+
+  const onClick = (evt) => {
+    const target = findClickTarget(evt);
+    if (!target) return;
+    recordClick(target);
+  };
+
+  const onPointerUp = (evt) => {
+    const target = findClickTarget(evt);
+    if (!target) return;
+    recordClick(target);
   };
 
   const onChange = (evt) => {
@@ -463,11 +535,13 @@ async def start_recording(
     sessionId,
     storageKey,
     onClick,
+    onPointerUp,
     onChange,
     onInput
   };
 
   document.addEventListener("click", onClick, true);
+  document.addEventListener("pointerup", onPointerUp, true);
   document.addEventListener("change", onChange, true);
   document.addEventListener("blur", onChange, true);
   document.addEventListener("input", onInput, true);
@@ -478,9 +552,12 @@ async def start_recording(
 """
     js = js_template.replace("__FLOW_NAME__", json.dumps(flow_name))
     js = js.replace("__SKILL_NAME__", json.dumps(skill_name or ""))
+    js = js.replace("__PRESERVE_EXISTING__", "true" if preserve_existing else "false")
 
     # First injection attempt
     result = await playwright.call_tool("browser_evaluate", {"function": js})
+    if isinstance(result, dict) and _is_modal_state_error(result.get("content")):
+        return {"success": False, "error": "modal_state_blocked"}
     if not isinstance(result, dict) or not result.get("success"):
         return {"success": False, "error": "Failed to start recording"}
 
@@ -494,10 +571,15 @@ async def start_recording(
         pass
     is_active = await _verify_recorder_active(playwright)
 
+    if is_active is None:
+        return {"success": False, "error": "modal_state_blocked"}
+
     if not is_active:
         logger.warning("[RECORDING] Recorder not active after injection, retrying once")
         await asyncio.sleep(0.5)
         result = await playwright.call_tool("browser_evaluate", {"function": js})
+        if isinstance(result, dict) and _is_modal_state_error(result.get("content")):
+            return {"success": False, "error": "modal_state_blocked"}
         if not isinstance(result, dict) or not result.get("success"):
             return {"success": False, "error": "Failed to re-inject recording"}
 
@@ -511,6 +593,9 @@ async def start_recording(
         except Exception:
             pass
         is_active = await _verify_recorder_active(playwright)
+        if is_active is None:
+            return {"success": False, "error": "modal_state_blocked"}
+
         if not is_active:
             return {"success": False, "error": "recorder_wiped_by_navigation"}
 
@@ -550,6 +635,7 @@ async def stop_recording(playwright: Any) -> Dict[str, Any]:
     return JSON.stringify({stopped: false, reason: "not_active"});
   }
   document.removeEventListener("click", recorder.onClick, true);
+  document.removeEventListener("pointerup", recorder.onPointerUp, true);
   document.removeEventListener("change", recorder.onChange, true);
   document.removeEventListener("blur", recorder.onChange, true);
   document.removeEventListener("input", recorder.onInput, true);
@@ -606,6 +692,8 @@ async def stop_recording_any_tab(playwright: Any) -> Dict[str, Any]:
             raw_url = tab.get("url") or ""
             parsed = urlparse(raw_url)
             if not parsed.scheme or not parsed.netloc:
+                continue
+            if parsed.scheme not in {"http", "https"}:
                 continue
             origin = f"{parsed.scheme}://{parsed.netloc}"
             if origin in seen_origins:

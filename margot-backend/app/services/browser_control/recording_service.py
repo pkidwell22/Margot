@@ -14,6 +14,8 @@ from urllib.parse import urlparse
 
 from app.mcp.playwright_client import get_playwright_client
 from app.services.browser_control.recording import (
+    _get_tab_list,
+    _select_tab_by_index,
     build_script_from_events,
     infer_anchors,
     infer_checkpoints,
@@ -93,6 +95,35 @@ def _parse_event_count_payload(content: Any) -> Optional[int]:
     if match:
         return int(match.group(1))
     return None
+
+
+async def _focus_session_tab(playwright: Any, start_url: Optional[str]) -> bool:
+    """Best-effort tab focus to the active recording origin."""
+    if not start_url:
+        return False
+
+    try:
+        tab_list = await _get_tab_list(playwright)
+    except Exception:
+        return False
+
+    for index, tab in enumerate(tab_list.tabs):
+        tab_url = (tab or {}).get("url")
+        if not _same_origin(tab_url, start_url):
+            continue
+        try:
+            selected = await _select_tab_by_index(
+                playwright,
+                index,
+                source=tab_list.source,
+                tab_info=tab,
+            )
+            if selected:
+                return True
+        except Exception:
+            continue
+
+    return False
 
 
 def _get_skill_start_url(skill_name: str) -> Optional[str]:
@@ -245,6 +276,12 @@ async def service_start_recording(
                     "or provide a target_url to start on."
                 ),
             }
+        if error == "modal_state_blocked":
+            return {
+                "success": False,
+                "error": error,
+                "message": "Close the OS file chooser dialog, then start Teach recording again.",
+            }
         return {
             "success": False,
             "error": error,
@@ -290,6 +327,8 @@ async def service_stop_recording(
 
     try:
         client = await get_playwright_client(use_cdp=True)
+        if active:
+            await _focus_session_tab(client, active.get("start_url"))
         result = await stop_recording_any_tab(client)
     except Exception as exc:
         return {
@@ -343,6 +382,20 @@ async def service_stop_recording(
             event_count=len(events),
             steps_built=len(steps),
         )
+
+    if len(steps) == 0:
+        return {
+            "success": False,
+            "error": "no_events_captured",
+            "message": (
+                "Recording stopped, but no events were captured. "
+                "Keep actions in the same Upwork tab and avoid leaving native file chooser dialogs open."
+            ),
+            "session_id": session_id,
+            "flow_name": flow_name,
+            "skill_name": skill_name,
+            "raw_event_count": len(events),
+        }
 
     return {
         "success": True,
@@ -494,14 +547,40 @@ async def service_get_status() -> Dict[str, Any]:
                 pass
 
         # Try to get live event count from browser
-        event_count = active.get("event_count", 0)
+        persisted_event_count = int(active.get("event_count") or 0)
+        event_count = persisted_event_count
         current_url = None
+        recorder_active = None
+        recorder_rearmed = False
         try:
             client = await get_playwright_client(use_cdp=True)
-            from app.services.browser_control.recording import _get_page_context
+            from app.services.browser_control.recording import (
+                _get_page_context,
+                _verify_recorder_active,
+                start_recording,
+            )
+
+            await _focus_session_tab(client, active.get("start_url"))
 
             context = await _get_page_context(client)
             current_url = context.get("url")
+
+            recorder_active = await _verify_recorder_active(client)
+            active_start_url = active.get("start_url")
+            if recorder_active is False and _same_origin(current_url, active_start_url):
+                # Page navigation can wipe listeners; re-arm on the same origin.
+                rearm = await start_recording(
+                    client,
+                    flow_name=active.get("flow_name") or "easy_apply",
+                    skill_name=active.get("skill_name"),
+                    preserve_existing=True,
+                )
+                if rearm.get("error") == "modal_state_blocked":
+                    recorder_rearmed = False
+                    recorder_active = None
+                else:
+                    recorder_rearmed = bool(rearm.get("success"))
+                    recorder_active = await _verify_recorder_active(client)
 
             count_result = await client.call_tool(
                 "browser_evaluate",
@@ -528,7 +607,11 @@ async def service_get_status() -> Dict[str, Any]:
             if isinstance(count_result, dict) and count_result.get("success"):
                 parsed_count = _parse_event_count_payload(count_result.get("content"))
                 if isinstance(parsed_count, int):
-                    event_count = parsed_count
+                    event_count = max(persisted_event_count, parsed_count)
+                    if event_count > persisted_event_count:
+                        store.update_session(
+                            active["session_id"], event_count=event_count
+                        )
         except Exception:
             pass
 
@@ -539,6 +622,8 @@ async def service_get_status() -> Dict[str, Any]:
             "event_count": event_count,
             "duration_seconds": duration_seconds,
             "current_url": current_url,
+            "recorder_active": recorder_active,
+            "recorder_rearmed": recorder_rearmed,
         }
 
     # Check for last completed session

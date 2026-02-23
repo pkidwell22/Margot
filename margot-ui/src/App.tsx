@@ -222,6 +222,7 @@ function App() {
   const [teachEventCount, setTeachEventCount] = useState(0);
   const [flowPreviewOpen, setFlowPreviewOpen] = useState(false);
   const [flowPreviewData, setFlowPreviewData] = useState<RecordingStopResponse | null>(null);
+  const [teachStopInFlight, setTeachStopInFlight] = useState(false);
 
   // Voice features
   const { stopPlayback } = useAudioPlayback();
@@ -457,7 +458,7 @@ function App() {
   }, [isStreaming, handleNewChat, sendMessage, showToast]);
 
   const handleTeachMargotStop = useCallback(async () => {
-    if (!teachRecording.active) {
+    if (!teachRecording.active || teachStopInFlight) {
       return;
     }
 
@@ -475,19 +476,28 @@ function App() {
       return;
     }
 
+    let shouldDeactivate = false;
+    setTeachStopInFlight(true);
     try {
       const result = await recordingApi.stop();
       if (result.success && result.steps && result.steps.length > 0) {
         // Show preview modal for user to review/edit before saving
         setFlowPreviewData(result);
         setFlowPreviewOpen(true);
+        shouldDeactivate = true;
       } else if (result.success) {
         console.warn('[TEACH] No steps recorded');
-        showToast('warning', 'Recording stopped, but no steps were captured');
+        const detail = typeof result.raw_event_count === 'number' ? ` (${result.raw_event_count} raw events)` : '';
+        showToast('warning', `Recording stopped, but no steps were captured${detail}`);
+        shouldDeactivate = true;
+      } else if (result.error === 'no_events_captured') {
+        showToast('warning', result.message || 'No events were captured in this recording run');
+        shouldDeactivate = true;
       } else if (result.error === 'not_active' || result.error === 'no_active_recording') {
         const cancelResult = await recordingApi.cancel().catch(() => ({ success: false }));
         if (cancelResult.success) {
           showToast('info', 'Cleared stale Teach recording session');
+          shouldDeactivate = true;
         } else {
           showToast('error', 'Teach recording session was stale and could not be cleared automatically');
         }
@@ -504,11 +514,16 @@ function App() {
           await loadConversation(teachRecording.conversationId);
         }
         await sendMessage('[BROWSER CONTROL MODE]\nstop recording');
+        shouldDeactivate = true;
       }
+    } finally {
+      setTeachStopInFlight(false);
     }
 
-    setTeachRecording((prev) => ({ ...prev, active: false }));
-  }, [teachRecording, currentId, setCurrentId, loadConversation, sendMessage, showToast]);
+    if (shouldDeactivate) {
+      setTeachRecording((prev) => ({ ...prev, active: false }));
+    }
+  }, [teachRecording, teachStopInFlight, currentId, setCurrentId, loadConversation, sendMessage, showToast]);
 
   // Restore active Teach session across UI refreshes.
   useEffect(() => {
@@ -1048,8 +1063,8 @@ function App() {
             Recording: {teachRecording.flowName}
             {teachEventCount > 0 && ` (${teachEventCount} events)`}
           </span>
-          <button className="teach-recording-stop" onClick={handleTeachMargotStop}>
-            Stop
+          <button className="teach-recording-stop" onClick={handleTeachMargotStop} disabled={teachStopInFlight}>
+            {teachStopInFlight ? 'Stopping...' : 'Stop'}
           </button>
         </div>
       )}

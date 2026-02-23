@@ -250,6 +250,36 @@ class TestRecordingService:
             assert result["anchors"] == ["btn"]
 
     @pytest.mark.asyncio
+    async def test_stop_recording_no_events_returns_error(self):
+        self.store.create_session(flow_name="f1", user_id="u1")
+
+        fake_stop_result = {
+            "success": True,
+            "events": [],
+            "flow_name": "f1",
+            "skill_name": "s1",
+            "metadata": {"url": "https://example.com"},
+        }
+
+        with (
+            patch(
+                "app.services.browser_control.recording_service.get_playwright_client",
+                return_value=AsyncMock(),
+            ),
+            patch(
+                "app.services.browser_control.recording_service.stop_recording_any_tab",
+                return_value=fake_stop_result,
+            ),
+        ):
+            from app.services.browser_control.recording_service import (
+                service_stop_recording,
+            )
+
+            result = await service_stop_recording(user_id="u1")
+            assert result["success"] is False
+            assert result["error"] == "no_events_captured"
+
+    @pytest.mark.asyncio
     async def test_stop_recording_ownership_mismatch(self):
         self.store.create_session(flow_name="f1", user_id="owner")
 

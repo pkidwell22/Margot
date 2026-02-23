@@ -4380,7 +4380,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Status Snapshot
 
-**Last Reviewed**: 2026-02-21 (`call-of-the-lobster`)
+**Last Reviewed**: 2026-02-22 (`call-of-the-lobster`)
 
 **Current Baseline**:
 - Coordinator model is `x-ai/grok-4.1-fast` (see `margot-backend/app/config.py`).
@@ -4392,10 +4392,38 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 - Call-of-the-Lobster sprint (LOBSTER-01 through LOBSTER-13) is merged to `main` (merge commit `3b143e9`) — adds unrestricted computer use, self-extending skills, and proactive behavior extensions.
 - Call-of-the-Lobster-2 sprint (LOBSTER2-001 through LOBSTER2-012) is complete on `call-of-the-lobster` (`0382d9a`) with deterministic browser recovery, eval gates, scorecard reporting, and operations runbook.
 - Latest backend unit baseline on Python 3.11: 1248 passed, 1 skipped, 0 failed (excluding e2e/integration).
+- Teach recording lifecycle now includes modal-state detection (`modal_state_blocked`), no-empty-capture stop signaling (`no_events_captured`), and same-origin tab re-focus/re-arm behavior.
 
 **Doc Scope Note**:
 - This document now prioritizes current architecture and recent, relevant changelog entries.
 - Highly granular implementation logs from earlier phases were trimmed to reduce drift and redundancy; canonical details remain in git history and ticket docs.
+
+---
+
+## Recent Updates (2026-02-22)
+
+### Teach Recording Lifecycle Hardening (Upwork Flow Reliability)
+
+**Status**: ✅ **IMPLEMENTED** (local branch changes validated by tests/build)
+
+Focused on deterministic Teach behavior when users upload files and navigate within Upwork tabs:
+
+- Recorder verification now distinguishes active listeners vs stale localStorage flags and defers checks when Playwright evaluate is blocked by native file chooser modal state.
+- Start path now surfaces `modal_state_blocked` with actionable guidance rather than generic start failures.
+- Stop flow now re-focuses the session-origin tab before teardown and `stop_recording_any_tab` now skips non-http(s) tabs to avoid selecting `chrome://new-tab-page`.
+- Stop service returns explicit `no_events_captured` (with `raw_event_count`) when zero events are captured, avoiding success responses that previously produced empty/ambiguous preview outcomes.
+- Status polling now attempts same-origin tab focus, re-arms recorder listeners on same-origin navigations with `preserve_existing=True`, and persists max observed event count from in-page storage.
+- Frontend Teach stop is now single-flight (`teachStopInFlight`) with disabled `Stopping...` button state and deactivates Teach UI only on terminal outcomes.
+
+**Files updated**:
+- `margot-backend/app/services/browser_control/recording.py`
+- `margot-backend/app/services/browser_control/recording_service.py`
+- `margot-backend/tests/test_recording_api.py`
+- `margot-ui/src/App.tsx`
+
+**Validation**:
+- `./venv/bin/pytest tests/test_recording_api.py tests/test_recording_flows.py`
+- `npm run build` (from `margot-ui`)
 
 ---
 

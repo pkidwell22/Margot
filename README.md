@@ -37,6 +37,14 @@ agents.md                Full architecture reference (living document)
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
 
+## Recent Updates (2026-02-22)
+
+- **Teach stop determinism**: stop now focuses the original recording origin before teardown and skips non-http(s) tabs when scanning CDP tabs.
+- **Modal-state resilience**: recorder start/verify now returns a clear `modal_state_blocked` signal when native file chooser dialogs block Playwright evaluate.
+- **No-empty-preview behavior**: stop now returns `no_events_captured` when no events are recorded, preventing ambiguous success paths with empty previews.
+- **Status auto-rearm**: active teach sessions now attempt same-origin listener re-arming and preserve existing events after in-tab navigations.
+- **Frontend stop hardening**: Teach stop uses a single-flight guard (`Stopping...` disabled button) and only deactivates session state on terminal stop outcomes.
+
 ## Recent Updates (2026-02-21)
 
 - **Teach Margot upload reliability**: recording now captures `input[type=file]` events as first-class `file_upload` actions and persists deterministic `upload_file` steps.
