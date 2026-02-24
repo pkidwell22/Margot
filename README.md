@@ -1,6 +1,6 @@
 # Margot
 
-Margot is a multi-agent AI desktop assistant with a Mem0-inspired four-layer memory system, 132+ tools spanning Google Cloud, GitHub, file operations, and specialized services, and a Coordinator agent (Grok 4.1 Fast, 2M token context) that orchestrates everything through a ReAct reasoning loop. Clients include a React/Tauri desktop app and a native iOS app.
+Margot is a multi-agent AI desktop assistant with a Mem0-inspired four-layer memory system, 140+ tools spanning Google Cloud, GitHub, file operations, and specialized services, and a Coordinator agent (Grok 4.1 Fast, 2M token context) that orchestrates everything through a ReAct reasoning loop. Clients include a React/Tauri desktop app and a native iOS app.
 
 ## Repository Map
 
@@ -8,7 +8,7 @@ Margot is a multi-agent AI desktop assistant with a Mem0-inspired four-layer mem
 margot-backend/          FastAPI backend — agents, tools, memory, prompts, DB migrations
 margot-ui/               React + TypeScript desktop UI (Tauri shell)
 IOS-APP/                 Native iOS client (SwiftUI, iOS 17+)
-agents.md                Full architecture reference (~4000 lines)
+agents.md                Full architecture reference (living document)
 ```
 
 ## Architecture
@@ -37,6 +37,21 @@ agents.md                Full architecture reference (~4000 lines)
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
 
+## Recent Updates (2026-02-22)
+
+- **Teach stop determinism**: stop now focuses the original recording origin before teardown and skips non-http(s) tabs when scanning CDP tabs.
+- **Modal-state resilience**: recorder start/verify now returns a clear `modal_state_blocked` signal when native file chooser dialogs block Playwright evaluate.
+- **No-empty-preview behavior**: stop now returns `no_events_captured` when no events are recorded, preventing ambiguous success paths with empty previews.
+- **Status auto-rearm**: active teach sessions now attempt same-origin listener re-arming and preserve existing events after in-tab navigations.
+- **Frontend stop hardening**: Teach stop uses a single-flight guard (`Stopping...` disabled button) and only deactivates session state on terminal stop outcomes.
+
+## Recent Updates (2026-02-21)
+
+- **Teach Margot upload reliability**: recording now captures `input[type=file]` events as first-class `file_upload` actions and persists deterministic `upload_file` steps.
+- **Replay compatibility**: Ralph loop auto-normalizes legacy upload steps (`fill`/`type` + file-path placeholders) into deterministic uploads.
+- **Safer execution**: recorded uploads now prime likely upload controls, fall back to `resume_path` when placeholders are unresolved, and return clearer upload failure reasons.
+- **Upwork flow alignment**: deterministic Upwork flow definitions were updated to explicit `upload_file` actions for resume attach steps.
+
 ## Core Agents
 
 ### Coordinator
@@ -56,6 +71,12 @@ RAG-enhanced coding agent with a pgvector-backed best-practices corpus (18 categ
 **Model**: Gemini 3 Flash (loop) / Grok 4.1 Fast (orchestration)
 
 Intelligent browser automation using the **Ralph Loop** pattern — a stateless observe-verify-decide-execute loop with fresh DOM context each iteration. Controls Chrome via Playwright MCP. Multi-step workflows are decomposed by a `BrowserOrchestrator` into cycles of `RalphLoop` executions. Features include modal-aware DOM snapshots, element blacklisting, loop detection, fallback strategies, and a skills framework for recorded flows.
+
+**LOBSTER2 (2026-02-19) completion highlights**:
+- Added deterministic browser failure taxonomy + trace artifacts (`failure_code`, `failure_origin`, `retry_class`, checkpoints).
+- Added bounded self-healing loop (trace -> candidate build -> validation -> shadow replay -> decision) with persisted recovery state.
+- Added deterministic Upwork adapter path and unified browser/runtime telemetry dimensions.
+- Added eval + gate + scorecard tooling for release readiness (`run_lobster2_evals.py`, `run_lobster2_gates.py`, `lobster2_scorecard.py`).
 
 ### Nano Banana Pro — Image Generation
 
@@ -197,12 +218,19 @@ Common optional integrations:
 | `POST` | `/api/images/blend` | Nano Banana image blending |
 | `GET` | `/api/conversations` | Conversation list and history |
 | `POST` | `/api/files/upload` | File uploads |
+| `POST` | `/api/recording/start` | Start Teach recording session |
+| `POST` | `/api/recording/stop` | Stop recording and build deterministic steps |
+| `POST` | `/api/recording/save` | Save recorded flow to skill JSON/markdown |
+| `POST` | `/api/recording/cancel` | Cancel active recording session |
+| `GET` | `/api/recording/status` | Get active recording session status |
 | `POST` | `/api/light-research/start` | Light Research V2 |
 | `POST` | `/api/deep-research-v2/start` | Deep Research V2 |
 | `POST` | `/api/tts/synthesize` | ElevenLabs text-to-speech |
 | `GET` | `/api/browser/status` | Browser control connection status |
 | `POST` | `/api/devices/register` | iOS device registration (APNs) |
 | `GET` | `/api/skills` | Browser skill definitions |
+| `GET` | `/api/skills/{skill_name}/flows` | List recorded deterministic flows + versions |
+| `POST` | `/api/skills/{skill_name}/flows/{flow_name}/rollback` | Roll back a flow to prior version |
 | `GET` | `/api/generated-skills` | List generated skills (self-extending) |
 | `DELETE` | `/api/generated-skills/{name}` | Delete a generated skill |
 
@@ -211,6 +239,8 @@ Common optional integrations:
 - [`agents.md`](agents.md) — full architecture, services, and update history
 - [`margot-backend/prompts/README.md`](margot-backend/prompts/README.md) — prompt loading behavior and validation
 - [`margot-backend/MODEL_CONFIGURATION.md`](margot-backend/MODEL_CONFIGURATION.md) — model configuration notes
+- [`margot-backend/docs/runbooks/lobster2-operations.md`](margot-backend/docs/runbooks/lobster2-operations.md) — rollout, rollback, and triage playbook for browser autonomy
+- [`february-sprint/call-of-the-lobster-2/LOBSTER2-IMPLEMENTATION-CONTRACT.md`](february-sprint/call-of-the-lobster-2/LOBSTER2-IMPLEMENTATION-CONTRACT.md) — contract and acceptance criteria for LOBSTER2 tickets 001-012
 
 ## License
 

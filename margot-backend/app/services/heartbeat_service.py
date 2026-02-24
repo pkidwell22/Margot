@@ -689,6 +689,7 @@ class HeartbeatService:
                             arguments=args,
                             user_query="[heartbeat]",
                             user_id=user_id,
+                            source="heartbeat",
                         )
                         tool_count += 1
                         success = tool_result.get("success", False) if isinstance(tool_result, dict) else True

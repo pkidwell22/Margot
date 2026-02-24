@@ -8,6 +8,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
+import logging
+
 from app.services.browser_v2.core.plan import TaskPlan, PlanStep
 from app.services.browser_v2.core.state import BrowserState
 from app.services.browser_v2.core.types import ActionResult
@@ -15,6 +17,22 @@ from app.services.browser_v2.core.failures import FailureReason
 from app.services.browser_v2.tools.adapter import BrowserToolAdapter, ToolResult, ToolErrorType
 from app.services.browser_v2.verifier.engine import BrowserVerifier
 from app.services.browser_v2.telemetry.tracer import BrowserTraceLogger, TraceEntry, default_trace_config
+from app.services.skills.policy import (
+    ActiveCapabilities,
+    build_active_skill_capabilities,
+    evaluate_tool_policy,
+    log_policy_violation,
+)
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class PolicyContext:
+    """Lightweight policy context for executor-level enforcement."""
+    allowed_tools: List[str] = field(default_factory=list)
+    skill_names: List[str] = field(default_factory=list)
+    mode: str = "monitor"
 
 
 @dataclass
@@ -22,6 +40,7 @@ class ExecutorConfig:
     max_steps: int = 50
     max_retries_per_step: int = 2
     loop_history: int = 8
+    policy_context: Optional[PolicyContext] = None
 
 
 @dataclass
@@ -273,11 +292,59 @@ class BrowserExecutor:
             attempts=attempts,
         )
 
+    # LOBSTER2-003: Map plan actions to concrete browser tool names
+    ACTION_TO_TOOL = {
+        "navigate": "browser_navigate",
+        "click": "browser_click",
+        "type": "browser_type",
+        "press_key": "browser_press_key",
+        "select_option": "browser_select_option",
+        "wait": "browser_snapshot",
+        "verify": "browser_snapshot",
+        "snapshot": "browser_snapshot",
+    }
+
     async def _perform_action(self, step: PlanStep) -> Tuple[ActionResult, str]:
         """Execute a single action and return ActionResult and new BrowserState.
 
         Note: verification is handled in BROWSER-005.
         """
+        # LOBSTER2-003: Policy enforcement before adapter call
+        _monitor_violation = None  # Stash for monitor-mode annotation
+        policy_ctx = self.config.policy_context
+        if policy_ctx and policy_ctx.allowed_tools:
+            concrete_tool = self.ACTION_TO_TOOL.get(step.action, step.action)
+            caps = build_active_skill_capabilities(
+                inject_skills=[
+                    {"name": n, "allowed_tools": policy_ctx.allowed_tools}
+                    for n in (policy_ctx.skill_names or ["unknown"])
+                ],
+            )
+            policy_result = evaluate_tool_policy(concrete_tool, policy_ctx.mode, caps)
+            if policy_result.get("reason") == "tool_not_allowed":
+                log_policy_violation(policy_result, runtime="browser_v2")
+                if policy_result["blocked"]:
+                    return (
+                        ActionResult(
+                            success=False,
+                            changed=False,
+                            error="tool_not_allowed",
+                            failure_reason=None,
+                            telemetry={
+                                "policy_violation": policy_result,
+                                "risk_governor": {
+                                    "risk_class": policy_result["risk_class"],
+                                    "policy_mode": policy_result["policy_mode"],
+                                    "blocked": True,
+                                    "reason": policy_result["reason"],
+                                },
+                            },
+                        ),
+                        "",
+                    )
+                # Monitor mode: stash violation for annotation after execution
+                _monitor_violation = policy_result
+
         start = time.time()
         tool_result: Optional[ToolResult] = None
 
@@ -329,15 +396,20 @@ class BrowserExecutor:
 
         duration_ms = int((time.time() - start) * 1000)
 
+        telemetry_data = {
+            "duration_ms": duration_ms,
+            "tool_error_type": tool_result.error_type.value if tool_result.error_type else None,
+        }
+        # LOBSTER2-003: Annotate telemetry with monitor-mode violation
+        if _monitor_violation:
+            telemetry_data["policy_violation"] = _monitor_violation
+
         action_result = ActionResult(
             success=tool_result.success,
             changed=tool_result.success,
             error=tool_result.error,
             failure_reason=None,
-            telemetry={
-                "duration_ms": duration_ms,
-                "tool_error_type": tool_result.error_type.value if tool_result.error_type else None,
-            },
+            telemetry=telemetry_data,
         )
 
         snapshot_text = ""

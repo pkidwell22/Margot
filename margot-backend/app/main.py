@@ -1,6 +1,7 @@
 """Main FastAPI application entry point."""
 
 import asyncio
+import json
 import logging
 from contextlib import asynccontextmanager
 
@@ -29,6 +30,8 @@ from app.routers import (
     browser,
     notifications_ws,
     generated_skills,
+    recording,
+    flows,
 )
 
 # Configure logging
@@ -223,6 +226,31 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"[SKILLS][STARTUP] Failed to initialize: {e}")
 
+    # LOBSTER2 rollout flags event
+    def _derive_lobster2_mode() -> str:
+        unified = settings.enable_unified_skill_runtime
+        healing = settings.enable_browser_self_healing
+        upwork = settings.enable_upwork_adapter
+        if not unified and not healing and not upwork:
+            return "baseline"
+        if unified and not healing and not upwork:
+            return "staging"
+        if unified and healing and not upwork:
+            return "canary"
+        if unified and healing and upwork:
+            return "full"
+        return "custom"
+
+    _lobster2_event = {
+        "event": "lobster2.rollout.flags",
+        "enable_unified_skill_runtime": settings.enable_unified_skill_runtime,
+        "enable_browser_self_healing": settings.enable_browser_self_healing,
+        "enable_upwork_adapter": settings.enable_upwork_adapter,
+        "mode": _derive_lobster2_mode(),
+    }
+    logger.info("[LOBSTER2] %s", json.dumps(_lobster2_event))
+    print(f"[LOBSTER2] Rollout mode={_lobster2_event['mode']} unified={settings.enable_unified_skill_runtime} healing={settings.enable_browser_self_healing} upwork={settings.enable_upwork_adapter}")
+
     # Start reminder worker based on worker_mode config
     if settings.worker_mode == "colocated":
         try:
@@ -268,6 +296,28 @@ async def lifespan(app: FastAPI):
         )
         print(f"[MAINTENANCE] Periodic cleanup enabled (interval={settings.periodic_maintenance_interval_seconds}s)")
 
+    # LOBSTER3-001: Start trace emitter periodic flush
+    try:
+        from app.services.learning.trace_emitter import start_periodic_flush
+        await start_periodic_flush()
+        logger.info("[TRACE] Periodic flush task started")
+        print("[TRACE] Periodic flush task started")
+    except Exception as e:
+        logger.error(f"[TRACE] Failed to start periodic flush: {e}")
+        print(f"[TRACE] Failed to start periodic flush: {e}")
+
+    # LOBSTER3-007: Start diagnosis worker and digest scheduler
+    try:
+        from app.services.learning.worker import diagnosis_worker
+        from app.services.learning.digest import digest_scheduler
+        await diagnosis_worker.start()
+        await digest_scheduler.start()
+        logger.info("[LEARNING] DiagnosisWorker and DigestScheduler started")
+        print("[LEARNING] DiagnosisWorker and DigestScheduler started")
+    except Exception as e:
+        logger.error(f"[LEARNING] Failed to start learning loop: {e}")
+        print(f"[LEARNING] Failed to start learning loop: {e}")
+
     # Start heartbeat service if enabled
     if settings.heartbeat_enabled:
         try:
@@ -285,6 +335,30 @@ async def lifespan(app: FastAPI):
     yield
 
     # Cleanup on shutdown
+
+    # LOBSTER3-007: Final flush → notify worker → stop worker → stop digest
+    try:
+        from app.services.learning.trace_emitter import flush_traces
+        from app.services.learning.worker import diagnosis_worker
+        from app.services.learning.digest import digest_scheduler
+
+        flushed = await flush_traces()
+        for conv_id in flushed:
+            if conv_id is not None:
+                diagnosis_worker.notify(conv_id)
+        await diagnosis_worker.stop()
+        await digest_scheduler.stop()
+        logger.info("[LEARNING] DiagnosisWorker and DigestScheduler stopped")
+    except Exception as e:
+        logger.warning(f"[LEARNING] Cleanup error: {e}")
+
+    # LOBSTER3-001: Stop trace emitter periodic flush and drain buffer
+    try:
+        from app.services.learning.trace_emitter import stop_periodic_flush
+        await stop_periodic_flush()
+        logger.info("[TRACE] Periodic flush stopped and buffer drained")
+    except Exception as e:
+        logger.warning(f"[TRACE] Cleanup error: {e}")
 
     # Stop periodic maintenance
     if maintenance_task:
@@ -445,6 +519,12 @@ app.include_router(
 app.include_router(
     browser.router, prefix="/api", tags=["browser"]
 )  # Browser control status
+app.include_router(
+    recording.router, prefix="/api", tags=["recording"]
+)  # Teach Margot recording
+app.include_router(
+    flows.router, prefix="/api", tags=["flows"]
+)  # Flow versioning (TEACH-004)
 app.include_router(
     notifications_ws.router, tags=["notifications-ws"]
 )  # WebSocket notifications (no prefix — path includes /api/ws/)

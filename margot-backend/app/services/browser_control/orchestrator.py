@@ -5,10 +5,14 @@ Holds the task plan and progress. Individual loops are stateless.
 """
 
 import asyncio
+import json
 import logging
 import re
 from dataclasses import dataclass, field
-from typing import Optional, List, Dict, Callable, Any
+from typing import Optional, List, Dict, Callable, Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .trace_collector import Lobster2TraceCollector
 from enum import Enum
 from time import time
 
@@ -88,11 +92,13 @@ class BrowserOrchestrator:
         model: str = settings.browser_model,
         fallback_model: Optional[str] = settings.browser_model_fallback,
         tool_executor: Optional[Callable[[str, dict, str], Any]] = None,
+        trace_collector: Optional["Lobster2TraceCollector"] = None,
     ):
         self.playwright = playwright
         self.model = model
         self.fallback_model = fallback_model
         self.tool_executor = tool_executor
+        self.trace_collector = trace_collector
         self.skill_content: Optional[str] = None
         self.recorded_flows: Optional[Dict[str, Any]] = None
         self.placeholder_overrides: Optional[Dict[str, str]] = None
@@ -138,6 +144,10 @@ class BrowserOrchestrator:
 
         # Outer loop: Repeat the sequence N times (cycles)
         for cycle in range(plan.repeat_count):
+            # LOBSTER2-005: Update trace cycle
+            if self.trace_collector:
+                self.trace_collector.set_cycle(cycle + 1)
+
             if on_progress:
                 on_progress(
                     completed_cycles,
@@ -178,7 +188,13 @@ class BrowserOrchestrator:
                     recorded_flow_name=self.recorded_flow_name,
                 )
 
-                ralph = RalphLoop(config, self.playwright, self.tool_executor)
+                ralph = RalphLoop(
+                    config,
+                    self.playwright,
+                    self.tool_executor,
+                    trace_collector=self.trace_collector,
+                )
+                ralph.trace_loop_name = loop_task.name
                 result = await ralph.run()
                 logger.info(
                     "[ORCHESTRATOR] Loop result: "
@@ -202,6 +218,17 @@ class BrowserOrchestrator:
                 if result.success:
                     completed_loops += 1
                 elif loop_task.required:
+                    if self._should_soften_required_failure(loop_task, result):
+                        details[-1]["softened_failure"] = True
+                        details[-1]["softened_reason"] = "auth_loop_transient"
+                        completed_loops += 1
+                        logger.warning(
+                            "[ORCHESTRATOR] Softening required auth-loop failure '%s' (exit=%s)",
+                            loop_task.name,
+                            result.exit_reason.value,
+                        )
+                        continue
+
                     # Required loop failed
                     cycle_success = False
                     failure_reason = f"Required loop '{loop_task.name}' failed: {result.final_message}"
@@ -209,6 +236,12 @@ class BrowserOrchestrator:
                     if plan.failure_mode == FailureMode.FAIL_FAST:
                         logger.error(
                             f"[ORCHESTRATOR] {failure_reason} - aborting (FAIL_FAST)"
+                        )
+                        self._emit_orchestration_completed_event(
+                            success=False,
+                            completed_cycles=completed_cycles,
+                            total_cycles=plan.repeat_count,
+                            failure_reason=failure_reason,
                         )
                         return OrchestrationResult(
                             success=False,
@@ -262,6 +295,13 @@ class BrowserOrchestrator:
             f"[ORCHESTRATOR] === FINAL RESULT: {completed_cycles}/{plan.repeat_count} applications completed ==="
         )
 
+        self._emit_orchestration_completed_event(
+            success=success,
+            completed_cycles=completed_cycles,
+            total_cycles=plan.repeat_count,
+            failure_reason=failure_reason,
+        )
+
         return OrchestrationResult(
             success=success,
             completed_cycles=completed_cycles,
@@ -313,6 +353,25 @@ class BrowserOrchestrator:
         except Exception as exc:
             logger.warning(f"[ORCHESTRATOR] Error selecting LinkedIn tab: {exc}")
 
+    def _emit_orchestration_completed_event(
+        self,
+        *,
+        success: bool,
+        completed_cycles: int,
+        total_cycles: int,
+        failure_reason: Optional[str],
+    ) -> None:
+        """Emit stable orchestration completion telemetry payload."""
+        event = {
+            "event": "browser.orchestration.completed",
+            "runtime": "ralph",
+            "success": success,
+            "completed_cycles": completed_cycles,
+            "total_cycles": total_cycles,
+            "failure_reason": failure_reason,
+        }
+        logger.info("[ORCHESTRATOR] %s", json.dumps(event))
+
     @staticmethod
     def _should_pin_linkedin_tab(plan: OrchestrationPlan) -> bool:
         """Whether LinkedIn tab pinning should run for this plan."""
@@ -331,6 +390,41 @@ class BrowserOrchestrator:
                 return True
 
         return False
+
+    @staticmethod
+    def _is_authentication_loop(loop_task: LoopTask) -> bool:
+        """Heuristic detection for login/auth loops."""
+        loop_text = (
+            f"{loop_task.name} {loop_task.task} {loop_task.success_criteria}".lower()
+        )
+        markers = (
+            "navigate_login",
+            "login",
+            "log in",
+            "sign in",
+            "sign-in",
+            "signin",
+            "authenticate",
+            "authentication",
+            "auth required",
+            "session expired",
+            "2fa",
+            "otp",
+        )
+        return any(marker in loop_text for marker in markers)
+
+    @classmethod
+    def _should_soften_required_failure(
+        cls, loop_task: LoopTask, result: RalphResult
+    ) -> bool:
+        """Soften transient auth failures to avoid premature aborts."""
+        if not cls._is_authentication_loop(loop_task):
+            return False
+
+        return result.exit_reason in {
+            LoopExitReason.TIMEOUT,
+            LoopExitReason.CANNOT_COMPLETE,
+        }
 
     def _generate_summary(
         self, completed_cycles: int, total_cycles: int, details: List[dict]

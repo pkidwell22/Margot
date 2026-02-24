@@ -5,6 +5,8 @@ Implements weighted scoring for skill selection using triggers, domains,
 URL patterns, and tags with token budget management.
 """
 
+import hashlib
+import json
 import logging
 import re
 from typing import List, Optional, Tuple
@@ -29,6 +31,7 @@ logger = logging.getLogger(__name__)
 # ─────────────────────────────────────────────────────────────────────────────
 # Token Estimation and Truncation
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 def estimate_tokens(text: str) -> int:
     """
@@ -83,7 +86,7 @@ def truncate_to_tokens(text: str, max_tokens: int) -> Tuple[str, bool]:
             # Try to fit partial paragraph at sentence boundary
             remaining = target_chars - current_length
             if remaining > 50:  # Only if meaningful space left
-                sentences = re.split(r'(?<=[.!?])\s+', para)
+                sentences = re.split(r"(?<=[.!?])\s+", para)
                 partial = []
                 partial_length = 0
                 for sent in sentences:
@@ -106,6 +109,7 @@ def truncate_to_tokens(text: str, max_tokens: int) -> Tuple[str, bool]:
 # ─────────────────────────────────────────────────────────────────────────────
 # URL Matching
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 def extract_domain(url: str) -> Optional[str]:
     """
@@ -250,10 +254,8 @@ def matches_url_pattern(url: str, patterns: List[str]) -> Optional[str]:
 # Trigger Matching
 # ─────────────────────────────────────────────────────────────────────────────
 
-def find_trigger_matches(
-    task: str,
-    triggers: List[str]
-) -> List[Tuple[str, bool]]:
+
+def find_trigger_matches(task: str, triggers: List[str]) -> List[Tuple[str, bool]]:
     """
     Find trigger phrases that match the task.
 
@@ -268,7 +270,7 @@ def find_trigger_matches(
         return []
 
     task_lower = task.lower()
-    task_words = set(re.findall(r'\b\w+\b', task_lower))
+    task_words = set(re.findall(r"\b\w+\b", task_lower))
     matches = []
 
     for trigger in triggers:
@@ -280,7 +282,7 @@ def find_trigger_matches(
             continue
 
         # Check for partial match (60%+ words)
-        trigger_words = set(re.findall(r'\b\w+\b', trigger_lower))
+        trigger_words = set(re.findall(r"\b\w+\b", trigger_lower))
         if not trigger_words:
             continue
 
@@ -297,6 +299,7 @@ def find_trigger_matches(
 # Tag Matching
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 def find_tag_matches(task: str, tags: List[str]) -> List[str]:
     """
     Find tags whose words appear in the task.
@@ -312,7 +315,7 @@ def find_tag_matches(task: str, tags: List[str]) -> List[str]:
         return []
 
     task_lower = task.lower()
-    task_words = set(re.findall(r'\b\w+\b', task_lower))
+    task_words = set(re.findall(r"\b\w+\b", task_lower))
     matches = []
 
     for tag in tags:
@@ -330,11 +333,9 @@ def find_tag_matches(task: str, tags: List[str]) -> List[str]:
 # Skill Scoring
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 def score_skill(
-    skill: SkillMetadata,
-    task: str,
-    url: Optional[str],
-    agent_type: AgentType
+    skill: SkillMetadata, task: str, url: Optional[str], agent_type: AgentType
 ) -> SkillMatch:
     """
     Score a skill against task and URL context.
@@ -364,7 +365,7 @@ def score_skill(
             match.add_reason(
                 "agent_type_mismatch",
                 0,
-                f"Skill is for {skill.agent_types}, not {agent_type.value}"
+                f"Skill is for {skill.agent_types}, not {agent_type.value}",
             )
             # Set score to 0 explicitly (no positive scoring will apply)
             match.score = 0
@@ -378,13 +379,13 @@ def score_skill(
                 match.add_reason(
                     "trigger_exact",
                     SCORING_WEIGHTS["trigger_exact"],
-                    f"Exact trigger: '{trigger}'"
+                    f"Exact trigger: '{trigger}'",
                 )
             else:
                 match.add_reason(
                     "trigger_partial",
                     SCORING_WEIGHTS["trigger_partial"],
-                    f"Partial trigger: '{trigger}'"
+                    f"Partial trigger: '{trigger}'",
                 )
 
     # Score domain match
@@ -394,7 +395,7 @@ def score_skill(
             match.add_reason(
                 "domain_match",
                 SCORING_WEIGHTS["domain_match"],
-                f"Domain match: {matched_domain}"
+                f"Domain match: {matched_domain}",
             )
 
     # Score URL pattern match
@@ -404,7 +405,7 @@ def score_skill(
             match.add_reason(
                 "url_pattern",
                 SCORING_WEIGHTS["url_pattern"],
-                f"URL pattern: {matched_pattern}"
+                f"URL pattern: {matched_pattern}",
             )
 
     # Score tag matches
@@ -412,9 +413,7 @@ def score_skill(
         tag_matches = find_tag_matches(task, skill.tags)
         for tag in tag_matches:
             match.add_reason(
-                "tag_match",
-                SCORING_WEIGHTS["tag_match"],
-                f"Tag match: '{tag}'"
+                "tag_match", SCORING_WEIGHTS["tag_match"], f"Tag match: '{tag}'"
             )
 
     return match
@@ -423,6 +422,7 @@ def score_skill(
 # ─────────────────────────────────────────────────────────────────────────────
 # Skill Selection
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 def select_skills(
     task: str,
@@ -456,7 +456,9 @@ def select_skills(
         skills_manager = get_skills_manager()
 
     # Get skills for this agent type
-    all_skills = skills_manager.list_skills_for_agent(agent_type.value, include_unspecified=True)
+    all_skills = skills_manager.list_skills_for_agent(
+        agent_type.value, include_unspecified=True
+    )
 
     # Score all skills
     candidates: List[SkillMatch] = []
@@ -464,8 +466,8 @@ def select_skills(
         match = score_skill(skill, task, url, agent_type)
         candidates.append(match)
 
-    # Sort by score descending
-    candidates.sort(key=lambda m: m.score, reverse=True)
+    # Sort deterministically: score desc, then name asc for ties
+    candidates.sort(key=lambda m: (-m.score, m.name))
 
     # Filter candidates
     if not include_zero_score:
@@ -474,7 +476,11 @@ def select_skills(
         scored_candidates = candidates
 
     # Apply min_score filter for selection
-    selectable = [c for c in scored_candidates if c.score > min_score or (min_score == 0 and c.score > 0)]
+    selectable = [
+        c
+        for c in scored_candidates
+        if c.score > min_score or (min_score == 0 and c.score > 0)
+    ]
 
     # Select top skills within token budget
     selected: List[SelectedSkill] = []
@@ -563,9 +569,9 @@ def select_skills(
 # Telemetry / Logging Functions
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 def log_skill_selection(
-    selection: SkillSelectionResult,
-    context: Optional[str] = None
+    selection: SkillSelectionResult, context: Optional[str] = None
 ) -> None:
     """Log skill selection for observability."""
     selected_names = [s.name for s in selection.selected]
@@ -581,10 +587,7 @@ def log_skill_selection(
 
 
 def log_skill_execution(
-    skill_name: str,
-    success: bool,
-    duration_ms: int,
-    error: Optional[str] = None
+    skill_name: str, success: bool, duration_ms: int, error: Optional[str] = None
 ) -> None:
     """Log skill execution result for observability."""
     status = "success" if success else "failure"
@@ -596,10 +599,7 @@ def log_skill_execution(
 
 
 def log_skill_reeval(
-    reason: str,
-    old_skills: List[str],
-    new_skills: List[str],
-    url: Optional[str]
+    reason: str, old_skills: List[str], new_skills: List[str], url: Optional[str]
 ) -> None:
     """Log skill re-evaluation for observability."""
     logger.info(
@@ -611,6 +611,7 @@ def log_skill_reeval(
 # ─────────────────────────────────────────────────────────────────────────────
 # Skill Partitioning (Skills V2)
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 def score_all_candidates(
     task: str,
@@ -639,7 +640,9 @@ def score_all_candidates(
         skills_manager = get_skills_manager()
 
     # Get skills for this agent type
-    all_skills = skills_manager.list_skills_for_agent(agent_type.value, include_unspecified=True)
+    all_skills = skills_manager.list_skills_for_agent(
+        agent_type.value, include_unspecified=True
+    )
 
     # Score all skills
     candidates: List[SkillMatch] = []
@@ -648,14 +651,14 @@ def score_all_candidates(
 
         # Attach metadata flags to match for partition logic
         # We'll store these in a way that partition_skills can access
-        match._force_inject = getattr(skill, 'force_inject', False)
-        match._available_only = getattr(skill, 'available_only', False)
+        match._force_inject = getattr(skill, "force_inject", False)
+        match._available_only = getattr(skill, "available_only", False)
         match._description = skill.description
 
         candidates.append(match)
 
-    # Sort by score descending
-    candidates.sort(key=lambda m: m.score, reverse=True)
+    # Sort deterministically: score desc, then name asc for ties
+    candidates.sort(key=lambda m: (-m.score, m.name))
 
     # Filter out zero scores unless requested
     if not include_zero_score:
@@ -709,9 +712,9 @@ def partition_skills(
         score = candidate.score
 
         # Get metadata flags (attached by score_all_candidates)
-        force_inject = getattr(candidate, '_force_inject', False)
-        available_only = getattr(candidate, '_available_only', False)
-        description = getattr(candidate, '_description', '')
+        force_inject = getattr(candidate, "_force_inject", False)
+        available_only = getattr(candidate, "_available_only", False)
+        description = getattr(candidate, "_description", "")
 
         # Determine tier
         if available_only:
@@ -731,7 +734,9 @@ def partition_skills(
                 remaining_budget -= selected.token_estimate
             else:
                 # Demote to available if can't inject (budget exceeded)
-                logger.debug(f"Skill '{candidate.name}' (force_inject) over budget, demoting to available")
+                logger.debug(
+                    f"Skill '{candidate.name}' (force_inject) over budget, demoting to available"
+                )
                 available.append(candidate)
 
         elif score >= high:
@@ -744,7 +749,9 @@ def partition_skills(
                 remaining_budget -= selected.token_estimate
             else:
                 # Demote to available if can't inject (budget exceeded)
-                logger.debug(f"Skill '{candidate.name}' over budget, demoting to available")
+                logger.debug(
+                    f"Skill '{candidate.name}' over budget, demoting to available"
+                )
                 available.append(candidate)
 
         elif score >= low:
@@ -836,6 +843,145 @@ def _load_skill_for_injection(
         truncated=truncated,
         content=content,
         description=description,
-        force_inject=getattr(candidate, '_force_inject', False),
-        available_only=getattr(candidate, '_available_only', False),
+        force_inject=getattr(candidate, "_force_inject", False),
+        available_only=getattr(candidate, "_available_only", False),
     )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Shared Partitioned Selection (LOBSTER2-002)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def _compute_task_hash(
+    task: str,
+    url: Optional[str],
+    agent_type: AgentType,
+    budget_tokens: int,
+    high_threshold: int,
+    low_threshold: int,
+) -> str:
+    """Deterministic SHA-256 over scoring-relevant inputs."""
+    payload = json.dumps(
+        {
+            "task": task,
+            "url": url,
+            "agent_type": agent_type.value,
+            "budget_tokens": budget_tokens,
+            "high_threshold": high_threshold,
+            "low_threshold": low_threshold,
+        },
+        sort_keys=True,
+    )
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def _compute_selection_id(task_hash: str, ordered_candidates: List[str]) -> str:
+    """Deterministic ID from task_hash + ordered candidate names."""
+    payload = json.dumps(
+        {
+            "task_hash": task_hash,
+            "candidates": ordered_candidates,
+        },
+        sort_keys=True,
+    )
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def execute_partitioned_selection(
+    task: str,
+    url: Optional[str] = None,
+    agent_type: AgentType = AgentType.COORDINATOR,
+    budget_tokens: int = DEFAULT_SKILL_TOKEN_BUDGET,
+    high_threshold: Optional[int] = None,
+    low_threshold: Optional[int] = None,
+    skills_manager: Optional[SkillsManager] = None,
+    runtime: str = "coordinator",
+    runtime_variant: Optional[str] = None,
+) -> PartitionedSkills:
+    """
+    Shared entry point for partitioned skill selection.
+
+    All runtimes (coordinator, browser, browser_v2_loader) call this
+    instead of score_all_candidates() + partition_skills() directly.
+
+    Args:
+        task: The task description
+        url: Optional current URL for domain/pattern matching
+        agent_type: The agent type requesting skills
+        budget_tokens: Token budget for injected skills
+        high_threshold: Override high threshold (uses agent default if None)
+        low_threshold: Override low threshold (uses agent default if None)
+        skills_manager: Optional SkillsManager instance (uses singleton if None)
+        runtime: "coordinator" or "browser"
+        runtime_variant: Optional finer granularity (e.g. "browser_v2_loader")
+
+    Returns:
+        PartitionedSkills with skills split into tiers
+    """
+    if skills_manager is None:
+        skills_manager = get_skills_manager()
+
+    # Resolve thresholds for hash computation
+    thresholds = get_thresholds(agent_type)
+    resolved_high = high_threshold if high_threshold is not None else thresholds.high
+    resolved_low = low_threshold if low_threshold is not None else thresholds.low
+
+    # Score and partition
+    candidates = score_all_candidates(task, url, agent_type, skills_manager)
+    partitioned = partition_skills(
+        candidates,
+        agent_type,
+        budget_tokens,
+        skills_manager,
+        high_threshold,
+        low_threshold,
+    )
+
+    # Compute deterministic identifiers
+    task_hash = _compute_task_hash(
+        task,
+        url,
+        agent_type,
+        budget_tokens,
+        resolved_high,
+        resolved_low,
+    )
+    ordered_candidates = [c.name for c in candidates]
+    selection_id = _compute_selection_id(task_hash, ordered_candidates)
+
+    # Emit skills.selection.executed (INFO)
+    executed_payload = {
+        "event": "skills.selection.executed",
+        "runtime": runtime,
+        "task_hash": task_hash,
+        "selected_names": partitioned.inject_names,
+        "inject_token_total": partitioned.inject_token_total,
+        "threshold_high": resolved_high,
+        "threshold_low": resolved_low,
+    }
+    if runtime_variant:
+        executed_payload["runtime_variant"] = runtime_variant
+    logger.info("[SKILLS_SELECTION] %s", json.dumps(executed_payload))
+
+    # Emit skills.selection.trace (DEBUG)
+    trace_payload = {
+        "event": "skills.selection.trace",
+        "selection_id": selection_id,
+        "runtime": runtime,
+        "task_hash": task_hash,
+        "inputs": {
+            "task": task[:200],
+            "url": url,
+            "agent_type": agent_type.value,
+            "budget_tokens": budget_tokens,
+            "high_threshold": resolved_high,
+            "low_threshold": resolved_low,
+        },
+        "ordered_candidates": ordered_candidates,
+    }
+    if runtime_variant:
+        trace_payload["runtime_variant"] = runtime_variant
+    logger.debug("[SKILLS_SELECTION] %s", json.dumps(trace_payload))
+
+    return partitioned

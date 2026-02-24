@@ -18,6 +18,8 @@ import os
 import re
 import urllib.error
 import urllib.request
+import uuid
+from pathlib import Path
 from typing import Callable, Optional, List, Dict, Any, Set
 from urllib.parse import urlparse
 from urllib.parse import quote
@@ -42,6 +44,7 @@ from .skills.recorded_flows import (
     load_recorded_flow_from_text,
     load_recorded_flow_from_file,
     parse_recorded_flows_from_text,
+    load_flows_with_precedence,
 )
 from .tools import get_internal_tool_names, execute_internal_tool
 from .file_handler import get_file_handler, BrowserFileHandler
@@ -50,6 +53,17 @@ from .file_handler import get_file_handler, BrowserFileHandler
 from .verification import ActionVerifier
 from .loop_detector import LoopDetector, StepCompletionTracker
 from .fallbacks import FallbackStrategy, get_fallback_for_verification_failure
+from .failure_taxonomy import (
+    classify_ralph_failure,
+    emit_failure_telemetry,
+    emit_failure_telemetry_from_dict,
+)
+from .upwork_adapter import run_upwork_adapter
+from .trace_collector import (
+    Lobster2TraceCollector,
+    derive_resume_checkpoint,
+    emit_trace_telemetry,
+)
 
 # BROWSER-010: Memory system integration
 from app.services.memory.procedural import ProceduralMemory
@@ -69,16 +83,21 @@ from .orchestrator import (
 # SKILLS-V2: Unified skill selection
 from app.services.skills import (
     AgentType,
-    SkillSelectionResult,
+    PartitionedSkills,
     SkillReevalPolicy,
     DEFAULT_SKILL_TOKEN_BUDGET,
 )
+from app.services.skills.policy import (
+    build_active_skill_capabilities,
+    evaluate_tool_policy,
+    log_policy_violation,
+)
 from app.services.skills_selector import (
-    select_skills,
+    execute_partitioned_selection,
     extract_domain,
-    log_skill_selection,
     log_skill_reeval,
 )
+from app.services.recovery_orchestrator import RecoveryOrchestrator
 
 load_dotenv()
 
@@ -116,12 +135,13 @@ class BrowserAgent:
         # SKILLS-V2: Unified skill selection
         self.skill_reeval_policy = skill_reeval_policy or SkillReevalPolicy()
         self.skill_budget_tokens = skill_budget_tokens
-        self._current_skill_selection: Optional[SkillSelectionResult] = None
+        self._current_skill_selection: Optional[PartitionedSkills] = None
         self._consecutive_failures: int = 0
         self._last_domain: Optional[str] = None
 
         # File handler (lazy init)
         self.file_handler: Optional[BrowserFileHandler] = None
+        self._active_context: Dict[str, Any] = {}
 
         # Internal tool names for routing
         self.internal_tool_names = get_internal_tool_names()
@@ -326,11 +346,103 @@ class BrowserAgent:
                 "error": f"Failed to initialize browser control: {e}",
             }
 
+        # LOBSTER2-005: Create trace collector when enabled
+        run_id = uuid.uuid4().hex[:12]
+        trace_collector = None
+        if settings.browser_trace_enabled:
+            trace_collector = Lobster2TraceCollector(
+                run_id=run_id,
+                task_text=task,
+                runtime="ralph",
+            )
+
+        is_upwork_task = self._is_upwork_task(task, context)
+
+        # LOBSTER2-008: Upwork adapter (deterministic state machine)
+        if settings.enable_upwork_adapter and is_upwork_task:
+            logger.info("[BROWSER] Routing to Upwork adapter v1")
+            adapter_result = await run_upwork_adapter(
+                playwright=self.playwright,
+                task=task,
+                trace_collector=trace_collector,
+                context=context,
+            )
+            # Assemble response — omit absent optional keys
+            response = {
+                "success": adapter_result.success,
+                "result": adapter_result.summary,
+                "completed": len(adapter_result.completed_checkpoints),
+                "total": adapter_result.total_checkpoints,
+                "details": adapter_result.details,
+            }
+            if adapter_result.failure_reason:
+                response["failure_reason"] = adapter_result.failure_reason
+            if not adapter_result.success and adapter_result.failure_envelope:
+                response["failure_code"] = adapter_result.failure_envelope.get("code")
+                response["failure"] = adapter_result.failure_envelope
+                emit_failure_telemetry_from_dict(
+                    adapter_result.failure_envelope,
+                    runtime="upwork_v1",
+                    domain="upwork.com",
+                    elapsed_seconds=adapter_result.elapsed_seconds,
+                )
+                # Trace persistence (same pattern as lines 499-534)
+                if trace_collector is not None:
+                    trace_collector.set_failure(adapter_result.failure_envelope)
+                    last_cp = (
+                        adapter_result.completed_checkpoints[-1]
+                        if adapter_result.completed_checkpoints
+                        else "init"
+                    )
+                    trace_collector.set_checkpoint(
+                        checkpoint_id=f"upwork:{last_cp}",
+                        last_verified_state={
+                            "completed_checkpoints": adapter_result.completed_checkpoints,
+                        },
+                        next_action_hint="Resume from last passed Upwork checkpoint",
+                    )
+                    trace_path = trace_collector.write_trace()
+                    if trace_path is not None:
+                        response["trace_id"] = run_id
+                        response["trace_path"] = str(trace_path)
+                        emit_trace_telemetry(
+                            run_id=run_id,
+                            runtime="upwork_v1",
+                            failure_code=adapter_result.failure_envelope.get(
+                                "code", "unknown"
+                            ),
+                            trace_path=str(trace_path),
+                            step_count=len(trace_collector.steps),
+                            domain="upwork.com",
+                        )
+                await self._maybe_run_recovery(
+                    task=task,
+                    response=response,
+                    runtime="upwork_v1",
+                )
+            return response
+
         task_lower = (task or "").lower()
         is_google_drive_sheets_task = self._is_google_drive_sheets_task(task_lower)
 
         if context is None:
             context = {}
+
+        if "resume_path" not in context:
+            inferred_resume_path = self._extract_resume_path_from_task(task)
+            if inferred_resume_path:
+                context["resume_path"] = inferred_resume_path
+                logger.info(
+                    "[BROWSER] Inferred resume_path from task: %s",
+                    inferred_resume_path,
+                )
+        self._active_context = context
+
+        if is_upwork_task and not settings.enable_upwork_adapter:
+            try:
+                await self._prime_upwork_job_context(task, context)
+            except Exception as exc:
+                logger.warning("[BROWSER] Upwork preflight failed: %s", exc)
 
         if is_google_drive_sheets_task:
             self._apply_google_defaults(context)
@@ -381,14 +493,24 @@ class BrowserAgent:
         # Load skill if needed (for site knowledge in decomposition)
         skill_content = self._load_skill_for_task(task)
 
-        # BROWSER-018: Load ALL recorded flows from whatever skill was selected
+        # TEACH-004: Load recorded flows with JSON-first precedence
         recorded_flows = None
-        if skill_content:
+        skill_path = self._resolve_skill_path(task)
+        if skill_path:
+            recorded_flows = load_flows_with_precedence(skill_path)
+            if recorded_flows:
+                logger.info(
+                    f"[BROWSER] Loaded {len(recorded_flows)} recorded flow(s) "
+                    f"from skill (JSON-first): {list(recorded_flows.keys())}"
+                )
+
+        # Markdown fallback from skill_content if no JSON flows found
+        if not recorded_flows and skill_content:
             recorded_flows = parse_recorded_flows_from_text(skill_content)
             if recorded_flows:
                 logger.info(
                     f"[BROWSER] Loaded {len(recorded_flows)} recorded flow(s) "
-                    f"from skill: {list(recorded_flows.keys())}"
+                    f"from skill markdown: {list(recorded_flows.keys())}"
                 )
 
         # Legacy fallback: only if no skill was loaded AND task is explicitly LinkedIn apply
@@ -398,9 +520,11 @@ class BrowserAgent:
                 from .skills.recorded_flows import LINKEDIN_SKILL_PATH
 
                 if LINKEDIN_SKILL_PATH.exists():
-                    recorded_flows = parse_recorded_flows_from_text(
-                        LINKEDIN_SKILL_PATH.read_text()
-                    )
+                    recorded_flows = load_flows_with_precedence(LINKEDIN_SKILL_PATH)
+                    if not recorded_flows:
+                        recorded_flows = parse_recorded_flows_from_text(
+                            LINKEDIN_SKILL_PATH.read_text()
+                        )
                     if recorded_flows:
                         logger.info(
                             f"[BROWSER] Loaded recorded flows from LinkedIn fallback: "
@@ -410,12 +534,20 @@ class BrowserAgent:
         # Create execution plan
         plan = await self._create_execution_plan(task, context, skill_content)
 
+        playwright = self.playwright
+        if playwright is None:
+            return {
+                "success": False,
+                "error": "Playwright client unavailable after initialization",
+            }
+
         # Create orchestrator
         orchestrator = BrowserOrchestrator(
-            self.playwright,
+            playwright,
             model=settings.browser_model,
             fallback_model=settings.browser_model_fallback,
             tool_executor=self._execute_tool,
+            trace_collector=trace_collector,
         )
         logger.info(
             "[BROWSER] Ralph loop model=%s fallback=%s",
@@ -446,7 +578,7 @@ class BrowserAgent:
         # Execute plan
         result = await orchestrator.execute_plan(plan, on_progress=progress_bridge)
 
-        return {
+        response = {
             "success": result.success,
             "result": result.summary,
             "completed": result.completed_cycles,
@@ -454,6 +586,305 @@ class BrowserAgent:
             "details": result.details,
             "failure_reason": result.failure_reason,
         }
+
+        # LOBSTER2-004: Classify every failed run into canonical envelope
+        if not result.success:
+            exit_reason = self._extract_exit_reason_from_details(result.details)
+            domain = self._extract_domain_from_task(task)
+            envelope = classify_ralph_failure(
+                exit_reason=exit_reason,
+                final_message=result.summary,
+                details=result.details,
+                failure_reason=result.failure_reason,
+            )
+            response["failure_code"] = envelope.code.value
+            response["failure"] = envelope.to_dict()
+            emit_failure_telemetry(
+                envelope,
+                runtime="ralph",
+                domain=domain,
+                elapsed_seconds=result.elapsed_seconds,
+            )
+
+            # LOBSTER2-005: Persist trace artifact on failure
+            if trace_collector is not None:
+                trace_collector.set_failure(envelope.to_dict())
+
+                last_url = ""
+                last_iteration = 0
+                if trace_collector.steps:
+                    last_url = trace_collector.steps[-1].url
+                    last_iteration = trace_collector.steps[-1].iteration
+
+                completed_flows = [
+                    d["loop"]
+                    for d in (result.details or [])
+                    if d.get("success") and d.get("loop")
+                ]
+
+                checkpoint = derive_resume_checkpoint(
+                    details=result.details,
+                    failure_envelope=envelope.to_dict(),
+                    last_url=last_url,
+                    completed_flows=completed_flows,
+                    last_iteration=last_iteration,
+                )
+                trace_collector.set_checkpoint(**checkpoint)
+
+                trace_path = trace_collector.write_trace()
+                if trace_path is not None:
+                    response["trace_id"] = run_id
+                    response["trace_path"] = str(trace_path)
+                    emit_trace_telemetry(
+                        run_id=run_id,
+                        runtime="ralph",
+                        failure_code=envelope.code.value,
+                        trace_path=str(trace_path),
+                        step_count=len(trace_collector.steps),
+                        domain=domain,
+                    )
+            await self._maybe_run_recovery(
+                task=task,
+                response=response,
+                runtime="ralph",
+            )
+
+        return response
+
+    async def _maybe_run_recovery(
+        self, task: str, response: Dict[str, Any], runtime: str = "ralph"
+    ) -> None:
+        """Run LOBSTER2 recovery loop after failed trace-backed runs."""
+        if not settings.enable_browser_self_healing:
+            return
+        if response.get("success") is not False:
+            return
+
+        trace_id = response.get("trace_id")
+        failure = response.get("failure")
+        if not isinstance(trace_id, str) or not trace_id:
+            response["recovery"] = {
+                "status": "failed",
+                "failure_code": response.get("failure_code", "unknown"),
+                "retries_used": 0,
+                "stopped_reason": "validation_failed",
+                "user_message": "Recovery skipped because no trace artifact was available.",
+            }
+            self._emit_candidate_decision_event(
+                task=task,
+                response=response,
+                runtime=runtime,
+                recovery_result=response["recovery"],
+            )
+            return
+
+        try:
+            orchestrator = RecoveryOrchestrator()
+            recovery_result = await orchestrator.run(
+                run_id=trace_id,
+                goal=task,
+                trace_id=trace_id,
+                failure_envelope=failure if isinstance(failure, dict) else None,
+            )
+            response["recovery"] = recovery_result
+            self._emit_candidate_decision_event(
+                task=task,
+                response=response,
+                runtime=runtime,
+                recovery_result=recovery_result,
+            )
+        except Exception as exc:
+            logger.error("[BROWSER] Recovery orchestrator failed: %s", exc)
+            response["recovery"] = {
+                "status": "failed",
+                "failure_code": response.get("failure_code", "unknown"),
+                "retries_used": 0,
+                "stopped_reason": "validation_failed",
+                "user_message": "Recovery failed due to an internal error.",
+            }
+            self._emit_candidate_decision_event(
+                task=task,
+                response=response,
+                runtime=runtime,
+                recovery_result=response["recovery"],
+            )
+
+    def _emit_candidate_decision_event(
+        self,
+        *,
+        task: str,
+        response: Dict[str, Any],
+        runtime: str,
+        recovery_result: Dict[str, Any],
+    ) -> None:
+        """Emit bounded candidate decision telemetry payload."""
+        decision_event = {
+            "event": "browser.candidate.decision",
+            "domain": self._extract_domain_from_task(task),
+            "runtime": runtime,
+            "failure_code": response.get("failure_code", "unknown"),
+            "candidate_status": self._derive_candidate_status(recovery_result),
+            "recovery_attempts": recovery_result.get("retries_used", 0),
+        }
+        logger.info("[BROWSER_CANDIDATE] %s", json.dumps(decision_event))
+
+    @staticmethod
+    def _derive_candidate_status(recovery_result: Dict[str, Any]) -> str:
+        """Map recovery result payload to bounded candidate status set."""
+        status = str(recovery_result.get("status") or "").lower()
+        stopped_reason = str(recovery_result.get("stopped_reason") or "").lower()
+
+        if status == "recovered":
+            return "promoted"
+        if status == "stopped":
+            if stopped_reason == "validation_failed":
+                return "no_candidate"
+            return "rejected"
+        if status == "failed":
+            if stopped_reason == "validation_failed":
+                return "no_candidate"
+            return "rejected"
+        return "unknown"
+
+    @staticmethod
+    def _extract_exit_reason_from_details(
+        details: Optional[List[dict]],
+    ) -> Optional[str]:
+        """Extract exit_reason from the last failed detail entry."""
+        if not details:
+            return None
+        for detail in reversed(details):
+            if not detail.get("success", True):
+                return detail.get("exit_reason")
+        return None
+
+    @staticmethod
+    def _is_upwork_task(task: str, context: Optional[dict] = None) -> bool:
+        """Detect whether this task should be routed to the Upwork adapter."""
+        task_lower = (task or "").lower()
+        if "upwork.com" in task_lower:
+            return True
+        if context:
+            ctx_url = (context.get("url") or context.get("current_url") or "").lower()
+            if "upwork.com" in ctx_url:
+                return True
+        return "upwork" in task_lower and any(
+            kw in task_lower for kw in ("apply", "proposal", "job")
+        )
+
+    @staticmethod
+    def _canonicalize_upwork_job_url(url: str) -> str:
+        """Strip tracking params from Upwork job URLs for stable navigation."""
+        if not url:
+            return ""
+        try:
+            parsed = urlparse(url)
+            return urlunparse(parsed._replace(query="", fragment=""))
+        except Exception:
+            return url
+
+    @classmethod
+    def _extract_upwork_job_url(
+        cls, task: str, context: Optional[Dict[str, Any]] = None
+    ) -> Optional[str]:
+        """Extract a direct Upwork job/proposal URL from context or task text."""
+        if isinstance(context, dict):
+            for key in ("job_url", "apply_url", "upwork_job_url", "url", "current_url"):
+                value = context.get(key)
+                if isinstance(value, str) and "upwork.com" in value.lower():
+                    return cls._canonicalize_upwork_job_url(value.strip())
+
+        text = task or ""
+        matches = re.findall(r"https?://[^\s'\"\]>]+", text)
+        for url in matches:
+            lowered = url.lower()
+            if "upwork.com" not in lowered:
+                continue
+            if any(
+                seg in lowered for seg in ("/jobs/~", "/job/", "/ab/proposals/job/")
+            ):
+                return cls._canonicalize_upwork_job_url(url.strip())
+        return None
+
+    async def _prime_upwork_job_context(
+        self, task: str, context: Dict[str, Any]
+    ) -> bool:
+        """Best-effort preflight for direct Upwork job links before planning."""
+        direct_job_url = self._extract_upwork_job_url(task, context)
+        if not direct_job_url:
+            return True
+
+        context["upwork_job_url"] = direct_job_url
+        logger.info("[BROWSER] Upwork preflight: direct job URL %s", direct_job_url)
+
+        try:
+            playwright = await self._ensure_playwright()
+            await self._ensure_open_browser_page()
+
+            for attempt in range(2):
+                nav_result = await playwright.call_tool(
+                    "browser_navigate", {"url": direct_job_url}
+                )
+                nav_error = self._extract_playwright_error(nav_result)
+                if nav_error:
+                    logger.warning(
+                        "[BROWSER] Upwork preflight navigate error (attempt %s): %s",
+                        attempt + 1,
+                        nav_error,
+                    )
+                    if (
+                        "No open pages available" in nav_error
+                        or "Frame has been detached" in nav_error
+                    ):
+                        await self._ensure_open_browser_page(force_new=True)
+                        continue
+
+                await asyncio.sleep(0.8)
+
+                for marker in (
+                    "Submit a Proposal",
+                    "Apply now",
+                    "Apply Now",
+                    "Job details",
+                    "Client's questions",
+                ):
+                    try:
+                        wait_result = await playwright.call_tool(
+                            "browser_wait_for", {"text": marker, "timeout": 6000}
+                        )
+                    except Exception:
+                        continue
+
+                    wait_error = self._extract_playwright_error(wait_result)
+                    if not wait_error:
+                        logger.info(
+                            "[BROWSER] Upwork preflight ready marker detected: %s",
+                            marker,
+                        )
+                        return True
+
+            logger.warning(
+                "[BROWSER] Upwork preflight did not detect ready markers after retries"
+            )
+            return False
+        except Exception as exc:
+            logger.warning("[BROWSER] Upwork preflight exception: %s", exc)
+            return False
+
+    @staticmethod
+    def _extract_domain_from_task(task: str) -> Optional[str]:
+        """Extract domain from task text for telemetry."""
+        match = re.search(r"https?://([^\s/]+)", task or "")
+        if match:
+            return match.group(1)
+        task_lower = (task or "").lower()
+        if "upwork" in task_lower:
+            return "upwork.com"
+        if "linkedin" in task_lower:
+            return "linkedin.com"
+        if "drive" in task_lower or "sheet" in task_lower:
+            return "drive.google.com"
+        return None
 
     async def _report_progress(self, on_step_callback, completed, total, status):
         """Async wrapper for progress reporting."""
@@ -472,6 +903,52 @@ class BrowserAgent:
         except Exception as e:
             logger.warning(f"on_step callback failed: {e}")
 
+    def _resolve_skill_path(self, task: str) -> Optional[Path]:
+        """Resolve the skill file path for a task (for JSON flow loading)."""
+        task_lower = (task or "").lower()
+        try:
+            from app.services.skills_manager import get_skills_manager
+
+            manager = get_skills_manager()
+            # Try to find matching skill by keyword
+            for skill_name_guess in self._skill_name_candidates(task_lower):
+                for variant in [
+                    skill_name_guess,
+                    skill_name_guess.replace("_", "-"),
+                    skill_name_guess.replace("-", "_"),
+                ]:
+                    metadata = manager.get_skill(variant)
+                    if metadata and metadata.path:
+                        skill_md = metadata.path / "SKILL.md"
+                        if skill_md.exists():
+                            return skill_md
+        except Exception:
+            pass
+
+        # Legacy browser_control skills
+        from .skills.recorded_flows import SKILLS_DIR
+
+        for skill_name_guess in self._skill_name_candidates(task_lower):
+            legacy = SKILLS_DIR / f"{skill_name_guess.replace('-', '_')}.md"
+            if legacy.exists():
+                return legacy
+        return None
+
+    @staticmethod
+    def _skill_name_candidates(task_lower: str) -> List[str]:
+        """Extract likely skill names from task text."""
+        candidates = []
+        if "linkedin" in task_lower:
+            candidates.append("linkedin_apply")
+            candidates.append("linkedin-apply")
+        if "upwork" in task_lower:
+            candidates.append("upwork_proposals")
+            candidates.append("upwork-proposals")
+        if "google" in task_lower and ("sheet" in task_lower or "spreadsheet" in task_lower):
+            candidates.append("google_sheets")
+            candidates.append("google-sheets")
+        return candidates
+
     def _load_skill_for_task(self, task: str) -> Optional[str]:
         """Load relevant skill if task matches a known domain."""
         # If SKILLS_V2 is enabled, use the unified skill selector
@@ -479,7 +956,9 @@ class BrowserAgent:
             logger.info("[BROWSER][SKILLS] mode=v2")
             result = self.initialize_for_task(task, initial_url=None)
             if not result:
-                logger.info("[BROWSER][SKILLS] fallback_no_skill=true reason=no_injected_skill")
+                logger.info(
+                    "[BROWSER][SKILLS] fallback_no_skill=true reason=no_injected_skill"
+                )
             return result
 
         # Legacy: Simple keyword matching
@@ -487,6 +966,8 @@ class BrowserAgent:
         task_lower = task.lower()
         if "linkedin" in task_lower:
             return self.skill_registry.load_skill("linkedin_jobs")
+        if "upwork" in task_lower:
+            return self.skill_registry.load_skill("upwork_proposals")
         if "google sheets" in task_lower or "spreadsheet" in task_lower:
             return self.skill_registry.load_skill("google_sheets")
         return None
@@ -988,24 +1469,23 @@ class BrowserAgent:
 
     def _select_skills_for_task(
         self, task: str, url: Optional[str]
-    ) -> SkillSelectionResult:
+    ) -> PartitionedSkills:
         """
-        Select skills for a task using the unified skill selector.
+        Select skills for a task using the shared partitioned selector.
 
         Args:
             task: The task description
             url: Optional current URL
 
         Returns:
-            SkillSelectionResult with selected skills
+            PartitionedSkills with skills split into tiers
         """
-        return select_skills(
+        return execute_partitioned_selection(
             task=task,
             url=url,
             agent_type=AgentType.BROWSER,
             budget_tokens=self.skill_budget_tokens,
-            max_skills=3,
-            include_content=True,
+            runtime="browser",
         )
 
     def _legacy_load_skill(self, task: str, url: Optional[str]) -> Optional[str]:
@@ -1023,22 +1503,22 @@ class BrowserAgent:
             return self.skill_registry.load_skill("linkedin_jobs")
         return None
 
-    def _build_skill_context(self, selection: SkillSelectionResult) -> str:
+    def _build_skill_context(self, partitioned: PartitionedSkills) -> str:
         """
-        Build skill context string from selected skills.
+        Build skill context string from partitioned skills.
 
         Args:
-            selection: The skill selection result
+            partitioned: The partitioned skill selection result
 
         Returns:
             Concatenated skill content with headers
         """
-        if not selection.has_skills:
+        if not partitioned.has_inject_skills:
             logger.info("[BROWSER][SKILLS] selected=[] selected_count=0")
             return ""
 
-        skill_names = [s.name for s in selection.selected]
-        total_tokens = sum(s.token_estimate for s in selection.selected)
+        skill_names = [s.name for s in partitioned.inject]
+        total_tokens = sum(s.token_estimate for s in partitioned.inject)
         logger.info(
             f"[BROWSER][SKILLS] selected={skill_names} "
             f"selected_count={len(skill_names)} "
@@ -1046,7 +1526,7 @@ class BrowserAgent:
         )
 
         parts = []
-        for skill in selection.selected:
+        for skill in partitioned.inject:
             parts.append(f"### Skill: {skill.name}")
             if skill.description:
                 parts.append(f"_{skill.description}_")
@@ -1112,7 +1592,7 @@ class BrowserAgent:
             Updated skill context string
         """
         old_skills = (
-            self._current_skill_selection.skill_names
+            self._current_skill_selection.inject_names
             if self._current_skill_selection
             else []
         )
@@ -1121,7 +1601,7 @@ class BrowserAgent:
         self._last_domain = extract_domain(url) if url else None
         self._consecutive_failures = 0
 
-        new_skills = self._current_skill_selection.skill_names
+        new_skills = self._current_skill_selection.inject_names
 
         log_skill_reeval(
             reason="domain_change" if url else "consecutive_failures",
@@ -1141,12 +1621,12 @@ class BrowserAgent:
         """
         if (
             not self._current_skill_selection
-            or not self._current_skill_selection.has_skills
+            or not self._current_skill_selection.has_inject_skills
         ):
             return None
 
         allowed = set()
-        for skill in self._current_skill_selection.selected:
+        for skill in self._current_skill_selection.inject:
             if skill.allowed_tools:
                 allowed.update(skill.allowed_tools)
 
@@ -1190,15 +1670,23 @@ class BrowserAgent:
             return self._legacy_load_skill(task, initial_url) or ""
 
         try:
-            self._current_skill_selection = self._select_skills_for_task(task, initial_url)
+            self._current_skill_selection = self._select_skills_for_task(
+                task, initial_url
+            )
             self._last_domain = extract_domain(initial_url) if initial_url else None
             self._consecutive_failures = 0
 
-            log_skill_selection(self._current_skill_selection, context="task_init")
+            logger.info(
+                "[BROWSER][SKILLS] initialized inject=%s available=%s",
+                self._current_skill_selection.inject_names,
+                self._current_skill_selection.available_names,
+            )
 
             return self._build_skill_context(self._current_skill_selection)
         except Exception as e:
-            logger.error(f"[BROWSER][SKILLS] V2 selection failed, continuing without skills: {e}")
+            logger.error(
+                f"[BROWSER][SKILLS] V2 selection failed, continuing without skills: {e}"
+            )
             return ""
 
     def _extract_job_count(self, task: str) -> int:
@@ -1261,6 +1749,25 @@ class BrowserAgent:
         # Default to 1 (safer than 10)
         return 1
 
+    @staticmethod
+    def _extract_resume_path_from_task(task: str) -> Optional[str]:
+        """Extract a local resume path from natural-language task text."""
+        if not task:
+            return None
+
+        pattern = re.compile(
+            r"(/[^\n]+?\.(?:pdf|docx|doc|rtf|txt))(?=$|[\s,);\]])",
+            re.IGNORECASE,
+        )
+
+        for match in pattern.finditer(task):
+            candidate = match.group(1).strip().rstrip(".,);")
+            normalized = os.path.abspath(os.path.expanduser(candidate))
+            if os.path.isfile(normalized):
+                return normalized
+
+        return None
+
     async def _create_execution_plan(
         self, task: str, context: Optional[Dict[str, Any]], skill_content: Optional[str]
     ) -> OrchestrationPlan:
@@ -1298,7 +1805,8 @@ class BrowserAgent:
             logger.info(
                 f"[BROWSER] LinkedIn apply plan: count={count}, query='{job_query}'"
             )
-            return linkedin_apply_plan(job_query, count)
+            plan = linkedin_apply_plan(job_query, count)
+            return self._harden_auth_loops(plan)
 
         if "pagespeed" in task_lower and "audit" in task_lower:
             # Need URLs from context or extraction
@@ -1306,7 +1814,8 @@ class BrowserAgent:
             pass
 
         if self._is_google_drive_sheets_task(task_lower):
-            return self._google_drive_sheets_plan(task, context or {})
+            plan = self._google_drive_sheets_plan(task, context or {})
+            return self._harden_auth_loops(plan)
 
         # For unknown tasks, have LLM create the plan
         plan = await self._llm_create_plan(task, skill_content)
@@ -1317,6 +1826,59 @@ class BrowserAgent:
             for loop in plan.loops:
                 loop.max_iterations = max(loop.max_iterations, 20)
                 loop.timeout_seconds = max(loop.timeout_seconds, 180)
+
+        return self._harden_auth_loops(plan)
+
+    @staticmethod
+    def _is_login_loop_text(loop_text: str) -> bool:
+        """Detect login/auth loops that often fail on transient auth walls."""
+        if not loop_text:
+            return False
+
+        markers = (
+            "navigate_login",
+            "login",
+            "log in",
+            "sign in",
+            "sign-in",
+            "signin",
+            "authenticate",
+            "authentication",
+            "auth required",
+            "session expired",
+            "account chooser",
+            "2fa",
+            "otp",
+        )
+        normalized = loop_text.lower()
+        return any(marker in normalized for marker in markers)
+
+    @classmethod
+    def _harden_auth_loops(cls, plan: OrchestrationPlan) -> OrchestrationPlan:
+        """Reduce brittle fail-fast behavior for auth/login loops."""
+        for loop in plan.loops:
+            loop_text = f"{loop.name} {loop.task} {loop.success_criteria}"
+            if not cls._is_login_loop_text(loop_text):
+                continue
+
+            old_timeout = loop.timeout_seconds
+            old_iterations = loop.max_iterations
+            was_required = loop.required
+
+            loop.timeout_seconds = max(loop.timeout_seconds, 180)
+            loop.max_iterations = max(loop.max_iterations, 10)
+            loop.required = False
+
+            logger.info(
+                "[BROWSER] Softened auth loop '%s': required %s->%s timeout %ss->%ss iterations %s->%s",
+                loop.name,
+                was_required,
+                loop.required,
+                old_timeout,
+                loop.timeout_seconds,
+                old_iterations,
+                loop.max_iterations,
+            )
 
         return plan
 
@@ -1469,7 +2031,11 @@ class BrowserAgent:
                 temperature=0.1,
             )
 
-            data = json.loads(response.choices[0].message.content)
+            response_content = response.choices[0].message.content
+            if response_content is None:
+                raise ValueError("LLM returned empty plan content")
+
+            data = json.loads(str(response_content))
 
             loops = []
             for l in data.get("loops", []):
@@ -1510,6 +2076,38 @@ class BrowserAgent:
         Execute a tool - routes to internal tools or Playwright.
         Passed to BrowserOrchestrator/RalphLoop as tool_executor.
         """
+        # LOBSTER2-003: Skill capability enforcement
+        if (
+            self._current_skill_selection
+            and self._current_skill_selection.has_inject_skills
+        ):
+            active_caps = build_active_skill_capabilities(
+                inject_skills=self._current_skill_selection.inject,
+            )
+            if not active_caps.unrestricted:
+                policy_mode = settings.skills_policy_mode
+                policy_result = evaluate_tool_policy(
+                    tool_name, policy_mode, active_caps
+                )
+                if policy_result.get("reason") == "tool_not_allowed":
+                    log_policy_violation(
+                        policy_result,
+                        runtime="browser",
+                        user_id=self.user_id or "",
+                    )
+                    if policy_result["blocked"]:
+                        return {
+                            "success": False,
+                            "error": "tool_not_allowed",
+                            "policy_violation": policy_result,
+                            "risk_governor": {
+                                "risk_class": policy_result["risk_class"],
+                                "policy_mode": policy_result["policy_mode"],
+                                "blocked": policy_result["blocked"],
+                                "reason": policy_result["reason"],
+                            },
+                        }
+
         # Check if internal tool
         if tool_name in self.internal_tool_names:
             file_handler = await self._ensure_file_handler()
@@ -1527,9 +2125,47 @@ class BrowserAgent:
         # Otherwise, it's a Playwright browser tool
         try:
             playwright = await self._ensure_playwright()
+            if tool_name == "browser_file_upload":
+                params = self._normalize_file_upload_params(params)
+                if not params.get("paths"):
+                    return {
+                        "success": False,
+                        "error": (
+                            "browser_file_upload requires a valid local file path. "
+                            "No usable resume_path was found in the current task/context."
+                        ),
+                    }
+
             result = await playwright.call_tool(tool_name, params)
             result_error = self._extract_playwright_error(result)
             if result_error:
+                modal_recovery = await self._recover_modal_state_if_needed(
+                    playwright=playwright,
+                    tool_name=tool_name,
+                    params=params,
+                    result_error=result_error,
+                )
+                if modal_recovery:
+                    if tool_name == "browser_click":
+                        try:
+                            retried = await playwright.call_tool(tool_name, params)
+                            retried_error = self._extract_playwright_error(retried)
+                            if not retried_error:
+                                return {
+                                    "success": retried.get("success", True),
+                                    "result": retried,
+                                    "modal_recovery": modal_recovery.get(
+                                        "modal_recovery"
+                                    ),
+                                    "retried_action": True,
+                                }
+                        except Exception as retry_exc:
+                            logger.warning(
+                                "[BROWSER] Retry after modal recovery failed: %s",
+                                retry_exc,
+                            )
+                    return modal_recovery
+
                 if (
                     "No open pages available" in result_error
                     or "Frame has been detached" in result_error
@@ -1567,6 +2203,138 @@ class BrowserAgent:
                         }
 
             return {"success": False, "error": error_text}
+
+    def _normalize_file_upload_params(self, params: Optional[dict]) -> dict:
+        """Convert file-upload params into Playwright's expected schema."""
+        normalized_paths: List[str] = []
+
+        if isinstance(params, dict):
+            raw_paths = params.get("paths")
+            if isinstance(raw_paths, list):
+                for item in raw_paths:
+                    if isinstance(item, str) and item.strip():
+                        candidate = os.path.abspath(os.path.expanduser(item.strip()))
+                        if os.path.isfile(candidate):
+                            normalized_paths.append(candidate)
+            elif isinstance(raw_paths, str) and raw_paths.strip():
+                candidate = os.path.abspath(os.path.expanduser(raw_paths.strip()))
+                if os.path.isfile(candidate):
+                    normalized_paths.append(candidate)
+
+        if not normalized_paths:
+            inferred = self._resolve_resume_path_for_modal_recovery(params)
+            if inferred:
+                normalized_paths.append(inferred)
+
+        return {"paths": normalized_paths}
+
+    def _resolve_resume_path_for_modal_recovery(
+        self, params: Optional[dict]
+    ) -> Optional[str]:
+        """Resolve an existing resume path from tool params or run context."""
+        candidates: List[str] = []
+
+        if isinstance(params, dict):
+            raw_paths = params.get("paths")
+            if isinstance(raw_paths, list):
+                for item in raw_paths:
+                    if isinstance(item, str) and item.strip():
+                        candidates.append(item)
+            elif isinstance(raw_paths, str) and raw_paths.strip():
+                candidates.append(raw_paths)
+
+            for key in ("resume_path", "path", "file_path"):
+                value = params.get(key)
+                if isinstance(value, str) and value.strip():
+                    candidates.append(value)
+
+        if isinstance(self._active_context, dict):
+            for key in ("resume_path", "path", "file_path"):
+                value = self._active_context.get(key)
+                if isinstance(value, str) and value.strip():
+                    candidates.append(value)
+
+        for raw_path in candidates:
+            normalized = os.path.abspath(os.path.expanduser(raw_path.strip()))
+            if os.path.isfile(normalized):
+                return normalized
+
+        return None
+
+    async def _recover_modal_state_if_needed(
+        self,
+        playwright: PlaywrightMCPClient,
+        tool_name: str,
+        params: dict,
+        result_error: str,
+    ) -> Optional[dict]:
+        """Recover from Playwright modal-state errors during browser actions."""
+        error_lower = (result_error or "").lower()
+        if "does not handle the modal state" not in error_lower:
+            return None
+
+        # File chooser modal recovery for resume upload steps.
+        if tool_name == "browser_click":
+            resume_path = self._resolve_resume_path_for_modal_recovery(params)
+            upload_params = {"paths": [resume_path]} if resume_path else {}
+            try:
+                upload_result = await playwright.call_tool(
+                    "browser_file_upload", upload_params
+                )
+                upload_error = self._extract_playwright_error(upload_result)
+                if upload_error:
+                    logger.warning(
+                        "[BROWSER] browser_file_upload modal recovery returned error: %s",
+                        upload_error,
+                    )
+                elif upload_result.get("success", True):
+                    if resume_path:
+                        logger.info(
+                            "[BROWSER] Recovered modal state via browser_file_upload (%s)",
+                            resume_path,
+                        )
+                        recovery_mode = "browser_file_upload"
+                    else:
+                        logger.info(
+                            "[BROWSER] Recovered modal state via browser_file_upload cancel"
+                        )
+                        recovery_mode = "browser_file_upload_cancel"
+                    return {
+                        "success": True,
+                        "result": upload_result,
+                        "modal_recovery": recovery_mode,
+                    }
+            except Exception as exc:
+                logger.warning(
+                    "[BROWSER] browser_file_upload modal recovery failed: %s",
+                    exc,
+                )
+
+        # Generic JS dialog recovery (alert/confirm/prompt).
+        try:
+            dialog_result = await playwright.call_tool(
+                "browser_handle_dialog", {"accept": True}
+            )
+            dialog_error = self._extract_playwright_error(dialog_result)
+            if dialog_error:
+                logger.warning(
+                    "[BROWSER] browser_handle_dialog modal recovery returned error: %s",
+                    dialog_error,
+                )
+                return None
+            if dialog_result.get("success", True):
+                logger.info("[BROWSER] Recovered modal state via browser_handle_dialog")
+                return {
+                    "success": True,
+                    "result": dialog_result,
+                    "modal_recovery": "browser_handle_dialog",
+                }
+        except Exception as exc:
+            logger.warning(
+                "[BROWSER] browser_handle_dialog modal recovery failed: %s", exc
+            )
+
+        return None
 
 
 # Convenience function for simple usage

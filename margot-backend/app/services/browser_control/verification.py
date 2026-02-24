@@ -38,12 +38,14 @@ class ActionVerifier:
     async def capture_state(self) -> dict:
         """Capture current page state for comparison.
 
-        BROWSER-009: Parallel fetch for all three operations.
+        BROWSER-009: Parallel fetch for snapshot + tab metadata.
         """
-        # Parallel fetch - all three are independent operations
-        snapshot, url, tab_count = await asyncio.gather(
-            self._get_snapshot(), self._get_current_url(), self._get_tab_count()
-        )
+        snapshot_task = self._get_snapshot()
+        tabs_task = self._get_tabs_state()
+        snapshot, tabs_state = await asyncio.gather(snapshot_task, tabs_task)
+
+        url = tabs_state.get("url", "unknown")
+        tab_count = tabs_state.get("tab_count", 1)
 
         state = {
             "url": url,
@@ -62,6 +64,22 @@ class ActionVerifier:
         self._last_tab_count = tab_count
 
         return state
+
+    async def capture_lightweight_state(self) -> dict:
+        """Capture URL/tab state without expensive DOM snapshot."""
+        tabs_state = await self._get_tabs_state()
+        url = tabs_state.get("url", "unknown")
+        tab_count = tabs_state.get("tab_count", 1)
+
+        self._last_url = url
+        self._last_tab_count = tab_count
+
+        return {
+            "url": url,
+            "snapshot": self._last_snapshot or "",
+            "snapshot_hash": None,
+            "tab_count": tab_count,
+        }
 
     async def verify_action(
         self,
@@ -128,7 +146,7 @@ class ActionVerifier:
 
         # BROWSER-009: Brief wait for page to settle
         # Playwright already waits for action completion internally
-        await asyncio.sleep(0.2)
+        await asyncio.sleep(0.1)
 
         state_after = await self.capture_state()
 
@@ -144,7 +162,7 @@ class ActionVerifier:
             print(f"[BROWSER] New tab detected, switching...")
             switched = await self._switch_to_newest_tab()
             if switched:
-                await asyncio.sleep(0.3)  # BROWSER-009: Reduced from 0.5s
+                await asyncio.sleep(0.15)
                 # Re-capture state from new tab
                 state_after = await self.capture_state()
 
@@ -212,6 +230,13 @@ class ActionVerifier:
             "details": "Action completed (no specific verification)",
             "new_url": state_after["url"],
         }
+
+    @staticmethod
+    def detect_form_validation(snapshot: str) -> bool:
+        """Return True when *snapshot* contains common form-validation markers."""
+        from .failure_taxonomy import detect_form_validation_in_snapshot
+
+        return detect_form_validation_in_snapshot(snapshot)
 
     @staticmethod
     def _detect_easy_apply_dialog(snapshot: str) -> bool:
@@ -459,15 +484,28 @@ class ActionVerifier:
 
     async def _get_current_url(self) -> str:
         """Get current URL."""
+        tabs_state = await self._get_tabs_state()
+        return tabs_state.get("url", "unknown")
+
+    async def _get_tabs_state(self) -> dict:
+        """Get active URL + estimated tab count in one call."""
         try:
             result = await self.playwright.call_tool("browser_tabs", {"action": "list"})
             if result.get("success"):
-                urls = re.findall(r'https?://[^\s\'">\]]+', result.get("content", ""))
-                if urls:
-                    return urls[0]
+                content = result.get("content", "")
+                urls = re.findall(r'https?://[^\s\'">\]]+', content)
+                lines = [
+                    line
+                    for line in content.split("\n")
+                    if line.strip() and ("http" in line or "tab" in line.lower())
+                ]
+                return {
+                    "url": urls[0] if urls else "unknown",
+                    "tab_count": max(1, len(lines)),
+                }
         except Exception:
             pass
-        return "unknown"
+        return {"url": "unknown", "tab_count": 1}
 
     # BROWSER-008: New helper methods
 
@@ -503,21 +541,8 @@ class ActionVerifier:
 
     async def _get_tab_count(self) -> int:
         """Get number of open tabs."""
-        try:
-            result = await self.playwright.call_tool("browser_tabs", {"action": "list"})
-            if result.get("success"):
-                content = result.get("content", "")
-                # Count lines that look like tab entries
-                # Format varies but usually one tab per significant line
-                lines = [
-                    l
-                    for l in content.split("\n")
-                    if l.strip() and ("http" in l or "tab" in l.lower())
-                ]
-                return max(1, len(lines))
-        except Exception:
-            pass
-        return 1
+        tabs_state = await self._get_tabs_state()
+        return tabs_state.get("tab_count", 1)
 
     async def _switch_to_newest_tab(self) -> bool:
         """Switch to the most recently opened tab."""
@@ -541,7 +566,7 @@ class ActionVerifier:
         return False
 
     async def _maybe_switch_to_new_tab(
-        self, tab_before: int, checks: int = 4
+        self, tab_before: int, checks: int = 2
     ) -> tuple[bool, int, str]:
         """Best-effort new-tab adoption for trusted click actions.
 
@@ -553,12 +578,12 @@ class ActionVerifier:
         tab_after = tab_before
 
         for _ in range(max(1, checks)):
-            await asyncio.sleep(0.2)
+            await asyncio.sleep(0.1)
             tab_after = await self._get_tab_count()
             if tab_after > tab_before:
                 switched = await self._switch_to_newest_tab()
                 if switched:
-                    await asyncio.sleep(0.3)
+                    await asyncio.sleep(0.15)
                     return True, tab_after, await self._get_current_url()
                 return False, tab_after, await self._get_current_url()
 

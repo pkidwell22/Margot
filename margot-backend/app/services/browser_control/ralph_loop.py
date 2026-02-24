@@ -12,9 +12,13 @@ IMPORTANT: This integrates with existing reliability layers from BROWSER-007:
 import asyncio
 import json
 import logging
+import os
 import re
 from dataclasses import dataclass
-from typing import Optional, Callable, Any, Dict, Union, cast
+from typing import Optional, Callable, Any, Dict, List, Union, cast, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .trace_collector import Lobster2TraceCollector
 from enum import Enum
 from time import time
 
@@ -26,6 +30,7 @@ from .loop_detector import LoopDetector
 from .fallbacks import FallbackStrategy, get_fallback_for_verification_failure
 from .visual_click import get_visual_click_assistant
 from .screenshot_utils import extract_base64_from_screenshot_result
+from . import teach_telemetry
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +41,8 @@ class LoopExitReason(Enum):
     TIMEOUT = "timeout"
     CANNOT_COMPLETE = "cannot_complete"
     ERROR = "error"
+    CHECKPOINT_BLOCKED = "checkpoint_blocked"  # TEACH-007
+    DRY_RUN_HALT = "dry_run_halt"  # TEACH-007
 
 
 @dataclass
@@ -51,6 +58,16 @@ class RalphResult:
     completed_flows: Optional[list] = (
         None  # BROWSER-020: ordered list of completed flow names
     )
+    blocker_report: Optional[dict] = None  # TEACH-007: structured checkpoint failure
+
+
+@dataclass
+class ActionOutcome:
+    """Result of _execute_with_verification for trace capture."""
+
+    success: bool = True
+    detail: str = "executed"
+    used_fallback: bool = False
 
 
 @dataclass
@@ -97,12 +114,17 @@ class RalphLoop:
         config: LoopConfig,
         playwright: PlaywrightMCPClient,
         tool_executor: Optional[Callable[[str, dict, str], Any]] = None,
+        trace_collector: Optional["Lobster2TraceCollector"] = None,
     ):
         self.config = config
         self.playwright = playwright
         self.tool_executor = tool_executor
         self.iteration = 0
         self.start_time: Optional[float] = None
+
+        # LOBSTER2-005: Trace capture
+        self.trace_collector = trace_collector
+        self.trace_loop_name: str = ""
 
         # Use app's LLM wrapper (includes logging, retries, config)
         self.llm = get_llm_service()
@@ -140,6 +162,13 @@ class RalphLoop:
         self.placeholder_overrides = config.placeholder_overrides
         self.external_reference_data: str = ""
 
+        # TEACH-007: Checkpoint execution state
+        self._checkpoint_index: int = 0  # Next checkpoint to verify
+        self._checkpoint_retries: int = 0  # Retries for current checkpoint
+        self._checkpoint_start_url: Optional[str] = None  # URL at segment start
+        self._checkpoint_flex_used: bool = False  # Flex iteration consumed this segment
+        self._use_checkpoints: bool = False  # Set per-flow in _select_and_gate
+
     async def run(
         self, on_iteration: Optional[Callable[[int, str], None]] = None
     ) -> RalphResult:
@@ -152,12 +181,12 @@ class RalphLoop:
         self.start_time = time()
 
         try:
-            return await asyncio.wait_for(
+            result = await asyncio.wait_for(
                 self._run_loop(on_iteration), timeout=self.config.timeout_seconds
             )
         except asyncio.TimeoutError:
             elapsed = time() - (self.start_time or time())
-            return RalphResult(
+            result = RalphResult(
                 success=False,
                 exit_reason=LoopExitReason.TIMEOUT,
                 iterations=self.iteration,
@@ -167,6 +196,10 @@ class RalphLoop:
                 if self._completed_flow_order
                 else None,
             )
+
+        # TEACH-010: Flow-level telemetry
+        self._emit_flow_telemetry(result)
+        return result
 
     async def _run_loop(self, on_iteration: Optional[Callable]) -> RalphResult:
         """Internal loop implementation."""
@@ -196,8 +229,8 @@ class RalphLoop:
                         else None,
                     )
 
-            # Brief pause between iterations
-            await asyncio.sleep(0.3)
+            # Brief pause between iterations (kept small to reduce UI lag)
+            await asyncio.sleep(0.1)
 
         start = self.start_time or time()
         return RalphResult(
@@ -216,6 +249,10 @@ class RalphLoop:
     ) -> Optional[RalphResult]:
         """Execute a single iteration. Returns RalphResult if loop should exit."""
 
+        # LOBSTER2-005: Iteration timing for trace capture
+        iter_start = time()
+        _tln = self.trace_loop_name or self.config.task[:80]
+
         # BROWSER-018: Reset visual assist flag for new iteration
         self.visual_assist_used_this_iteration = False
 
@@ -225,7 +262,25 @@ class RalphLoop:
             logger.info(f"[RALPH] Current URL: {page_state.get('url')}")
 
         # 2. VERIFY: Check if already successful
-        if await self._check_success(page_state):
+        success_met = await self._check_success(page_state)
+
+        # LOBSTER2-005: Record verification
+        if self.trace_collector:
+            from .trace_collector import TraceVerification
+            from datetime import datetime
+
+            self.trace_collector.record_verification(
+                TraceVerification(
+                    iteration=self.iteration,
+                    loop_name=_tln,
+                    check_type="success_criteria",
+                    passed=success_met,
+                    detail=self.config.success_criteria[:200],
+                    timestamp=datetime.utcnow().isoformat() + "Z",
+                )
+            )
+
+        if success_met:
             return RalphResult(
                 success=True,
                 exit_reason=LoopExitReason.SUCCESS,
@@ -279,9 +334,52 @@ class RalphLoop:
                     f"{len(active_flow_for_log.get('steps', []))}"
                 )
                 step_result = await self._execute_recorded_step(step)
+
+                # LOBSTER2-005: Record recorded-flow step
+                if self.trace_collector:
+                    from .trace_collector import TraceStep
+                    from datetime import datetime
+
+                    self.trace_collector.record_step(
+                        TraceStep(
+                            iteration=self.iteration,
+                            loop_name=_tln,
+                            cycle=self.trace_collector.current_cycle,
+                            action="recorded_flow_step",
+                            params=step,
+                            recorded_flow_active=self.active_flow_name or "",
+                            result_success=step_result.get("success", False),
+                            result_detail=step_result.get("reason", "ok"),
+                            url=page_state.get("url", ""),
+                            timestamp=datetime.utcnow().isoformat() + "Z",
+                            elapsed_ms=int((time() - iter_start) * 1000),
+                        )
+                    )
+
                 if step_result.get("success"):
                     self.recorded_flow_index += 1
+
+                    # TEACH-007: Check if we've reached a checkpoint gate
+                    if self._use_checkpoints:
+                        cp_result = await self._check_checkpoint_gate(page_state)
+                        if cp_result is not None:
+                            return cp_result
+
                     return None
+
+                # TEACH-007: On step failure with checkpoints, allow one flex
+                # iteration (LLM handles dynamic content) before disabling flow
+                if self._use_checkpoints and not self._checkpoint_flex_used:
+                    self._checkpoint_flex_used = True
+                    logger.info(
+                        f"[RALPH] Checkpoint mode: step {self.recorded_flow_index} "
+                        f"failed ({step_result.get('reason')}), "
+                        f"granting 1 flex iteration"
+                    )
+                    # Don't advance index or disable — let LLM handle it,
+                    # then retry the same step next iteration
+                    return None  # Fall through to LLM decision below
+
                 # Step hard-failed: disable THIS flow only
                 if self.active_flow_name:
                     self.disabled_flows.add(self.active_flow_name)
@@ -291,7 +389,16 @@ class RalphLoop:
                 )
                 self._release_active_flow()
             else:
-                # Flow complete (all steps done) or empty: mark completed and release
+                # Flow complete (all steps done) or empty
+
+                # TEACH-008: Strict terminal confirmation via success_signal
+                if self._use_checkpoints and self.active_flow:
+                    terminal_result = await self._verify_terminal_signal(
+                        self.active_flow, page_state
+                    )
+                    if terminal_result is not None:
+                        return terminal_result
+
                 completed_name = self.active_flow_name
                 if completed_name and completed_name not in self._completed_flow_set:
                     self._completed_flow_set.add(completed_name)
@@ -371,9 +478,33 @@ class RalphLoop:
         params = decision.get("params", {})
 
         if action:
-            await self._execute_with_verification(
+            outcome = await self._execute_with_verification(
                 action, params, page_state.get("content", "")
             )
+
+            # LOBSTER2-005: Record LLM-decided action step with actual outcome
+            if self.trace_collector:
+                from .trace_collector import TraceStep
+                from datetime import datetime
+
+                detail = outcome.detail if outcome else "executed"
+                if outcome and outcome.used_fallback:
+                    detail = f"{detail} (fallback)"
+                self.trace_collector.record_step(
+                    TraceStep(
+                        iteration=self.iteration,
+                        loop_name=_tln,
+                        cycle=self.trace_collector.current_cycle,
+                        action=action,
+                        params=params,
+                        recorded_flow_active=self.active_flow_name or "",
+                        result_success=outcome.success if outcome else True,
+                        result_detail=detail,
+                        url=page_state.get("url", ""),
+                        timestamp=datetime.utcnow().isoformat() + "Z",
+                        elapsed_ms=int((time() - iter_start) * 1000),
+                    )
+                )
 
         return None  # Continue loop
 
@@ -425,6 +556,12 @@ class RalphLoop:
         self.active_flow_name = None
         self.active_flow_miss_count = 0
         self.recorded_flow_index = 0
+        # TEACH-007: Reset checkpoint state
+        self._checkpoint_index = 0
+        self._checkpoint_retries = 0
+        self._checkpoint_start_url = None
+        self._checkpoint_flex_used = False
+        self._use_checkpoints = False
 
     def _reset_recorded_flow(self) -> None:
         """Full reset: clear active flow AND re-enable all disabled flows.
@@ -504,7 +641,287 @@ class RalphLoop:
             self.active_flow_name = flow_name
             self.recorded_flow_index = 0
 
+            # TEACH-007: Activate checkpoint execution if flow declares checkpoints
+            # AND the feature flag is enabled
+            self._use_checkpoints = bool(
+                flow_dict.get("checkpoints") and settings.enable_checkpoint_execution
+            )
+            self._checkpoint_index = 0
+            self._checkpoint_retries = 0
+            self._checkpoint_flex_used = False
+            if self._use_checkpoints:
+                logger.info(
+                    f"[RALPH] Checkpoint execution enabled for '{flow_name}' "
+                    f"({len(flow_dict['checkpoints'])} checkpoints)"
+                )
+
         return True
+
+    # ------------------------------------------------------------------
+    # TEACH-007: Checkpoint gate verification
+    # ------------------------------------------------------------------
+
+    async def _check_checkpoint_gate(self, page_state: dict) -> Optional[RalphResult]:
+        """After a step succeeds, check if the new step index hits a checkpoint.
+
+        If the just-completed step index matches a checkpoint's ``after_step``,
+        verify the checkpoint's ``expect`` clauses.  On failure, retry up to
+        ``retry_budget``.  On exhaustion, halt with a blocker report.
+
+        Returns ``RalphResult`` if the loop should exit (blocked or dry_run_halt),
+        or ``None`` to continue.
+        """
+        from .checkpoint_verifier import (
+            verify_checkpoint,
+            build_blocker_report,
+        )
+
+        if not self.active_flow:
+            return None
+
+        checkpoints = self.active_flow.get("checkpoints") or []
+        if self._checkpoint_index >= len(checkpoints):
+            return None
+
+        current_cp = checkpoints[self._checkpoint_index]
+        # ``after_step`` is 0-based; ``recorded_flow_index`` was just
+        # incremented, so it now equals the completed step index + 1.
+        # The checkpoint fires when we've completed step ``after_step``
+        # (i.e., recorded_flow_index == after_step + 1).
+        trigger_index = current_cp.get("after_step", -1) + 1
+        if self.recorded_flow_index != trigger_index:
+            return None
+
+        # Record checkpoint start URL on first encounter for url_changed clause
+        if self._checkpoint_start_url is None:
+            self._checkpoint_start_url = page_state.get("url", "")
+
+        # Re-fetch fresh page state for verification
+        fresh_state = await self._get_fresh_state()
+        content = fresh_state.get("content", "") or ""
+        url = fresh_state.get("url", "") or ""
+
+        cp_result = verify_checkpoint(
+            current_cp,
+            content,
+            url,
+            checkpoint_start_url=self._checkpoint_start_url,
+        )
+
+        logger.info(
+            f"[RALPH] Checkpoint '{cp_result.checkpoint_name}' "
+            f"{'PASSED' if cp_result.passed else 'FAILED'}: {cp_result.detail}"
+        )
+
+        # TEACH-010: Telemetry
+        teach_telemetry.checkpoint_verified(
+            flow_name=self.active_flow_name or "",
+            checkpoint_name=cp_result.checkpoint_name,
+            passed=cp_result.passed,
+            retry_attempt=self._checkpoint_retries,
+            clause_results=cp_result.clause_results,
+        )
+
+        if cp_result.passed:
+            # TEACH-007: Check for dry_run_halt before advancing
+            if current_cp.get("dry_run_halt") and self.active_flow.get(
+                "dry_run_before_submit", False
+            ):
+                logger.info(
+                    f"[RALPH] Dry run halt at checkpoint '{cp_result.checkpoint_name}'"
+                )
+                return RalphResult(
+                    success=False,
+                    exit_reason=LoopExitReason.DRY_RUN_HALT,
+                    iterations=self.iteration,
+                    elapsed_seconds=0,
+                    final_message=(
+                        f"Dry run halt at checkpoint "
+                        f"'{cp_result.checkpoint_name}'. "
+                        f"Confirm to proceed with final submit."
+                    ),
+                    extracted_data={
+                        "halted_checkpoint": cp_result.checkpoint_name,
+                        "next_step_index": self.recorded_flow_index,
+                        "page_url": url,
+                    },
+                    completed_flows=list(self._completed_flow_order)
+                    if self._completed_flow_order
+                    else None,
+                )
+
+            # Checkpoint passed — advance to next checkpoint
+            self._checkpoint_index += 1
+            self._checkpoint_retries = 0
+            self._checkpoint_start_url = None
+            self._checkpoint_flex_used = False
+            return None
+
+        # Checkpoint FAILED — retry logic
+        retry_budget = current_cp.get("retry_budget", 2)
+        self._checkpoint_retries += 1
+
+        if self._checkpoint_retries <= retry_budget:
+            # Retry: reset step index to re-execute the segment
+            segment_start = current_cp.get("after_step", 0)
+            # Find where the previous checkpoint ended (or 0)
+            if self._checkpoint_index > 0:
+                prev_cp = checkpoints[self._checkpoint_index - 1]
+                segment_start = prev_cp.get("after_step", 0) + 1
+            else:
+                segment_start = 0
+
+            logger.warning(
+                f"[RALPH] Checkpoint '{cp_result.checkpoint_name}' failed "
+                f"(retry {self._checkpoint_retries}/{retry_budget}), "
+                f"re-executing from step {segment_start}"
+            )
+            self.recorded_flow_index = segment_start
+            return None
+
+        # Retries exhausted — halt with blocker report
+        logger.error(
+            f"[RALPH] Checkpoint '{cp_result.checkpoint_name}' BLOCKED "
+            f"after {retry_budget} retries"
+        )
+        report = build_blocker_report(current_cp, cp_result, retry_budget, url, content)
+        # TEACH-010: Telemetry
+        teach_telemetry.checkpoint_blocked(
+            flow_name=self.active_flow_name or "",
+            checkpoint_name=cp_result.checkpoint_name,
+            expected=current_cp.get("expect"),
+            actual_summary=content[:200] if content else "",
+            retries_exhausted=retry_budget,
+        )
+        return RalphResult(
+            success=False,
+            exit_reason=LoopExitReason.CHECKPOINT_BLOCKED,
+            iterations=self.iteration,
+            elapsed_seconds=0,
+            final_message=(
+                f"Blocked at checkpoint '{report.blocked_at_checkpoint}': "
+                f"{report.suggestion}"
+            ),
+            blocker_report={
+                "blocked_at_checkpoint": report.blocked_at_checkpoint,
+                "expected": report.expected,
+                "actual_state": report.actual_state,
+                "retries_exhausted": report.retries_exhausted,
+                "suggestion": report.suggestion,
+            },
+            completed_flows=list(self._completed_flow_order)
+            if self._completed_flow_order
+            else None,
+        )
+
+    # ------------------------------------------------------------------
+    # TEACH-008: Strict terminal confirmation
+    # ------------------------------------------------------------------
+
+    async def _verify_terminal_signal(
+        self, flow: Dict[str, Any], page_state: dict
+    ) -> Optional[RalphResult]:
+        """Verify ``success_signal`` after all recorded steps complete.
+
+        If the flow declares a ``success_signal``, verify it deterministically.
+        If it fails, the flow is marked as failed — no LLM fallthrough.
+
+        Returns ``RalphResult`` on failure, or ``None`` to continue normally.
+        """
+        success_signal = flow.get("success_signal")
+        if not success_signal:
+            return None  # No terminal signal declared, proceed normally
+
+        from .checkpoint_verifier import verify_checkpoint
+
+        # Re-fetch fresh page state for verification
+        fresh_state = await self._get_fresh_state()
+        content = fresh_state.get("content", "") or ""
+        url = fresh_state.get("url", "") or ""
+
+        # Build a synthetic checkpoint for verification
+        terminal_cp = {
+            "name": "terminal_verification",
+            "expect": success_signal,
+        }
+        result = verify_checkpoint(terminal_cp, content, url)
+
+        if result.passed:
+            logger.info(
+                f"[RALPH] Terminal verification PASSED for flow "
+                f"'{self.active_flow_name}': {result.detail}"
+            )
+            return None  # Continue → flow will be marked completed
+
+        logger.warning(
+            f"[RALPH] Terminal verification FAILED for flow "
+            f"'{self.active_flow_name}': {result.detail}"
+        )
+        # TEACH-010: Telemetry
+        teach_telemetry.checkpoint_blocked(
+            flow_name=self.active_flow_name or "",
+            checkpoint_name="terminal_verification",
+            expected=success_signal,
+            actual_summary=content[:200] if content else "",
+        )
+        return RalphResult(
+            success=False,
+            exit_reason=LoopExitReason.CHECKPOINT_BLOCKED,
+            iterations=self.iteration,
+            elapsed_seconds=0,
+            final_message=(
+                f"Flow '{self.active_flow_name}' completed all steps but "
+                f"terminal verification failed: {result.detail}"
+            ),
+            blocker_report={
+                "blocked_at_checkpoint": "terminal_verification",
+                "expected": success_signal,
+                "actual_state": {
+                    "page_url": url,
+                    "content_preview": content[:500],
+                },
+                "retries_exhausted": 0,
+                "suggestion": (
+                    "All recorded steps executed but the expected success "
+                    "signal was not found. The page may not have updated yet, "
+                    "or the layout may have changed."
+                ),
+            },
+            completed_flows=list(self._completed_flow_order)
+            if self._completed_flow_order
+            else None,
+        )
+
+    # ------------------------------------------------------------------
+    # TEACH-010: Flow-level telemetry
+    # ------------------------------------------------------------------
+
+    def _emit_flow_telemetry(self, result: RalphResult) -> None:
+        """Emit flow.completed or flow.failed telemetry after the loop exits."""
+        if not self._use_checkpoints:
+            return  # Only emit for checkpoint-enabled flows
+
+        flow_name = self.active_flow_name or ""
+        if result.success or result.exit_reason == LoopExitReason.SUCCESS:
+            teach_telemetry.flow_completed(
+                flow_name=flow_name,
+                iterations=result.iterations,
+                elapsed_s=result.elapsed_seconds,
+                checkpoints_passed=self._checkpoint_index,
+            )
+        else:
+            blocker = None
+            if result.blocker_report:
+                blocker = result.blocker_report.get("blocked_at_checkpoint")
+            teach_telemetry.flow_failed(
+                flow_name=flow_name,
+                exit_reason=result.exit_reason.value
+                if isinstance(result.exit_reason, LoopExitReason)
+                else str(result.exit_reason),
+                blocker_checkpoint=blocker,
+                iterations=result.iterations,
+                elapsed_s=result.elapsed_seconds,
+            )
 
     def _get_current_recorded_step(self) -> Optional[dict]:
         if not self.active_flow:
@@ -584,6 +1001,40 @@ class RalphLoop:
         """Resolve placeholders in all relevant string fields of a step dict."""
         resolved = dict(step)
 
+        # Normalize common aliases from legacy/generated flows
+        action = str(resolved.get("action") or "").strip().lower()
+        if action == "fill":
+            resolved["action"] = "type"
+
+        # Normalize selector payloads that may be stored as plain strings
+        selector_raw = resolved.get("selector")
+        if isinstance(selector_raw, str):
+            parsed_selector: Optional[dict] = None
+            selector_text = selector_raw.strip()
+            if selector_text.startswith("{") and selector_text.endswith("}"):
+                try:
+                    parsed = json.loads(selector_text)
+                    if isinstance(parsed, dict):
+                        parsed_selector = parsed
+                except json.JSONDecodeError:
+                    parsed_selector = None
+
+            if parsed_selector is None:
+                parsed_selector = {
+                    "text": selector_text,
+                    "label": selector_text,
+                    "ariaLabel": selector_text,
+                    "name": selector_text,
+                    "placeholder": selector_text,
+                }
+
+            resolved["selector"] = parsed_selector
+
+        # Normalize legacy upload steps recorded as fill/type into upload_file.
+        action = str(resolved.get("action") or "").strip().lower()
+        if action in {"fill", "type"} and RalphLoop._looks_like_upload_step(resolved):
+            resolved["action"] = "upload_file"
+
         # Top-level string fields
         for field in ("value", "url"):
             if isinstance(resolved.get(field), str):
@@ -609,12 +1060,225 @@ class RalphLoop:
 
         return resolved
 
+    @staticmethod
+    def _looks_like_upload_step(step: dict) -> bool:
+        """Heuristic for legacy file-upload steps captured as fill/type."""
+        value = str(step.get("value") or "").strip().lower()
+        selector = step.get("selector")
+
+        selector_text = ""
+        if isinstance(selector, dict):
+            selector_text = " ".join(
+                [
+                    str(selector.get("text") or ""),
+                    str(selector.get("label") or ""),
+                    str(selector.get("ariaLabel") or ""),
+                    str(selector.get("name") or ""),
+                    str(selector.get("placeholder") or ""),
+                    str(selector.get("title") or ""),
+                ]
+            ).lower()
+        elif isinstance(selector, str):
+            selector_text = selector.lower()
+
+        selector_has_upload_hints = any(
+            token in selector_text
+            for token in (
+                "upload",
+                "attach",
+                "resume",
+                "cv",
+                "file",
+                "document",
+                "portfolio",
+                "cover letter",
+            )
+        )
+        value_has_path_hints = bool(
+            re.search(r"\{\{[a-z0-9_]*_path\}\}", value)
+            or re.search(r"\.(pdf|doc|docx|txt|rtf)$", value)
+            or value.startswith("/")
+            or value.startswith("~/")
+        )
+
+        return selector_has_upload_hints and value_has_path_hints
+
+    @staticmethod
+    def _extract_playwright_error_content(result: Any) -> str:
+        """Extract embedded MCP error text from tool payloads."""
+        if not isinstance(result, dict):
+            return ""
+        content = result.get("content")
+        if not isinstance(content, str):
+            return ""
+        if "### Error" not in content:
+            return ""
+
+        match = re.search(r"### Error\s*(.+?)(?:\n###|\Z)", content, re.DOTALL)
+        if match:
+            return match.group(1).strip()
+        return content.strip()
+
+    async def _prime_upload_target(self, selector: Any) -> None:
+        """Best-effort click on likely upload control before file upload."""
+        if not isinstance(selector, dict):
+            return
+
+        js_template = """
+() => {
+  const selector = __SELECTOR__;
+
+  const norm = (v) => String(v || "").toLowerCase().trim();
+  const tokens = [
+    norm(selector.text),
+    norm(selector.label),
+    norm(selector.ariaLabel),
+    norm(selector.name),
+    norm(selector.placeholder),
+  ].filter(Boolean);
+
+  if (!tokens.length) {
+    return JSON.stringify({ success: false, reason: "no_selector_tokens" });
+  }
+
+  const getLabelText = (inputEl) => {
+    if (!inputEl) return "";
+    const aria = inputEl.getAttribute("aria-label") || "";
+    const name = inputEl.getAttribute("name") || "";
+    const placeholder = inputEl.getAttribute("placeholder") || "";
+    const id = inputEl.getAttribute("id") || "";
+    if (aria) return aria;
+    if (placeholder) return placeholder;
+    if (name) return name;
+    if (id) {
+      const label = document.querySelector(`label[for="${id}"]`);
+      if (label && (label.innerText || label.textContent)) {
+        return (label.innerText || label.textContent || "").trim();
+      }
+    }
+    return "";
+  };
+
+  const score = (text) => {
+    const hay = norm(text);
+    if (!hay) return 0;
+    let points = 0;
+    for (const token of tokens) {
+      if (hay.includes(token)) points += 3;
+      if (token.includes(hay) && hay.length > 3) points += 1;
+    }
+    return points;
+  };
+
+  let bestInput = null;
+  let bestScore = 0;
+  for (const input of Array.from(document.querySelectorAll('input[type="file"]'))) {
+    const s = Math.max(
+      score(getLabelText(input)),
+      score(input.getAttribute("aria-label") || ""),
+      score(input.getAttribute("name") || ""),
+      score(input.getAttribute("placeholder") || "")
+    );
+    if (s > bestScore) {
+      bestScore = s;
+      bestInput = input;
+    }
+  }
+
+  if (bestInput && bestScore > 0) {
+    const id = bestInput.getAttribute("id") || "";
+    const label = id ? document.querySelector(`label[for="${id}"]`) : null;
+    if (label && typeof label.click === "function") {
+      label.click();
+      return JSON.stringify({ success: true, reason: "clicked_input_label" });
+    }
+    if (typeof bestInput.click === "function") {
+      bestInput.click();
+      return JSON.stringify({ success: true, reason: "clicked_file_input" });
+    }
+  }
+
+  let bestTrigger = null;
+  let bestTriggerScore = 0;
+  const triggerSelector = [
+    'button',
+    '[role="button"]',
+    'a',
+    'label',
+    '[data-test]',
+    '[data-testid]',
+  ].join(', ');
+  for (const el of Array.from(document.querySelectorAll(triggerSelector))) {
+    const t = (el.innerText || el.textContent || "").trim();
+    const s = Math.max(score(t), score(el.getAttribute("aria-label") || ""));
+    if (s > bestTriggerScore) {
+      bestTriggerScore = s;
+      bestTrigger = el;
+    }
+  }
+
+  if (bestTrigger && bestTriggerScore > 0 && typeof bestTrigger.click === "function") {
+    bestTrigger.click();
+    return JSON.stringify({ success: true, reason: "clicked_upload_trigger" });
+  }
+
+  return JSON.stringify({ success: false, reason: "no_upload_target" });
+}
+"""
+
+        js = js_template.replace("__SELECTOR__", json.dumps(selector))
+        try:
+            await self.playwright.call_tool("browser_evaluate", {"function": js})
+        except Exception:
+            return
+
     async def _execute_recorded_step(self, step: dict) -> dict:
         """Execute a deterministic recorded step via DOM evaluation."""
         if not step:
             return {"success": False, "reason": "empty_step"}
 
         resolved = self._resolve_step_placeholders(step, self.placeholder_overrides)
+        action = str(resolved.get("action") or "").strip().lower()
+
+        if action == "upload_file":
+            raw_path = str(resolved.get("value") or "").strip()
+            if not raw_path:
+                return {"success": False, "reason": "missing_file_path"}
+
+            # If an unknown placeholder survives resolution, default to resume_path.
+            if re.fullmatch(r"\{\{[^{}]+\}\}", raw_path):
+                fallback_resume = self._resolve_placeholders(
+                    "{{resume_path}}", self.placeholder_overrides
+                ).strip()
+                if fallback_resume and not re.fullmatch(
+                    r"\{\{[^{}]+\}\}", fallback_resume
+                ):
+                    raw_path = fallback_resume
+
+            path = os.path.abspath(os.path.expanduser(raw_path))
+            if not os.path.isfile(path):
+                return {"success": False, "reason": "file_not_found"}
+
+            await self._prime_upload_target(resolved.get("selector"))
+
+            try:
+                result = await self.playwright.call_tool(
+                    "browser_file_upload", {"paths": [path]}
+                )
+            except Exception as exc:
+                return {"success": False, "reason": str(exc)}
+
+            mcp_error = self._extract_playwright_error_content(result)
+            if mcp_error:
+                return {"success": False, "reason": mcp_error}
+
+            if not isinstance(result, dict) or not result.get("success"):
+                reason = "browser_file_upload_failed"
+                if isinstance(result, dict) and isinstance(result.get("error"), str):
+                    reason = result.get("error")
+                return {"success": False, "reason": reason}
+
+            return {"success": True, "reason": "uploaded"}
 
         js_template = """
 () => {
@@ -1021,11 +1685,12 @@ class RalphLoop:
 
     async def _execute_with_verification(
         self, action: str, params: dict, snapshot: str = ""
-    ):
+    ) -> ActionOutcome:
         """
         Execute action using existing ActionVerifier and fallbacks.
 
         This integrates BROWSER-007's reliability layers.
+        Returns ActionOutcome for LOBSTER2-005 trace capture.
         """
         is_browser_action = self._is_browser_action(action)
 
@@ -1033,7 +1698,15 @@ class RalphLoop:
         before_state = None
         current_url = "unknown"
         if is_browser_action and self.verifier:
-            before_state = await self.verifier.capture_state()
+            # Most clicks are trusted (BROWSER-016), so a lightweight pre-state
+            # capture avoids an expensive extra DOM snapshot before action.
+            element_desc = str(params.get("element", "")).lower()
+            if action == "browser_click" and "easy apply" not in element_desc:
+                before_state = await self.verifier.capture_lightweight_state()
+                if (before_state or {}).get("url") in ("", "unknown", None):
+                    before_state = await self.verifier.capture_state()
+            else:
+                before_state = await self.verifier.capture_state()
             current_url = before_state.get("url", "unknown")
 
         # Build action dict for LoopDetector (matches existing API)
@@ -1051,7 +1724,7 @@ class RalphLoop:
                 )
                 if await self._focus_existing_sheet_tab(sheet_name_hint):
                     self.loop_detector.reset()
-                    return
+                    return ActionOutcome(True, "drive_sheet_focus")
 
             if (
                 is_browser_action
@@ -1143,20 +1816,22 @@ class RalphLoop:
                     params,
                     execution_result if isinstance(execution_result, dict) else {},
                 )
-                return
+                return ActionOutcome(True, "executed")
         except Exception as e:
             logger.warning(f"[RALPH] Action {action} failed: {e}")
 
             if not is_browser_action:
-                return
+                return ActionOutcome(False, str(e))
 
             # Try fallback if enabled
+            used_fallback = False
             if self.fallback_strategy:
                 # Use "generic_failure" or infer from action type
                 fallback_type = "click_failed" if "click" in action else "type_failed"
 
                 fallback = self.fallback_strategy.get_fallback(fallback_type, params)
                 if fallback:
+                    used_fallback = True
                     logger.info(f"[RALPH] Trying fallback: {fallback}")
                     try:
                         # Fallback action structure from strategy: {"action": {"tool":..., "params":...}}
@@ -1183,7 +1858,7 @@ class RalphLoop:
                                 )
                     except Exception as e2:
                         logger.warning(f"[RALPH] Fallback also failed: {e2}")
-            return
+            return ActionOutcome(False, str(e), used_fallback=used_fallback)
 
         # Record action for loop detection (existing API: record_action then check_for_loop)
         self.loop_detector.record_action(action_dict, current_url, self.iteration)
@@ -1217,7 +1892,9 @@ class RalphLoop:
                             "browser_press_key", {"key": "Enter"}
                         )
                     self.loop_detector.reset()
-                    return
+                    return ActionOutcome(
+                        True, "loop_recovery_enter", used_fallback=True
+                    )
                 except Exception as enter_exc:
                     logger.warning(
                         f"[RALPH] Enter fallback failed after browser_type loop: {enter_exc}"
@@ -1238,7 +1915,9 @@ class RalphLoop:
                         )
                         if await self._focus_existing_sheet_tab(sheet_name_hint):
                             self.loop_detector.reset()
-                            return
+                            return ActionOutcome(
+                                True, "drive_sheet_focus", used_fallback=True
+                            )
 
                         logger.warning(
                             "[RALPH] Repeated Drive spreadsheet click loop detected; "
@@ -1253,7 +1932,9 @@ class RalphLoop:
                                 "browser_press_key", {"key": "Enter"}
                             )
                         self.loop_detector.reset()
-                        return
+                        return ActionOutcome(
+                            True, "loop_recovery_enter", used_fallback=True
+                        )
                 except Exception as enter_exc:
                     logger.warning(
                         "[RALPH] Enter fallback failed after Drive click loop: %s",
@@ -1280,7 +1961,7 @@ class RalphLoop:
                     )
                     self.loop_detector.reset()
                     self.visual_assist_used_this_iteration = False
-                    return  # Action succeeded, continue to next iteration
+                    return ActionOutcome(True, "visual_assist", used_fallback=True)
 
                 # Visual also failed - mark used, then continue to blacklisting
                 self.visual_assist_used_this_iteration = True
@@ -1313,6 +1994,7 @@ class RalphLoop:
 
                 # Try fallback if enabled - BOTH when loop detected and when not
                 # When stuck in a loop, fallback is even MORE important
+                used_fallback = False
                 if self.fallback_strategy:
                     # Get specific failure type from verification result
                     fallback_type = get_fallback_for_verification_failure(verified)
@@ -1321,6 +2003,7 @@ class RalphLoop:
                             fallback_type, params
                         )
                         if fallback:
+                            used_fallback = True
                             element_desc = params.get("element", params.get("ref", ""))
                             if (
                                 action == "browser_click"
@@ -1358,6 +2041,12 @@ class RalphLoop:
                                         )
                             except:
                                 pass  # Next iteration will handle it
+                detail = verified.get("details", "verification_failed")
+                return ActionOutcome(
+                    False, f"verification_failed: {detail}", used_fallback
+                )
+
+        return ActionOutcome(True, "executed")
 
     async def _try_dom_easy_apply_click(self) -> dict:
         """
@@ -1750,36 +2439,18 @@ class RalphLoop:
             elif isinstance(snapshot_result, str):
                 snapshot_content = snapshot_result
 
-            # If LinkedIn modal is open, try to extract modal-only DOM content for LLM
+            # If LinkedIn modal is open, try to extract modal-only DOM content for LLM.
+            # Avoid extra browser_evaluate calls when no modal markers are present.
             modal_only = None
-            if "linkedin.com/jobs" in (url or ""):
+            if "linkedin.com/jobs" in (url or "") and self._detect_modal_in_snapshot(
+                snapshot_content
+            ):
                 modal_only = await self._get_modal_only_content()
             if modal_only:
                 logger.info(
                     f"[RALPH] Using modal-only DOM snapshot ({len(modal_only)} chars)"
                 )
                 snapshot_content = modal_only
-            elif self._detect_modal_in_snapshot(snapshot_content):
-                modal_only = await self._get_modal_only_content()
-                if modal_only:
-                    logger.info(
-                        f"[RALPH] Using modal-only DOM snapshot ({len(modal_only)} chars)"
-                    )
-                    snapshot_content = modal_only
-
-            # DEBUG: Save raw snapshot to file for modal analysis
-            if snapshot_content and "dialog" in snapshot_content.lower():
-                try:
-                    debug_path = "/Users/user/Desktop/Margot/margot/terminal_logs/modal_snapshot.txt"
-                    with open(debug_path, "w") as f:
-                        f.write(f"=== SNAPSHOT ITERATION {self.iteration} ===\n")
-                        f.write(f"URL: {url}\n")
-                        f.write(f"LENGTH: {len(snapshot_content)} chars\n")
-                        f.write("=" * 50 + "\n\n")
-                        f.write(snapshot_content)
-                    logger.info(f"[RALPH DEBUG] Saved modal snapshot to {debug_path}")
-                except Exception as e:
-                    logger.warning(f"[RALPH DEBUG] Could not save snapshot: {e}")
 
             return {
                 "url": url,

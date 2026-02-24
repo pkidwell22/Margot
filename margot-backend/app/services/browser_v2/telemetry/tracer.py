@@ -16,6 +16,47 @@ from typing import Any, Dict, List, Optional
 
 DEFAULT_RETENTION_DAYS = 7
 
+# ── Shared redaction (used by both BrowserTraceLogger and LOBSTER2 trace) ──
+
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_PHONE_RE = re.compile(r"\b\+?\d[\d\-() ]{7,}\b")
+_URL_QUERY_RE = re.compile(r"(https?://[^\s\"'>]+)\?[^\s\"'>]+")
+
+# Key-based redaction: dict keys whose values should be fully redacted
+_SENSITIVE_KEYS = frozenset({
+    "token", "auth", "auth_token", "access_token", "refresh_token",
+    "session", "session_id", "account_id", "user_id", "api_key",
+    "password", "secret", "credential", "cookie",
+})
+
+
+def redact_text(text: str) -> str:
+    """Redact PII patterns (email, phone, URL query strings) from text."""
+    text = _EMAIL_RE.sub("<redacted-email>", text)
+    text = _PHONE_RE.sub("<redacted-phone>", text)
+    text = _URL_QUERY_RE.sub(r"\1?<redacted>", text)
+    return text
+
+
+def redact_value(value: Any, _key: str = "") -> Any:
+    """Recursively redact PII from arbitrary values.
+
+    Applies key-based redaction for sensitive dict keys (token, auth, etc.)
+    and regex-based redaction for string values.
+    """
+    if isinstance(value, str):
+        if _key.lower() in _SENSITIVE_KEYS:
+            return "<redacted>"
+        return redact_text(value)
+    if isinstance(value, dict):
+        return {k: redact_value(v, _key=k) for k, v in value.items()}
+    if isinstance(value, list):
+        return [redact_value(item, _key=_key) for item in value]
+    # Redact numeric values for sensitive keys too (e.g., account_id=12345)
+    if _key.lower() in _SENSITIVE_KEYS:
+        return "<redacted>"
+    return value
+
 
 @dataclass
 class TraceConfig:
@@ -136,22 +177,13 @@ class BrowserTraceLogger:
 
     @staticmethod
     def _redact_text(text: str) -> str:
-        text = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "<redacted-email>", text)
-        text = re.sub(r"\b\+?\d[\d\-() ]{7,}\b", "<redacted-phone>", text)
-        text = re.sub(r"(https?://[^\s\"'>]+)\?[^\s\"'>]+", r"\\1?<redacted>", text)
-        return text
+        return redact_text(text)
 
     def _redact_dict(self, data: Dict[str, Any]) -> Dict[str, Any]:
-        return {key: self._redact_value(value) for key, value in data.items()}
+        return {key: redact_value(value, _key=key) for key, value in data.items()}
 
     def _redact_value(self, value: Any) -> Any:
-        if isinstance(value, str):
-            return self._redact_text(value)
-        if isinstance(value, dict):
-            return self._redact_dict(value)
-        if isinstance(value, list):
-            return [self._redact_value(item) for item in value]
-        return value
+        return redact_value(value)
 
 
 def default_trace_config() -> TraceConfig:

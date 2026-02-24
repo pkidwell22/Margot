@@ -141,6 +141,18 @@ def _is_unscriptable_url(url: str) -> bool:
     )
 
 
+def _is_modal_state_error(content: Any) -> bool:
+    """Detect Playwright MCP modal-state evaluation block messages."""
+    if not isinstance(content, str):
+        return False
+    lowered = content.lower()
+    return (
+        "does not handle the modal state" in lowered
+        or "modal state" in lowered
+        and "file chooser" in lowered
+    )
+
+
 async def _get_page_context(playwright: Any) -> Dict[str, Any]:
     js = "() => JSON.stringify({ url: window.location.href, title: document.title, readyState: document.readyState })"
     try:
@@ -152,8 +164,14 @@ async def _get_page_context(playwright: Any) -> Dict[str, Any]:
     return {}
 
 
-async def _verify_recorder_active(playwright: Any) -> bool:
-    """Check if the recorder is active on the current page."""
+async def _verify_recorder_active(playwright: Any) -> Optional[bool]:
+    """Check if the recorder is actively attached on the current page.
+
+    Returns:
+        True: recorder listeners are active in-page.
+        False: recorder is not active.
+        None: state cannot be determined (e.g., file chooser modal blocks evaluate).
+    """
     js = """
     () => {
       const recorder = window.__margotRecorder;
@@ -182,6 +200,11 @@ async def _verify_recorder_active(playwright: Any) -> bool:
         result = await playwright.call_tool("browser_evaluate", {"function": js})
         if isinstance(result, dict) and result.get("success"):
             raw_content = result.get("content", "{}")
+            if _is_modal_state_error(raw_content):
+                logger.info(
+                    "[RECORDING] Recorder verify deferred: modal state blocks evaluate"
+                )
+                return None
             payload = _parse_json_from_content(raw_content)
             active = payload.get("active")
             stored_active = payload.get("storedActive")
@@ -197,7 +220,9 @@ async def _verify_recorder_active(playwright: Any) -> bool:
                 payload.get("url"),
                 payload.get("readyState"),
             )
-            if active or stored_active:
+            # For recording correctness, require active in-page listeners.
+            # localStorage active state alone may be stale after navigation.
+            if active:
                 return True
             fallback_bool = _content_to_bool(raw_content)
             if fallback_bool is True:
@@ -212,9 +237,12 @@ async def _verify_recorder_active(playwright: Any) -> bool:
                 snippet,
             )
             return False
+        if isinstance(result, dict) and _is_modal_state_error(result.get("content")):
+            logger.info("[RECORDING] Recorder verify deferred by modal-state error")
+            return None
     except Exception as exc:
         logger.debug(f"[RECORDING] Recorder verify failed: {exc}")
-    return False
+    return None
 
 
 def _replace_placeholders(value: str) -> str:
@@ -233,10 +261,59 @@ def _replace_placeholders(value: str) -> str:
     return value
 
 
+def _slugify_placeholder_base(value: str) -> str:
+    text = (value or "").lower().strip()
+    text = re.sub(r"\.[a-z0-9]{1,6}$", "", text)
+    text = re.sub(r"[^a-z0-9]+", "_", text).strip("_")
+    if not text:
+        return "uploaded_file"
+    if text.endswith("_path"):
+        return text
+    return f"{text}_path"
+
+
+def _infer_file_upload_placeholder(selector: Dict[str, Any], file_name: str) -> str:
+    """Infer stable placeholder key for upload actions.
+
+    Prioritizes common document intents (resume, cover letter, portfolio),
+    then falls back to a slug derived from field label or filename.
+    """
+    label = " ".join(
+        [
+            _normalize_text((selector or {}).get("label")),
+            _normalize_text((selector or {}).get("ariaLabel")),
+            _normalize_text((selector or {}).get("name")),
+            _normalize_text((selector or {}).get("placeholder")),
+        ]
+    ).lower()
+    file_name_l = (file_name or "").lower()
+    combined = f"{label} {file_name_l}".strip()
+
+    resume_path = str(USER_PROFILE.get("resume_path") or "")
+    if resume_path and file_name_l:
+        if file_name_l in resume_path.lower():
+            return "{{resume_path}}"
+
+    if any(k in combined for k in ("resume", "cv")):
+        return "{{resume_path}}"
+    if "cover" in combined and "letter" in combined:
+        return "{{cover_letter_path}}"
+    if "portfolio" in combined:
+        return "{{portfolio_path}}"
+
+    # Most hiring-form attachment controls are effectively resume uploads.
+    if any(k in combined for k in ("upload", "attach", "file", "document")):
+        return "{{resume_path}}"
+
+    source = _normalize_text((selector or {}).get("label")) or file_name
+    return "{{" + _slugify_placeholder_base(source) + "}}"
+
+
 async def start_recording(
     playwright: Any,
     flow_name: str,
     skill_name: Optional[str] = None,
+    preserve_existing: bool = False,
 ) -> Dict[str, Any]:
     """Inject recording listeners into the page."""
     flow_name = flow_name or "easy_apply"
@@ -260,9 +337,29 @@ async def start_recording(
     return JSON.stringify({started: false, reason: "already_active"});
   }
   const storageKey = "__margotRecorder";
+  const preserveExisting = __PRESERVE_EXISTING__;
   const events = [];
   const now = () => new Date().toISOString();
-  const sessionId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  let sessionId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+  if (preserveExisting) {
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (raw) {
+        const payload = JSON.parse(raw);
+        const storedEvents = Array.isArray(payload && payload.events) ? payload.events : [];
+        if (storedEvents.length) {
+          events.push(...storedEvents);
+        }
+        const storedSessionId = payload && payload.sessionId;
+        if (storedSessionId) {
+          sessionId = String(storedSessionId);
+        }
+      }
+    } catch (e) {
+      // ignore restore failures
+    }
+  }
   const persist = () => {
     try {
       const payload = {
@@ -308,6 +405,12 @@ async def start_recording(
     };
   };
 
+  const isVisible = (el) => {
+    if (!el || !el.getBoundingClientRect) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+
   const findClickTarget = (evt) => {
     const direct = evt.target && evt.target.closest(
       "button, a, input, select, textarea, " +
@@ -335,15 +438,38 @@ async def start_recording(
     return null;
   };
 
-  const onClick = (evt) => {
-    const target = findClickTarget(evt);
+  let lastClickSig = "";
+  let lastClickAt = 0;
+
+  const recordClick = (target) => {
     if (!target) return;
+    const selector = getClickMeta(target);
+    const nowMs = Date.now();
+    const signature = JSON.stringify(selector);
+    if (signature === lastClickSig && nowMs - lastClickAt < 350) {
+      return;
+    }
+    lastClickSig = signature;
+    lastClickAt = nowMs;
+
     events.push({
       type: "click",
       timestamp: now(),
-      selector: getClickMeta(target)
+      selector
     });
     persist();
+  };
+
+  const onClick = (evt) => {
+    const target = findClickTarget(evt);
+    if (!target) return;
+    recordClick(target);
+  };
+
+  const onPointerUp = (evt) => {
+    const target = findClickTarget(evt);
+    if (!target) return;
+    recordClick(target);
   };
 
   const onChange = (evt) => {
@@ -356,6 +482,26 @@ async def start_recording(
       if (type === "password" || label.includes("password")) {
         return;
       }
+
+      if (type === "file") {
+        const files = Array.from(target.files || []);
+        if (!files.length) return;
+        events.push({
+          type: "file_upload",
+          timestamp: now(),
+          selector: {
+            label: getLabel(target),
+            ariaLabel: target.getAttribute("aria-label") || "",
+            name: target.getAttribute("name") || "",
+            placeholder: target.getAttribute("placeholder") || ""
+          },
+          fileName: files[0].name || "",
+          fileCount: files.length
+        });
+        persist();
+        return;
+      }
+
       const eventType = tag === "SELECT" ? "select" : "input";
       events.push({
         type: eventType,
@@ -372,6 +518,15 @@ async def start_recording(
     }
   };
 
+  const onInput = (evt) => {
+    const target = evt && evt.target;
+    if (!target || (target.tagName || "") !== "INPUT") return;
+    const type = (target.getAttribute("type") || "").toLowerCase();
+    if (type === "file") {
+      onChange(evt);
+    }
+  };
+
   window.__margotRecorder = {
     active: true,
     events,
@@ -380,12 +535,16 @@ async def start_recording(
     sessionId,
     storageKey,
     onClick,
-    onChange
+    onPointerUp,
+    onChange,
+    onInput
   };
 
   document.addEventListener("click", onClick, true);
+  document.addEventListener("pointerup", onPointerUp, true);
   document.addEventListener("change", onChange, true);
   document.addEventListener("blur", onChange, true);
+  document.addEventListener("input", onInput, true);
 
   persist();
   return JSON.stringify({started: true});
@@ -393,9 +552,12 @@ async def start_recording(
 """
     js = js_template.replace("__FLOW_NAME__", json.dumps(flow_name))
     js = js.replace("__SKILL_NAME__", json.dumps(skill_name or ""))
+    js = js.replace("__PRESERVE_EXISTING__", "true" if preserve_existing else "false")
 
     # First injection attempt
     result = await playwright.call_tool("browser_evaluate", {"function": js})
+    if isinstance(result, dict) and _is_modal_state_error(result.get("content")):
+        return {"success": False, "error": "modal_state_blocked"}
     if not isinstance(result, dict) or not result.get("success"):
         return {"success": False, "error": "Failed to start recording"}
 
@@ -409,10 +571,15 @@ async def start_recording(
         pass
     is_active = await _verify_recorder_active(playwright)
 
+    if is_active is None:
+        return {"success": False, "error": "modal_state_blocked"}
+
     if not is_active:
         logger.warning("[RECORDING] Recorder not active after injection, retrying once")
         await asyncio.sleep(0.5)
         result = await playwright.call_tool("browser_evaluate", {"function": js})
+        if isinstance(result, dict) and _is_modal_state_error(result.get("content")):
+            return {"success": False, "error": "modal_state_blocked"}
         if not isinstance(result, dict) or not result.get("success"):
             return {"success": False, "error": "Failed to re-inject recording"}
 
@@ -426,6 +593,9 @@ async def start_recording(
         except Exception:
             pass
         is_active = await _verify_recorder_active(playwright)
+        if is_active is None:
+            return {"success": False, "error": "modal_state_blocked"}
+
         if not is_active:
             return {"success": False, "error": "recorder_wiped_by_navigation"}
 
@@ -465,8 +635,10 @@ async def stop_recording(playwright: Any) -> Dict[str, Any]:
     return JSON.stringify({stopped: false, reason: "not_active"});
   }
   document.removeEventListener("click", recorder.onClick, true);
+  document.removeEventListener("pointerup", recorder.onPointerUp, true);
   document.removeEventListener("change", recorder.onChange, true);
   document.removeEventListener("blur", recorder.onChange, true);
+  document.removeEventListener("input", recorder.onInput, true);
   recorder.active = false;
   const events = recorder.events || [];
   const flowName = recorder.flowName || "easy_apply";
@@ -520,6 +692,8 @@ async def stop_recording_any_tab(playwright: Any) -> Dict[str, Any]:
             raw_url = tab.get("url") or ""
             parsed = urlparse(raw_url)
             if not parsed.scheme or not parsed.netloc:
+                continue
+            if parsed.scheme not in {"http", "https"}:
                 continue
             origin = f"{parsed.scheme}://{parsed.netloc}"
             if origin in seen_origins:
@@ -1028,6 +1202,25 @@ def build_script_from_events(events: List[Dict[str, Any]]) -> List[Dict[str, Any
             else:
                 last_input_index[signature] = len(steps)
                 steps.append(step)
+        elif etype == "file_upload":
+            selector = event.get("selector", {})
+            placeholder = _infer_file_upload_placeholder(
+                selector,
+                _normalize_text(event.get("fileName", "")),
+            )
+            steps.append(
+                {
+                    "action": "upload_file",
+                    "selector": {
+                        "label": _normalize_text(selector.get("label")),
+                        "ariaLabel": _normalize_text(selector.get("ariaLabel")),
+                        "name": _normalize_text(selector.get("name")),
+                        "placeholder": _normalize_text(selector.get("placeholder")),
+                    },
+                    "value": placeholder,
+                    "file_name": _normalize_text(event.get("fileName", "")),
+                }
+            )
     return steps
 
 
@@ -1039,3 +1232,133 @@ def infer_anchors(steps: List[Dict[str, Any]]) -> List[str]:
         if text and len(text) <= 40:
             anchors.append(text)
     return list(dict.fromkeys(anchors))[:3]
+
+
+# ---------------------------------------------------------------------------
+# TEACH-006: Auto-checkpoint inference
+# ---------------------------------------------------------------------------
+
+# Click text patterns that typically indicate submit-type actions
+_SUBMIT_PATTERNS = re.compile(
+    r"\b(submit|send|apply|confirm|save|post|publish|continue|next|done|finish|complete)\b",
+    re.IGNORECASE,
+)
+
+
+def infer_checkpoints(
+    steps: List[Dict[str, Any]],
+    events: Optional[List[Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
+    """Auto-infer checkpoint locations from recorded steps.
+
+    Conservative default: only flag submit-type clicks and page-boundary
+    transitions. Users can add more in the preview modal.
+
+    Returns a list of checkpoint dicts:
+        { "after_step": int, "name": str, "reason": str }
+    """
+    checkpoints: List[Dict[str, Any]] = []
+    seen_names: set = set()
+
+    for i, step in enumerate(steps):
+        action = step.get("action", "")
+        sel = step.get("selector", {})
+        if not isinstance(sel, dict):
+            sel = {}
+
+        # 1. Submit-type click detection
+        if action == "click":
+            text = sel.get("text", "") or ""
+            role = sel.get("role", "") or ""
+            aria = sel.get("ariaLabel", "") or ""
+            combined = f"{text} {aria}"
+
+            if _SUBMIT_PATTERNS.search(combined) or role == "submit":
+                name = _checkpoint_name(text or aria or "submit", seen_names)
+                checkpoints.append(
+                    {
+                        "after_step": i,
+                        "name": name,
+                        "reason": "submit_click",
+                    }
+                )
+
+        # 1b. File upload checkpoint candidate
+        if action == "upload_file":
+            label = (
+                sel.get("label") or sel.get("ariaLabel") or sel.get("name") or "file"
+            )
+            name = _checkpoint_name(f"{label}_attached", seen_names)
+            checkpoints.append(
+                {
+                    "after_step": i,
+                    "name": name,
+                    "reason": "file_upload",
+                }
+            )
+
+    # 2. Page-boundary transitions from events (URL changes)
+    if events:
+        url_change_steps = _detect_url_change_steps(steps, events)
+        for step_idx, from_url, to_url in url_change_steps:
+            name = _checkpoint_name("page_transition", seen_names)
+            checkpoints.append(
+                {
+                    "after_step": step_idx,
+                    "name": name,
+                    "reason": "url_change",
+                }
+            )
+
+    # Sort by step index and deduplicate positions
+    checkpoints.sort(key=lambda c: c["after_step"])
+    return checkpoints
+
+
+def _checkpoint_name(base: str, seen: set) -> str:
+    """Generate a unique checkpoint name from base text."""
+    # Sanitize: lowercase, replace spaces/special chars with underscore
+    name = re.sub(r"[^a-z0-9]+", "_", base.lower()).strip("_")
+    if not name:
+        name = "checkpoint"
+    # Truncate
+    name = name[:30]
+    # Deduplicate
+    if name not in seen:
+        seen.add(name)
+        return name
+    counter = 2
+    while f"{name}_{counter}" in seen:
+        counter += 1
+    final = f"{name}_{counter}"
+    seen.add(final)
+    return final
+
+
+def _detect_url_change_steps(
+    steps: List[Dict[str, Any]],
+    events: List[Dict[str, Any]],
+) -> List[Tuple[int, str, str]]:
+    """Detect URL changes between events and map them to step indices.
+
+    Returns list of (step_index, from_url, to_url).
+    """
+    results = []
+    prev_url = None
+    # Map event indices to step indices (approximate: events -> steps is
+    # many-to-one due to input deduplication, so we track click counts)
+    step_idx = -1
+    for event in events:
+        etype = event.get("type")
+        if etype in ("click", "input", "select"):
+            step_idx += 1
+
+        url = event.get("url") or event.get("metadata", {}).get("url")
+        if url and prev_url and url != prev_url:
+            # URL changed — the step that triggered this is the current one
+            if step_idx >= 0 and step_idx < len(steps):
+                results.append((step_idx, prev_url, url))
+        if url:
+            prev_url = url
+
+    return results

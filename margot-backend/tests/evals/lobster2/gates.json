@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "stages": {
+    "stage1": {
+      "packs": {
+        "A": {"condition": "green"},
+        "B": {"task_success_rate_min": 0.70}
+      }
+    },
+    "stage2": {
+      "packs": {
+        "A": {"condition": "green"},
+        "B": {"task_success_rate_min": 0.90},
+        "C": {"graceful_failure_rate_min": 0.99},
+        "E": {"condition": "green"}
+      }
+    },
+    "production": {
+      "packs": {
+        "A": {"condition": "green"},
+        "B": {"task_success_rate_min": 0.90},
+        "C": {"graceful_failure_rate_min": 0.99},
+        "E": {"condition": "green"},
+        "F": {"condition": "green"}
+      },
+      "consecutive_pass_required": 2,
+      "enforce_mode_required": true
+    }
+  }
+}

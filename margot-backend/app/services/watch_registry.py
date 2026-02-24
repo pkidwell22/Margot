@@ -836,6 +836,7 @@ def _make_tool_executor(user_id: str):
             arguments=tool_args,
             user_query="[watch]",
             user_id=uid,
+            source="watch",
         )
 
     return _exec

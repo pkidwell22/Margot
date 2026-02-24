@@ -12,13 +12,15 @@ from urllib.parse import urlparse
 
 from app.services.browser_control.connection import check_chrome_connection
 from app.services.browser_v2.planner.service import BrowserPlanner, PlannerConfig
-from app.services.browser_v2.executor.loop import BrowserExecutor, ExecutorConfig
+from app.services.browser_v2.executor.loop import BrowserExecutor, ExecutorConfig, PolicyContext
 from app.services.browser_v2.tools.adapter import BrowserToolAdapter
 from app.services.browser_v2.skills.loader import BrowserSkillLoader
 from app.services.browser_v2.models.router import ModelRouter, DEFAULT_ROUTING_CONFIG
 from app.services.browser_v2.telemetry.tracer import BrowserTraceLogger, default_trace_config
 from app.services.browser_v2.verifier.engine import BrowserVerifier
 from app.services.browser_v2.core.failures import FailureReason
+from app.services.browser_control.failure_taxonomy import classify_v2_failure, emit_failure_telemetry
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +80,12 @@ class BrowserAgentV2:
             )
         except Exception as exc:
             trace_summary = tracer.finalize(0, ["planner_failed"])
+            envelope = classify_v2_failure(
+                failure_reason_value=FailureReason.UNKNOWN.value,
+                details=[],
+                message=str(exc),
+            )
+            emit_failure_telemetry(envelope, runtime="browser_v2", domain=domain)
             return {
                 "success": False,
                 "error": f"Planner failed: {exc}",
@@ -86,12 +94,20 @@ class BrowserAgentV2:
                 "total": 0,
                 "details": [],
                 "failure_reason": FailureReason.UNKNOWN.value,
+                "failure_code": envelope.code.value,
+                "failure": envelope.to_dict(),
                 "pending_confirmation": None,
             }
 
         resolution_error = self._resolve_plan_params(plan, context or {})
         if resolution_error:
             trace_summary = tracer.finalize(0, ["missing_context"])
+            envelope = classify_v2_failure(
+                failure_reason_value=FailureReason.UNKNOWN.value,
+                details=[],
+                message=resolution_error,
+            )
+            emit_failure_telemetry(envelope, runtime="browser_v2", domain=domain)
             return {
                 "success": False,
                 "error": resolution_error,
@@ -100,13 +116,35 @@ class BrowserAgentV2:
                 "total": 0,
                 "details": [],
                 "failure_reason": FailureReason.UNKNOWN.value,
+                "failure_code": envelope.code.value,
+                "failure": envelope.to_dict(),
                 "pending_confirmation": None,
             }
+
+        # LOBSTER2-003: Build policy context from selected skill metadata
+        # BrowserSkillMatch stores allowed_tools inside .metadata dict, not as
+        # a top-level attribute.
+        policy_ctx = None
+        if skill_match:
+            skill_allowed = (
+                skill_match.metadata.get("allowed_tools")
+                if skill_match.metadata
+                else None
+            )
+            if skill_allowed:
+                policy_ctx = PolicyContext(
+                    allowed_tools=sorted(skill_allowed),
+                    skill_names=[skill_match.name],
+                    mode=settings.skills_policy_mode,
+                )
 
         executor = BrowserExecutor(
             adapter=self.adapter,
             tracer=tracer,
-            config=ExecutorConfig(max_steps=self.max_steps),
+            config=ExecutorConfig(
+                max_steps=self.max_steps,
+                policy_context=policy_ctx,
+            ),
         )
 
         result = await executor.execute_plan(plan, on_step=on_step)
@@ -126,21 +164,24 @@ class BrowserAgentV2:
             trace_note = f" {result.message}" if result.message else ""
             message = f"Steps completed but success criteria not found.{trace_note}"
 
-        return {
+        detail_dicts = [
+            {
+                "step_id": outcome.step_id,
+                "success": outcome.success,
+                "attempts": outcome.attempts,
+                "failure_reason": outcome.failure_reason.value if outcome.failure_reason else None,
+            }
+            for outcome in result.outcomes
+        ]
+        failure_reason_value = failure_reason.value if failure_reason else None
+
+        response = {
             "success": success,
             "result": message,
             "completed": result.completed_steps,
             "total": result.total_steps,
-            "details": [
-                {
-                    "step_id": outcome.step_id,
-                    "success": outcome.success,
-                    "attempts": outcome.attempts,
-                    "failure_reason": outcome.failure_reason.value if outcome.failure_reason else None,
-                }
-                for outcome in result.outcomes
-            ],
-            "failure_reason": failure_reason.value if failure_reason else None,
+            "details": detail_dicts,
+            "failure_reason": failure_reason_value,
             "pending_confirmation": {
                 "step": result.pending_confirmation.step.step_id,
                 "reason": result.pending_confirmation.reason,
@@ -150,6 +191,21 @@ class BrowserAgentV2:
             else None,
             "verification": verification,
         }
+
+        # LOBSTER2-004: Classify every failed run into canonical envelope
+        if not success:
+            envelope = classify_v2_failure(
+                failure_reason_value=failure_reason_value,
+                details=detail_dicts,
+                message=message,
+            )
+            response["failure_code"] = envelope.code.value
+            response["failure"] = envelope.to_dict()
+            emit_failure_telemetry(
+                envelope, runtime="browser_v2", domain=domain,
+            )
+
+        return response
 
     @staticmethod
     def _extract_domain(task: str) -> Optional[str]:

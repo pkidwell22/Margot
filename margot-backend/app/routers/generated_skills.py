@@ -52,6 +52,20 @@ async def delete_generated_skill(name: str):
     return {"success": True, "message": f"Skill '{name}' deleted"}
 
 
+@router.post("/candidates/{candidate_id}/validate")
+async def validate_candidate(candidate_id: str, trace_id: Optional[str] = None):
+    """Validate a quarantined candidate through the full chain."""
+    from app.services.candidate_validation import CandidateValidationService
+
+    svc = CandidateValidationService()
+    result = await svc.validate_candidate(candidate_id, trace_id=trace_id)
+    if result.get("error_type") == "not_found":
+        raise HTTPException(status_code=404, detail=result.get("error"))
+    if result.get("error_type") == "invalid_input":
+        raise HTTPException(status_code=400, detail=result.get("error"))
+    return result
+
+
 @router.post("/{name}/test")
 async def test_generated_skill(name: str):
     """Re-run tests for a generated skill."""

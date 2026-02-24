@@ -33,8 +33,11 @@ import {
 import { useContacts } from './hooks/useContacts';
 import { ContactsPanel } from './components/ContactsPanel';
 import { SkillsPanel } from './components/skills/SkillsPanel';
+import { recordingApi, RecordingStopResponse } from './services/recordingApi';
+import { FlowPreviewModal } from './components/skills/FlowPreviewModal';
 
 const MAX_BULK_SELECTION = 50;
+const USE_REST_RECORDING = String(import.meta.env.VITE_USE_REST_RECORDING ?? 'true').toLowerCase() !== 'false';
 
 const HeaderClock = React.memo(function HeaderClock() {
   const [currentTime, setCurrentTime] = useState(() => new Date());
@@ -216,6 +219,10 @@ function App() {
     conversationId: null,
   });
   const [teachPendingFlow, setTeachPendingFlow] = useState<string | null>(null);
+  const [teachEventCount, setTeachEventCount] = useState(0);
+  const [flowPreviewOpen, setFlowPreviewOpen] = useState(false);
+  const [flowPreviewData, setFlowPreviewData] = useState<RecordingStopResponse | null>(null);
+  const [teachStopInFlight, setTeachStopInFlight] = useState(false);
 
   // Voice features
   const { stopPlayback } = useAudioPlayback();
@@ -399,33 +406,165 @@ function App() {
     loadConversation(conversationId);
   }, [setCurrentId, loadConversation]);
 
-  const handleTeachMargotStart = useCallback((skillName: string) => {
+  const handleTeachMargotStart = useCallback(async (skillName: string) => {
     if (isStreaming) {
       return;
     }
     const flowName = (skillName === 'linkedin-apply' || skillName === 'linkedin_apply')
       ? 'easy_apply'
       : skillName;
-    handleNewChat();
-    setTeachPendingFlow(flowName);
-    const message = `[BROWSER CONTROL MODE]\nstart recording ${flowName} --skill ${skillName}`;
-    sendMessage(message);
-  }, [handleNewChat, sendMessage, isStreaming]);
 
-  const handleTeachMargotStop = useCallback(async () => {
-    if (!teachRecording.active || !teachRecording.conversationId) {
+    if (!USE_REST_RECORDING) {
+      handleNewChat();
+      setTeachPendingFlow(flowName);
+      const message = `[BROWSER CONTROL MODE]\nstart recording ${flowName} --skill ${skillName}`;
+      await sendMessage(message);
       return;
     }
-    if (currentId !== teachRecording.conversationId) {
-      setCurrentId(teachRecording.conversationId);
-      await loadConversation(teachRecording.conversationId);
+
+    try {
+      const result = await recordingApi.start(flowName, skillName);
+      if (result.success) {
+        setTeachRecording({
+          active: true,
+          flowName: result.flow_name || flowName,
+          conversationId: null, // REST path doesn't need a conversation
+        });
+        showToast('success', `Teach recording started: ${result.flow_name || flowName}`);
+      } else if (result.error === 'recording_already_active') {
+        const status = await recordingApi.status().catch(() => null);
+        setTeachRecording({
+          active: true,
+          flowName: status?.flow_name || result.flow_name || flowName,
+          conversationId: null,
+        });
+        showToast(
+          'warning',
+          `Recording already active${result.active_session ? ` (${result.active_session})` : ''}. Use Stop to continue.`
+        );
+      } else {
+        console.error('[TEACH] Start recording failed:', result.error, result.message);
+        showToast('error', result.message || result.error || 'Failed to start Teach recording');
+      }
+    } catch (err) {
+      console.error('[TEACH] Start recording error:', err);
+      showToast('error', 'Teach recording start failed; falling back to chat mode');
+      // Fallback to chat-message path
+      handleNewChat();
+      setTeachPendingFlow(flowName);
+      const message = `[BROWSER CONTROL MODE]\nstart recording ${flowName} --skill ${skillName}`;
+      sendMessage(message);
     }
-    await sendMessage('[BROWSER CONTROL MODE]\nstop recording');
-    setTeachRecording((prev) => ({
-      ...prev,
-      active: false
-    }));
-  }, [teachRecording, currentId, setCurrentId, loadConversation, sendMessage]);
+  }, [isStreaming, handleNewChat, sendMessage, showToast]);
+
+  const handleTeachMargotStop = useCallback(async () => {
+    if (!teachRecording.active || teachStopInFlight) {
+      return;
+    }
+
+    if (!USE_REST_RECORDING) {
+      if (teachRecording.conversationId) {
+        if (currentId !== teachRecording.conversationId) {
+          setCurrentId(teachRecording.conversationId);
+          await loadConversation(teachRecording.conversationId);
+        }
+        await sendMessage('[BROWSER CONTROL MODE]\nstop recording');
+      } else {
+        console.warn('[TEACH] Stop requested without recording conversation in fallback mode');
+      }
+      setTeachRecording((prev) => ({ ...prev, active: false }));
+      return;
+    }
+
+    let shouldDeactivate = false;
+    setTeachStopInFlight(true);
+    try {
+      const result = await recordingApi.stop();
+      if (result.success && result.steps && result.steps.length > 0) {
+        // Show preview modal for user to review/edit before saving
+        setFlowPreviewData(result);
+        setFlowPreviewOpen(true);
+        shouldDeactivate = true;
+      } else if (result.success) {
+        console.warn('[TEACH] No steps recorded');
+        const detail = typeof result.raw_event_count === 'number' ? ` (${result.raw_event_count} raw events)` : '';
+        showToast('warning', `Recording stopped, but no steps were captured${detail}`);
+        shouldDeactivate = true;
+      } else if (result.error === 'no_events_captured') {
+        showToast('warning', result.message || 'No events were captured in this recording run');
+        shouldDeactivate = true;
+      } else if (result.error === 'not_active' || result.error === 'no_active_recording') {
+        const cancelResult = await recordingApi.cancel().catch(() => ({ success: false }));
+        if (cancelResult.success) {
+          showToast('info', 'Cleared stale Teach recording session');
+          shouldDeactivate = true;
+        } else {
+          showToast('error', 'Teach recording session was stale and could not be cleared automatically');
+        }
+      } else {
+        console.error('[TEACH] Stop recording failed:', result.error);
+        showToast('error', result.message || result.error || 'Failed to stop Teach recording');
+      }
+    } catch (err) {
+      console.error('[TEACH] Stop recording error:', err);
+      // Fallback to chat-message path
+      if (teachRecording.conversationId) {
+        if (currentId !== teachRecording.conversationId) {
+          setCurrentId(teachRecording.conversationId);
+          await loadConversation(teachRecording.conversationId);
+        }
+        await sendMessage('[BROWSER CONTROL MODE]\nstop recording');
+        shouldDeactivate = true;
+      }
+    } finally {
+      setTeachStopInFlight(false);
+    }
+
+    if (shouldDeactivate) {
+      setTeachRecording((prev) => ({ ...prev, active: false }));
+    }
+  }, [teachRecording, teachStopInFlight, currentId, setCurrentId, loadConversation, sendMessage, showToast]);
+
+  // Restore active Teach session across UI refreshes.
+  useEffect(() => {
+    if (!USE_REST_RECORDING) {
+      return;
+    }
+    let cancelled = false;
+
+    const restore = async () => {
+      try {
+        const status = await recordingApi.status();
+        if (cancelled || !status.active) {
+          return;
+        }
+        setTeachRecording({
+          active: true,
+          flowName: status.flow_name || null,
+          conversationId: null,
+        });
+        setTeachEventCount(status.event_count || 0);
+      } catch {
+        // Ignore status restore errors
+      }
+    };
+
+    restore();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleFlowPreviewSaved = useCallback((flowName: string, version: number) => {
+    console.log(`[TEACH] Flow saved: ${flowName} v${version}`);
+    setFlowPreviewOpen(false);
+    setFlowPreviewData(null);
+  }, []);
+
+  const handleFlowPreviewDiscard = useCallback(() => {
+    setFlowPreviewOpen(false);
+    setFlowPreviewData(null);
+  }, []);
 
   useEffect(() => {
     if (conversationId && teachPendingFlow) {
@@ -437,6 +576,32 @@ function App() {
       setTeachPendingFlow(null);
     }
   }, [conversationId, teachPendingFlow]);
+
+  // Poll recording status every 2s for live event count
+  useEffect(() => {
+    if (!teachRecording.active) {
+      setTeachEventCount(0);
+      return;
+    }
+    const poll = async () => {
+      try {
+        const status = await recordingApi.status();
+        if (status.active) {
+          setTeachEventCount(status.event_count || 0);
+        } else {
+          setTeachEventCount(0);
+          setTeachRecording((prev) =>
+            prev.active ? { ...prev, active: false, flowName: null } : prev
+          );
+        }
+      } catch {
+        // Silently ignore polling errors
+      }
+    };
+    poll();
+    const interval = window.setInterval(poll, 2000);
+    return () => window.clearInterval(interval);
+  }, [teachRecording.active]);
 
   const handleEditTitle = useCallback((conversationId: string) => {
     setSelectedConversationId(conversationId);
@@ -896,9 +1061,10 @@ function App() {
           <span className="teach-recording-dot" />
           <span className="teach-recording-text">
             Recording: {teachRecording.flowName}
+            {teachEventCount > 0 && ` (${teachEventCount} events)`}
           </span>
-          <button className="teach-recording-stop" onClick={handleTeachMargotStop}>
-            Stop
+          <button className="teach-recording-stop" onClick={handleTeachMargotStop} disabled={teachStopInFlight}>
+            {teachStopInFlight ? 'Stopping...' : 'Stop'}
           </button>
         </div>
       )}
@@ -979,6 +1145,14 @@ function App() {
         selectedCount={selectedConversationIds.length}
         onConfirm={handleBulkDeleteConfirm}
         onCancel={() => setBulkDeleteModalOpen(false)}
+      />
+
+      {/* Flow Preview Modal */}
+      <FlowPreviewModal
+        isOpen={flowPreviewOpen}
+        stopResult={flowPreviewData}
+        onSaved={handleFlowPreviewSaved}
+        onDiscard={handleFlowPreviewDiscard}
       />
 
       {/* Contacts Panel */}

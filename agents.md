@@ -4380,7 +4380,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Status Snapshot
 
-**Last Reviewed**: 2026-02-18 (`main`)
+**Last Reviewed**: 2026-02-22 (`call-of-the-lobster`)
 
 **Current Baseline**:
 - Coordinator model is `x-ai/grok-4.1-fast` (see `margot-backend/app/config.py`).
@@ -4388,12 +4388,94 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 - iOS chat UX/performance stabilization is merged to main (`35d05a1`) and validated with simulator builds.
 - Reminder/notification pipeline is validated end-to-end with APNs production delivery acceptance and dedicated worker mode.
 - Browser control, research tiers, Google Cloud multi-connection, and specialized generation agents are active architecture components.
+- Teach Margot recording/execution now treats file upload as a first-class deterministic action (`file_upload` -> `upload_file`) with Upwork resume-attach compatibility safeguards.
 - Call-of-the-Lobster sprint (LOBSTER-01 through LOBSTER-13) is merged to `main` (merge commit `3b143e9`) — adds unrestricted computer use, self-extending skills, and proactive behavior extensions.
+- Call-of-the-Lobster-2 sprint (LOBSTER2-001 through LOBSTER2-012) is complete on `call-of-the-lobster` (`0382d9a`) with deterministic browser recovery, eval gates, scorecard reporting, and operations runbook.
 - Latest backend unit baseline on Python 3.11: 1248 passed, 1 skipped, 0 failed (excluding e2e/integration).
+- Teach recording lifecycle now includes modal-state detection (`modal_state_blocked`), no-empty-capture stop signaling (`no_events_captured`), and same-origin tab re-focus/re-arm behavior.
 
 **Doc Scope Note**:
 - This document now prioritizes current architecture and recent, relevant changelog entries.
 - Highly granular implementation logs from earlier phases were trimmed to reduce drift and redundancy; canonical details remain in git history and ticket docs.
+
+---
+
+## Recent Updates (2026-02-22)
+
+### Teach Recording Lifecycle Hardening (Upwork Flow Reliability)
+
+**Status**: ✅ **IMPLEMENTED** (local branch changes validated by tests/build)
+
+Focused on deterministic Teach behavior when users upload files and navigate within Upwork tabs:
+
+- Recorder verification now distinguishes active listeners vs stale localStorage flags and defers checks when Playwright evaluate is blocked by native file chooser modal state.
+- Start path now surfaces `modal_state_blocked` with actionable guidance rather than generic start failures.
+- Stop flow now re-focuses the session-origin tab before teardown and `stop_recording_any_tab` now skips non-http(s) tabs to avoid selecting `chrome://new-tab-page`.
+- Stop service returns explicit `no_events_captured` (with `raw_event_count`) when zero events are captured, avoiding success responses that previously produced empty/ambiguous preview outcomes.
+- Status polling now attempts same-origin tab focus, re-arms recorder listeners on same-origin navigations with `preserve_existing=True`, and persists max observed event count from in-page storage.
+- Frontend Teach stop is now single-flight (`teachStopInFlight`) with disabled `Stopping...` button state and deactivates Teach UI only on terminal outcomes.
+
+**Files updated**:
+- `margot-backend/app/services/browser_control/recording.py`
+- `margot-backend/app/services/browser_control/recording_service.py`
+- `margot-backend/tests/test_recording_api.py`
+- `margot-ui/src/App.tsx`
+
+**Validation**:
+- `./venv/bin/pytest tests/test_recording_api.py tests/test_recording_flows.py`
+- `npm run build` (from `margot-ui`)
+
+---
+
+## Recent Updates (2026-02-21)
+
+### TEACH Upload Reliability (Upwork + Recorded Flows)
+
+**Status**: ✅ **IMPLEMENTED** (local branch changes validated by tests)
+
+Improved recording and deterministic replay for file uploads (resume/attachments), with backward compatibility for legacy flows:
+
+- Recorder now captures `input[type=file]` changes as `file_upload` events (including fallback input-event handling).
+- Event-to-script conversion now emits explicit `upload_file` steps and infers stable placeholders (`resume_path`, `cover_letter_path`, `portfolio_path`, or slug fallback).
+- Checkpoint inference now emits `file_upload` checkpoints for upload steps.
+- Ralph deterministic executor now supports `upload_file` directly via `browser_file_upload`, with clearer error extraction and reporting.
+- Legacy recorded steps (`fill`/`type` with upload-like selectors + path placeholders) are auto-normalized to `upload_file` to avoid silent replay failures.
+- Upload execution primes likely upload controls before sending files and falls back to `resume_path` if unresolved placeholder keys survive resolution.
+- Upwork deterministic flow definitions were aligned to use explicit `upload_file` resume-attach steps.
+
+**Files updated**:
+- `margot-backend/app/services/browser_control/recording.py`
+- `margot-backend/app/services/browser_control/ralph_loop.py`
+- `margot-backend/app/services/browser_control/skills/flows/upwork_apply.json`
+- `margot-backend/app/services/browser_control/skills/upwork_proposals.md`
+
+**Validation**:
+- `./venv/bin/pytest tests/test_ralph_loop.py`
+- `./venv/bin/pytest tests/test_recording_flows.py tests/test_checkpoint_inference.py`
+
+---
+
+## Recent Updates (2026-02-19)
+
+### Call-of-the-Lobster-2 Sprint (LOBSTER2-001 through LOBSTER2-012)
+
+**Status**: ✅ **IMPLEMENTED** on `call-of-the-lobster` (latest: `0382d9a`)
+
+Contract-driven browser autonomy hardening with deterministic recovery and release gating:
+
+- **LOBSTER2-001/002/003**: Unified skill inventory + deterministic shared selector + capability policy enforcement.
+- **LOBSTER2-004/005**: Canonical browser failure taxonomy and trace artifact capture for Ralph/adapter failures.
+- **LOBSTER2-006/007**: Candidate skill generation from trace with validation chain and shadow replay decisions.
+- **LOBSTER2-008**: Deterministic Upwork adapter v1 checkpoint workflow.
+- **LOBSTER2-009**: Bounded recovery orchestrator loop with persisted run-state (`test-artifacts/lobster2/recovery/`).
+- **LOBSTER2-010/011**: Eval harness packs + CI/pre-release quality gates (stage1/stage2/production) and gate artifacts.
+- **LOBSTER2-012**: Rollout telemetry dimensions, scorecard CLI, and operator runbook.
+
+**Primary artifacts/docs**:
+- Contract: `february-sprint/call-of-the-lobster-2/LOBSTER2-IMPLEMENTATION-CONTRACT.md`
+- Evals/gates: `margot-backend/scripts/run_lobster2_evals.py`, `margot-backend/scripts/run_lobster2_gates.py`
+- Scorecard: `margot-backend/scripts/lobster2_scorecard.py`
+- Runbook: `margot-backend/docs/runbooks/lobster2-operations.md`
 
 ---
 

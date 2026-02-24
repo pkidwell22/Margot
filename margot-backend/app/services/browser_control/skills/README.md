@@ -137,6 +137,7 @@ Document what can go wrong:
 | Skill | Triggers | Description |
 |-------|----------|-------------|
 | `linkedin_jobs` | linkedin job, apply on linkedin, easy apply | Job search and Easy Apply workflow |
+| `upwork_proposals` | upwork proposal, apply on upwork, submit upwork proposal | Direct Upwork proposal workflows and templates |
 
 ## Testing Skills
 

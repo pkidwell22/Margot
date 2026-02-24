@@ -3,3 +3,26 @@ secrets/
 # Generated skills (auto-created at runtime, LOBSTER-04)
 generated_skills/*/
 !generated_skills/registry.json
+
+# Generated eval artifacts (runtime output, not fixtures)
+test-artifacts/lobster2/evals/
+test-artifacts/lobster2/traces/
+test-artifacts/lobster2/inventory_state.json
+
+# Generated gate/recovery artifacts (runtime output, not fixtures)
+test-artifacts/lobster2/gates/
+test-artifacts/lobster2/recovery/
+
+# Runtime browser traces
+browser_traces/
+
+# Ephemeral recording sessions (Teach Margot)
+data/recording_sessions/
+
+# Flow version archives (Teach Margot)
+**/flows/versions/
+
+# Generated skill temp dirs
+generated_skills/.tmp_*/
+generated_skills/.candidates/
+generated_skills/.skill_generator.lock

@@ -1,6 +1,7 @@
 """Gmail MCP tools for email operations."""
 
 import base64
+import html
 import logging
 import mimetypes
 import os
@@ -29,8 +30,8 @@ class GmailTools:
         Args:
             credentials: Google OAuth credentials
         """
-        self.service = build('gmail', 'v1', credentials=credentials)
-        self.user_id = 'me'  # Special value for authenticated user
+        self.service = build("gmail", "v1", credentials=credentials)
+        self.user_id = "me"  # Special value for authenticated user
         self.formatter = EmailFormatter()  # For markdown to HTML conversion
 
     # ========================================
@@ -38,10 +39,7 @@ class GmailTools:
     # ========================================
 
     def search_messages(
-        self,
-        query: str,
-        max_results: int = 10,
-        include_spam_trash: bool = False
+        self, query: str, max_results: int = 10, include_spam_trash: bool = False
     ) -> Dict[str, Any]:
         """Search messages using Gmail query syntax.
 
@@ -55,19 +53,24 @@ class GmailTools:
         """
         try:
             # Execute search
-            results = self.service.users().messages().list(
-                userId=self.user_id,
-                q=query,
-                maxResults=max_results,
-                includeSpamTrash=include_spam_trash
-            ).execute()
+            results = (
+                self.service.users()
+                .messages()
+                .list(
+                    userId=self.user_id,
+                    q=query,
+                    maxResults=max_results,
+                    includeSpamTrash=include_spam_trash,
+                )
+                .execute()
+            )
 
-            messages_data = results.get('messages', [])
+            messages_data = results.get("messages", [])
 
             # Fetch full metadata for each message
             messages = []
             for msg_ref in messages_data:
-                msg = self._get_message_metadata(msg_ref['id'])
+                msg = self._get_message_metadata(msg_ref["id"])
                 messages.append(msg)
 
             logger.info(f"Gmail search '{query}': {len(messages)} messages")
@@ -75,7 +78,7 @@ class GmailTools:
             return {
                 "messages": messages,
                 "result_count": len(messages),
-                "estimated_total": results.get('resultSizeEstimate', len(messages))
+                "estimated_total": results.get("resultSizeEstimate", len(messages)),
             }
 
         except HttpError as e:
@@ -86,7 +89,7 @@ class GmailTools:
         self,
         label_ids: Optional[List[str]] = None,
         max_results: int = 10,
-        page_token: Optional[str] = None
+        page_token: Optional[str] = None,
     ) -> Dict[str, Any]:
         """List messages in mailbox or label.
 
@@ -99,27 +102,24 @@ class GmailTools:
             Dict with messages list and next page token
         """
         try:
-            params = {
-                'userId': self.user_id,
-                'maxResults': max_results
-            }
+            params = {"userId": self.user_id, "maxResults": max_results}
 
             if label_ids:
-                params['labelIds'] = label_ids
+                params["labelIds"] = label_ids
             if page_token:
-                params['pageToken'] = page_token
+                params["pageToken"] = page_token
 
             results = self.service.users().messages().list(**params).execute()
 
-            messages_data = results.get('messages', [])
-            messages = [self._get_message_metadata(m['id']) for m in messages_data]
+            messages_data = results.get("messages", [])
+            messages = [self._get_message_metadata(m["id"]) for m in messages_data]
 
             logger.info(f"Gmail list: {len(messages)} messages")
 
             return {
                 "messages": messages,
                 "result_count": len(messages),
-                "next_page_token": results.get('nextPageToken')
+                "next_page_token": results.get("nextPageToken"),
             }
 
         except HttpError as e:
@@ -130,7 +130,7 @@ class GmailTools:
         self,
         query: Optional[str] = None,
         label_ids: Optional[List[str]] = None,
-        max_results: int = 10
+        max_results: int = 10,
     ) -> Dict[str, Any]:
         """List email threads.
 
@@ -143,61 +143,69 @@ class GmailTools:
             Dict with threads list
         """
         try:
-            params = {
-                'userId': self.user_id,
-                'maxResults': max_results
-            }
+            params = {"userId": self.user_id, "maxResults": max_results}
 
             if query:
-                params['q'] = query
+                params["q"] = query
             if label_ids:
-                params['labelIds'] = label_ids
+                params["labelIds"] = label_ids
 
             results = self.service.users().threads().list(**params).execute()
 
-            threads_data = results.get('threads', [])
+            threads_data = results.get("threads", [])
 
             # Fetch thread details
             threads = []
             for thread_ref in threads_data:
-                thread = self.service.users().threads().get(
-                    userId=self.user_id,
-                    id=thread_ref['id']
-                ).execute()
+                thread = (
+                    self.service.users()
+                    .threads()
+                    .get(userId=self.user_id, id=thread_ref["id"])
+                    .execute()
+                )
 
-                messages = thread.get('messages', [])
+                messages = thread.get("messages", [])
                 if not messages:
                     continue
 
                 # Get first message for subject
                 first_msg = messages[0]
-                headers = {h['name']: h['value'] for h in first_msg.get('payload', {}).get('headers', [])}
+                headers = {
+                    h["name"]: h["value"]
+                    for h in first_msg.get("payload", {}).get("headers", [])
+                }
 
                 # Extract participants
                 participants = set()
                 for msg in messages:
-                    msg_headers = {h['name']: h['value'] for h in msg.get('payload', {}).get('headers', [])}
-                    if msg_headers.get('From'):
-                        participants.add(msg_headers['From'])
+                    msg_headers = {
+                        h["name"]: h["value"]
+                        for h in msg.get("payload", {}).get("headers", [])
+                    }
+                    if msg_headers.get("From"):
+                        participants.add(msg_headers["From"])
 
                 # Get last message date
                 last_msg = messages[-1]
-                last_headers = {h['name']: h['value'] for h in last_msg.get('payload', {}).get('headers', [])}
+                last_headers = {
+                    h["name"]: h["value"]
+                    for h in last_msg.get("payload", {}).get("headers", [])
+                }
 
-                threads.append({
-                    "id": thread['id'],
-                    "snippet": thread.get('snippet', ''),
-                    "message_count": len(messages),
-                    "participants": list(participants),
-                    "subject": headers.get('Subject', ''),
-                    "last_message_date": last_headers.get('Date', '')
-                })
+                threads.append(
+                    {
+                        "id": thread["id"],
+                        "snippet": thread.get("snippet", ""),
+                        "message_count": len(messages),
+                        "participants": list(participants),
+                        "subject": headers.get("Subject", ""),
+                        "last_message_date": last_headers.get("Date", ""),
+                    }
+                )
 
             logger.info(f"Gmail threads: {len(threads)} threads")
 
-            return {
-                "threads": threads
-            }
+            return {"threads": threads}
 
         except HttpError as e:
             logger.error(f"Gmail API error in list_threads: {e}")
@@ -207,11 +215,7 @@ class GmailTools:
     # Message Reading
     # ========================================
 
-    def get_message(
-        self,
-        message_id: str,
-        format: str = "full"
-    ) -> Dict[str, Any]:
+    def get_message(self, message_id: str, format: str = "full") -> Dict[str, Any]:
         """Get full message details.
 
         Args:
@@ -222,11 +226,12 @@ class GmailTools:
             Complete message data
         """
         try:
-            message = self.service.users().messages().get(
-                userId=self.user_id,
-                id=message_id,
-                format=format
-            ).execute()
+            message = (
+                self.service.users()
+                .messages()
+                .get(userId=self.user_id, id=message_id, format=format)
+                .execute()
+            )
 
             result = self._parse_message(message)
 
@@ -238,11 +243,7 @@ class GmailTools:
             logger.error(f"Gmail API error in get_message: {e}")
             raise
 
-    def get_thread(
-        self,
-        thread_id: str,
-        format: str = "full"
-    ) -> Dict[str, Any]:
+    def get_thread(self, thread_id: str, format: str = "full") -> Dict[str, Any]:
         """Get all messages in a thread.
 
         Args:
@@ -253,54 +254,66 @@ class GmailTools:
             Thread with all messages
         """
         try:
-            thread = self.service.users().threads().get(
-                userId=self.user_id,
-                id=thread_id,
-                format=format
-            ).execute()
+            thread = (
+                self.service.users()
+                .threads()
+                .get(userId=self.user_id, id=thread_id, format=format)
+                .execute()
+            )
 
             messages = []
-            for msg in thread.get('messages', []):
-                headers = {h['name']: h['value'] for h in msg.get('payload', {}).get('headers', [])}
+            thread_links = []
+            for msg in thread.get("messages", []):
+                headers = {
+                    h["name"]: h["value"]
+                    for h in msg.get("payload", {}).get("headers", [])
+                }
 
-                # Simple body extraction
-                body_text = ""
-                payload = msg.get('payload', {})
-                if 'parts' in payload:
-                    for part in payload['parts']:
-                        if part.get('mimeType') == 'text/plain' and part.get('body', {}).get('data'):
-                            body_text = self._decode_body(part['body']['data'])
-                            break
-                else:
-                    data = payload.get('body', {}).get('data', '')
-                    if data:
-                        body_text = self._decode_body(data)
+                body = self._extract_body(msg.get("payload", {}))
+                links = self._extract_links(
+                    body_text=body.get("text", ""),
+                    body_html=body.get("html", ""),
+                    snippet=msg.get("snippet", ""),
+                )
+                upwork_links = self._prioritize_upwork_links(links)
+                thread_links.extend(links)
 
-                messages.append({
-                    "id": msg['id'],
-                    "subject": headers.get('Subject', ''),
-                    "from": headers.get('From', ''),
-                    "date": headers.get('Date', ''),
-                    "body": {"text": body_text}
-                })
+                messages.append(
+                    {
+                        "id": msg["id"],
+                        "subject": headers.get("Subject", ""),
+                        "from": headers.get("From", ""),
+                        "date": headers.get("Date", ""),
+                        "body": body,
+                        "links": links,
+                        "upwork_links": upwork_links,
+                        "primary_upwork_link": upwork_links[0]
+                        if upwork_links
+                        else None,
+                    }
+                )
+
+            unique_thread_links = self._deduplicate_links(thread_links)
+            thread_upwork_links = self._prioritize_upwork_links(unique_thread_links)
 
             logger.info(f"Retrieved thread {thread_id} with {len(messages)} messages")
 
             return {
                 "id": thread_id,
                 "messages": messages,
-                "message_count": len(messages)
+                "message_count": len(messages),
+                "links": unique_thread_links,
+                "upwork_links": thread_upwork_links,
+                "primary_upwork_link": thread_upwork_links[0]
+                if thread_upwork_links
+                else None,
             }
 
         except HttpError as e:
             logger.error(f"Gmail API error in get_thread: {e}")
             raise
 
-    def get_attachment(
-        self,
-        message_id: str,
-        attachment_id: str
-    ) -> Dict[str, Any]:
+    def get_attachment(self, message_id: str, attachment_id: str) -> Dict[str, Any]:
         """Download email attachment.
 
         Args:
@@ -312,18 +325,21 @@ class GmailTools:
         """
         try:
             # Get attachment
-            attachment = self.service.users().messages().attachments().get(
-                userId=self.user_id,
-                messageId=message_id,
-                id=attachment_id
-            ).execute()
+            attachment = (
+                self.service.users()
+                .messages()
+                .attachments()
+                .get(userId=self.user_id, messageId=message_id, id=attachment_id)
+                .execute()
+            )
 
             # Get message to find filename
-            message = self.service.users().messages().get(
-                userId=self.user_id,
-                id=message_id,
-                format='full'
-            ).execute()
+            message = (
+                self.service.users()
+                .messages()
+                .get(userId=self.user_id, id=message_id, format="full")
+                .execute()
+            )
 
             # Find filename and mime type
             filename = "attachment"
@@ -331,16 +347,20 @@ class GmailTools:
 
             def find_attachment_info(parts):
                 for part in parts:
-                    if part.get('body', {}).get('attachmentId') == attachment_id:
-                        return part.get('filename', 'attachment'), part.get('mimeType', 'application/octet-stream')
-                    if 'parts' in part:
-                        result = find_attachment_info(part['parts'])
+                    if part.get("body", {}).get("attachmentId") == attachment_id:
+                        return part.get("filename", "attachment"), part.get(
+                            "mimeType", "application/octet-stream"
+                        )
+                    if "parts" in part:
+                        result = find_attachment_info(part["parts"])
                         if result[0]:
                             return result
                 return None, None
 
-            if 'parts' in message.get('payload', {}):
-                found_name, found_type = find_attachment_info(message['payload']['parts'])
+            if "parts" in message.get("payload", {}):
+                found_name, found_type = find_attachment_info(
+                    message["payload"]["parts"]
+                )
                 if found_name:
                     filename, mime_type = found_name, found_type
 
@@ -349,8 +369,8 @@ class GmailTools:
             return {
                 "filename": filename,
                 "mime_type": mime_type,
-                "size": attachment.get('size', 0),
-                "data": attachment.get('data', '')
+                "size": attachment.get("size", 0),
+                "data": attachment.get("data", ""),
             }
 
         except HttpError as e:
@@ -371,7 +391,7 @@ class GmailTools:
         reply_to: Optional[str] = None,
         is_html: bool = False,
         auto_format: bool = True,
-        attachments: Optional[List[Dict[str, str]]] = None
+        attachments: Optional[List[Dict[str, str]]] = None,
     ) -> Dict[str, Any]:
         """Send a new email with optional attachments.
 
@@ -437,7 +457,7 @@ class GmailTools:
                         charts=charts,
                         cc=cc,
                         bcc=bcc,
-                        reply_to=reply_to
+                        reply_to=reply_to,
                     )
                 else:
                     message = self._create_multipart_message(
@@ -447,7 +467,7 @@ class GmailTools:
                         html_body=html_body,
                         cc=cc,
                         bcc=bcc,
-                        reply_to=reply_to
+                        reply_to=reply_to,
                     )
             else:
                 # Original behavior for plain text or pre-formatted HTML
@@ -458,7 +478,7 @@ class GmailTools:
                     cc=cc,
                     bcc=bcc,
                     reply_to=reply_to,
-                    is_html=is_html
+                    is_html=is_html,
                 )
 
             # Add attachments if provided
@@ -467,17 +487,19 @@ class GmailTools:
                 logger.info(f"[GMAIL] Added {len(attachments)} attachment(s)")
 
             # Send message
-            sent = self.service.users().messages().send(
-                userId=self.user_id,
-                body=message
-            ).execute()
+            sent = (
+                self.service.users()
+                .messages()
+                .send(userId=self.user_id, body=message)
+                .execute()
+            )
 
             logger.info(f"Sent message {sent['id']}")
 
             return {
-                "id": sent['id'],
-                "thread_id": sent['threadId'],
-                "labels": sent.get('labelIds', [])
+                "id": sent["id"],
+                "thread_id": sent["threadId"],
+                "labels": sent.get("labelIds", []),
             }
 
         except HttpError as e:
@@ -513,12 +535,16 @@ class GmailTools:
         try:
             # Reuse MIME construction from send_message
             if auto_format and not is_html and self._looks_like_markdown(body):
-                logger.info("[GMAIL] Detected markdown content, converting to HTML for draft")
+                logger.info(
+                    "[GMAIL] Detected markdown content, converting to HTML for draft"
+                )
                 html_body, charts = self.formatter.markdown_to_html_with_charts(body)
                 plain_body = self.formatter.to_plain_text(body)
 
                 if charts:
-                    logger.info(f"[GMAIL] Found {len(charts)} chart(s) to embed in draft")
+                    logger.info(
+                        f"[GMAIL] Found {len(charts)} chart(s) to embed in draft"
+                    )
                     message = self._create_message_with_charts(
                         to=to,
                         subject=subject,
@@ -527,7 +553,7 @@ class GmailTools:
                         charts=charts,
                         cc=cc,
                         bcc=bcc,
-                        reply_to=reply_to
+                        reply_to=reply_to,
                     )
                 else:
                     message = self._create_multipart_message(
@@ -537,7 +563,7 @@ class GmailTools:
                         html_body=html_body,
                         cc=cc,
                         bcc=bcc,
-                        reply_to=reply_to
+                        reply_to=reply_to,
                     )
             else:
                 # Original behavior for plain text or pre-formatted HTML
@@ -548,22 +574,24 @@ class GmailTools:
                     cc=cc,
                     bcc=bcc,
                     reply_to=reply_to,
-                    is_html=is_html
+                    is_html=is_html,
                 )
 
             # Create draft (not send)
-            draft = self.service.users().drafts().create(
-                userId=self.user_id,
-                body={'message': message}
-            ).execute()
+            draft = (
+                self.service.users()
+                .drafts()
+                .create(userId=self.user_id, body={"message": message})
+                .execute()
+            )
 
             logger.info(f"Created draft {draft['id']}")
 
             return {
-                "draft_id": draft['id'],
-                "message_id": draft['message']['id'],
-                "thread_id": draft['message'].get('threadId'),
-                "labels": draft['message'].get('labelIds', [])
+                "draft_id": draft["id"],
+                "message_id": draft["message"]["id"],
+                "thread_id": draft["message"].get("threadId"),
+                "labels": draft["message"].get("labelIds", []),
             }
 
         except HttpError as e:
@@ -576,7 +604,7 @@ class GmailTools:
         body: str,
         reply_all: bool = False,
         is_html: bool = False,
-        auto_format: bool = True
+        auto_format: bool = True,
     ) -> Dict[str, Any]:
         """Reply to an existing message.
 
@@ -592,30 +620,38 @@ class GmailTools:
         """
         try:
             # Get original message
-            original = self.service.users().messages().get(
-                userId=self.user_id,
-                id=message_id,
-                format='metadata',
-                metadataHeaders=['From', 'To', 'Cc', 'Subject', 'Message-ID']
-            ).execute()
+            original = (
+                self.service.users()
+                .messages()
+                .get(
+                    userId=self.user_id,
+                    id=message_id,
+                    format="metadata",
+                    metadataHeaders=["From", "To", "Cc", "Subject", "Message-ID"],
+                )
+                .execute()
+            )
 
-            headers = {h['name']: h['value'] for h in original.get('payload', {}).get('headers', [])}
+            headers = {
+                h["name"]: h["value"]
+                for h in original.get("payload", {}).get("headers", [])
+            }
 
             # Build recipients
-            to_address = headers.get('From', '')
+            to_address = headers.get("From", "")
             cc_addresses = None
             if reply_all:
                 cc_list = []
-                if headers.get('To'):
-                    cc_list.append(headers['To'])
-                if headers.get('Cc'):
-                    cc_list.append(headers['Cc'])
+                if headers.get("To"):
+                    cc_list.append(headers["To"])
+                if headers.get("Cc"):
+                    cc_list.append(headers["Cc"])
                 if cc_list:
-                    cc_addresses = ', '.join(cc_list)
+                    cc_addresses = ", ".join(cc_list)
 
             # Build subject
-            subject = headers.get('Subject', '')
-            if not subject.lower().startswith('re:'):
+            subject = headers.get("Subject", "")
+            if not subject.lower().startswith("re:"):
                 subject = f"Re: {subject}"
 
             # Auto-format markdown to HTML if detected
@@ -625,58 +661,60 @@ class GmailTools:
                 plain_body = self.formatter.to_plain_text(body)
 
                 # Create multipart message
-                message = MIMEMultipart('alternative')
-                message['to'] = to_address
-                message['subject'] = subject
+                message = MIMEMultipart("alternative")
+                message["to"] = to_address
+                message["subject"] = subject
                 if cc_addresses:
-                    message['cc'] = cc_addresses
+                    message["cc"] = cc_addresses
 
-                if headers.get('Message-ID'):
-                    message['In-Reply-To'] = headers['Message-ID']
-                    message['References'] = headers['Message-ID']
+                if headers.get("Message-ID"):
+                    message["In-Reply-To"] = headers["Message-ID"]
+                    message["References"] = headers["Message-ID"]
 
                 # Attach plain text version (fallback)
-                part_plain = MIMEText(plain_body, 'plain', 'utf-8')
+                part_plain = MIMEText(plain_body, "plain", "utf-8")
                 message.attach(part_plain)
 
                 # Attach HTML version (preferred)
-                part_html = MIMEText(html_body, 'html', 'utf-8')
+                part_html = MIMEText(html_body, "html", "utf-8")
                 message.attach(part_html)
             else:
                 # Original behavior
                 if is_html:
-                    message = MIMEMultipart('alternative')
-                    message.attach(MIMEText(body, 'html'))
+                    message = MIMEMultipart("alternative")
+                    message.attach(MIMEText(body, "html"))
                 else:
                     message = MIMEText(body)
 
-                message['to'] = to_address
-                message['subject'] = subject
+                message["to"] = to_address
+                message["subject"] = subject
                 if cc_addresses:
-                    message['cc'] = cc_addresses
+                    message["cc"] = cc_addresses
 
-                if headers.get('Message-ID'):
-                    message['In-Reply-To'] = headers['Message-ID']
-                    message['References'] = headers['Message-ID']
+                if headers.get("Message-ID"):
+                    message["In-Reply-To"] = headers["Message-ID"]
+                    message["References"] = headers["Message-ID"]
 
             # Encode message
             raw = base64.urlsafe_b64encode(message.as_bytes()).decode()
 
             # Send reply
-            sent = self.service.users().messages().send(
-                userId=self.user_id,
-                body={
-                    'raw': raw,
-                    'threadId': original['threadId']
-                }
-            ).execute()
+            sent = (
+                self.service.users()
+                .messages()
+                .send(
+                    userId=self.user_id,
+                    body={"raw": raw, "threadId": original["threadId"]},
+                )
+                .execute()
+            )
 
             logger.info(f"Sent reply {sent['id']} to message {message_id}")
 
             return {
-                "id": sent['id'],
-                "thread_id": sent['threadId'],
-                "labels": sent.get('labelIds', [])
+                "id": sent["id"],
+                "thread_id": sent["threadId"],
+                "labels": sent.get("labelIds", []),
             }
 
         except HttpError as e:
@@ -694,17 +732,13 @@ class GmailTools:
             List of labels with metadata
         """
         try:
-            results = self.service.users().labels().list(
-                userId=self.user_id
-            ).execute()
+            results = self.service.users().labels().list(userId=self.user_id).execute()
 
-            labels = results.get('labels', [])
+            labels = results.get("labels", [])
 
             logger.info(f"Found {len(labels)} labels")
 
-            return {
-                "labels": labels
-            }
+            return {"labels": labels}
 
         except HttpError as e:
             logger.error(f"Gmail API error in list_labels: {e}")
@@ -714,7 +748,7 @@ class GmailTools:
         self,
         message_ids: List[str],
         add_labels: Optional[List[str]] = None,
-        remove_labels: Optional[List[str]] = None
+        remove_labels: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """Add or remove labels from messages.
 
@@ -729,29 +763,26 @@ class GmailTools:
         try:
             body = {}
             if add_labels:
-                body['addLabelIds'] = add_labels
+                body["addLabelIds"] = add_labels
             if remove_labels:
-                body['removeLabelIds'] = remove_labels
+                body["removeLabelIds"] = remove_labels
 
             # Batch modify
             modified = []
             for msg_id in message_ids:
-                result = self.service.users().messages().modify(
-                    userId=self.user_id,
-                    id=msg_id,
-                    body=body
-                ).execute()
-                modified.append({
-                    "id": result['id'],
-                    "labels": result.get('labelIds', [])
-                })
+                result = (
+                    self.service.users()
+                    .messages()
+                    .modify(userId=self.user_id, id=msg_id, body=body)
+                    .execute()
+                )
+                modified.append(
+                    {"id": result["id"], "labels": result.get("labelIds", [])}
+                )
 
             logger.info(f"Modified labels for {len(modified)} messages")
 
-            return {
-                "modified_count": len(modified),
-                "messages": modified
-            }
+            return {"modified_count": len(modified), "messages": modified}
 
         except HttpError as e:
             logger.error(f"Gmail API error in modify_labels: {e}")
@@ -766,10 +797,7 @@ class GmailTools:
         Returns:
             Modified message details
         """
-        return self.modify_labels(
-            message_ids=message_ids,
-            remove_labels=['UNREAD']
-        )
+        return self.modify_labels(message_ids=message_ids, remove_labels=["UNREAD"])
 
     def mark_as_unread(self, message_ids: List[str]) -> Dict[str, Any]:
         """Mark messages as unread.
@@ -780,19 +808,14 @@ class GmailTools:
         Returns:
             Modified message details
         """
-        return self.modify_labels(
-            message_ids=message_ids,
-            add_labels=['UNREAD']
-        )
+        return self.modify_labels(message_ids=message_ids, add_labels=["UNREAD"])
 
     # ========================================
     # Batch Operations
     # ========================================
 
     def batch_delete(
-        self,
-        message_ids: List[str],
-        permanent: bool = False
+        self, message_ids: List[str], permanent: bool = False
     ) -> Dict[str, Any]:
         """Delete multiple messages.
 
@@ -810,24 +833,20 @@ class GmailTools:
                 # Permanently delete
                 for msg_id in message_ids:
                     self.service.users().messages().delete(
-                        userId=self.user_id,
-                        id=msg_id
+                        userId=self.user_id, id=msg_id
                     ).execute()
                     deleted_count += 1
             else:
                 # Move to trash
                 for msg_id in message_ids:
                     self.service.users().messages().trash(
-                        userId=self.user_id,
-                        id=msg_id
+                        userId=self.user_id, id=msg_id
                     ).execute()
                     deleted_count += 1
 
             logger.info(f"Deleted {deleted_count} messages (permanent={permanent})")
 
-            return {
-                "deleted_count": deleted_count
-            }
+            return {"deleted_count": deleted_count}
 
         except HttpError as e:
             logger.error(f"Gmail API error in batch_delete: {e}")
@@ -844,15 +863,12 @@ class GmailTools:
         """
         try:
             result = self.modify_labels(
-                message_ids=message_ids,
-                remove_labels=['INBOX']
+                message_ids=message_ids, remove_labels=["INBOX"]
             )
 
             logger.info(f"Archived {result['modified_count']} messages")
 
-            return {
-                "archived_count": result['modified_count']
-            }
+            return {"archived_count": result["modified_count"]}
 
         except HttpError as e:
             logger.error(f"Gmail API error in batch_archive: {e}")
@@ -865,83 +881,273 @@ class GmailTools:
     def _get_message_metadata(self, message_id: str) -> Dict[str, Any]:
         """Get message metadata only."""
         try:
-            msg = self.service.users().messages().get(
-                userId=self.user_id,
-                id=message_id,
-                format='metadata',
-                metadataHeaders=['From', 'To', 'Subject', 'Date']
-            ).execute()
+            msg = (
+                self.service.users()
+                .messages()
+                .get(
+                    userId=self.user_id,
+                    id=message_id,
+                    format="metadata",
+                    metadataHeaders=["From", "To", "Subject", "Date"],
+                )
+                .execute()
+            )
 
-            headers = {h['name']: h['value'] for h in msg.get('payload', {}).get('headers', [])}
+            headers = {
+                h["name"]: h["value"] for h in msg.get("payload", {}).get("headers", [])
+            }
+
+            snippet = msg.get("snippet", "")
+            links = self._extract_links(snippet=snippet)
+            if not links and self._looks_like_upwork_job_message(headers, snippet):
+                links = self._extract_links_from_full_message(message_id)
+            upwork_links = self._prioritize_upwork_links(links)
 
             return {
-                "id": msg['id'],
-                "thread_id": msg['threadId'],
-                "subject": headers.get('Subject', ''),
-                "from": headers.get('From', ''),
-                "to": headers.get('To', '').split(',') if headers.get('To') else [],
-                "date": headers.get('Date', ''),
-                "snippet": msg.get('snippet', ''),
-                "labels": msg.get('labelIds', [])
+                "id": msg["id"],
+                "thread_id": msg["threadId"],
+                "subject": headers.get("Subject", ""),
+                "from": headers.get("From", ""),
+                "to": headers.get("To", "").split(",") if headers.get("To") else [],
+                "date": headers.get("Date", ""),
+                "internal_date": msg.get("internalDate"),
+                "snippet": snippet,
+                "labels": msg.get("labelIds", []),
+                "links": links,
+                "upwork_links": upwork_links,
+                "primary_upwork_link": upwork_links[0] if upwork_links else None,
             }
         except HttpError as e:
             logger.error(f"Error getting message metadata: {e}")
             return {}
 
+    def _looks_like_upwork_job_message(
+        self, headers: Dict[str, str], snippet: str
+    ) -> bool:
+        """Detect likely Upwork job alert emails that need link enrichment."""
+        haystack = " ".join(
+            [
+                headers.get("From", ""),
+                headers.get("Subject", ""),
+                snippet or "",
+            ]
+        ).lower()
+
+        return "upwork" in haystack and any(
+            token in haystack
+            for token in (
+                "job",
+                "apply",
+                "proposal",
+                "invitation",
+                "match",
+            )
+        )
+
+    def _extract_links_from_full_message(self, message_id: str) -> List[str]:
+        """Best-effort full-message link extraction for metadata responses."""
+        try:
+            message = (
+                self.service.users()
+                .messages()
+                .get(userId=self.user_id, id=message_id, format="full")
+                .execute()
+            )
+
+            body = self._extract_body(message.get("payload", {}))
+            return self._extract_links(
+                body_text=body.get("text", ""),
+                body_html=body.get("html", ""),
+                snippet=message.get("snippet", ""),
+            )
+        except HttpError as e:
+            logger.warning(
+                "Could not enrich metadata links from full message %s: %s",
+                message_id,
+                e,
+            )
+            return []
+
     def _parse_message(self, message: Dict) -> Dict[str, Any]:
         """Parse full message data."""
-        headers = {h['name']: h['value'] for h in message.get('payload', {}).get('headers', [])}
+        headers = {
+            h["name"]: h["value"] for h in message.get("payload", {}).get("headers", [])
+        }
 
         # Extract body
-        body = self._extract_body(message.get('payload', {}))
+        body = self._extract_body(message.get("payload", {}))
+        links = self._extract_links(
+            body_text=body.get("text", ""),
+            body_html=body.get("html", ""),
+            snippet=message.get("snippet", ""),
+        )
+        upwork_links = self._prioritize_upwork_links(links)
 
         # Extract attachments
-        attachments = self._extract_attachments(message.get('payload', {}))
+        attachments = self._extract_attachments(message.get("payload", {}))
 
         return {
-            "id": message['id'],
-            "thread_id": message['threadId'],
-            "subject": headers.get('Subject', ''),
-            "from": self._parse_email_address(headers.get('From', '')),
-            "to": [self._parse_email_address(a.strip()) for a in headers.get('To', '').split(',')] if headers.get('To') else [],
-            "cc": [self._parse_email_address(a.strip()) for a in headers.get('Cc', '').split(',')] if headers.get('Cc') else [],
-            "bcc": [self._parse_email_address(a.strip()) for a in headers.get('Bcc', '').split(',')] if headers.get('Bcc') else [],
-            "date": headers.get('Date', ''),
+            "id": message["id"],
+            "thread_id": message["threadId"],
+            "subject": headers.get("Subject", ""),
+            "from": self._parse_email_address(headers.get("From", "")),
+            "to": [
+                self._parse_email_address(a.strip())
+                for a in headers.get("To", "").split(",")
+            ]
+            if headers.get("To")
+            else [],
+            "cc": [
+                self._parse_email_address(a.strip())
+                for a in headers.get("Cc", "").split(",")
+            ]
+            if headers.get("Cc")
+            else [],
+            "bcc": [
+                self._parse_email_address(a.strip())
+                for a in headers.get("Bcc", "").split(",")
+            ]
+            if headers.get("Bcc")
+            else [],
+            "date": headers.get("Date", ""),
             "body": body,
+            "links": links,
+            "upwork_links": upwork_links,
+            "primary_upwork_link": upwork_links[0] if upwork_links else None,
             "attachments": attachments,
-            "labels": message.get('labelIds', []),
-            "is_read": 'UNREAD' not in message.get('labelIds', [])
+            "labels": message.get("labelIds", []),
+            "is_read": "UNREAD" not in message.get("labelIds", []),
         }
 
     def _extract_body(self, payload: Dict) -> Dict[str, str]:
         """Extract email body (text and HTML)."""
-        body = {"text": "", "html": ""}
+        text_parts = []
+        html_parts = []
 
-        # Check for multipart
-        if 'parts' in payload:
-            for part in payload['parts']:
-                mime_type = part.get('mimeType', '')
-                if mime_type == 'text/plain' and part.get('body', {}).get('data'):
-                    body['text'] = self._decode_body(part['body']['data'])
-                elif mime_type == 'text/html' and part.get('body', {}).get('data'):
-                    body['html'] = self._decode_body(part['body']['data'])
-        else:
-            # Single part
-            data = payload.get('body', {}).get('data', '')
-            if data:
-                body['text'] = self._decode_body(data)
+        for part in self._iter_parts(payload):
+            mime_type = (part.get("mimeType") or "").lower()
+            data = part.get("body", {}).get("data", "")
+            if not data:
+                continue
 
-        return body
+            decoded = self._decode_body(data)
+            if not decoded:
+                continue
+
+            if mime_type == "text/plain":
+                text_parts.append(decoded)
+            elif mime_type == "text/html":
+                html_parts.append(decoded)
+
+        if not text_parts and not html_parts:
+            data = payload.get("body", {}).get("data", "")
+            decoded = self._decode_body(data)
+            if decoded:
+                if (payload.get("mimeType") or "").lower() == "text/html":
+                    html_parts.append(decoded)
+                else:
+                    text_parts.append(decoded)
+
+        return {
+            "text": "\n\n".join(text_parts).strip(),
+            "html": "\n\n".join(html_parts).strip(),
+        }
+
+    def _iter_parts(self, part: Dict):
+        """Yield a message part and all nested child parts."""
+        if not isinstance(part, dict):
+            return
+
+        yield part
+        for child in part.get("parts", []) or []:
+            yield from self._iter_parts(child)
 
     def _decode_body(self, data: str) -> str:
         """Decode base64url encoded body."""
         if not data:
             return ""
         try:
-            return base64.urlsafe_b64decode(data).decode('utf-8', errors='ignore')
+            padding = "=" * (-len(data) % 4)
+            return base64.urlsafe_b64decode(data + padding).decode(
+                "utf-8", errors="ignore"
+            )
         except Exception as e:
             logger.warning(f"Failed to decode body: {e}")
             return ""
+
+    def _extract_links(
+        self, body_text: str = "", body_html: str = "", snippet: str = ""
+    ) -> List[str]:
+        """Extract and normalize links from text/html/snippet content."""
+        candidates = []
+
+        for source in [body_text, snippet]:
+            if source:
+                candidates.extend(
+                    re.findall(r'https?://[^\s<>()"\']+', source, flags=re.IGNORECASE)
+                )
+
+        if body_html:
+            candidates.extend(
+                re.findall(
+                    r'href=["\'](https?://[^"\']+)["\']',
+                    body_html,
+                    flags=re.IGNORECASE,
+                )
+            )
+
+        normalized = [self._normalize_link(link) for link in candidates]
+        normalized = [link for link in normalized if link]
+        return self._deduplicate_links(normalized)
+
+    def _normalize_link(self, link: str) -> str:
+        """Normalize extracted URLs for stable downstream matching."""
+        if not link:
+            return ""
+
+        cleaned = html.unescape(link).strip()
+        cleaned = re.sub(r"[\s\u00a0]+", "", cleaned)
+        return cleaned.rstrip(".,);!?:]\\'\"")
+
+    def _deduplicate_links(self, links: List[str]) -> List[str]:
+        """Deduplicate links while preserving first-seen order."""
+        seen = set()
+        deduped = []
+        for link in links:
+            key = link.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            deduped.append(link)
+        return deduped
+
+    def _prioritize_upwork_links(self, links: List[str]) -> List[str]:
+        """Return Upwork links sorted by likely job-action usefulness."""
+        upwork_links = [link for link in links if "upwork.com" in link.lower()]
+
+        def score(link: str) -> int:
+            lower = link.lower()
+            value = 0
+            if any(
+                token in lower
+                for token in (
+                    "/jobs/",
+                    "/job/",
+                    "jobpost",
+                    "/ab/proposals/",
+                    "proposal",
+                )
+            ):
+                value += 3
+            if any(
+                token in lower for token in ("apply", "submit", "interview", "offers")
+            ):
+                value += 2
+            if "www.upwork.com" in lower:
+                value += 1
+            return value
+
+        return sorted(upwork_links, key=score, reverse=True)
 
     def _parse_email_address(self, address: str) -> Dict[str, str]:
         """Parse email address into name and email."""
@@ -949,9 +1155,9 @@ class GmailTools:
             return {"name": "", "email": ""}
 
         # Simple parser - handles "Name <email>" format
-        if '<' in address and '>' in address:
-            name = address.split('<')[0].strip().strip('"')
-            email = address.split('<')[1].split('>')[0]
+        if "<" in address and ">" in address:
+            name = address.split("<")[0].strip().strip('"')
+            email = address.split("<")[1].split(">")[0]
             return {"name": name, "email": email}
         return {"name": "", "email": address.strip()}
 
@@ -963,43 +1169,47 @@ class GmailTools:
         cc: Optional[List[str]] = None,
         bcc: Optional[List[str]] = None,
         reply_to: Optional[str] = None,
-        is_html: bool = False
+        is_html: bool = False,
     ) -> Dict[str, str]:
         """Create email message in Gmail format."""
         if is_html:
-            message = MIMEMultipart('alternative')
-            message.attach(MIMEText(body, 'html'))
+            message = MIMEMultipart("alternative")
+            message.attach(MIMEText(body, "html"))
         else:
             message = MIMEText(body)
 
-        message['to'] = ', '.join(to)
-        message['subject'] = subject
+        message["to"] = ", ".join(to)
+        message["subject"] = subject
 
         if cc:
-            message['cc'] = ', '.join(cc)
+            message["cc"] = ", ".join(cc)
         if bcc:
-            message['bcc'] = ', '.join(bcc)
+            message["bcc"] = ", ".join(bcc)
         if reply_to:
-            message['reply-to'] = reply_to
+            message["reply-to"] = reply_to
 
         # Encode message
         raw = base64.urlsafe_b64encode(message.as_bytes()).decode()
 
-        return {'raw': raw}
+        return {"raw": raw}
 
     def _extract_attachments(self, payload: Dict) -> List[Dict[str, Any]]:
         """Extract attachment metadata."""
         attachments = []
 
-        if 'parts' in payload:
-            for part in payload['parts']:
-                if part.get('filename'):
-                    attachments.append({
-                        "filename": part['filename'],
-                        "mime_type": part.get('mimeType', ''),
-                        "size": part.get('body', {}).get('size', 0),
-                        "attachment_id": part.get('body', {}).get('attachmentId', '')
-                    })
+        if "parts" in payload:
+            for part in payload["parts"]:
+                if part.get("filename"):
+                    attachments.append(
+                        {
+                            "filename": part["filename"],
+                            "mime_type": part.get("mimeType", ""),
+                            "size": part.get("body", {}).get("size", 0),
+                            "attachment_id": part.get("body", {}).get(
+                                "attachmentId", ""
+                            ),
+                        }
+                    )
 
         return attachments
 
@@ -1016,12 +1226,12 @@ class GmailTools:
             return False
 
         markdown_patterns = [
-            r'\*\*.+?\*\*',       # Bold: **text**
-            r'^#{1,3}\s',          # Headers: ## Header
-            r'^\|.+\|$',           # Tables: | col | col |
-            r'^\s*[-*]\s.+$',      # Lists: - item or * item
-            r'^\d+\.\s.+$',        # Numbered lists: 1. item
-            r'```',                # Code blocks
+            r"\*\*.+?\*\*",  # Bold: **text**
+            r"^#{1,3}\s",  # Headers: ## Header
+            r"^\|.+\|$",  # Tables: | col | col |
+            r"^\s*[-*]\s.+$",  # Lists: - item or * item
+            r"^\d+\.\s.+$",  # Numbered lists: 1. item
+            r"```",  # Code blocks
         ]
         for pattern in markdown_patterns:
             if re.search(pattern, text, re.MULTILINE):
@@ -1037,7 +1247,7 @@ class GmailTools:
         charts: List[Dict[str, Any]],
         cc: Optional[List[str]] = None,
         bcc: Optional[List[str]] = None,
-        reply_to: Optional[str] = None
+        reply_to: Optional[str] = None,
     ) -> Dict[str, str]:
         """Create email with inline chart images.
 
@@ -1064,40 +1274,42 @@ class GmailTools:
             Gmail message body with raw content
         """
         # Create the root multipart/related container
-        msg_related = MIMEMultipart('related')
-        msg_related['to'] = ', '.join(to)
-        msg_related['subject'] = subject
+        msg_related = MIMEMultipart("related")
+        msg_related["to"] = ", ".join(to)
+        msg_related["subject"] = subject
 
         if cc:
-            msg_related['cc'] = ', '.join(cc)
+            msg_related["cc"] = ", ".join(cc)
         if bcc:
-            msg_related['bcc'] = ', '.join(bcc)
+            msg_related["bcc"] = ", ".join(bcc)
         if reply_to:
-            msg_related['reply-to'] = reply_to
+            msg_related["reply-to"] = reply_to
 
         # Create the multipart/alternative for text and HTML
-        msg_alternative = MIMEMultipart('alternative')
+        msg_alternative = MIMEMultipart("alternative")
 
         # Attach plain text
-        msg_alternative.attach(MIMEText(plain_body, 'plain', 'utf-8'))
+        msg_alternative.attach(MIMEText(plain_body, "plain", "utf-8"))
 
         # Attach HTML
-        msg_alternative.attach(MIMEText(html_body, 'html', 'utf-8'))
+        msg_alternative.attach(MIMEText(html_body, "html", "utf-8"))
 
         # Add alternative part to related
         msg_related.attach(msg_alternative)
 
         # Attach each chart image
         for chart in charts:
-            img_data = base64.b64decode(chart['png_base64'])
-            img = MIMEImage(img_data, _subtype='png')
-            img.add_header('Content-ID', f"<{chart['cid']}>")
-            img.add_header('Content-Disposition', 'inline', filename=f"{chart['title']}.png")
+            img_data = base64.b64decode(chart["png_base64"])
+            img = MIMEImage(img_data, _subtype="png")
+            img.add_header("Content-ID", f"<{chart['cid']}>")
+            img.add_header(
+                "Content-Disposition", "inline", filename=f"{chart['title']}.png"
+            )
             msg_related.attach(img)
 
         # Encode
-        raw = base64.urlsafe_b64encode(msg_related.as_bytes()).decode('utf-8')
-        return {'raw': raw}
+        raw = base64.urlsafe_b64encode(msg_related.as_bytes()).decode("utf-8")
+        return {"raw": raw}
 
     def _create_multipart_message(
         self,
@@ -1107,7 +1319,7 @@ class GmailTools:
         html_body: str,
         cc: Optional[List[str]] = None,
         bcc: Optional[List[str]] = None,
-        reply_to: Optional[str] = None
+        reply_to: Optional[str] = None,
     ) -> Dict[str, str]:
         """Create a multipart email with both HTML and plain text versions.
 
@@ -1123,34 +1335,32 @@ class GmailTools:
         Returns:
             Gmail message body with raw content
         """
-        message = MIMEMultipart('alternative')
-        message['to'] = ', '.join(to)
-        message['subject'] = subject
+        message = MIMEMultipart("alternative")
+        message["to"] = ", ".join(to)
+        message["subject"] = subject
 
         if cc:
-            message['cc'] = ', '.join(cc)
+            message["cc"] = ", ".join(cc)
         if bcc:
-            message['bcc'] = ', '.join(bcc)
+            message["bcc"] = ", ".join(bcc)
         if reply_to:
-            message['reply-to'] = reply_to
+            message["reply-to"] = reply_to
 
         # Attach plain text version (fallback for basic email clients)
-        part_plain = MIMEText(plain_body, 'plain', 'utf-8')
+        part_plain = MIMEText(plain_body, "plain", "utf-8")
         message.attach(part_plain)
 
         # Attach HTML version (preferred)
-        part_html = MIMEText(html_body, 'html', 'utf-8')
+        part_html = MIMEText(html_body, "html", "utf-8")
         message.attach(part_html)
 
         # Encode the message
-        raw = base64.urlsafe_b64encode(message.as_bytes()).decode('utf-8')
+        raw = base64.urlsafe_b64encode(message.as_bytes()).decode("utf-8")
 
-        return {'raw': raw}
+        return {"raw": raw}
 
     def _add_attachments(
-        self,
-        message: Dict[str, str],
-        attachments: List[Dict[str, str]]
+        self, message: Dict[str, str], attachments: List[Dict[str, str]]
     ) -> Dict[str, str]:
         """Add file attachments to an existing message.
 
@@ -1169,18 +1379,27 @@ class GmailTools:
             New Gmail message dict with attachments included
         """
         # Decode the existing message
-        original_raw = message['raw']
+        original_raw = message["raw"]
         original_bytes = base64.urlsafe_b64decode(original_raw)
 
         # Parse the original message
         import email
+
         original_msg = email.message_from_bytes(original_bytes)
 
         # Create new multipart/mixed container
-        mixed_msg = MIMEMultipart('mixed')
+        mixed_msg = MIMEMultipart("mixed")
 
         # Copy headers from original
-        for header in ['to', 'cc', 'bcc', 'subject', 'reply-to', 'In-Reply-To', 'References']:
+        for header in [
+            "to",
+            "cc",
+            "bcc",
+            "subject",
+            "reply-to",
+            "In-Reply-To",
+            "References",
+        ]:
             if original_msg[header]:
                 mixed_msg[header] = original_msg[header]
 
@@ -1191,46 +1410,51 @@ class GmailTools:
             # For multipart messages, we need to create a new container
             # that preserves the structure
             for part in original_msg.walk():
-                if part.get_content_maintype() == 'multipart':
+                if part.get_content_maintype() == "multipart":
                     continue  # Skip multipart containers themselves
                 mixed_msg.attach(part)
         else:
             # Simple message - just attach the body
             content_type = original_msg.get_content_type()
-            charset = original_msg.get_content_charset() or 'utf-8'
+            charset = original_msg.get_content_charset() or "utf-8"
             payload = original_msg.get_payload(decode=True)
             if payload:
-                if content_type == 'text/html':
-                    body_part = MIMEText(payload.decode(charset, errors='ignore'), 'html', charset)
+                if isinstance(payload, bytes):
+                    payload_text = payload.decode(charset, errors="ignore")
                 else:
-                    body_part = MIMEText(payload.decode(charset, errors='ignore'), 'plain', charset)
+                    payload_text = str(payload)
+
+                if content_type == "text/html":
+                    body_part = MIMEText(payload_text, "html", charset)
+                else:
+                    body_part = MIMEText(payload_text, "plain", charset)
                 mixed_msg.attach(body_part)
 
         # Add each attachment
         for attachment in attachments:
             # Get file data - either from path or from base64 content
-            if 'content' in attachment:
+            if "content" in attachment:
                 # Base64 content provided directly
-                file_data = base64.b64decode(attachment['content'])
-                filename = attachment['filename']  # Required for content
+                file_data = base64.b64decode(attachment["content"])
+                filename = attachment["filename"]  # Required for content
             else:
                 # Read from file path
-                file_path = attachment['path']
-                with open(file_path, 'rb') as f:
+                file_path = attachment["path"]
+                with open(file_path, "rb") as f:
                     file_data = f.read()
-                filename = attachment.get('filename', os.path.basename(file_path))
+                filename = attachment.get("filename", os.path.basename(file_path))
 
             # Determine content type
-            content_type = attachment.get('content_type')
+            content_type = attachment.get("content_type")
             if not content_type:
                 content_type, _ = mimetypes.guess_type(filename)
                 if content_type is None:
-                    content_type = 'application/octet-stream'
+                    content_type = "application/octet-stream"
 
-            main_type, sub_type = content_type.split('/', 1)
+            main_type, sub_type = content_type.split("/", 1)
 
             # Create attachment MIME part
-            if main_type == 'application':
+            if main_type == "application":
                 attachment_part = MIMEApplication(file_data, _subtype=sub_type)
             else:
                 attachment_part = MIMEBase(main_type, sub_type)
@@ -1239,13 +1463,11 @@ class GmailTools:
 
             # Add Content-Disposition header
             attachment_part.add_header(
-                'Content-Disposition',
-                'attachment',
-                filename=filename
+                "Content-Disposition", "attachment", filename=filename
             )
             mixed_msg.attach(attachment_part)
 
         # Encode the new message
-        raw = base64.urlsafe_b64encode(mixed_msg.as_bytes()).decode('utf-8')
+        raw = base64.urlsafe_b64encode(mixed_msg.as_bytes()).decode("utf-8")
 
-        return {'raw': raw}
+        return {"raw": raw}

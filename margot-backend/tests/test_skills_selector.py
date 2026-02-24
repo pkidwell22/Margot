@@ -10,6 +10,8 @@ Tests cover:
 - Skill selection with budget management
 """
 
+import json
+import logging
 import pytest
 from unittest.mock import MagicMock, patch
 
@@ -22,6 +24,7 @@ from app.services.skills import (
     SkillMatchReason,
     SelectedSkill,
     SkillSelectionResult,
+    PartitionedSkills,
 )
 from app.services.skills_selector import (
     estimate_tokens,
@@ -33,6 +36,7 @@ from app.services.skills_selector import (
     find_tag_matches,
     score_skill,
     select_skills,
+    execute_partitioned_selection,
 )
 
 
@@ -583,3 +587,345 @@ class TestV2FailureDegradation:
                 mock_settings.enable_skills_v2 = True
                 result = agent.initialize_for_task("apply for job")
                 assert result == ""
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# LOBSTER2-002: Shared Partitioned Selection Tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+class TestExecutePartitionedSelection:
+    """Tests for the shared execute_partitioned_selection() helper."""
+
+    def test_returns_partitioned_skills(self):
+        """Result is a PartitionedSkills instance."""
+        result = execute_partitioned_selection(
+            task="apply for jobs on linkedin",
+            url="https://linkedin.com/jobs/",
+            agent_type=AgentType.BROWSER,
+        )
+        assert isinstance(result, PartitionedSkills)
+
+    def test_same_inputs_same_output(self):
+        """Identical inputs produce identical inject_names ordering."""
+        kwargs = dict(
+            task="apply for jobs on linkedin",
+            url="https://linkedin.com/jobs/",
+            agent_type=AgentType.BROWSER,
+            budget_tokens=2000,
+        )
+        r1 = execute_partitioned_selection(**kwargs)
+        r2 = execute_partitioned_selection(**kwargs)
+        assert r1.inject_names == r2.inject_names
+
+    def test_different_inputs_different_output(self):
+        """Different task text can produce different results."""
+        r1 = execute_partitioned_selection(
+            task="apply for jobs on linkedin",
+            url="https://linkedin.com/jobs/",
+            agent_type=AgentType.BROWSER,
+        )
+        r2 = execute_partitioned_selection(
+            task="random unrelated task xyz",
+            agent_type=AgentType.BROWSER,
+        )
+        # At least one should differ (linkedin task matches linkedin skills)
+        assert r1.inject_names != r2.inject_names or r1.inject_names == r2.inject_names == []
+
+    def test_runtime_does_not_affect_ordering(self):
+        """Same inputs with different runtime produce same inject_names."""
+        kwargs = dict(
+            task="apply for jobs on linkedin",
+            url="https://linkedin.com/jobs/",
+            agent_type=AgentType.BROWSER,
+            budget_tokens=2000,
+        )
+        r_coord = execute_partitioned_selection(**kwargs, runtime="coordinator")
+        r_browser = execute_partitioned_selection(**kwargs, runtime="browser")
+        assert r_coord.inject_names == r_browser.inject_names
+
+    def test_telemetry_emitted(self, caplog):
+        """Telemetry log contains required fields."""
+        with caplog.at_level(logging.INFO, logger="app.services.skills_selector"):
+            execute_partitioned_selection(
+                task="apply for jobs on linkedin",
+                url="https://linkedin.com/jobs/",
+                agent_type=AgentType.BROWSER,
+                runtime="browser",
+            )
+
+        # Find the skills.selection.executed log line
+        executed_logs = [
+            r for r in caplog.records
+            if "skills.selection.executed" in r.getMessage()
+        ]
+        assert len(executed_logs) >= 1, "No skills.selection.executed log found"
+
+        # Parse the JSON payload
+        msg = executed_logs[0].getMessage()
+        json_str = msg.split("[SKILLS_SELECTION] ", 1)[1]
+        payload = json.loads(json_str)
+
+        assert payload["event"] == "skills.selection.executed"
+        assert payload["runtime"] == "browser"
+        assert "task_hash" in payload
+        assert "selected_names" in payload
+        assert "inject_token_total" in payload
+        assert "threshold_high" in payload
+        assert "threshold_low" in payload
+
+    def test_deterministic_task_hash_and_selection_id(self, caplog):
+        """Repeated identical calls produce identical task_hash and selection_id."""
+        kwargs = dict(
+            task="apply for jobs on linkedin",
+            url="https://linkedin.com/jobs/",
+            agent_type=AgentType.BROWSER,
+            budget_tokens=2000,
+            runtime="browser",
+        )
+
+        with caplog.at_level(logging.DEBUG, logger="app.services.skills_selector"):
+            execute_partitioned_selection(**kwargs)
+            execute_partitioned_selection(**kwargs)
+
+        trace_logs = [
+            r for r in caplog.records
+            if "skills.selection.trace" in r.getMessage()
+        ]
+        assert len(trace_logs) >= 2, "Expected 2 trace logs"
+
+        payloads = []
+        for record in trace_logs:
+            msg = record.getMessage()
+            payloads.append(json.loads(msg.split("[SKILLS_SELECTION] ", 1)[1]))
+
+        assert payloads[0]["task_hash"] == payloads[1]["task_hash"], "task_hash not stable"
+        assert payloads[0]["selection_id"] == payloads[1]["selection_id"], "selection_id not stable"
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# LOBSTER2-003: Policy Enforcement Tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+from app.services.skills.policy import (
+    ActiveCapability,
+    ActiveCapabilities,
+    build_active_skill_capabilities,
+    evaluate_tool_policy,
+    log_policy_violation,
+    EXEMPT_TOOLS,
+)
+
+
+class TestBuildActiveSkillCapabilities:
+    """Tests for build_active_skill_capabilities."""
+
+    def test_no_skills_returns_unrestricted(self):
+        caps = build_active_skill_capabilities()
+        assert caps.unrestricted is True
+        assert caps.effective_allowed_tools == []
+
+    def test_empty_lists_returns_unrestricted(self):
+        caps = build_active_skill_capabilities(inject_skills=[], read_skills_meta=[])
+        assert caps.unrestricted is True
+
+    def test_skills_without_allowed_tools_returns_unrestricted(self):
+        """Skills with no allowed_tools should not restrict anything."""
+        caps = build_active_skill_capabilities(
+            inject_skills=[SelectedSkill(name="test", score=100)],
+        )
+        assert caps.unrestricted is True
+
+    def test_skills_with_empty_allowed_tools_returns_unrestricted(self):
+        caps = build_active_skill_capabilities(
+            inject_skills=[SelectedSkill(name="test", score=100, allowed_tools=[])],
+        )
+        assert caps.unrestricted is True
+
+    def test_single_skill_with_allowed_tools(self):
+        caps = build_active_skill_capabilities(
+            inject_skills=[
+                SelectedSkill(
+                    name="linkedin-jobs",
+                    score=200,
+                    allowed_tools=["browser_click", "browser_type"],
+                ),
+            ],
+        )
+        assert caps.unrestricted is False
+        assert caps.effective_allowed_tools == ["browser_click", "browser_type"]
+        assert caps.first_skill_name == "linkedin-jobs"
+
+    def test_multiple_skills_union_of_tools(self):
+        caps = build_active_skill_capabilities(
+            inject_skills=[
+                SelectedSkill(
+                    name="skill-b",
+                    score=200,
+                    allowed_tools=["browser_click", "browser_type"],
+                ),
+                SelectedSkill(
+                    name="skill-a",
+                    score=150,
+                    allowed_tools=["browser_navigate", "browser_click"],
+                ),
+            ],
+        )
+        assert caps.unrestricted is False
+        # Union, sorted
+        assert caps.effective_allowed_tools == [
+            "browser_click",
+            "browser_navigate",
+            "browser_type",
+        ]
+        # First skill name is deterministic (sorted)
+        assert caps.first_skill_name == "skill-a"
+
+    def test_dict_based_skills(self):
+        """build_active_skill_capabilities should work with dicts too."""
+        caps = build_active_skill_capabilities(
+            inject_skills=[
+                {"name": "my-skill", "allowed_tools": ["browser_click"]},
+            ],
+        )
+        assert caps.unrestricted is False
+        assert caps.effective_allowed_tools == ["browser_click"]
+        assert caps.first_skill_name == "my-skill"
+
+    def test_read_skills_meta(self):
+        caps = build_active_skill_capabilities(
+            read_skills_meta=[
+                {"name": "read-skill", "allowed_tools": ["web_search"]},
+            ],
+        )
+        assert caps.unrestricted is False
+        assert caps.effective_allowed_tools == ["web_search"]
+
+
+class TestEvaluateToolPolicy:
+    """Tests for evaluate_tool_policy."""
+
+    def _make_caps(self, tools, skill_name="test-skill"):
+        return ActiveCapabilities(
+            capabilities=[ActiveCapability(skill_name=skill_name, allowed_tools=tools)]
+        )
+
+    def test_unrestricted_allows_everything(self):
+        caps = ActiveCapabilities(unrestricted=True)
+        result = evaluate_tool_policy("any_tool", "enforce", caps)
+        assert result["blocked"] is False
+        assert result["risk_class"] == "low"
+        assert result["reason"] == ""
+
+    def test_allowed_tool_passes(self):
+        caps = self._make_caps(["browser_click", "browser_type"])
+        result = evaluate_tool_policy("browser_click", "enforce", caps)
+        assert result["blocked"] is False
+        assert result["risk_class"] == "low"
+
+    def test_monitor_violation_not_blocked(self):
+        caps = self._make_caps(["browser_click"])
+        result = evaluate_tool_policy("browser_navigate", "monitor", caps)
+        assert result["blocked"] is False
+        assert result["risk_class"] == "medium"
+        assert result["reason"] == "tool_not_allowed"
+        assert result["tool_name"] == "browser_navigate"
+        assert result["skill_name"] == "test-skill"
+        assert result["mode"] == "monitor"
+        assert result["policy_mode"] == "monitor"
+        assert result["allowed_tools"] == ["browser_click"]
+
+    def test_enforce_violation_blocked(self):
+        caps = self._make_caps(["browser_click"])
+        result = evaluate_tool_policy("browser_navigate", "enforce", caps)
+        assert result["blocked"] is True
+        assert result["risk_class"] == "high"
+        assert result["reason"] == "tool_not_allowed"
+        assert result["mode"] == "enforce"
+        assert result["policy_mode"] == "enforce"
+
+    def test_read_skill_always_exempt(self):
+        caps = self._make_caps(["browser_click"])
+        result = evaluate_tool_policy("read_skill", "enforce", caps)
+        assert result["blocked"] is False
+        assert result["risk_class"] == "low"
+
+    def test_override_bypasses_policy(self):
+        caps = self._make_caps(["browser_click"])
+        result = evaluate_tool_policy(
+            "browser_navigate", "enforce", caps, override=True
+        )
+        assert result["blocked"] is False
+        assert result["risk_class"] == "low"
+
+    def test_deterministic_union_across_skills(self):
+        caps = ActiveCapabilities(
+            capabilities=[
+                ActiveCapability(skill_name="b-skill", allowed_tools=["tool_z", "tool_a"]),
+                ActiveCapability(skill_name="a-skill", allowed_tools=["tool_m", "tool_a"]),
+            ]
+        )
+        result = evaluate_tool_policy("tool_x", "enforce", caps)
+        assert result["blocked"] is True
+        # Union is sorted
+        assert result["allowed_tools"] == ["tool_a", "tool_m", "tool_z"]
+        # First skill name is deterministic (sorted)
+        assert result["skill_name"] == "a-skill"
+
+    def test_risk_governor_fields_present(self):
+        caps = self._make_caps(["browser_click"])
+        result = evaluate_tool_policy("bad_tool", "enforce", caps)
+        # All required risk-governor fields
+        assert "risk_class" in result
+        assert "policy_mode" in result
+        assert "blocked" in result
+        assert "reason" in result
+        assert result["risk_class"] == "high"
+        assert result["policy_mode"] == "enforce"
+        assert result["blocked"] is True
+        assert result["reason"] == "tool_not_allowed"
+
+
+class TestLogPolicyViolation:
+    """Tests for log_policy_violation telemetry."""
+
+    def test_logs_violation_event(self, caplog):
+        payload = {
+            "tool_name": "browser_navigate",
+            "skill_name": "test-skill",
+            "mode": "monitor",
+            "blocked": False,
+            "allowed_tools": ["browser_click"],
+            "risk_class": "medium",
+            "policy_mode": "monitor",
+            "reason": "tool_not_allowed",
+        }
+        with caplog.at_level(logging.WARNING):
+            log_policy_violation(payload, runtime="coordinator", user_id="user-1")
+
+        assert len(caplog.records) >= 1
+        log_msg = caplog.records[-1].getMessage()
+        assert "skills.tool_policy_violation" in log_msg
+        assert "browser_navigate" in log_msg
+        assert "coordinator" in log_msg
+
+    def test_logs_without_optional_context(self, caplog):
+        payload = {
+            "tool_name": "tool_x",
+            "skill_name": "s",
+            "mode": "enforce",
+            "blocked": True,
+            "allowed_tools": [],
+            "risk_class": "high",
+            "policy_mode": "enforce",
+            "reason": "tool_not_allowed",
+        }
+        with caplog.at_level(logging.WARNING):
+            log_policy_violation(payload)
+
+        log_msg = caplog.records[-1].getMessage()
+        assert "skills.tool_policy_violation" in log_msg
+        # runtime should not appear when empty
+        import json as _json
+        parsed = _json.loads(log_msg.split("[SKILLS_POLICY] ", 1)[1])
+        assert "runtime" not in parsed

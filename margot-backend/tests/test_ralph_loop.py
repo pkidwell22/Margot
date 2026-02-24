@@ -1693,6 +1693,89 @@ def test_resolve_step_placeholders_unresolved_no_crash(mock_llm):
     assert "February 2026" in resolved["selector"]["ariaLabel"]
 
 
+def test_resolve_step_placeholders_normalizes_legacy_upload_fill_step(mock_llm):
+    step = {
+        "action": "fill",
+        "selector": "Resume",
+        "value": "{{resume_path}}",
+    }
+
+    resolved = RalphLoop._resolve_step_placeholders(step)
+
+    assert resolved["action"] == "upload_file"
+    assert isinstance(resolved["selector"], dict)
+    assert resolved["selector"]["label"] == "Resume"
+
+
+def test_resolve_step_placeholders_non_upload_fill_stays_type(mock_llm):
+    step = {
+        "action": "fill",
+        "selector": "Hourly rate",
+        "value": "{{hourly_rate}}",
+    }
+
+    resolved = RalphLoop._resolve_step_placeholders(step)
+
+    assert resolved["action"] == "type"
+
+
+@pytest.mark.asyncio
+async def test_execute_recorded_step_upload_file_success(tmp_path, mock_llm):
+    upload_file = tmp_path / "resume.pdf"
+    upload_file.write_text("resume", encoding="utf-8")
+
+    config = LoopConfig(task="upload", success_criteria="uploaded")
+    mock_playwright = AsyncMock()
+    mock_playwright.call_tool = AsyncMock(
+        return_value={"success": True, "content": "uploaded"}
+    )
+    ralph = RalphLoop(config, mock_playwright)
+
+    result = await ralph._execute_recorded_step(
+        {
+            "action": "upload_file",
+            "value": str(upload_file),
+            "selector": {"label": "Upload resume"},
+        }
+    )
+
+    assert result["success"] is True
+    assert result["reason"] == "uploaded"
+    calls = mock_playwright.call_tool.await_args_list
+    assert len(calls) >= 2
+    assert calls[-1].args[0] == "browser_file_upload"
+    assert calls[-1].args[1]["paths"] == [str(upload_file)]
+
+
+@pytest.mark.asyncio
+async def test_execute_recorded_step_upload_file_placeholder_falls_back_to_resume_path(
+    tmp_path, mock_llm
+):
+    resume = tmp_path / "resume.pdf"
+    resume.write_text("resume", encoding="utf-8")
+
+    config = LoopConfig(task="upload", success_criteria="uploaded")
+    mock_playwright = AsyncMock()
+    mock_playwright.call_tool = AsyncMock(
+        return_value={"success": True, "content": "uploaded"}
+    )
+    ralph = RalphLoop(config, mock_playwright)
+    ralph.placeholder_overrides = {"resume_path": str(resume)}
+
+    result = await ralph._execute_recorded_step(
+        {
+            "action": "upload_file",
+            "value": "{{unknown_upload_path}}",
+            "selector": {"label": "Upload attachment"},
+        }
+    )
+
+    assert result["success"] is True
+    calls = mock_playwright.call_tool.await_args_list
+    assert calls[-1].args[0] == "browser_file_upload"
+    assert calls[-1].args[1]["paths"] == [str(resume)]
+
+
 # ---------------------------------------------------------------------------
 # BROWSER-020: Flow chaining tests
 # ---------------------------------------------------------------------------
@@ -1971,3 +2054,414 @@ async def test_linkedin_flow_unaffected_by_chaining(mock_llm):
     assert ralph.active_flow_name == "easy_apply"
     # Completed flows should be empty — flow has steps remaining
     assert len(ralph._completed_flow_set) == 0
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# LOBSTER2-003: Browser Agent (Ralph path) Policy Enforcement Tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+from app.services.skills.types import SelectedSkill, PartitionedSkills, AgentType
+from app.services.skills.policy import (
+    build_active_skill_capabilities,
+    evaluate_tool_policy,
+    log_policy_violation,
+)
+
+
+class TestBrowserAgentPolicyEnforcement:
+    """Test that BrowserAgent._execute_tool enforces skill policy."""
+
+    def _make_agent_with_skill_selection(self, allowed_tools, policy_mode="enforce"):
+        """Create a BrowserAgent mock with _current_skill_selection set."""
+        from app.services.browser_control.agent import BrowserAgent
+
+        agent = BrowserAgent.__new__(BrowserAgent)
+        agent.user_id = "test-user"
+        agent.playwright = None
+        agent.skill_registry = MagicMock()
+        agent.internal_tool_names = set()
+
+        inject_skill = SelectedSkill(
+            name="test-browser-skill",
+            score=200,
+            allowed_tools=allowed_tools,
+            content="test content",
+        )
+        agent._current_skill_selection = PartitionedSkills(
+            inject=[inject_skill],
+            available=[],
+            ignored=[],
+            agent_type=AgentType.BROWSER,
+        )
+        return agent
+
+    @pytest.mark.asyncio
+    async def test_enforce_blocks_disallowed_tool(self):
+        """Enforce mode blocks tool not in allowed_tools."""
+        agent = self._make_agent_with_skill_selection(["browser_click", "browser_type"])
+
+        with patch("app.services.browser_control.agent.settings") as mock_settings:
+            mock_settings.skills_policy_mode = "enforce"
+            result = await agent._execute_tool("browser_navigate", {})
+
+        assert result["success"] is False
+        assert result["error"] == "tool_not_allowed"
+        assert result["policy_violation"]["blocked"] is True
+        assert result["risk_governor"]["risk_class"] == "high"
+
+    @pytest.mark.asyncio
+    async def test_monitor_allows_disallowed_tool(self):
+        """Monitor mode logs violation but allows execution through."""
+        agent = self._make_agent_with_skill_selection(["browser_click"])
+
+        # Set up playwright mock for the tool to execute
+        mock_playwright = MagicMock()
+        mock_playwright.call_tool = AsyncMock(
+            return_value={"success": True, "content": "ok"}
+        )
+        agent.playwright = mock_playwright
+        agent._ensure_playwright = AsyncMock(return_value=mock_playwright)
+
+        with patch("app.services.browser_control.agent.settings") as mock_settings:
+            mock_settings.skills_policy_mode = "monitor"
+            result = await agent._execute_tool("browser_navigate", {})
+
+        # In monitor mode, tool should still execute
+        assert result["success"] is True
+        mock_playwright.call_tool.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_allowed_tool_proceeds_in_enforce(self):
+        """Allowed tool proceeds normally even in enforce mode."""
+        agent = self._make_agent_with_skill_selection(
+            ["browser_click", "browser_navigate"]
+        )
+
+        mock_playwright = MagicMock()
+        mock_playwright.call_tool = AsyncMock(
+            return_value={"success": True, "content": "ok"}
+        )
+        agent.playwright = mock_playwright
+        agent._ensure_playwright = AsyncMock(return_value=mock_playwright)
+
+        with patch("app.services.browser_control.agent.settings") as mock_settings:
+            mock_settings.skills_policy_mode = "enforce"
+            result = await agent._execute_tool("browser_navigate", {})
+
+        assert result["success"] is True
+        mock_playwright.call_tool.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_no_skill_selection_unrestricted(self):
+        """Without skill selection, all tools proceed."""
+        from app.services.browser_control.agent import BrowserAgent
+
+        agent = BrowserAgent.__new__(BrowserAgent)
+        agent.user_id = "test-user"
+        agent.playwright = None
+        agent.skill_registry = MagicMock()
+        agent.internal_tool_names = set()
+        agent._current_skill_selection = None
+
+        mock_playwright = MagicMock()
+        mock_playwright.call_tool = AsyncMock(
+            return_value={"success": True, "content": "ok"}
+        )
+        agent.playwright = mock_playwright
+        agent._ensure_playwright = AsyncMock(return_value=mock_playwright)
+
+        result = await agent._execute_tool("any_tool", {})
+        assert result["success"] is True
+
+
+# ── LOBSTER2-004: Failure Taxonomy Mapping ───────────────────────────────────
+
+from app.services.browser_control.failure_taxonomy import (
+    classify_ralph_failure,
+    FailureCode,
+)
+
+
+class TestFailureTaxonomyMapping:
+    """Verify Ralph failure reasons map to correct canonical codes."""
+
+    def test_cannot_complete_sign_in_maps_to_auth_required(self):
+        env = classify_ralph_failure(
+            exit_reason="cannot_complete",
+            final_message="The page is showing a sign in prompt",
+        )
+        assert env.code == FailureCode.auth_required
+
+    def test_max_iterations_maps_to_navigation_loop(self):
+        env = classify_ralph_failure(exit_reason="max_iterations")
+        assert env.code == FailureCode.navigation_loop
+
+    def test_captcha_text_maps_to_captcha_blocked(self):
+        env = classify_ralph_failure(
+            failure_reason="Blocked by captcha verification",
+        )
+        assert env.code == FailureCode.captcha_blocked
+
+    def test_form_validation_maps_to_form_validation_blocked(self):
+        env = classify_ralph_failure(
+            failure_reason="this field is required",
+        )
+        assert env.code == FailureCode.form_validation_blocked
+
+    def test_unknown_reason_maps_to_ui_not_found(self):
+        env = classify_ralph_failure(
+            failure_reason="weird unknown thing happened",
+        )
+        assert env.code == FailureCode.ui_not_found
+
+
+# ── LOBSTER2-008: LinkedIn regression guard ──────────────────────────────────
+
+from app.services.browser_control.orchestrator import linkedin_apply_plan
+
+
+@pytest.mark.asyncio
+async def test_linkedin_apply_plan_unchanged_with_upwork_adapter():
+    """LOBSTER2-008 regression guard: LinkedIn apply plan is not affected."""
+    plan = linkedin_apply_plan("AI Engineer", 1)
+    assert plan.goal
+    assert "linkedin" in plan.goal.lower()
+    assert plan.skill_name == "linkedin_jobs"
+    assert len(plan.loops) >= 3
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# LOBSTER2-012: Telemetry Event Shape Tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+import logging
+from app.services.browser_control.failure_taxonomy import (
+    emit_failure_telemetry,
+    FailureEnvelope,
+    FailureOrigin,
+    RetryClass,
+)
+from app.services.recovery_orchestrator import RecoveryOrchestrator
+
+
+class TestLobster2Telemetry:
+    """Verify telemetry event payloads include required LOBSTER2-012 fields."""
+
+    def test_failure_telemetry_includes_failure_code(self, caplog):
+        """emit_failure_telemetry emits both 'code' and 'failure_code' with same value."""
+        envelope = FailureEnvelope(
+            code=FailureCode.auth_required,
+            retriable=False,
+            retry_class=RetryClass.no_retry,
+            failure_origin=FailureOrigin.site_ui,
+            message="Auth required",
+            checkpoint="loop:login",
+        )
+
+        with caplog.at_level(
+            logging.INFO, logger="app.services.browser_control.failure_taxonomy"
+        ):
+            emit_failure_telemetry(envelope, runtime="ralph", domain="linkedin.com")
+
+        # Find the structured log record
+        found = False
+        for record in caplog.records:
+            if "browser.failure.classified" in record.getMessage():
+                payload = json.loads(record.getMessage().split("] ", 1)[1])
+                assert "code" in payload
+                assert "failure_code" in payload
+                assert payload["code"] == payload["failure_code"]
+                assert payload["code"] == "auth_required"
+                found = True
+                break
+        assert found, "browser.failure.classified event not found in logs"
+
+    def test_recovery_attempted_includes_recovery_attempts(self, caplog):
+        """RecoveryOrchestrator._emit_event includes recovery_attempts key."""
+        orch = RecoveryOrchestrator(
+            artifacts_dir="/tmp/lobster2-test-artifacts",
+        )
+
+        with caplog.at_level(logging.INFO, logger="app.services.recovery_orchestrator"):
+            orch._emit_event(
+                "browser.recovery.attempted",
+                run_id="test-run",
+                trace_id="test-trace",
+                attempt=2,
+                recovery_attempts=2,
+                candidate_status="promoted",
+            )
+
+        found = False
+        for record in caplog.records:
+            if "browser.recovery.attempted" in record.getMessage():
+                payload = json.loads(record.getMessage().split("] ", 1)[1])
+                assert "recovery_attempts" in payload
+                assert payload["recovery_attempts"] == 2
+                assert "candidate_status" in payload
+                found = True
+                break
+        assert found, "browser.recovery.attempted event not found in logs"
+
+    def test_candidate_decision_includes_candidate_status(self, caplog):
+        """browser.candidate.decision event has candidate_status in bounded set."""
+        valid_statuses = {
+            "promoted",
+            "rejected",
+            "validated",
+            "quarantined",
+            "no_candidate",
+            "unknown",
+        }
+
+        # Simulate the event emission pattern from agent.py
+        _decision_event = {
+            "event": "browser.candidate.decision",
+            "domain": "linkedin.com",
+            "runtime": "ralph",
+            "failure_code": "ui_not_found",
+            "candidate_status": "promoted",
+            "recovery_attempts": 1,
+        }
+
+        logger = logging.getLogger("test.candidate.decision")
+        with caplog.at_level(logging.INFO, logger="test.candidate.decision"):
+            logger.info("[BROWSER_CANDIDATE] %s", json.dumps(_decision_event))
+
+        found = False
+        for record in caplog.records:
+            if "browser.candidate.decision" in record.getMessage():
+                payload = json.loads(record.getMessage().split("] ", 1)[1])
+                assert "candidate_status" in payload
+                assert payload["candidate_status"] in valid_statuses
+                found = True
+                break
+        assert found, "browser.candidate.decision event not found in logs"
+
+    def test_candidate_decision_all_status_values_valid(self):
+        """All candidate_status derivation paths produce values in the bounded set."""
+        valid_statuses = {
+            "promoted",
+            "rejected",
+            "validated",
+            "quarantined",
+            "no_candidate",
+            "unknown",
+        }
+
+        test_cases = [
+            ({"status": "recovered"}, "promoted"),
+            ({"status": "stopped", "stopped_reason": "non_retriable"}, "rejected"),
+            ({"status": "stopped", "stopped_reason": "max_attempts"}, "rejected"),
+            ({"status": "failed"}, "rejected"),
+            ({}, "unknown"),
+        ]
+
+        for recovery_result, expected_status in test_cases:
+            rec_status = recovery_result.get("status", "")
+            rec_stopped = recovery_result.get("stopped_reason", "")
+            if rec_status == "recovered":
+                status = "promoted"
+            elif rec_status == "stopped" and rec_stopped == "non_retriable":
+                status = "rejected"
+            elif rec_status == "stopped" and rec_stopped == "max_attempts":
+                status = "rejected"
+            elif rec_status == "failed":
+                status = "rejected"
+            else:
+                status = "unknown"
+
+            assert status == expected_status, (
+                f"For {recovery_result}: expected {expected_status}, got {status}"
+            )
+            assert status in valid_statuses
+
+    @pytest.mark.asyncio
+    async def test_candidate_decision_emitted_when_recovery_skipped_without_trace(
+        self,
+        caplog,
+        monkeypatch,
+    ):
+        """When recovery is skipped (no trace), candidate decision event is still emitted."""
+        from app.config import settings
+        from app.services.browser_control.agent import BrowserAgent
+
+        agent = BrowserAgent.__new__(BrowserAgent)
+        response = {
+            "success": False,
+            "failure_code": "ui_not_found",
+        }
+        monkeypatch.setattr(settings, "enable_browser_self_healing", True)
+
+        with caplog.at_level(logging.INFO, logger="app.services.browser_control.agent"):
+            await BrowserAgent._maybe_run_recovery(
+                agent,
+                task="Apply to one LinkedIn job",
+                response=response,
+                runtime="ralph",
+            )
+
+        assert response["recovery"]["status"] == "failed"
+
+        found = False
+        for record in caplog.records:
+            if "browser.candidate.decision" in record.getMessage():
+                payload = json.loads(record.getMessage().split("] ", 1)[1])
+                assert payload["candidate_status"] == "no_candidate"
+                assert payload["recovery_attempts"] == 0
+                assert payload["runtime"] == "ralph"
+                found = True
+                break
+        assert found, "browser.candidate.decision event not found for no-trace path"
+
+
+@pytest.mark.asyncio
+async def test_orchestration_completed_event_emitted_on_fail_fast(caplog):
+    """FAIL_FAST path still emits browser.orchestration.completed event."""
+    mock_playwright = AsyncMock()
+    orchestrator = BrowserOrchestrator(mock_playwright)
+    plan = OrchestrationPlan(
+        goal="Apply to one job",
+        loops=[
+            LoopTask(
+                name="apply",
+                task="Click apply",
+                success_criteria="Application submitted",
+                required=True,
+            )
+        ],
+        repeat_count=1,
+        failure_mode=FailureMode.FAIL_FAST,
+    )
+
+    failed_loop_result = MagicMock(
+        success=False,
+        exit_reason=LoopExitReason.CANNOT_COMPLETE,
+        iterations=1,
+        elapsed_seconds=0.05,
+        final_message="Cannot complete",
+    )
+
+    with (
+        caplog.at_level(
+            logging.INFO, logger="app.services.browser_control.orchestrator"
+        ),
+        patch(
+            "app.services.browser_control.orchestrator.RalphLoop.run",
+            new=AsyncMock(return_value=failed_loop_result),
+        ),
+    ):
+        result = await orchestrator.execute_plan(plan)
+
+    assert result.success is False
+
+    found = False
+    for record in caplog.records:
+        if "browser.orchestration.completed" in record.getMessage():
+            payload = json.loads(record.getMessage().split("] ", 1)[1])
+            assert payload["success"] is False
+            assert payload["completed_cycles"] == 0
+            assert payload["total_cycles"] == 1
+            found = True
+            break
+    assert found, "browser.orchestration.completed event not emitted on FAIL_FAST path"

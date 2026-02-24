@@ -659,6 +659,9 @@ TOTAL: 7+ tool calls [NO]
 ### Important Gmail Notes:
 - Message IDs and thread IDs are required for most operations
 - Always use gcloud_gmail_search_messages or gcloud_gmail_list_messages first to get IDs
+- If user asks for a job/apply URL from email, you MUST call gcloud_gmail_get_message (or gcloud_gmail_get_thread) for the chosen message before reporting the URL
+- Use URL values exactly from tool output (`primary_upwork_link`, `upwork_links`, `links`) and NEVER infer or construct URL patterns
+- If no URL is present in tool results, explicitly say URL was not found in the email content
 - Sending emails requires explicit user intent - never send automatically
 - All tools work with the productivity connection by default
 - Tools prefixed with `gcloud_gmail_`
@@ -673,6 +676,11 @@ Action: Call gcloud_gmail_search_messages(query="from:support@example.com")
 
 User: "Read that email" (after showing search results)
 Action: Call gcloud_gmail_get_message(message_id="<id-from-search>")
+
+User: "Pick best Upwork email and give direct apply URL"
+Action: 1) gcloud_gmail_search_messages(...)
+        2) gcloud_gmail_get_message(message_id="<chosen-id>")
+        3) Report URL only if present in `primary_upwork_link`/`upwork_links`/`links`
 
 User: "Reply and say thanks"
 Action: Call gcloud_gmail_reply_to_message(message_id="<id>", body="Thanks!")

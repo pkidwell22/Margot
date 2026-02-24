@@ -35,16 +35,22 @@ import logging
 import re
 import time
 import uuid
+from uuid import UUID
 
 # Skills V2 imports
 from app.services.skills import AgentType
-from app.services.skills_selector import score_all_candidates, partition_skills
+from app.services.skills_selector import execute_partitioned_selection
 from app.services.skills.prompt_builder import (
     build_skill_context,
     format_loaded_skill_for_injection,
     build_skill_summary,
 )
 from app.services.skills_manager import get_skills_manager
+from app.services.skills.policy import (
+    build_active_skill_capabilities,
+    evaluate_tool_policy,
+    log_policy_violation,
+)
 from app.mcp.tool_definitions import get_read_skill_tool
 
 logger = logging.getLogger(__name__)
@@ -73,6 +79,72 @@ def summarize_tool_arguments(arguments: dict) -> str:
         parts.append(f"skill_name={skill_name!r}")
 
     return " | ".join(parts)
+
+
+def _parse_browser_control_evidence(tool_content: str) -> Optional[Dict[str, Any]]:
+    """Parse structured browser_control tool content when available."""
+    if not tool_content or not isinstance(tool_content, str):
+        return None
+
+    try:
+        payload = json.loads(tool_content)
+    except (TypeError, ValueError):
+        return None
+
+    if not isinstance(payload, dict):
+        return None
+    if payload.get("tool") != "browser_control":
+        return None
+
+    result = payload.get("result")
+    if not isinstance(result, dict):
+        return None
+
+    return result
+
+
+def _build_browser_evidence_report(evidence: Dict[str, Any]) -> str:
+    """Build deterministic, evidence-bound browser status text."""
+    success = bool(evidence.get("success"))
+    completed = evidence.get("completed")
+    total = evidence.get("total")
+    steps = evidence.get("steps")
+
+    progress = ""
+    if isinstance(completed, int) and isinstance(total, int):
+        progress = f"completed {completed}/{total} target cycles"
+
+    step_text = ""
+    if isinstance(steps, int):
+        step_text = f"in {steps} steps"
+
+    outcome = (
+        evidence.get("result")
+        or evidence.get("message")
+        or evidence.get("failure_reason")
+        or evidence.get("error")
+        or "No additional detail returned"
+    )
+    outcome = str(outcome).strip()
+
+    if success:
+        parts = ["Browser execution evidence: success."]
+        if progress:
+            parts.append(progress + ".")
+        if step_text:
+            parts.append(step_text + ".")
+        parts.append(f"Outcome: {outcome}")
+        return " ".join(parts)
+
+    failure_code = evidence.get("failure_code")
+    code_text = f" (code: {failure_code})" if failure_code else ""
+    parts = [f"Browser execution evidence: failed{code_text}."]
+    if progress:
+        parts.append(progress + ".")
+    if step_text:
+        parts.append(step_text + ".")
+    parts.append(f"Reason: {outcome}")
+    return " ".join(parts)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -124,8 +196,9 @@ async def prepare_skills_for_request(
     try:
         skills_manager = get_skills_manager()
 
-        if getattr(settings, 'enable_unified_skill_runtime', False):
+        if getattr(settings, "enable_unified_skill_runtime", False):
             from app.services.skill_inventory import list_canonical_skills
+
             canonical = list_canonical_skills(include_legacy_aliases=False)
             if canonical:
                 logger.debug(
@@ -135,23 +208,16 @@ async def prepare_skills_for_request(
                     len(canonical),
                 )
 
-        # Score all skills for this task
-        candidates = score_all_candidates(
+        # Score and partition skills via shared helper
+        partitioned = execute_partitioned_selection(
             task=task,
-            url=None,  # Coordinator doesn't have URL context
-            agent_type=AgentType.COORDINATOR,
-            skills_manager=skills_manager,
-            include_zero_score=False,
-        )
-
-        # Partition into inject/available/ignored tiers
-        partitioned = partition_skills(
-            candidates=candidates,
+            url=None,
             agent_type=AgentType.COORDINATOR,
             budget_tokens=settings.skill_inject_budget_tokens,
-            skills_manager=skills_manager,
             high_threshold=settings.skill_coordinator_high_threshold,
             low_threshold=settings.skill_coordinator_low_threshold,
+            skills_manager=skills_manager,
+            runtime="coordinator",
         )
 
         # Build context string for injection
@@ -169,11 +235,40 @@ async def prepare_skills_for_request(
         summary = build_skill_summary(partitioned)
         logger.info(f"[SKILLS_V2] Prepared skills for request: {summary}")
 
+        # LOBSTER2-012: Log runtime context when browser skills are present
+        if (
+            any(
+                getattr(s, "agent_types", None)
+                and "browser" in (getattr(s, "agent_types", None) or [])
+                for s in partitioned.inject
+            )
+            or "browser" in task.lower()
+        ):
+            logger.info(
+                "[LOBSTER2] runtime_context domain=browser mode=%s", _lobster2_mode()
+            )
+
         return skill_context, context
 
     except Exception as e:
         logger.error(f"[SKILLS_V2] Error preparing skills: {e}")
         return "", ChatRequestContext()
+
+
+def _lobster2_mode() -> str:
+    """Derive LOBSTER2 rollout mode from feature flags."""
+    unified = getattr(settings, "enable_unified_skill_runtime", False)
+    healing = getattr(settings, "enable_browser_self_healing", False)
+    upwork = getattr(settings, "enable_upwork_adapter", False)
+    if not unified and not healing and not upwork:
+        return "baseline"
+    if unified and not healing and not upwork:
+        return "staging"
+    if unified and healing and not upwork:
+        return "canary"
+    if unified and healing and upwork:
+        return "full"
+    return "custom"
 
 
 async def handle_read_skill(
@@ -1428,6 +1523,12 @@ async def execute_tools_parallel(
     user_id: Optional[str],
     connection_id: Optional[str],
     request_context: Optional[ChatRequestContext] = None,
+    # --- Trace parameters (LOBSTER3-001) ---
+    source: str = "coordinator",
+    conversation_id: Optional["UUID"] = None,
+    iteration: Optional[int] = None,
+    # --- LOBSTER3-002: per-turn trace linkage ---
+    user_message_id: Optional[str] = None,
 ) -> list[dict]:
     """
     Execute multiple tool calls in parallel using asyncio.gather() with concurrency limit.
@@ -1474,6 +1575,12 @@ async def execute_tools_parallel(
                 user_query=user_query,
                 user_id=user_id,
                 connection_id=connection_id,
+                request_context=request_context,
+                source=source,
+                conversation_id=conversation_id,
+                iteration=iteration,
+                tool_call_id=tool_call.get("id"),
+                user_message_id=user_message_id,
             )
 
     # Create tasks with semaphore wrapping
@@ -1502,6 +1609,59 @@ async def execute_tool_call(
     user_query: str = "",
     user_id: Optional[str] = None,
     connection_id: Optional[str] = None,
+    request_context: Optional[ChatRequestContext] = None,
+    # --- Trace parameters (LOBSTER3-001) ---
+    source: str = "coordinator",
+    conversation_id: Optional["UUID"] = None,
+    iteration: Optional[int] = None,
+    tool_call_id: Optional[str] = None,
+    # --- LOBSTER3-002: per-turn trace linkage ---
+    user_message_id: Optional[str] = None,
+) -> dict:
+    """Route tool call to appropriate service, with execution tracing."""
+    import time as _time
+    from app.services.learning.trace_emitter import emit_trace
+
+    start_time = _time.monotonic()
+    result = None
+    try:
+        result = await _execute_tool_call_impl(
+            function_name,
+            arguments,
+            user_query=user_query,
+            user_id=user_id,
+            connection_id=connection_id,
+            request_context=request_context,
+        )
+        return result
+    except Exception as e:
+        result = {"success": False, "content": f"Unexpected error: {type(e).__name__}: {e}"}
+        logger.exception(f"Unexpected error in execute_tool_call({function_name})")
+        return result
+    finally:
+        duration_ms = int((_time.monotonic() - start_time) * 1000)
+        await emit_trace(
+            tool_name=function_name,
+            tool_arguments=arguments,
+            result=result or {"success": False, "content": "no result"},
+            duration_ms=duration_ms,
+            conversation_id=conversation_id,
+            user_id=user_id,
+            iteration=iteration,
+            source=source,
+            tool_call_id=tool_call_id,
+            user_intent=user_query,
+            user_message_id=user_message_id,
+        )
+
+
+async def _execute_tool_call_impl(
+    function_name: str,
+    arguments: dict,
+    user_query: str = "",
+    user_id: Optional[str] = None,
+    connection_id: Optional[str] = None,
+    request_context: Optional[ChatRequestContext] = None,
 ) -> dict:
     """Route tool call to appropriate service (Firecrawl, Desktop Commander, Google Cloud, or GitHub)"""
     global _TOOLS_CACHE
@@ -1511,6 +1671,51 @@ async def execute_tool_call(
         function_name,
         summarize_tool_arguments(arguments),
     )
+
+    # LOBSTER2-003: Skill capability enforcement
+    if request_context:
+        inject_skills = None
+        if request_context.partitioned_skills:
+            inject_skills = getattr(request_context.partitioned_skills, "inject", None)
+
+        # Resolve read skills metadata from skills_read names
+        read_meta = []
+        if request_context.skills_read:
+            try:
+                sm = get_skills_manager()
+                for sname in request_context.skills_read:
+                    skill_data = sm.get_skill(sname)
+                    if skill_data:
+                        read_meta.append(skill_data)
+            except Exception:
+                pass
+
+        active_caps = build_active_skill_capabilities(
+            inject_skills=inject_skills,
+            read_skills_meta=read_meta,
+        )
+        if not active_caps.unrestricted:
+            policy_mode = settings.skills_policy_mode
+            result = evaluate_tool_policy(function_name, policy_mode, active_caps)
+            if result.get("reason") == "tool_not_allowed":
+                log_policy_violation(
+                    result, runtime="coordinator", user_id=user_id or ""
+                )
+                if result["blocked"]:
+                    violation_payload = {
+                        "error": "tool_not_allowed",
+                        "policy_violation": result,
+                        "risk_governor": {
+                            "risk_class": result["risk_class"],
+                            "policy_mode": result["policy_mode"],
+                            "blocked": result["blocked"],
+                            "reason": result["reason"],
+                        },
+                    }
+                    return {
+                        "success": False,
+                        "content": json.dumps(violation_payload),
+                    }
 
     # NOTE: execute_coding_task removed - Freya is now user-selected via use_freya flag
 
@@ -1795,22 +2000,23 @@ Found {len(results)} results from {function_name.replace("_", " ").replace("look
                 connection_id=connection_id,
             )
 
-            if result.get("success"):
-                return {
-                    "success": True,
-                    "content": f"Task completed in {result.get('steps', '?')} steps: {result.get('result', '')}",
-                }
-            else:
-                failure_reason = (
-                    result.get("error")
-                    or result.get("failure_reason")
-                    or result.get("result")
-                    or "Unknown error"
-                )
-                return {
-                    "success": False,
-                    "content": f"Browser task failed: {failure_reason}",
-                }
+            summary = (
+                result.get("result")
+                or result.get("message")
+                or result.get("failure_reason")
+                or result.get("error")
+                or "Browser task completed"
+            )
+            envelope = {
+                "tool": "browser_control",
+                "summary": str(summary),
+                "result": result,
+            }
+
+            return {
+                "success": bool(result.get("success")),
+                "content": json.dumps(envelope),
+            }
 
         except Exception as e:
             logger.error(f"Browser Agent error: {e}")
@@ -2167,6 +2373,8 @@ async def stream_with_tool_calling(
     connection_id: Optional[str] = None,
     enable_reasoning: bool = False,
     request_context: Optional[ChatRequestContext] = None,
+    # --- LOBSTER3-002: per-turn trace linkage ---
+    user_message_id: Optional[str] = None,
 ):
     """Stream response with intelligent tool routing via meta-router and ReAct loop."""
     # Track complete assistant response for saving to database
@@ -2196,6 +2404,7 @@ async def stream_with_tool_calling(
         conversation_history = messages[:-1]  # All messages except current query
         browser_control_requested = "[browser control mode]" in user_query_lower
         browser_control_executed = False
+        last_browser_evidence: Optional[Dict[str, Any]] = None
         last_tool_result_preview = ""
 
         log_timing("Starting tool preparation")
@@ -2466,12 +2675,17 @@ async def stream_with_tool_calling(
                         )
 
                         # Execute all tools in parallel
+                        _trace_conv_id = UUID(conv_id) if conv_id else None
                         results = await execute_tools_parallel(
                             tool_calls_list,
                             user_query=user_query,
                             user_id=user_id,
                             connection_id=connection_id,
                             request_context=request_context,
+                            source="coordinator",
+                            conversation_id=_trace_conv_id,
+                            iteration=iteration,
+                            user_message_id=user_message_id,
                         )
                     else:
                         if len(tool_calls_list) > 1:
@@ -2500,12 +2714,19 @@ async def stream_with_tool_calling(
                                         skill_name, request_context
                                     )
                                 else:
+                                    _trace_conv_id = UUID(conv_id) if conv_id else None
                                     result = await execute_tool_call(
                                         function_name,
                                         arguments,
                                         user_query=user_query,
                                         user_id=user_id,
                                         connection_id=connection_id,
+                                        request_context=request_context,
+                                        source="coordinator",
+                                        conversation_id=_trace_conv_id,
+                                        iteration=iteration,
+                                        tool_call_id=tool_call.get("id"),
+                                        user_message_id=user_message_id,
                                     )
                                 results.append(result)
                             except json.JSONDecodeError as e:
@@ -2563,6 +2784,11 @@ async def stream_with_tool_calling(
 
                         if function_name == "browser_control":
                             browser_control_executed = True
+                            parsed_browser_evidence = _parse_browser_control_evidence(
+                                result.get("content", "")
+                            )
+                            if parsed_browser_evidence:
+                                last_browser_evidence = parsed_browser_evidence
 
                         # Log result
                         result_preview = (
@@ -2610,6 +2836,7 @@ async def stream_with_tool_calling(
 
                         # Summarize large tool results to reduce context bloat
                         tool_content = result["content"]
+                        _was_summarized = False
                         if isinstance(result, dict) and result.get("success"):
                             # Try to parse as JSON and summarize if needed
                             try:
@@ -2623,9 +2850,25 @@ async def stream_with_tool_calling(
                                         function_name, result_data
                                     )
                                 )
+                                _was_summarized = tool_content != result["content"]
                             except (json.JSONDecodeError, TypeError):
                                 # Not JSON or already a string - use as-is
                                 pass
+
+                        # LOBSTER3-001: Update trace with summarizer info
+                        if _was_summarized and tool_call.get("id"):
+                            try:
+                                from app.services.learning.trace_emitter import (
+                                    get_trace_id,
+                                    update_trace_summarizer_fields,
+                                )
+                                _tid = get_trace_id(tool_call["id"])
+                                if _tid:
+                                    await update_trace_summarizer_fields(
+                                        _tid, was_summarized=True
+                                    )
+                            except Exception:
+                                pass  # best-effort
 
                         # Add tool result message
                         messages.append(
@@ -2680,15 +2923,30 @@ async def stream_with_tool_calling(
                 "[REACT] Browser control requested but not executed; forcing browser_control handoff"
             )
             yield emit_status("tool_call", "Using Browser Control...")
+            _trace_conv_id = UUID(conv_id) if conv_id else None
             forced_browser_result = await execute_tool_call(
                 "browser_control",
                 {"task": user_query, "max_steps": 75},
                 user_query=user_query,
                 user_id=user_id,
                 connection_id=connection_id,
+                request_context=request_context,
+                source="coordinator",
+                conversation_id=_trace_conv_id,
+                iteration=iteration + 1 if iteration >= 0 else 0,
+                user_message_id=user_message_id,
             )
             yield emit_status("processing", "Analyzing results...")
-            forced_content = forced_browser_result.get("content", "")
+            forced_content_raw = forced_browser_result.get("content", "")
+            parsed_browser_evidence = _parse_browser_control_evidence(
+                forced_content_raw
+            )
+            if parsed_browser_evidence:
+                last_browser_evidence = parsed_browser_evidence
+                forced_content = _build_browser_evidence_report(parsed_browser_evidence)
+            else:
+                forced_content = forced_content_raw
+
             if not forced_content:
                 forced_content = (
                     f"Browser task returned no content. "
@@ -2736,6 +2994,15 @@ async def stream_with_tool_calling(
 
             complete_assistant_response = fallback_message
             yield f"data: {json.dumps({'content': fallback_message})}\n\n"
+
+        if browser_control_executed and last_browser_evidence:
+            evidence_line = _build_browser_evidence_report(last_browser_evidence)
+            if evidence_line not in complete_assistant_response:
+                evidence_chunk = "\n\n" + evidence_line
+                complete_assistant_response = (
+                    complete_assistant_response.rstrip() + evidence_chunk
+                )
+                yield f"data: {json.dumps({'content': evidence_chunk})}\n\n"
 
         # Save assistant's response to database (if memory enabled)
         if memory_manager and conv_id and complete_assistant_response:
@@ -2824,6 +3091,19 @@ async def stream_with_tool_calling(
         logger.exception(f"[ERROR] Error in streaming: {e}")
         error_data = json.dumps({"error": str(e)})
         yield f"data: {error_data}\n\n"
+    finally:
+        # LOBSTER3-001/007: Flush buffered traces, notify worker, clear correlation
+        try:
+            from app.services.learning.trace_emitter import flush_traces, clear_correlation
+            from app.services.learning.worker import diagnosis_worker
+            flushed_ids = await flush_traces()
+            for cid in flushed_ids:
+                if cid is not None:
+                    diagnosis_worker.notify(cid)
+            if conv_id:
+                clear_correlation(UUID(conv_id) if isinstance(conv_id, str) else conv_id)
+        except Exception:
+            logger.exception("[TRACE] Error in conversation-end trace flush")
 
 
 async def stream_sse_response(
@@ -2859,6 +3139,7 @@ async def inject_memory_context(
     current_query: str,
     messages: List[Dict[str, Any]],
     skill_context: str = "",
+    user_message_id: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """
     Inject memory context and skill context into conversation messages.
@@ -2869,6 +3150,7 @@ async def inject_memory_context(
         current_query: User's current query
         messages: Existing messages list
         skill_context: Optional skill context from Skills V2 (active/available skills)
+        user_message_id: Optional user message ID for persisting consulted_procedure_ids (LOBSTER3-002)
 
     Returns:
         Updated messages list with memory and skill context in system prompt
@@ -2881,6 +3163,43 @@ async def inject_memory_context(
             query=current_query,
             max_messages=20,  # Last 20 messages for context
         )
+
+        # LOBSTER3-002: Persist consulted procedure IDs on the triggering user message.
+        # Stored per-message (not per-conversation) so 007 can map traces to the
+        # correct consulted set deterministically, even across multi-turn backlogs.
+        # Schema v1: {consulted_procedure_ids, consulted_at, consulted_schema_version}
+        consulted_ids = [p["id"] for p in context.get("procedural", [])]
+        if user_message_id:
+            try:
+                from datetime import datetime, timezone
+                from sqlalchemy import text
+
+                await db.execute(
+                    text(
+                        "UPDATE messages "
+                        "SET metadata = COALESCE(metadata, '{}'::jsonb) "
+                        "|| :new_meta::jsonb "
+                        "WHERE id = :msg_id"
+                    ),
+                    {
+                        "msg_id": user_message_id,
+                        "new_meta": json.dumps({
+                            "consulted_procedure_ids": consulted_ids,
+                            "consulted_at": datetime.now(timezone.utc).isoformat(),
+                            "consulted_schema_version": 1,
+                        }),
+                    },
+                )
+                await db.commit()
+                logger.info(
+                    f"[MEMORY] Persisted {len(consulted_ids)} consulted procedure IDs "
+                    f"on message {user_message_id}"
+                )
+            except Exception as e:
+                await db.rollback()
+                logger.warning(
+                    f"[MEMORY] Failed to persist consulted_procedure_ids: {e}"
+                )
 
         # Format context for LLM
         memory_context = await memory_manager.format_context_for_llm(
@@ -4350,6 +4669,7 @@ Write the essay:"""
             user_id=request.user_id,
         )
 
+    user_msg_id = None  # LOBSTER3-002: captured for consulted_procedure_ids persistence
     if request.user_id:
         try:
             # Initialize memory manager for user (handles persistence)
@@ -4389,10 +4709,10 @@ Write the essay:"""
                     logger.info(f"[PERSISTENCE] Created new conversation {conv_id}")
 
                 # Store user message (ALWAYS persist when user_id provided)
-                await memory_manager.add_message(
+                user_msg_id = await memory_manager.add_message(
                     db, conv_id, role="user", content=user_message_content
                 )
-                logger.info(f"[PERSISTENCE] Stored user message")
+                logger.info(f"[PERSISTENCE] Stored user message {user_msg_id}")
 
             # Only inject memory context if memory is enabled
             if request.enable_memory:
@@ -4402,6 +4722,7 @@ Write the essay:"""
                     user_message_content,
                     messages,
                     skill_context=skill_context,
+                    user_message_id=user_msg_id,
                 )
                 logger.info(f"[MEMORY] Injected memory context")
             else:
@@ -4661,6 +4982,7 @@ Write the essay:"""
                 connection_id=request.connection_id,
                 enable_reasoning=request.enable_reasoning,
                 request_context=request_context,
+                user_message_id=user_msg_id,
             ),
             media_type="text/event-stream",
             headers=response_headers,
@@ -4695,6 +5017,7 @@ Write the essay:"""
         )
 
         # Handle tool calls in non-streaming mode
+        last_browser_evidence: Optional[Dict[str, Any]] = None
         if "tool_calls" in result and result["tool_calls"]:
             for tool_call in result["tool_calls"]:
                 function_name = tool_call.function.name
@@ -4705,13 +5028,26 @@ Write the essay:"""
                     skill_name = arguments.get("skill_name", "")
                     tool_result = await handle_read_skill(skill_name, request_context)
                 else:
+                    _trace_conv_id = UUID(conv_id) if conv_id else None
                     tool_result = await execute_tool_call(
                         function_name,
                         arguments,
                         user_query=user_query,
                         user_id=request.user_id,
                         connection_id=request.connection_id,
+                        request_context=request_context,
+                        source="coordinator",
+                        conversation_id=_trace_conv_id,
+                        tool_call_id=tool_call.id,
+                        user_message_id=user_msg_id,
                     )
+
+                if function_name == "browser_control":
+                    parsed_browser_evidence = _parse_browser_control_evidence(
+                        tool_result.get("content", "")
+                    )
+                    if parsed_browser_evidence:
+                        last_browser_evidence = parsed_browser_evidence
 
                 # Add assistant message with tool call
                 messages.append(
@@ -4750,6 +5086,14 @@ Write the essay:"""
                 tools=[SEARCH_TOOL],
                 tool_choice="auto",
             )
+
+        if last_browser_evidence:
+            evidence_line = _build_browser_evidence_report(last_browser_evidence)
+            model_content = result.get("content", "") or ""
+            if evidence_line not in model_content:
+                result["content"] = (
+                    model_content.rstrip() + "\n\n" + evidence_line
+                ).strip()
 
         # Store assistant response (ALWAYS persist when user_id provided)
         if memory_manager and conv_id:
@@ -4790,6 +5134,19 @@ Write the essay:"""
 
             except Exception as e:
                 logger.error(f"[PERSISTENCE] Failed to store assistant response: {e}")
+
+        # LOBSTER3-001/007: Flush traces, notify worker, clear correlation
+        try:
+            from app.services.learning.trace_emitter import flush_traces, clear_correlation
+            from app.services.learning.worker import diagnosis_worker
+            flushed_ids = await flush_traces()
+            for cid in flushed_ids:
+                if cid is not None:
+                    diagnosis_worker.notify(cid)
+            if conv_id:
+                clear_correlation(UUID(conv_id) if isinstance(conv_id, str) else conv_id)
+        except Exception:
+            logger.exception("[TRACE] Error in non-streaming trace flush")
 
         # Add conversation_id to result if persistence is enabled (user_id provided)
         if conv_id:
