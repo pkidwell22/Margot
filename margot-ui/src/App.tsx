@@ -835,24 +835,6 @@ function App() {
         isOpen={sidebarOpen}
         onToggle={handleSidebarToggle}
         onContentElement={setSidebarContentElement}
-        fixedHeader={
-          <ChatLibraryHeader
-            ref={chatLibraryHeaderRef}
-            query={searchQuery}
-            onSearch={setSearchQuery}
-            isSearching={isSearchingConversations}
-            pinnedOnly={pinnedOnly}
-            onPinnedToggle={() => setPinnedOnly(!pinnedOnly)}
-            isSelectMode={isSelectMode}
-            onSelectModeToggle={handleToggleSelectMode}
-            onScheduledTasks={() => alert('Tasks coming soon!')}
-            onContacts={() => setContactsPanelOpen(true)}
-            onSkills={() => setSkillsPanelOpen(true)}
-            onTeachMargotStart={handleTeachMargotStart}
-            adsEnabled={adsEnabled}
-            onAdsToggle={handleAdsToggle}
-          />
-        }
       >
         {isSelectMode && (
           <div className="conversation-select-toolbar" role="status" aria-live="polite">
@@ -916,6 +898,24 @@ function App() {
 
         {/* Conversation List - show search results if searching, otherwise show all */}
         <ConversationList
+          headerSlot={
+            <ChatLibraryHeader
+              ref={chatLibraryHeaderRef}
+              query={searchQuery}
+              onSearch={setSearchQuery}
+              isSearching={isSearchingConversations}
+              pinnedOnly={pinnedOnly}
+              onPinnedToggle={() => setPinnedOnly(!pinnedOnly)}
+              isSelectMode={isSelectMode}
+              onSelectModeToggle={handleToggleSelectMode}
+              onScheduledTasks={() => alert('Tasks coming soon!')}
+              onContacts={() => setContactsPanelOpen(true)}
+              onSkills={() => setSkillsPanelOpen(true)}
+              onTeachMargotStart={handleTeachMargotStart}
+              adsEnabled={adsEnabled}
+              onAdsToggle={handleAdsToggle}
+            />
+          }
           ref={conversationListRef}
           conversations={sidebarConversations}
           currentId={currentId}
@@ -1070,7 +1070,7 @@ function App() {
       )}
 
       {/* Input Container */}
-      <div className="input-container px-6 py-4">
+      <div className="input-container">
         <ChatInput
           value={inputValue}
           onChange={setInputValue}

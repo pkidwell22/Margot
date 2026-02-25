@@ -76,6 +76,7 @@ export interface ConversationListProps {
   onToggleAccordion?: (key: string) => void;
   onReorderPinned?: (orderedIds: string[]) => void;
   scrollParent?: HTMLElement | null;
+  headerSlot?: React.ReactNode;
 }
 
 export interface ConversationListHandle {
@@ -152,6 +153,73 @@ interface SortablePinnedConversationProps {
   ) => React.ReactNode;
 }
 
+function JumpToMonthDropdown({
+  value,
+  options,
+  hasOptions,
+  disabled,
+  onChange,
+}: {
+  value: string;
+  options: { key: string; label: string; count: number }[];
+  hasOptions: boolean;
+  disabled: boolean;
+  onChange: (e: { target: { value: string } }) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    if (isOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+      return () => document.removeEventListener('mousedown', handleClickOutside);
+    }
+  }, [isOpen]);
+
+  const selectedLabel = options.find((o) => o.key === value);
+
+  return (
+    <div className="jump-month-dropdown" ref={dropdownRef}>
+      <button
+        type="button"
+        className="jump-month-dropdown-toggle"
+        onClick={() => !disabled && setIsOpen(!isOpen)}
+        disabled={disabled}
+      >
+        <span>{selectedLabel ? `${selectedLabel.label} (${selectedLabel.count})` : (hasOptions ? 'Jump to month' : 'No loaded months yet')}</span>
+        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {isOpen && (
+        <div className="jump-month-dropdown-menu">
+          {options.map((option) => (
+            <button
+              key={option.key}
+              type="button"
+              className={`jump-month-dropdown-item ${option.key === value ? 'active' : ''}`}
+              onClick={() => {
+                onChange({ target: { value: option.key } });
+                setIsOpen(false);
+              }}
+            >
+              {option.label} ({option.count})
+            </button>
+          ))}
+          {options.length === 0 && (
+            <div className="jump-month-dropdown-item" style={{ opacity: 0.5 }}>No months loaded</div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SortablePinnedConversation({
   conversation,
   entryFocusIndex,
@@ -215,6 +283,7 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
   onToggleAccordion,
   onReorderPinned,
   scrollParent,
+  headerSlot,
 }: ConversationListProps, ref) {
   const listContainerRef = useRef<HTMLDivElement>(null);
   const virtuosoRef = useRef<GroupedVirtuosoHandle | null>(null);
@@ -1075,28 +1144,13 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
     >
       {shouldShowJumpControls && (
         <div className="conversation-jump-to-date">
-          <div className="conversation-jump-to-date-row">
-            <label className="conversation-jump-to-date-label" htmlFor="conversation-jump-to-date-select">
-              Jump to month
-            </label>
-            <select
-              id="conversation-jump-to-date-select"
-              className="conversation-jump-to-date-select"
-              value={jumpMonthValue}
-              onChange={handleJumpToMonthChange}
-              aria-label="Jump to a loaded month"
-              disabled={disableMonthSelectors || !hasLoadedMonthOptions}
-            >
-              <option value="">
-                {hasLoadedMonthOptions ? 'Jump to loaded month...' : 'No loaded months yet'}
-              </option>
-              {loadedMonthJumpOptions.map((option) => (
-                <option key={option.key} value={option.key}>
-                  {option.label} ({option.count})
-                </option>
-              ))}
-            </select>
-          </div>
+          <JumpToMonthDropdown
+            value={jumpMonthValue}
+            options={loadedMonthJumpOptions}
+            hasOptions={hasLoadedMonthOptions}
+            disabled={disableMonthSelectors || !hasLoadedMonthOptions}
+            onChange={handleJumpToMonthChange}
+          />
 
           <div className="conversation-jump-to-date-row">
             <input
@@ -1143,6 +1197,8 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
           )}
         </div>
       )}
+
+      {headerSlot}
 
       <DndContext
         sensors={dragSensors}

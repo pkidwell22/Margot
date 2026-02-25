@@ -152,7 +152,7 @@ body {
 
 /* Messages Container */
 .messages-container {
-  background: rgba(26, 26, 26, 0.95);
+  background: transparent;
   scrollbar-width: none; /* Firefox */
   -ms-overflow-style: none; /* IE/Edge */
   /* Ensure text selection works in messages */
@@ -478,7 +478,7 @@ body {
   transition: opacity 0.2s ease;
 }
 
-.message:hover .message-actions {
+.message-wrapper:hover .message-actions {
   opacity: 1;
 }
 
@@ -635,30 +635,32 @@ body {
 
 /* Search Image Gallery (Firecrawl web search) */
 .search-image-gallery {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 16px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+  overflow: hidden;
 }
 
 .search-image-item {
-  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 6px;
 }
 
 .search-image-item img {
-  width: 200px;
+  width: 100%;
   height: 120px;
   object-fit: cover;
   border-radius: 6px;
-  border: 1px solid #333;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   transition: transform 0.15s ease, border-color 0.15s ease;
   cursor: zoom-in;
+  display: block;
 }
 
 .search-image-item img:hover {
   transform: scale(1.03);
-  border-color: #555;
+  border-color: rgba(255, 255, 255, 0.2);
 }
 
 /* Image Lightbox Modal */
@@ -837,26 +839,26 @@ body {
   align-items: center;
   justify-content: center;
   background: transparent;
-  color: rgba(255, 255, 255, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--text-muted);
+  border: 1px solid transparent;
   border-radius: 8px;
-  padding: var(--space-sm) var(--space-lg);
+  padding: 0 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.15s ease;
-  font-size: 14px;
+  transition: background 0.15s, color 0.15s;
+  font-size: 13px;
   flex-shrink: 0;
 }
 
 .chat-input-send-button:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.25);
+  color: var(--text-primary);
 }
 
 .chat-input-send-button:disabled {
   background: transparent;
-  color: rgba(255, 255, 255, 0.4);
-  border-color: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.2);
+  border-color: transparent;
   cursor: not-allowed;
 }
 
@@ -882,27 +884,26 @@ body {
   justify-content: center;
   min-width: 40px;
   min-height: 40px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 8px;
+  border: 1px solid transparent;
+  border-radius: 20px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.9);
+  color: var(--text-muted);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background 0.15s, color 0.15s;
 }
 
 .chat-input-plus-button:hover {
   background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.25);
+  color: var(--text-primary);
 }
 
 .chat-input-plus-button.has-active {
   background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.2);
+  border-color: transparent;
 }
 
 .chat-input-plus-button.has-active:hover {
   background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.25);
 }
 
 .chat-input-brain-button {
@@ -911,31 +912,30 @@ body {
   justify-content: center;
   min-width: 40px;
   min-height: 40px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 8px;
+  border: 1px solid transparent;
+  border-radius: 20px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.9);
+  color: var(--text-muted);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background 0.15s, color 0.15s;
 }
 
 .chat-input-brain-button:hover {
   background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.25);
+  color: var(--text-primary);
 }
 
 .chat-input-brain-button svg {
-  color: rgba(255, 255, 255, 0.9);
+  color: inherit;
 }
 
 .chat-input-brain-button.has-active {
   background: rgba(34, 197, 94, 0.1);
-  border-color: rgba(34, 197, 94, 0.3);
+  border-color: transparent;
 }
 
 .chat-input-brain-button.has-active:hover {
   background: rgba(34, 197, 94, 0.15);
-  border-color: rgba(34, 197, 94, 0.4);
 }
 
 .chat-input-brain-button.has-active svg {
@@ -1320,14 +1320,14 @@ body {
   justify-content: space-between;
   padding: 0 var(--space-lg);
   min-height: 36px;
-  background: #1a1a1a;
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   position: sticky;
   top: 0;
   z-index: 100;
   -webkit-app-region: drag;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: none;
 }
 
 /* Allow buttons within header to be clickable */
@@ -1400,8 +1400,8 @@ body {
 
 .chat-header-actions button.new-chat-button,
 .chat-header-actions .new-chat-button {
-  background: #1a1a1a !important;
-  color: white !important;
+  background: transparent !important;
+  color: rgba(255, 255, 255, 0.7) !important;
 }
 
 .chat-header-actions button.new-chat-button *,
@@ -2484,8 +2484,8 @@ body {
   left: 0;
   height: 100vh;
   width: 240px;
-  background: #171717;
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--bg-primary, #1a1a1a);
+  border-right: none;
   display: flex;
   flex-direction: column;
   transition: transform 200ms ease-out;
@@ -2560,20 +2560,23 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #171717;
+  background: transparent;
   padding: 12px 0;
   margin-top: 48px;
 }
 
 .sidebar-company-name .margot-logo {
   display: inline-block;
+  height: 55px;
+  width: auto;
+  object-fit: contain;
 }
 
 /* Sidebar Fixed Header (search bar and filters) */
 .sidebar-fixed-header {
   flex-shrink: 0;
   padding: var(--space-sm);
-  background: #171717;
+  background: var(--bg-primary, #1a1a1a);
   border-bottom: none;
   position: relative;
   z-index: 100;
@@ -2700,10 +2703,10 @@ body {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
-  padding: 8px 12px 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  margin-bottom: 8px;
+  gap: 6px;
+  padding: 8px 16px 12px;
+  border-bottom: none;
+  margin-bottom: 4px;
 }
 
 .conversation-jump-to-date-row {
@@ -2714,8 +2717,8 @@ body {
 }
 
 .conversation-jump-to-date-label {
-  font-size: 12px;
-  font-weight: 450;
+  font-size: 11px;
+  font-weight: 400;
   color: rgba(255, 255, 255, 0.6);
   white-space: nowrap;
 }
@@ -2835,7 +2838,7 @@ body {
 }
 
 .accordion-section {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: none;
 }
 
 .accordion-header-row {
@@ -2989,7 +2992,7 @@ body {
   letter-spacing: 0.5px;
   position: sticky;
   top: 0;
-  background: #171717;
+  background: var(--bg-primary, #1a1a1a);
   z-index: 5;
 }
 
@@ -3005,11 +3008,11 @@ body {
 
 .load-more-button {
   width: 100%;
-  padding: 10px 16px;
+  padding: 8px 16px;
   background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 8px;
-  color: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  color: rgba(255, 255, 255, 0.6);
   cursor: pointer;
   font-size: 13px;
   transition: all 0.2s ease;
@@ -3564,15 +3567,15 @@ body {
   gap: 8px;
   padding: 8px 12px;
   background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: var(--radius-sm);
-  margin: var(--space-sm) 16px;
+  border: none;
+  border-radius: 8px;
+  margin: var(--space-sm) 12px;
   transition: all 150ms ease;
 }
 
 .search-bar:focus-within {
   background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 1);
 }
 
 .search-bar-icon {
@@ -3585,8 +3588,8 @@ body {
   background: transparent;
   border: none;
   outline: none;
-  color: white;
-  font-size: 14px;
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 13px;
   padding: 0;
 }
 
@@ -4396,8 +4399,8 @@ body {
 }
 
 .chat-library-menu-toggle {
-  width: 28px;
-  height: 28px;
+  width: 22px;
+  height: 22px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4422,7 +4425,7 @@ body {
 .chat-library-menu {
   position: absolute;
   top: calc(100% + 4px);
-  right: 0;
+  left: 0;
   min-width: 160px;
   padding: 6px;
   /* Apple glass aesthetic */

@@ -23,10 +23,12 @@ export const SearchImageGallery: React.FC<SearchImageGalleryProps> = ({ images }
     return null;
   }
 
+  const displayImages = images.slice(0, 6);
+
   return (
     <>
       <div className="search-image-gallery">
-        {images.map((img, idx) => (
+        {displayImages.map((img, idx) => (
           <div key={idx} className="search-image-item">
             <img
               src={img.imageUrl}
