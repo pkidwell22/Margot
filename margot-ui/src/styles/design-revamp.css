@@ -359,7 +359,7 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
   box-shadow: 0 18px 36px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.1);
   border-radius: 12px;
   box-sizing: border-box;
-  width: min(980px, calc(100% - 320px));
+  width: min(980px, calc(100% - 40px));
   align-self: center;
   margin: 0 auto 20px;
   padding: 0;
@@ -517,6 +517,15 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
   border: 1px solid var(--border-default);
   background: var(--bg-hover);
   color: var(--text-primary);
+  flex: 1;
+  text-align: center;
+}
+
+.conversation-jump-to-date-input {
+  -webkit-appearance: none;
+  appearance: none;
+  color-scheme: dark;
+  text-align: center;
 }
 
 .conversation-jump-to-date-button:hover:not(:disabled),
@@ -731,7 +740,7 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
 .sse-status-container {
   display: flex;
   justify-content: flex-start;
-  width: min(980px, calc(100% - 320px));
+  width: min(980px, calc(100% - 40px));
   align-self: center;
   margin: 0 auto 8px;
   padding: 0;
