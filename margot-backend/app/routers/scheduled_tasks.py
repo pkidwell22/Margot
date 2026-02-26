@@ -12,11 +12,14 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from app.config import settings
 from app.database import get_db_session
 from app.routers.devices import get_user_id
+from app.workers.execution_presets import VALID_PRESETS, resolve_preset, check_runtime_needs_upgrade
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +51,10 @@ class CreateTaskRequest(BaseModel):
     notify_on_failure: bool = True
     notify_on_success: bool = False
     metadata: Optional[dict] = None
+    # V2 fields
+    execution_preset: str = "standard"
+    continuation_enabled: Optional[bool] = None  # None = derive from preset
+    max_total_runtime_seconds: Optional[int] = None  # None = derive from preset
 
 
 class UpdateTaskRequest(BaseModel):
@@ -68,6 +75,10 @@ class UpdateTaskRequest(BaseModel):
     notify_on_failure: Optional[bool] = None
     notify_on_success: Optional[bool] = None
     metadata: Optional[dict] = None
+    # V2 fields
+    execution_preset: Optional[str] = None
+    continuation_enabled: Optional[bool] = None
+    max_total_runtime_seconds: Optional[int] = None
 
 
 # ---------------------------------------------------------------------------
@@ -234,6 +245,8 @@ def _serialize_json(val) -> str:
 
 def _task_response(row: dict) -> dict:
     """Format a DB row into an API response dict."""
+    current_eid = row.get("current_execution_id")
+    lease_exp = row.get("lease_expires_at")
     return {
         "id": str(row["id"]),
         "name": row["name"],
@@ -264,6 +277,15 @@ def _task_response(row: dict) -> dict:
         "notify_on_failure": row.get("notify_on_failure", True),
         "notify_on_success": row.get("notify_on_success", False),
         "metadata": row.get("metadata", {}),
+        # V2 fields
+        "execution_preset": row.get("execution_preset", "short"),
+        "runtime_needs_upgrade": check_runtime_needs_upgrade(row),
+        "continuation_enabled": row.get("continuation_enabled", False),
+        "max_total_runtime_seconds": row.get("max_total_runtime_seconds"),
+        "cancellation_requested_at": row.get("cancellation_requested_at").isoformat()
+            if row.get("cancellation_requested_at") else None,
+        "current_execution_id": str(current_eid) if current_eid else None,
+        "lease_expires_at": lease_exp.isoformat() if lease_exp else None,
         "created_at": row.get("created_at").isoformat() if row.get("created_at") else None,
         "updated_at": row.get("updated_at").isoformat() if row.get("updated_at") else None,
     }
@@ -281,6 +303,10 @@ def _execution_response(row: dict) -> dict:
         "duration_ms": row.get("duration_ms"),
         "notification_sent": row.get("notification_sent", False),
         "notification_type": row.get("notification_type"),
+        # V2 fields
+        "slice_count": row.get("slice_count", 0),
+        "continuation_count": row.get("continuation_count", 0),
+        "max_runtime_reached": row.get("max_runtime_reached", False),
         "started_at": row.get("started_at").isoformat() if row.get("started_at") else None,
         "completed_at": row.get("completed_at").isoformat() if row.get("completed_at") else None,
         "created_at": row.get("created_at").isoformat() if row.get("created_at") else None,
@@ -366,6 +392,28 @@ async def create_task(
         raise HTTPException(status_code=422, detail="Prompt is required")
     if body.schedule_mode not in VALID_SCHEDULE_MODES:
         raise HTTPException(status_code=422, detail=f"Invalid schedule_mode: {body.schedule_mode}")
+    if body.execution_preset not in VALID_PRESETS:
+        raise HTTPException(status_code=422, detail=f"Invalid execution_preset: {body.execution_preset}")
+
+    # Resolve preset to get effective values
+    preset_task = {
+        "execution_preset": body.execution_preset,
+        "timeout_seconds": body.timeout_seconds,
+        "max_iterations": body.max_iterations,
+        "continuation_enabled": body.continuation_enabled,
+        "max_total_runtime_seconds": body.max_total_runtime_seconds,
+    }
+    resolved = resolve_preset(preset_task)
+
+    # For non-custom presets, override timeout/iterations from resolved values
+    effective_timeout = body.timeout_seconds
+    effective_iterations = body.max_iterations
+    if body.execution_preset != "custom":
+        effective_timeout = resolved["attempt_timeout_seconds"]
+        effective_iterations = resolved["attempt_max_iterations"]
+
+    continuation_enabled = body.continuation_enabled if body.continuation_enabled is not None else resolved["continuation_enabled"]
+    max_total_runtime = body.max_total_runtime_seconds if body.max_total_runtime_seconds is not None else resolved["max_total_runtime_seconds"]
 
     async with get_db_session() as db:
         # Enforce 25 active tasks limit
@@ -397,6 +445,7 @@ async def create_task(
                     interval_minutes, cron_expression, timezone,
                     prompt, tool_allowlist, max_iterations, timeout_seconds,
                     notify_on_failure, notify_on_success, metadata,
+                    execution_preset, continuation_enabled, max_total_runtime_seconds,
                     next_run_at, status
                 ) VALUES (
                     :id, :user_id, :name, :description,
@@ -404,6 +453,7 @@ async def create_task(
                     :interval_minutes, :cron_expression, :timezone,
                     :prompt, :tool_allowlist, :max_iterations, :timeout_seconds,
                     :notify_on_failure, :notify_on_success, CAST(:metadata AS jsonb),
+                    :execution_preset, :continuation_enabled, :max_total_runtime_seconds,
                     :next_run_at, 'active'
                 )
                 RETURNING *
@@ -423,11 +473,14 @@ async def create_task(
                 "timezone": body.timezone,
                 "prompt": body.prompt.strip(),
                 "tool_allowlist": body.tool_allowlist,
-                "max_iterations": body.max_iterations,
-                "timeout_seconds": body.timeout_seconds,
+                "max_iterations": effective_iterations,
+                "timeout_seconds": effective_timeout,
                 "notify_on_failure": body.notify_on_failure,
                 "notify_on_success": body.notify_on_success,
                 "metadata": _serialize_json(body.metadata),
+                "execution_preset": body.execution_preset,
+                "continuation_enabled": continuation_enabled,
+                "max_total_runtime_seconds": max_total_runtime,
                 "next_run_at": next_run,
             },
         )
@@ -441,8 +494,9 @@ async def create_task(
 async def get_task(
     task_id: UUID,
     user_id: str = Depends(get_user_id),
+    include_slices: bool = False,
 ):
-    """Get a task with its last 20 executions."""
+    """Get a task with its last 20 executions (optionally with slices)."""
     async with get_db_session() as db:
         result = await db.execute(
             text("SELECT * FROM scheduled_tasks WHERE id = :id AND user_id = :uid"),
@@ -464,8 +518,40 @@ async def get_task(
         )
         executions = [dict(r) for r in exec_result.mappings().all()]
 
+        # Optionally fetch slices per execution
+        slices_by_exec: dict = {}
+        if include_slices and executions:
+            exec_ids = [e["id"] for e in executions]
+            slice_result = await db.execute(
+                text("""
+                    SELECT * FROM task_execution_slices
+                    WHERE execution_id = ANY(:eids)
+                    ORDER BY slice_index ASC
+                """),
+                {"eids": exec_ids},
+            )
+            for s in slice_result.mappings().all():
+                sd = dict(s)
+                eid = str(sd["execution_id"])
+                slices_by_exec.setdefault(eid, []).append({
+                    "id": str(sd["id"]),
+                    "slice_index": sd["slice_index"],
+                    "status": sd["status"],
+                    "summary": sd.get("summary"),
+                    "error": sd.get("error"),
+                    "tool_calls": sd.get("tool_calls", 0),
+                    "iterations": sd.get("iterations", 0),
+                    "duration_ms": sd.get("duration_ms"),
+                    "started_at": sd["started_at"].isoformat() if sd.get("started_at") else None,
+                    "completed_at": sd["completed_at"].isoformat() if sd.get("completed_at") else None,
+                })
+
     resp = _task_response(dict(row))
-    resp["executions"] = [_execution_response(e) for e in executions]
+    exec_responses = [_execution_response(e) for e in executions]
+    if include_slices:
+        for er in exec_responses:
+            er["slices"] = slices_by_exec.get(er["id"], [])
+    resp["executions"] = exec_responses
     return resp
 
 
@@ -499,11 +585,27 @@ async def update_task(
         set_parts = ["updated_at = NOW()"]
         params: dict = {"id": task_id, "uid": user_id}
 
+        # Validate execution_preset if provided
+        if "execution_preset" in updates and updates["execution_preset"] not in VALID_PRESETS:
+            raise HTTPException(status_code=422, detail=f"Invalid execution_preset: {updates['execution_preset']}")
+
+        # Re-derive effective timeout/iterations when preset changes
+        if "execution_preset" in updates and updates["execution_preset"] != "custom":
+            preset_task = {**task_dict, **updates}
+            resolved = resolve_preset(preset_task)
+            updates["timeout_seconds"] = resolved["attempt_timeout_seconds"]
+            updates["max_iterations"] = resolved["attempt_max_iterations"]
+            if "continuation_enabled" not in updates:
+                updates["continuation_enabled"] = resolved["continuation_enabled"]
+            if "max_total_runtime_seconds" not in updates:
+                updates["max_total_runtime_seconds"] = resolved["max_total_runtime_seconds"]
+
         updatable_fields = [
             "name", "description", "schedule_mode", "due_at", "time_of_day",
             "day_of_week", "day_of_month", "interval_minutes", "cron_expression",
             "timezone", "prompt", "tool_allowlist", "max_iterations", "timeout_seconds",
             "notify_on_failure", "notify_on_success", "metadata",
+            "execution_preset", "continuation_enabled", "max_total_runtime_seconds",
         ]
 
         for field in updatable_fields:
@@ -627,10 +729,19 @@ async def run_task(
     background_tasks: BackgroundTasks,
     user_id: str = Depends(get_user_id),
 ):
-    """Manually trigger a task execution. Does NOT change next_run_at."""
+    """Manually trigger a task execution with atomic dedupe.
+
+    Uses SELECT ... FOR UPDATE to prevent manual-vs-scheduler races.
+    Returns existing execution_id if task is already running with an active lease.
+    """
     async with get_db_session() as db:
+        # Lock row to prevent manual-vs-scheduler race
         result = await db.execute(
-            text("SELECT * FROM scheduled_tasks WHERE id = :id AND user_id = :uid"),
+            text("""
+                SELECT * FROM scheduled_tasks
+                WHERE id = :id AND user_id = :uid
+                FOR UPDATE
+            """),
             {"id": task_id, "uid": user_id},
         )
         row = result.mappings().first()
@@ -638,6 +749,21 @@ async def run_task(
             raise HTTPException(status_code=404, detail="Task not found")
 
         task_dict = dict(row)
+
+        # Dedupe: if active lease exists, return current execution
+        current_eid = task_dict.get("current_execution_id")
+        if (
+            task_dict["is_running"]
+            and task_dict.get("lease_expires_at")
+            and task_dict["lease_expires_at"] > datetime.now(timezone.utc)
+            and current_eid is not None
+        ):
+            return JSONResponse(status_code=202, content={
+                "task_id": str(task_id),
+                "execution_id": str(current_eid),
+                "status": "already_running",
+                "message": "Task is already running",
+            })
 
         # Enforce daily execution limit
         exec_count_result = await db.execute(
@@ -648,14 +774,45 @@ async def run_task(
             {"uid": user_id},
         )
         daily_count = exec_count_result.scalar() or 0
-        if daily_count >= 200:
-            raise HTTPException(status_code=429, detail="Daily execution limit (200) reached")
+        if daily_count >= settings.task_executor_max_daily_executions:
+            raise HTTPException(status_code=429, detail=f"Daily execution limit ({settings.task_executor_max_daily_executions}) reached")
+
+        # Generate execution_id NOW (not inside background task)
+        execution_id = uuid4()
+
+        # Atomically: create execution row + claim task with lease
+        await db.execute(
+            text("""
+                INSERT INTO task_executions (id, task_id, user_id, status, started_at)
+                VALUES (:eid, :tid, :uid, 'running', NOW())
+            """),
+            {"eid": execution_id, "tid": task_id, "uid": user_id},
+        )
+        await db.execute(
+            text("""
+                UPDATE scheduled_tasks
+                SET is_running = TRUE,
+                    current_execution_id = :eid,
+                    running_worker_id = 'manual',
+                    lease_expires_at = NOW() + make_interval(secs => :lease),
+                    lease_heartbeat_at = NOW(),
+                    cancellation_requested_at = NULL,
+                    updated_at = NOW()
+                WHERE id = :id
+            """),
+            {"eid": execution_id, "id": task_id, "lease": settings.task_executor_lease_seconds},
+        )
+        # Transaction commits here — row lock released
+
+    # Clear stale cancellation flag in snapshot so executor's early-cancel
+    # check doesn't immediately bail on a freshly-requested manual run.
+    task_dict["cancellation_requested_at"] = None
 
     async def _run_manual():
         try:
             from app.workers.task_executor import TaskExecutor
             executor = TaskExecutor()
-            await executor.execute_task(task_dict, manual=True)
+            await executor.execute_task(task_dict, manual=True, pre_claimed_execution_id=execution_id)
         except Exception as e:
             logger.error(f"[TASKS] Manual run failed for task {task_id}: {e}")
 
@@ -663,6 +820,52 @@ async def run_task(
 
     return {
         "task_id": str(task_id),
+        "execution_id": str(execution_id),
         "status": "started",
         "message": "Task execution started",
+    }
+
+
+@router.post("/{task_id}/stop")
+async def stop_task(
+    task_id: UUID,
+    user_id: str = Depends(get_user_id),
+):
+    """Set cancellation flag. Executor detects in heartbeat (~15s)."""
+    async with get_db_session() as db:
+        # Use (is_running = TRUE OR current_execution_id IS NOT NULL)
+        # because continuation gaps set is_running=FALSE while keeping
+        # current_execution_id (task_executor.py _release_task continuation path)
+        result = await db.execute(
+            text("""
+                UPDATE scheduled_tasks
+                SET cancellation_requested_at = NOW(), updated_at = NOW()
+                WHERE id = :id AND user_id = :uid
+                  AND (is_running = TRUE OR current_execution_id IS NOT NULL)
+                RETURNING id, name, current_execution_id
+            """),
+            {"id": task_id, "uid": user_id},
+        )
+        row = result.mappings().first()
+        if not row:
+            check = await db.execute(
+                text(
+                    "SELECT id FROM scheduled_tasks WHERE id = :id AND user_id = :uid"
+                ),
+                {"id": task_id, "uid": user_id},
+            )
+            if not check.mappings().first():
+                raise HTTPException(status_code=404, detail="Task not found")
+            return {
+                "task_id": str(task_id),
+                "execution_id": None,
+                "status": "not_running",
+                "message": "Task is not currently running",
+            }
+
+    return {
+        "task_id": str(task_id),
+        "execution_id": str(row["current_execution_id"]) if row["current_execution_id"] else None,
+        "status": "stop_requested",
+        "message": f"Stop requested for '{row['name']}'. Will terminate within ~15 seconds.",
     }

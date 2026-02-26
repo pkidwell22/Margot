@@ -681,7 +681,7 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
     [focusAndScrollToGroupHeader, groupJumpMetaByKey, onToggleAccordion]
   );
 
-  const handleJumpToMonthChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
+  const handleJumpToMonthChange = (event: { target: { value: string } }) => {
     const targetMonthKey = event.target.value;
     setJumpMonthValue(targetMonthKey);
     setJumpToDateStatus(null);

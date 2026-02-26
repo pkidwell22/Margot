@@ -26,6 +26,11 @@ struct ScheduledTask: Identifiable, Codable {
     let consecutiveErrors: Int
     let notifyOnFailure: Bool
     let notifyOnSuccess: Bool
+    // V2 fields
+    let executionPreset: String?
+    let continuationEnabled: Bool?
+    let maxTotalRuntimeSeconds: Int?
+    let runtimeNeedsUpgrade: Bool?
     let createdAt: String?
     let updatedAt: String?
     var executions: [TaskExecution]?
@@ -49,6 +54,10 @@ struct ScheduledTask: Identifiable, Codable {
         case consecutiveErrors = "consecutive_errors"
         case notifyOnFailure = "notify_on_failure"
         case notifyOnSuccess = "notify_on_success"
+        case executionPreset = "execution_preset"
+        case continuationEnabled = "continuation_enabled"
+        case maxTotalRuntimeSeconds = "max_total_runtime_seconds"
+        case runtimeNeedsUpgrade = "runtime_needs_upgrade"
         case createdAt = "created_at"
         case updatedAt = "updated_at"
     }
@@ -78,6 +87,10 @@ struct TaskExecution: Identifiable, Codable {
     let toolCalls: Int
     let iterations: Int
     let durationMs: Int?
+    // V2 fields
+    let sliceCount: Int?
+    let continuationCount: Int?
+    let maxRuntimeReached: Bool?
     let startedAt: String?
     let completedAt: String?
 
@@ -86,6 +99,9 @@ struct TaskExecution: Identifiable, Codable {
         case taskId = "task_id"
         case toolCalls = "tool_calls"
         case durationMs = "duration_ms"
+        case sliceCount = "slice_count"
+        case continuationCount = "continuation_count"
+        case maxRuntimeReached = "max_runtime_reached"
         case startedAt = "started_at"
         case completedAt = "completed_at"
     }
@@ -114,6 +130,7 @@ struct CreateTaskRequest: Codable {
     var dayOfMonth: Int?
     var intervalMinutes: Int?
     let prompt: String
+    var executionPreset: String = "standard"
     var notifyOnFailure: Bool = true
     var notifyOnSuccess: Bool = false
 
@@ -125,8 +142,17 @@ struct CreateTaskRequest: Codable {
         case dayOfWeek = "day_of_week"
         case dayOfMonth = "day_of_month"
         case intervalMinutes = "interval_minutes"
+        case executionPreset = "execution_preset"
         case notifyOnFailure = "notify_on_failure"
         case notifyOnSuccess = "notify_on_success"
+    }
+}
+
+struct UpdateTaskRequest: Codable {
+    var executionPreset: String?
+
+    enum CodingKeys: String, CodingKey {
+        case executionPreset = "execution_preset"
     }
 }
 
@@ -218,14 +244,28 @@ struct ScheduledTasksView: View {
                                             }
                                         }
 
-                                        Button { Task { await runNow(task) } } label: {
-                                            Label("Run Now", systemImage: "play.fill")
+                                        if task.isRunning {
+                                            Button(role: .destructive) { Task { await stopRun(task) } } label: {
+                                                Label("Stop Run", systemImage: "stop.circle")
+                                            }
+                                        } else {
+                                            Button { Task { await runNow(task) } } label: {
+                                                Label("Run Now", systemImage: "play.fill")
+                                            }
                                         }
 
                                         Divider()
 
                                         Button(role: .destructive) { Task { await deleteTask(task) } } label: {
                                             Label("Delete", systemImage: "trash")
+                                        }
+                                    }
+                                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                                        if task.isRunning {
+                                            Button { Task { await stopRun(task) } } label: {
+                                                Label("Stop Run", systemImage: "stop.circle")
+                                            }
+                                            .tint(Color(hex: "ef4444"))
                                         }
                                     }
                                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -318,7 +358,12 @@ struct ScheduledTasksView: View {
     }
 
     private func runNow(_ task: ScheduledTask) async {
-        try? await APIClient.shared.runScheduledTask(id: task.id)
+        _ = try? await APIClient.shared.runScheduledTask(id: task.id)
+        await loadTasks()
+    }
+
+    private func stopRun(_ task: ScheduledTask) async {
+        _ = try? await APIClient.shared.stopScheduledTask(id: task.id)
         await loadTasks()
     }
 
@@ -388,6 +433,17 @@ private struct TaskCard: View {
                         .foregroundStyle(.white.opacity(0.35))
                 }
             }
+
+            // Chips
+            HStack(spacing: 4) {
+                TaskChip(text: (task.executionPreset ?? "short"), color: presetChipColor(task.executionPreset ?? "short"))
+                if task.continuationEnabled == true {
+                    TaskChip(text: "continuation", color: Color(hex: "3b82f6"))
+                }
+                if task.runtimeNeedsUpgrade == true {
+                    TaskChip(text: "timeout risk", color: Color(hex: "dc2626"))
+                }
+            }
         }
         .padding(16)
         .background(Color.white.opacity(0.03))
@@ -414,6 +470,7 @@ struct CreateTaskSheet: View {
     @State private var intervalMinutes = 60
     @State private var dueAt = Date()
     @State private var prompt = ""
+    @State private var executionPreset = "standard"
     @State private var notifyOnFailure = true
     @State private var notifyOnSuccess = false
     @State private var isSubmitting = false
@@ -477,6 +534,15 @@ struct CreateTaskSheet: View {
                         .frame(minHeight: 100)
                 }
 
+                Section(footer: executionPreset == "standard" ? Text("Recommended for most tasks") : nil) {
+                    Picker("Preset", selection: $executionPreset) {
+                        Text("Short — 2 min, no continuation").tag("short")
+                        Text("Standard — 10 min, up to 30 min").tag("standard")
+                        Text("Long — 30 min, up to 2 hr").tag("long")
+                        Text("Extended — 1 hr, up to 24 hr").tag("extended")
+                    }
+                }
+
                 Section("Notifications") {
                     Toggle("Notify on failure", isOn: $notifyOnFailure)
                     Toggle("Notify on success", isOn: $notifyOnSuccess)
@@ -517,6 +583,7 @@ struct CreateTaskSheet: View {
             description: description.isEmpty ? nil : description,
             scheduleMode: scheduleMode,
             prompt: prompt.trimmingCharacters(in: .whitespaces),
+            executionPreset: executionPreset,
             notifyOnFailure: notifyOnFailure,
             notifyOnSuccess: notifyOnSuccess
         )
@@ -558,6 +625,15 @@ struct TaskDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var detail: ScheduledTask?
     @State private var isLoading = true
+    @State private var isUpgrading = false
+
+    private var effective: ScheduledTask { detail ?? task }
+
+    private var presetDisplayText: String {
+        let name = (effective.executionPreset ?? "short").capitalized
+        let suffix = (effective.continuationEnabled ?? false) ? " (continuation)" : ""
+        return name + suffix
+    }
 
     var body: some View {
         NavigationStack {
@@ -572,11 +648,36 @@ struct TaskDetailView: View {
                         }
 
                         InfoRow(label: "Schedule", value: task.scheduleDisplay)
-                        InfoRow(label: "Status", value: task.status.label, valueColor: task.status.color)
+                        InfoRow(label: "Status", value: effective.status.label, valueColor: effective.status.color)
+
+                        HStack {
+                            Text("Preset")
+                                .font(.custom("BricolageGrotesque-Regular", size: 12))
+                                .foregroundStyle(.white.opacity(0.4))
+                            Spacer()
+                            Text(presetDisplayText)
+                                .font(.custom("BricolageGrotesque-Regular", size: 13))
+                                .foregroundStyle(.white.opacity(0.7))
+                            if effective.runtimeNeedsUpgrade == true {
+                                Text("UPGRADE")
+                                    .font(.custom("BricolageGrotesque-SemiBold", size: 9))
+                                    .foregroundStyle(Color(hex: "f59e0b"))
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background(Color(hex: "f59e0b").opacity(0.15))
+                                    .clipShape(RoundedRectangle(cornerRadius: 3))
+                            }
+                        }
+
                         InfoRow(label: "Runs", value: "\(task.runCount) (\(task.errorCount) errors)")
 
-                        if let error = task.lastError, !error.isEmpty {
+                        if let error = effective.lastError, !error.isEmpty {
                             InfoRow(label: "Last Error", value: error, valueColor: Color(hex: "dc2626"))
+                        }
+
+                        // Timeout recovery card
+                        if effective.runtimeNeedsUpgrade == true && effective.lastError != nil {
+                            timeoutRecoveryCard
                         }
 
                         if let prompt = task.prompt {
@@ -615,10 +716,19 @@ struct TaskDetailView: View {
                             }
                         }
 
-                        ActionButton(title: "Run Now", icon: "play.fill", color: .white.opacity(0.7)) {
-                            Task {
-                                try? await APIClient.shared.runScheduledTask(id: task.id)
-                                onAction()
+                        if effective.isRunning {
+                            ActionButton(title: "Stop Run", icon: "stop.circle", color: Color(hex: "ef4444")) {
+                                Task {
+                                    _ = try? await APIClient.shared.stopScheduledTask(id: task.id)
+                                    onAction()
+                                }
+                            }
+                        } else {
+                            ActionButton(title: "Run Now", icon: "play.fill", color: .white.opacity(0.7)) {
+                                Task {
+                                    _ = try? await APIClient.shared.runScheduledTask(id: task.id)
+                                    onAction()
+                                }
                             }
                         }
 
@@ -669,6 +779,71 @@ struct TaskDetailView: View {
         .task { await loadDetail() }
     }
 
+    @ViewBuilder
+    private var timeoutRecoveryCard: some View {
+        let amberColor = Color(hex: "f59e0b")
+        let greenColor = Color(hex: "22c55e")
+        let presets = ["standard", "long", "extended"].filter { $0 != effective.executionPreset }
+
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(amberColor)
+                Text("This task may be timing out. Consider upgrading the runtime preset.")
+                    .font(.custom("BricolageGrotesque-Regular", size: 13))
+                    .foregroundStyle(amberColor)
+            }
+
+            HStack(spacing: 8) {
+                ForEach(presets, id: \.self) { preset in
+                    Button {
+                        Task { await upgradePreset(preset) }
+                    } label: {
+                        Text("Set \(preset.capitalized)")
+                            .font(.custom("BricolageGrotesque-Medium", size: 12))
+                            .foregroundStyle(amberColor)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(amberColor.opacity(0.12))
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .strokeBorder(amberColor.opacity(0.3), lineWidth: 1)
+                            )
+                    }
+                    .disabled(isUpgrading)
+                }
+
+                if effective.status == .failed || effective.status == .paused {
+                    Button {
+                        Task { await upgradeAndResume("standard") }
+                    } label: {
+                        Text("Upgrade & Resume")
+                            .font(.custom("BricolageGrotesque-Medium", size: 12))
+                            .foregroundStyle(greenColor)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(greenColor.opacity(0.12))
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .strokeBorder(greenColor.opacity(0.3), lineWidth: 1)
+                            )
+                    }
+                    .disabled(isUpgrading)
+                }
+            }
+        }
+        .padding(12)
+        .background(amberColor.opacity(0.06))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(amberColor.opacity(0.2), lineWidth: 1)
+        )
+    }
+
     private func loadDetail() async {
         do {
             let data = try await APIClient.shared.getScheduledTask(id: task.id)
@@ -682,6 +857,33 @@ struct TaskDetailView: View {
                 isLoading = false
             }
         }
+    }
+
+    private func upgradePreset(_ preset: String) async {
+        isUpgrading = true
+        do {
+            _ = try await APIClient.shared.updateScheduledTask(id: task.id, updates: UpdateTaskRequest(executionPreset: preset))
+            let refreshed = try await APIClient.shared.getScheduledTask(id: task.id)
+            await MainActor.run { detail = refreshed }
+            onAction()
+        } catch {
+            print("[TASKS] Upgrade failed: \(error)")
+        }
+        isUpgrading = false
+    }
+
+    private func upgradeAndResume(_ preset: String) async {
+        isUpgrading = true
+        do {
+            _ = try await APIClient.shared.updateScheduledTask(id: task.id, updates: UpdateTaskRequest(executionPreset: preset))
+            _ = try? await APIClient.shared.resumeScheduledTask(id: task.id)
+            let refreshed = try await APIClient.shared.getScheduledTask(id: task.id)
+            await MainActor.run { detail = refreshed }
+            onAction()
+        } catch {
+            print("[TASKS] Upgrade+resume failed: \(error)")
+        }
+        isUpgrading = false
     }
 }
 
@@ -738,6 +940,7 @@ private struct ExecutionRow: View {
         switch execution.status {
         case "ok": return Color(hex: "22c55e")
         case "timeout": return Color(hex: "f59e0b")
+        case "cancelled": return Color(hex: "6b7280")
         default: return Color(hex: "dc2626")
         }
     }
@@ -778,13 +981,20 @@ private struct ExecutionRow: View {
                     .lineLimit(2)
             }
 
-            if execution.toolCalls > 0 || execution.iterations > 0 {
+            if execution.toolCalls > 0 || execution.iterations > 0 || (execution.sliceCount ?? 0) > 1 {
                 HStack(spacing: 12) {
                     if execution.toolCalls > 0 {
                         Text("\(execution.toolCalls) tool calls")
                     }
                     if execution.iterations > 0 {
                         Text("\(execution.iterations) iterations")
+                    }
+                    if let sc = execution.sliceCount, sc > 1 {
+                        Text("\(sc) slices")
+                    }
+                    if execution.maxRuntimeReached ?? false {
+                        Text("max runtime")
+                            .foregroundStyle(Color(hex: "f59e0b"))
                     }
                 }
                 .font(.custom("BricolageGrotesque-Regular", size: 11))
@@ -798,6 +1008,34 @@ private struct ExecutionRow: View {
             RoundedRectangle(cornerRadius: 8)
                 .strokeBorder(Color.white.opacity(0.04), lineWidth: 1)
         )
+    }
+}
+
+private struct TaskChip: View {
+    let text: String
+    let color: Color
+
+    var body: some View {
+        Text(text.uppercased())
+            .font(.custom("BricolageGrotesque-SemiBold", size: 9))
+            .foregroundStyle(color)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(color.opacity(0.1))
+            .clipShape(RoundedRectangle(cornerRadius: 3))
+            .overlay(
+                RoundedRectangle(cornerRadius: 3)
+                    .strokeBorder(color.opacity(0.3), lineWidth: 1)
+            )
+    }
+}
+
+private func presetChipColor(_ preset: String) -> Color {
+    switch preset {
+    case "standard": return Color(hex: "22c55e")
+    case "long": return Color(hex: "f59e0b")
+    case "extended": return Color(hex: "a855f7")
+    default: return Color(hex: "6b7280") // short, custom
     }
 }
 

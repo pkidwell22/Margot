@@ -2,10 +2,12 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   fetchScheduledTasks,
   createScheduledTask,
+  updateScheduledTask,
   deleteScheduledTask,
   pauseScheduledTask,
   resumeScheduledTask,
   runScheduledTask,
+  stopScheduledTask,
   getScheduledTask,
   type ScheduledTask,
   type TaskListResponse,
@@ -27,6 +29,21 @@ const SCHEDULE_MODES = [
   { value: 'monthly', label: 'Monthly' },
   { value: 'interval', label: 'Interval' },
 ];
+
+const EXECUTION_PRESETS = [
+  { value: 'short', label: 'Short', duration: '~2 min', desc: 'Quick tasks, no continuation', recommended: false, color: '#6b7280' },
+  { value: 'standard', label: 'Standard', duration: '10–30 min', desc: 'Most tasks with auto-continuation', recommended: true, color: '#22c55e' },
+  { value: 'long', label: 'Long', duration: '30 min–2 hr', desc: 'Complex workflows and research', recommended: false, color: '#f59e0b' },
+  { value: 'extended', label: 'Extended', duration: '1–24 hr', desc: 'Maximum limits for long operations', recommended: false, color: '#a855f7' },
+];
+
+const PRESET_CHIP_COLORS: Record<string, string> = {
+  short: '#6b7280',
+  standard: '#22c55e',
+  long: '#f59e0b',
+  extended: '#a855f7',
+  custom: '#6b7280',
+};
 
 const DAYS_OF_WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -80,10 +97,16 @@ function CreateTaskModal({ onClose, onCreated }: { onClose: () => void; onCreate
   const [intervalMinutes, setIntervalMinutes] = useState(60);
   const [dueAt, setDueAt] = useState('');
   const [prompt, setPrompt] = useState('');
+  const [executionPreset, setExecutionPreset] = useState('standard');
   const [notifyOnFailure, setNotifyOnFailure] = useState(true);
   const [notifyOnSuccess, setNotifyOnSuccess] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [customTimeout, setCustomTimeout] = useState(120);
+  const [customIterations, setCustomIterations] = useState(10);
+  const [customContinuation, setCustomContinuation] = useState(false);
+  const [customMaxRuntime, setCustomMaxRuntime] = useState(1800);
 
   const handleSubmit = async () => {
     if (!name.trim() || !prompt.trim()) {
@@ -100,7 +123,15 @@ function CreateTaskModal({ onClose, onCreated }: { onClose: () => void; onCreate
       prompt: prompt.trim(),
       notify_on_failure: notifyOnFailure,
       notify_on_success: notifyOnSuccess,
+      execution_preset: executionPreset,
     };
+
+    if (executionPreset === 'custom') {
+      req.timeout_seconds = customTimeout;
+      req.max_iterations = customIterations;
+      req.continuation_enabled = customContinuation;
+      req.max_total_runtime_seconds = customMaxRuntime;
+    }
 
     if (scheduleMode === 'once' && dueAt) req.due_at = new Date(dueAt).toISOString();
     if (['daily', 'weekly', 'monthly'].includes(scheduleMode)) req.time_of_day = timeOfDay;
@@ -202,6 +233,56 @@ function CreateTaskModal({ onClose, onCreated }: { onClose: () => void; onCreate
             />
           </label>
 
+          <div className="st-form-label">
+            Execution Preset
+            <div className="st-preset-cards">
+              {EXECUTION_PRESETS.map((p) => (
+                <button
+                  key={p.value}
+                  type="button"
+                  className={`st-preset-card${executionPreset === p.value ? ' st-preset-card-selected' : ''}`}
+                  onClick={() => { setExecutionPreset(p.value); setShowAdvanced(false); }}
+                >
+                  {p.recommended && <span className="st-preset-badge">Recommended</span>}
+                  <span className="st-preset-card-label">{p.label}</span>
+                  <span className="st-preset-card-duration">{p.duration}</span>
+                  <span className="st-preset-card-desc">{p.desc}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="st-advanced-toggle"
+            onClick={() => setShowAdvanced(!showAdvanced)}
+          >
+            {showAdvanced ? '— Hide' : '+ Show'} advanced runtime settings
+          </button>
+
+          {showAdvanced && (
+            <div className="st-advanced-fields">
+              <label className="st-form-label">
+                Timeout per attempt (seconds)
+                <input type="number" min={30} max={7200} value={customTimeout} onChange={(e) => { setCustomTimeout(Number(e.target.value)); setExecutionPreset('custom'); }} />
+              </label>
+              <label className="st-form-label">
+                Max iterations per attempt
+                <input type="number" min={1} max={100} value={customIterations} onChange={(e) => { setCustomIterations(Number(e.target.value)); setExecutionPreset('custom'); }} />
+              </label>
+              <label className="st-toggle-label">
+                <input type="checkbox" checked={customContinuation} onChange={(e) => { setCustomContinuation(e.target.checked); setExecutionPreset('custom'); }} />
+                Enable continuation (multi-slice)
+              </label>
+              {customContinuation && (
+                <label className="st-form-label">
+                  Max total runtime (seconds)
+                  <input type="number" min={60} max={86400} value={customMaxRuntime} onChange={(e) => { setCustomMaxRuntime(Number(e.target.value)); setExecutionPreset('custom'); }} />
+                </label>
+              )}
+            </div>
+          )}
+
           <div className="st-form-toggles">
             <label className="st-toggle-label">
               <input type="checkbox" checked={notifyOnFailure} onChange={(e) => setNotifyOnFailure(e.target.checked)} />
@@ -230,6 +311,9 @@ function CreateTaskModal({ onClose, onCreated }: { onClose: () => void; onCreate
 function TaskDetailPanel({ task, onClose }: { task: ScheduledTask; onClose: () => void }) {
   const [detail, setDetail] = useState<ScheduledTask | null>(null);
   const [loading, setLoading] = useState(true);
+  const [upgrading, setUpgrading] = useState(false);
+
+  const effective = detail ?? task;
 
   useEffect(() => {
     let cancelled = false;
@@ -248,6 +332,35 @@ function TaskDetailPanel({ task, onClose }: { task: ScheduledTask; onClose: () =
 
   const executions = detail?.executions || [];
 
+  const handleUpgrade = async (preset: string) => {
+    setUpgrading(true);
+    try {
+      await updateScheduledTask(task.id, { execution_preset: preset });
+      const refreshed = await getScheduledTask(task.id);
+      setDetail(refreshed);
+    } catch (e) {
+      console.error('Upgrade failed:', e);
+    } finally {
+      setUpgrading(false);
+    }
+  };
+
+  const handleUpgradeAndResume = async (preset: string) => {
+    setUpgrading(true);
+    try {
+      await updateScheduledTask(task.id, { execution_preset: preset });
+      if (effective.status === 'failed' || effective.status === 'paused') {
+        await resumeScheduledTask(task.id);
+      }
+      const refreshed = await getScheduledTask(task.id);
+      setDetail(refreshed);
+    } catch (e) {
+      console.error('Upgrade+resume failed:', e);
+    } finally {
+      setUpgrading(false);
+    }
+  };
+
   return (
     <div className="st-detail-panel">
       <div className="st-detail-header">
@@ -265,18 +378,47 @@ function TaskDetailPanel({ task, onClose }: { task: ScheduledTask; onClose: () =
         </div>
         <div className="st-detail-row">
           <span className="st-detail-label">Status</span>
-          <span style={{ color: STATUS_COLORS[task.status] }}>{task.status.charAt(0).toUpperCase() + task.status.slice(1)}</span>
+          <span style={{ color: STATUS_COLORS[effective.status] }}>{effective.status.charAt(0).toUpperCase() + effective.status.slice(1)}</span>
+        </div>
+        <div className="st-detail-row">
+          <span className="st-detail-label">Preset</span>
+          <span>
+            <span style={{ textTransform: 'capitalize' }}>{effective.execution_preset}{effective.continuation_enabled ? ' (continuation)' : ''}</span>
+            {effective.runtime_needs_upgrade && <span className="st-legacy-badge">upgrade recommended</span>}
+          </span>
         </div>
         <div className="st-detail-row">
           <span className="st-detail-label">Runs</span>
           <span>{task.run_count} ({task.error_count} errors)</span>
         </div>
-        {task.last_error && (
+        {effective.last_error && (
           <div className="st-detail-row st-detail-error">
             <span className="st-detail-label">Last Error</span>
-            <span>{task.last_error}</span>
+            <span>{effective.last_error}</span>
           </div>
         )}
+
+        {effective.runtime_needs_upgrade && effective.last_error && (
+          <div className="st-timeout-recovery">
+            <div className="st-timeout-recovery-header">
+              <span className="st-timeout-recovery-icon">&#x26A0;</span>
+              <span>This task may be timing out. Consider upgrading the runtime preset.</span>
+            </div>
+            <div className="st-timeout-recovery-actions">
+              {['standard', 'long', 'extended'].filter(p => p !== effective.execution_preset).map(p => (
+                <button key={p} className="st-timeout-upgrade-btn" onClick={() => handleUpgrade(p)} disabled={upgrading}>
+                  Set {p.charAt(0).toUpperCase() + p.slice(1)}
+                </button>
+              ))}
+              {(effective.status === 'failed' || effective.status === 'paused') && (
+                <button className="st-timeout-upgrade-btn" onClick={() => handleUpgradeAndResume('standard')} disabled={upgrading}>
+                  Upgrade & Resume
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         <div className="st-detail-row">
           <span className="st-detail-label">Prompt</span>
           <span className="st-detail-prompt">{task.prompt}</span>
@@ -297,7 +439,7 @@ function TaskDetailPanel({ task, onClose }: { task: ScheduledTask; onClose: () =
                   <span
                     className="st-exec-status"
                     style={{
-                      color: exec.status === 'ok' ? '#22c55e' : exec.status === 'timeout' ? '#f59e0b' : '#dc2626',
+                      color: exec.status === 'ok' ? '#22c55e' : exec.status === 'timeout' ? '#f59e0b' : exec.status === 'cancelled' ? '#6b7280' : '#dc2626',
                     }}
                   >
                     {exec.status.toUpperCase()}
@@ -310,6 +452,8 @@ function TaskDetailPanel({ task, onClose }: { task: ScheduledTask; onClose: () =
                 <div className="st-exec-meta">
                   {exec.tool_calls > 0 && <span>{exec.tool_calls} tool calls</span>}
                   {exec.iterations > 0 && <span>{exec.iterations} iterations</span>}
+                  {exec.slice_count > 1 && <span>{exec.slice_count} slices</span>}
+                  {exec.max_runtime_reached && <span style={{ color: '#f59e0b' }}>max runtime</span>}
                 </div>
               </div>
             ))}
@@ -330,7 +474,7 @@ export function ScheduledTasksPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [selectedTask, setSelectedTask] = useState<ScheduledTask | null>(null);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
-  const pollRef = useRef<number>();
+  const pollRef = useRef<number | undefined>(undefined);
 
   const loadTasks = useCallback(async () => {
     try {
@@ -370,12 +514,32 @@ export function ScheduledTasksPage() {
     setMenuOpenId(null);
   };
 
+  const [runInfo, setRunInfo] = useState<string | null>(null);
+
   const handleRunNow = async (task: ScheduledTask) => {
     try {
-      await runScheduledTask(task.id);
+      const result = await runScheduledTask(task.id);
+      if (result.status === 'already_running') {
+        setRunInfo(`"${task.name}" is already running`);
+        setTimeout(() => setRunInfo(null), 3000);
+      }
       loadTasks();
     } catch (e) {
       console.error('Run now failed:', e);
+    }
+    setMenuOpenId(null);
+  };
+
+  const handleStopRun = async (task: ScheduledTask) => {
+    try {
+      const result = await stopScheduledTask(task.id);
+      setRunInfo(result.status === 'not_running'
+        ? `"${task.name}" is not currently running`
+        : `Stopping "${task.name}"...`);
+      setTimeout(() => setRunInfo(null), 4000);
+      loadTasks();
+    } catch (e) {
+      console.error('Stop run failed:', e);
     }
     setMenuOpenId(null);
   };
@@ -440,6 +604,13 @@ export function ScheduledTasksPage() {
         </div>
       </div>
 
+      {/* Run info banner */}
+      {runInfo && (
+        <div className="st-info-banner" style={{ margin: '0 0 8px 0', padding: '8px 16px', background: 'rgba(245, 158, 11, 0.1)', borderRadius: '8px', color: '#f59e0b', fontSize: '13px' }}>
+          {runInfo}
+        </div>
+      )}
+
       {/* Content area */}
       <div className="st-content">
         {/* Table */}
@@ -473,6 +644,17 @@ export function ScheduledTasksPage() {
                       {task.name}
                     </span>
                     <span className="st-task-desc">{task.description || ''}</span>
+                    <div className="st-row-chips">
+                      <span className="st-chip st-chip-preset" style={{ borderColor: PRESET_CHIP_COLORS[task.execution_preset] || '#6b7280', color: PRESET_CHIP_COLORS[task.execution_preset] || '#6b7280' }}>
+                        {task.execution_preset}
+                      </span>
+                      {task.continuation_enabled && (
+                        <span className="st-chip st-chip-continuation">continuation</span>
+                      )}
+                      {task.runtime_needs_upgrade && (
+                        <span className="st-chip st-chip-risk">timeout risk</span>
+                      )}
+                    </div>
                   </div>
                   <span className="st-col st-col-schedule">{task.schedule_display}</span>
                   <span className="st-col st-col-status">
@@ -496,7 +678,13 @@ export function ScheduledTasksPage() {
                           <button onClick={() => handlePauseResume(task)}>
                             {task.status === 'active' ? 'Pause' : 'Resume'}
                           </button>
-                          <button onClick={() => handleRunNow(task)}>Run Now</button>
+                          {task.is_running ? (
+                            <button onClick={() => handleStopRun(task)} style={{ color: '#ef4444' }}>
+                              Stop Run
+                            </button>
+                          ) : (
+                            <button onClick={() => handleRunNow(task)}>Run Now</button>
+                          )}
                           <button className="st-delete-btn" onClick={() => handleDelete(task)}>Delete</button>
                         </div>
                       )}

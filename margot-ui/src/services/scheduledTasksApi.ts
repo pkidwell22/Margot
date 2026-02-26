@@ -32,6 +32,14 @@ export interface ScheduledTask {
   notify_on_failure: boolean;
   notify_on_success: boolean;
   metadata: Record<string, unknown>;
+  cancellation_requested_at: string | null;
+  // V2 fields
+  execution_preset: string;
+  continuation_enabled: boolean;
+  max_total_runtime_seconds: number | null;
+  current_execution_id: string | null;
+  lease_expires_at: string | null;
+  runtime_needs_upgrade: boolean;
   created_at: string;
   updated_at: string;
   executions?: TaskExecution[];
@@ -40,7 +48,7 @@ export interface ScheduledTask {
 export interface TaskExecution {
   id: string;
   task_id: string;
-  status: 'ok' | 'error' | 'timeout';
+  status: 'ok' | 'error' | 'timeout' | 'cancelled';
   summary: string | null;
   error: string | null;
   tool_calls: number;
@@ -48,6 +56,10 @@ export interface TaskExecution {
   duration_ms: number | null;
   notification_sent: boolean;
   notification_type: string | null;
+  // V2 fields
+  slice_count: number;
+  continuation_count: number;
+  max_runtime_reached: boolean;
   started_at: string;
   completed_at: string | null;
   created_at: string;
@@ -81,6 +93,9 @@ export interface CreateTaskRequest {
   timeout_seconds?: number;
   notify_on_failure?: boolean;
   notify_on_success?: boolean;
+  execution_preset?: string;
+  continuation_enabled?: boolean;
+  max_total_runtime_seconds?: number;
 }
 
 export interface UpdateTaskRequest {
@@ -97,6 +112,9 @@ export interface UpdateTaskRequest {
   prompt?: string;
   notify_on_failure?: boolean;
   notify_on_success?: boolean;
+  execution_preset?: string;
+  continuation_enabled?: boolean;
+  max_total_runtime_seconds?: number;
 }
 
 type HttpError = Error & { status?: number };
@@ -216,7 +234,14 @@ export async function resumeScheduledTask(id: string): Promise<ScheduledTask> {
   return response.json();
 }
 
-export async function runScheduledTask(id: string): Promise<{ task_id: string; status: string; message: string }> {
+export interface RunTaskResponse {
+  task_id: string;
+  execution_id: string | null;
+  status: 'started' | 'already_running';
+  message: string;
+}
+
+export async function runScheduledTask(id: string): Promise<RunTaskResponse> {
   const userId = getUserId();
   const params = new URLSearchParams({ user_id: userId });
 
@@ -226,6 +251,27 @@ export async function runScheduledTask(id: string): Promise<{ task_id: string; s
   if (!response.ok) {
     const detail = await getErrorDetail(response);
     throw new Error(`Failed to run task (${response.status}): ${detail}`);
+  }
+  return response.json();
+}
+
+export interface StopTaskResponse {
+  task_id: string;
+  execution_id: string | null;
+  status: 'stop_requested' | 'not_running';
+  message: string;
+}
+
+export async function stopScheduledTask(id: string): Promise<StopTaskResponse> {
+  const userId = getUserId();
+  const params = new URLSearchParams({ user_id: userId });
+
+  const response = await fetch(`${API_BASE_URL}/scheduled-tasks/${id}/stop?${params}`, {
+    method: 'POST',
+  });
+  if (!response.ok) {
+    const detail = await getErrorDetail(response);
+    throw new Error(`Failed to stop task (${response.status}): ${detail}`);
   }
   return response.json();
 }

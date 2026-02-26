@@ -149,6 +149,15 @@ class Settings(BaseSettings):
     task_executor_lease_seconds: int = 300
     task_executor_max_daily_executions: int = 200
 
+    # Shared coordinator iteration baseline (used by chat.py + task presets)
+    coordinator_max_tool_iterations: int = 30
+
+    # Task Executor V2 — hard safety caps
+    task_executor_max_attempt_timeout_seconds: int = 3600
+    task_executor_max_attempt_iterations: int = 300
+    task_executor_hard_total_runtime_seconds: int = 86400  # 24h
+    task_executor_lease_heartbeat_seconds: int = 15
+
     # APNs Configuration
     apns_enabled: bool = False
     apns_key_id: str = ""

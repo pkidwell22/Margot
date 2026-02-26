@@ -1414,3 +1414,209 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
     min-width: 88px;
   }
 }
+
+/* ── Scheduled Tasks V2.1: Preset Cards ── */
+
+.st-preset-cards {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.st-preset-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+  color: rgba(255, 255, 255, 0.7);
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.st-preset-card:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+.st-preset-card-selected {
+  border-color: #22c55e;
+  background: rgba(34, 197, 94, 0.08);
+}
+
+.st-preset-badge {
+  position: absolute;
+  top: -8px;
+  right: 8px;
+  padding: 2px 6px;
+  background: #22c55e;
+  color: #000;
+  font-family: 'Bricolage Grotesque', sans-serif;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  border-radius: 4px;
+}
+
+.st-preset-card-label {
+  font-family: 'Bricolage Grotesque', sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.st-preset-card-duration {
+  font-family: 'Bricolage Grotesque', sans-serif;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.st-preset-card-desc {
+  font-family: 'Bricolage Grotesque', sans-serif;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.35);
+  line-height: 1.3;
+}
+
+/* ── Advanced Runtime Toggle ── */
+
+.st-advanced-toggle {
+  background: none;
+  border: none;
+  color: rgba(255, 255, 255, 0.4);
+  font-family: 'Bricolage Grotesque', sans-serif;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 4px 0;
+  text-align: left;
+}
+
+.st-advanced-toggle:hover {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.st-advanced-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+}
+
+/* ── Row Chips ── */
+
+.st-row-chips {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.st-chip {
+  display: inline-block;
+  padding: 1px 6px;
+  font-family: 'Bricolage Grotesque', sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  border-radius: 4px;
+  border: 1px solid;
+  line-height: 1.6;
+}
+
+.st-chip-preset {
+  background: transparent;
+}
+
+.st-chip-continuation {
+  background: transparent;
+  border-color: #3b82f6;
+  color: #3b82f6;
+}
+
+.st-chip-risk {
+  background: rgba(220, 38, 38, 0.1);
+  border-color: #dc2626;
+  color: #dc2626;
+}
+
+/* ── Timeout Recovery Banner ── */
+
+.st-timeout-recovery {
+  padding: 12px;
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  border-radius: 8px;
+  margin-top: 8px;
+}
+
+.st-timeout-recovery-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-family: 'Bricolage Grotesque', sans-serif;
+  font-size: 13px;
+  color: #f59e0b;
+  line-height: 1.4;
+}
+
+.st-timeout-recovery-icon {
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.st-timeout-recovery-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.st-timeout-upgrade-btn {
+  padding: 5px 12px;
+  background: rgba(245, 158, 11, 0.15);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  border-radius: 6px;
+  color: #f59e0b;
+  font-family: 'Bricolage Grotesque', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.st-timeout-upgrade-btn:hover {
+  background: rgba(245, 158, 11, 0.25);
+}
+
+.st-timeout-upgrade-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ── Legacy Badge ── */
+
+.st-legacy-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 6px;
+  background: rgba(245, 158, 11, 0.15);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  border-radius: 4px;
+  color: #f59e0b;
+  font-family: 'Bricolage Grotesque', sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  vertical-align: middle;
+}

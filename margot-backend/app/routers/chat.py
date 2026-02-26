@@ -592,7 +592,8 @@ context_manager = get_context_manager()
 tool_summarizer = get_tool_summarizer(llm_service)
 
 # ReAct loop configuration
-MAX_TOOL_ITERATIONS = 30  # Pattern: N tool calls + 1 text response
+from app.config import settings as _settings
+MAX_TOOL_ITERATIONS = _settings.coordinator_max_tool_iterations  # Pattern: N tool calls + 1 text response
 # Simple: 1-2 tools + response = 2-3 iterations
 # Medium: 3-5 tools + response = 4-6 iterations
 # Complex: 6-10 tools + response = 7-11 iterations
