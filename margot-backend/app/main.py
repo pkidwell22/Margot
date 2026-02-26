@@ -32,6 +32,7 @@ from app.routers import (
     generated_skills,
     recording,
     flows,
+    scheduled_tasks,
 )
 
 # Configure logging
@@ -332,9 +333,31 @@ async def lifespan(app: FastAPI):
             logger.error(f"[HEARTBEAT] Failed to start: {e}")
             print(f"[HEARTBEAT] Failed to start: {e}")
 
+    # Start task executor if enabled
+    if settings.task_executor_enabled:
+        try:
+            from app.workers.task_executor import TaskExecutor
+
+            task_executor = TaskExecutor()
+            await task_executor.start()
+            app.state.task_executor = task_executor
+            logger.info("[TASK_EXEC] Task executor started (co-located)")
+            print("[TASK_EXEC] Task executor started (co-located)")
+        except Exception as e:
+            logger.error(f"[TASK_EXEC] Failed to start task executor: {e}")
+            print(f"[TASK_EXEC] Failed to start task executor: {e}")
+
     yield
 
     # Cleanup on shutdown
+
+    # Stop task executor
+    if hasattr(app.state, "task_executor"):
+        try:
+            await app.state.task_executor.stop()
+            logger.info("[TASK_EXEC] Task executor stopped")
+        except Exception as e:
+            logger.warning(f"[TASK_EXEC] Cleanup error: {e}")
 
     # LOBSTER3-007: Final flush → notify worker → stop worker → stop digest
     try:
@@ -531,6 +554,9 @@ app.include_router(
 app.include_router(
     generated_skills.router, tags=["generated-skills"]
 )  # Generated skills management (LOBSTER-05)
+app.include_router(
+    scheduled_tasks.router, prefix="/api", tags=["scheduled-tasks"]
+)  # Scheduled tasks management
 
 
 # Log all registered routes for debugging

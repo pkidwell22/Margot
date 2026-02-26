@@ -21,6 +21,7 @@ enum Constants {
         static let healthEndpoint = "/api/health"
         static let deviceRegisterEndpoint = "/api/devices/register"
         static let apnsTokenEndpoint = "/api/devices/apns-token"
+        static let scheduledTasksEndpoint = "/api/scheduled-tasks"
     }
 
     enum UI {

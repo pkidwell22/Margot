@@ -136,6 +136,8 @@ class NotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationC
             let seedMessage = userInfo["seed_message"] as? String
             let notificationType = userInfo["notification_type"] as? String
             let watchId = userInfo["watch_id"] as? String
+            let taskId = userInfo["task_id"] as? String
+            let taskName = userInfo["task_name"] as? String
             var info: [String: Any] = [
                 "notification_id": notificationId ?? "",
                 "conversation_id": conversationId ?? "",
@@ -144,6 +146,8 @@ class NotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationC
             if let seedMessage { info["seed_message"] = seedMessage }
             if let notificationType { info["notification_type"] = notificationType }
             if let watchId { info["watch_id"] = watchId }
+            if let taskId { info["task_id"] = taskId }
+            if let taskName { info["task_name"] = taskName }
             DispatchQueue.main.async {
                 NotificationCenter.default.post(
                     name: .margotNotificationTapped,

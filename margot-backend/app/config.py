@@ -143,6 +143,12 @@ class Settings(BaseSettings):
     worker_batch_size: int = 100
     worker_lease_seconds: int = 30
 
+    # Task Executor Configuration
+    task_executor_enabled: bool = False
+    task_executor_batch_size: int = 5
+    task_executor_lease_seconds: int = 300
+    task_executor_max_daily_executions: int = 200
+
     # APNs Configuration
     apns_enabled: bool = False
     apns_key_id: str = ""

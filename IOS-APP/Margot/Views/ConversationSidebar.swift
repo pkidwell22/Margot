@@ -15,6 +15,8 @@ struct ConversationSidebar: View {
     @State private var exportArchiveDocument: BulkExportArchiveDocument?
     @State private var exportArchiveFilename = "conversations-export"
     @State private var sidebarAlertMessage: String?
+    @State private var showScheduledTasks = false
+    @State private var scheduledTaskHighlightId: String?
 
     private let maxBulkSelection = 50
 
@@ -107,6 +109,23 @@ struct ConversationSidebar: View {
             Task {
                 await navigateToConversationFromNotification(conversationId)
             }
+        }
+        .onChange(of: replyHandler.pendingNavigationDestination) { _, destination in
+            guard let destination else { return }
+            switch destination {
+            case .scheduledTasks(let taskId):
+                scheduledTaskHighlightId = taskId
+                showScheduledTasks = true
+                replyHandler.pendingNavigationDestination = nil
+            case .conversation(let id):
+                Task {
+                    await navigateToConversationFromNotification(id)
+                }
+                replyHandler.pendingNavigationDestination = nil
+            }
+        }
+        .sheet(isPresented: $showScheduledTasks) {
+            ScheduledTasksView(highlightTaskId: scheduledTaskHighlightId)
         }
         .alert(
             "Conversation Action",
