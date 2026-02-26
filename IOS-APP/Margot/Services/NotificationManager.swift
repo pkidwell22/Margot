@@ -14,6 +14,13 @@ final class NotificationManager {
     private(set) var authorizationStatus: UNAuthorizationStatus = .notDetermined
     private(set) var badgeCount: Int = 0
 
+    // MARK: - Deduplication
+
+    /// Tracks recently shown event IDs to prevent duplicate notifications
+    /// (e.g., APNs push followed by WS flush of the same event).
+    private var recentEventIds: Set<String> = []
+    private let maxRecentEvents = 50
+
     // MARK: - Category Identifiers
 
     static let messageCategory = "MARGOT_MESSAGE"
@@ -89,7 +96,14 @@ final class NotificationManager {
 
     // MARK: - Display
 
-    /// Show a local notification immediately.
+    /// Mark an event ID as already displayed (e.g., via APNs push).
+    /// Prevents the WS flush from showing a duplicate local notification.
+    func markEventSeen(_ eventId: String) {
+        recentEventIds.insert(eventId)
+        pruneRecentEventsIfNeeded()
+    }
+
+    /// Show a local notification immediately, with deduplication.
     func showNotification(
         id: String,
         title: String,
@@ -98,6 +112,18 @@ final class NotificationManager {
         conversationId: String? = nil,
         eventId: String? = nil
     ) {
+        // Dedup: skip if this event was already shown (e.g., via APNs push)
+        if let eventId, recentEventIds.contains(eventId) {
+            log.info("Skipping duplicate notification for event \(eventId)")
+            return
+        }
+
+        // Track this event to prevent future duplicates
+        if let eventId {
+            recentEventIds.insert(eventId)
+            pruneRecentEventsIfNeeded()
+        }
+
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
@@ -126,9 +152,12 @@ final class NotificationManager {
         }
         content.userInfo = userInfo
 
-        // Trigger immediately
+        // Use event_id as the request identifier when available so iOS
+        // automatically replaces any existing notification for the same event
+        let requestId = eventId ?? id
+
         let request = UNNotificationRequest(
-            identifier: id,
+            identifier: requestId,
             content: content,
             trigger: nil
         )
@@ -140,6 +169,16 @@ final class NotificationManager {
         }
 
         incrementBadge()
+    }
+
+    private func pruneRecentEventsIfNeeded() {
+        if recentEventIds.count > maxRecentEvents {
+            // Remove oldest entries (Set has no order, just trim to size)
+            let excess = recentEventIds.count - maxRecentEvents
+            for _ in 0..<excess {
+                recentEventIds.remove(recentEventIds.first!)
+            }
+        }
     }
 
     // MARK: - Badge

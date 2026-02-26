@@ -54,10 +54,17 @@ class NotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationC
         didReceiveRemoteNotification userInfo: [AnyHashable: Any],
         fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
     ) {
-        // Send ack via WS if connected (best-effort).
-        // APNs payloads include event_id and notification_id; either may suffice.
         let eventId = userInfo["event_id"] as? String
         let notificationId = userInfo["notification_id"] as? String
+
+        // Mark event as seen so the WS flush won't create a duplicate local notification
+        if let eventId {
+            Task { @MainActor in
+                NotificationManager.shared.markEventSeen(eventId)
+            }
+        }
+
+        // Send ack via WS if connected (best-effort).
         if eventId != nil || notificationId != nil {
             Task { @MainActor in
                 WebSocketManager.shared.sendAck(
@@ -77,6 +84,13 @@ class NotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationC
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        // Mark event as seen to prevent duplicate from WS
+        let userInfo = notification.request.content.userInfo
+        if let eventId = userInfo["event_id"] as? String {
+            Task { @MainActor in
+                NotificationManager.shared.markEventSeen(eventId)
+            }
+        }
         completionHandler([.banner, .sound])
     }
 
