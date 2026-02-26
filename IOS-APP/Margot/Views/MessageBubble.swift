@@ -156,11 +156,6 @@ struct StreamingMessageBubble: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 8) {
-                // Status indicator
-                if let status = state.currentStatus {
-                    StatusBadge(status: status)
-                }
-
                 // Search images FIRST (as they arrive) - display at top for visual context
                 if !state.searchImages.isEmpty {
                     SearchImageGrid(images: state.searchImages)

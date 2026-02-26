@@ -1,0 +1,49 @@
+{
+  "background": {
+    "primary": { "value": "#1a1a1a", "opacity": 1 },
+    "sidebar": { "value": "#171717", "opacity": 1 },
+    "surface": { "value": "#1d1e1e", "opacity": 1 },
+    "surfaceElevated": { "value": "#2a2a2a", "opacity": 1 },
+    "hover": { "value": "#ffffff", "opacity": 0.03 },
+    "active": { "value": "#ffffff", "opacity": 0.06 },
+    "userMessage": { "value": "#ffffff", "opacity": 0.04 }
+  },
+  "text": {
+    "primary": { "value": "#ffffff", "opacity": 0.9 },
+    "secondary": { "value": "#ffffff", "opacity": 0.7 },
+    "tertiary": { "value": "#ffffff", "opacity": 0.6 },
+    "muted": { "value": "#ffffff", "opacity": 0.5 },
+    "faint": { "value": "#ffffff", "opacity": 0.4 }
+  },
+  "forest": {
+    "charcoal": { "value": "#3e4241", "opacity": 1 },
+    "medium": { "value": "#555555", "opacity": 1 }
+  },
+  "border": {
+    "subtle": { "value": "#ffffff", "opacity": 0.08 },
+    "default": { "value": "#ffffff", "opacity": 0.1 },
+    "prominent": { "value": "#ffffff", "opacity": 0.15 },
+    "forest": { "value": "#555555", "opacity": 0.2 }
+  },
+  "glass": {
+    "bg": { "value": "#282828", "opacity": 0.9 },
+    "highlight": { "value": "#ffffff", "opacity": 0.1 },
+    "border": { "value": "#ffffff", "opacity": 0.15 }
+  },
+  "status": {
+    "success": { "value": "#22c55e", "opacity": 1 },
+    "error": { "value": "#dc2626", "opacity": 1 }
+  },
+  "accent": {
+    "green": { "value": "#22c55e", "opacity": 1 },
+    "subtleBar": { "value": "#ffffff", "opacity": 0.5 }
+  },
+  "overlay": {
+    "dim": { "value": "#000000", "opacity": 0.5 }
+  },
+  "traffic": {
+    "close": { "value": "#ff5f57", "opacity": 1 },
+    "minimize": { "value": "#ffbd2e", "opacity": 1 },
+    "maximize": { "value": "#28c840", "opacity": 1 }
+  }
+}

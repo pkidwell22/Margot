@@ -1,0 +1,50 @@
+<svg width="20" xmlns="http://www.w3.org/2000/svg" height="20" viewBox="0 0 20 20" xmlns:xlink="http://www.w3.org/1999/xlink" fill="none" version="1.1">
+  <g id="shape-21fc42f4-de4e-8038-8007-9ef9d9549859">
+    <defs>
+      <clipPath id="frame-clip-21fc42f4-de4e-8038-8007-9ef9d9549859-render-2438" class="frame-clip frame-clip-def">
+        <rect rx="0" ry="0" x="240" y="40" width="20" height="20" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)">
+        </rect>
+      </clipPath>
+    </defs>
+    <g class="frame-container-wrapper">
+      <g class="frame-container-blur">
+        <g class="frame-container-shadows">
+          <g clip-path="url(#frame-clip-21fc42f4-de4e-8038-8007-9ef9d9549859-render-2438)" fill="none">
+            <g class="fills" id="fills-21fc42f4-de4e-8038-8007-9ef9d9549859">
+              <rect rx="0" ry="0" x="240" y="40" width="20" height="20" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)" class="frame-background">
+              </rect>
+            </g>
+            <g class="frame-children">
+              <g id="shape-21fc42f4-de4e-8038-8007-9ef9d957e7bc">
+                <g class="fills" id="fills-21fc42f4-de4e-8038-8007-9ef9d957e7bc">
+                  <rect rx="2" ry="2" x="245.07106781186548" y="47.071067811865476" transform="matrix(0.707107, 0.707107, -0.707107, 0.707107, 110.063925, -161.575685)" width="10" height="10" style="fill:#ffffff;fill-opacity:0.9">
+                  </rect>
+                </g>
+              </g>
+            </g>
+          </g>
+        </g>
+        <g id="strokes-c376ea9c-0c54-806d-8007-a013b5138e4f-21fc42f4-de4e-8038-8007-9ef9d9549859" class="strokes">
+          <g class="stroke-shape">
+            <defs>
+              <clipPath id="inner-stroke-render-2438-21fc42f4-de4e-8038-8007-9ef9d9549859-0">
+                <use href="#stroke-shape-render-2438-21fc42f4-de4e-8038-8007-9ef9d9549859-0">
+                </use>
+              </clipPath>
+            </defs>
+            <rect rx="0" ry="0" x="240" y="40" width="20" height="20" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)" class="frame-background" style="fill:none;fill-opacity:none;stroke-width:1;stroke:#ffffff;stroke-opacity:0.3">
+            </rect>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>
+<svg width="10" xmlns="http://www.w3.org/2000/svg" height="10" viewBox="0 0 10 10" xmlns:xlink="http://www.w3.org/1999/xlink" fill="none" version="1.1">
+  <g id="shape-21fc42f4-de4e-8038-8007-9ef9d957e7bc">
+    <g class="fills" id="fills-21fc42f4-de4e-8038-8007-9ef9d957e7bc">
+      <rect rx="2" ry="2" x="245.07106781186548" y="47.071067811865476" transform="matrix(0.707107, 0.707107, -0.707107, 0.707107, 110.063925, -161.575685)" width="10" height="10" style="fill:#ffffff;fill-opacity:0.9">
+      </rect>
+    </g>
+  </g>
+</svg>

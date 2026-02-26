@@ -1,0 +1,64 @@
+<svg width="20" xmlns="http://www.w3.org/2000/svg" height="20" viewBox="0 0 20 20" xmlns:xlink="http://www.w3.org/1999/xlink" fill="none" version="1.1">
+  <g id="shape-21fc42f4-de4e-8038-8007-9ef9d944ea07">
+    <defs>
+      <clipPath id="frame-clip-21fc42f4-de4e-8038-8007-9ef9d944ea07-render-2428" class="frame-clip frame-clip-def">
+        <rect rx="0" ry="0" x="160" y="40" width="20" height="20" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)">
+        </rect>
+      </clipPath>
+    </defs>
+    <g class="frame-container-wrapper">
+      <g class="frame-container-blur">
+        <g class="frame-container-shadows">
+          <g clip-path="url(#frame-clip-21fc42f4-de4e-8038-8007-9ef9d944ea07-render-2428)" fill="none">
+            <g class="fills" id="fills-21fc42f4-de4e-8038-8007-9ef9d944ea07">
+              <rect rx="0" ry="0" x="160" y="40" width="20" height="20" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)" class="frame-background">
+              </rect>
+            </g>
+            <g class="frame-children">
+              <g id="shape-21fc42f4-de4e-8038-8007-9ef9d94637c9">
+                <g class="fills" id="fills-21fc42f4-de4e-8038-8007-9ef9d94637c9">
+                  <ellipse cx="170" cy="50" rx="7" ry="7" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)">
+                  </ellipse>
+                </g>
+                <g id="strokes-c376ea9c-0c54-806d-8007-a013b506e14b-21fc42f4-de4e-8038-8007-9ef9d94637c9" class="strokes">
+                  <g class="stroke-shape">
+                    <ellipse cx="170" cy="50" rx="7" ry="7" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)" style="fill:none;fill-opacity:none;stroke-width:1.5;stroke:#ffffff;stroke-opacity:0.9">
+                    </ellipse>
+                  </g>
+                </g>
+              </g>
+              <g id="shape-21fc42f4-de4e-8038-8007-9ef9d949a955">
+                <g class="fills" id="fills-21fc42f4-de4e-8038-8007-9ef9d949a955">
+                  <ellipse cx="170" cy="50" rx="2" ry="2" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)" style="fill:#ffffff;fill-opacity:0.9">
+                  </ellipse>
+                </g>
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>
+<svg width="18" xmlns="http://www.w3.org/2000/svg" height="18" viewBox="0 0 18 18" xmlns:xlink="http://www.w3.org/1999/xlink" fill="none" version="1.1">
+  <g id="shape-21fc42f4-de4e-8038-8007-9ef9d94637c9">
+    <g class="fills" id="fills-21fc42f4-de4e-8038-8007-9ef9d94637c9">
+      <ellipse cx="170" cy="50" rx="7" ry="7" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)">
+      </ellipse>
+    </g>
+    <g id="strokes-c376ea9c-0c54-806d-8007-a013b5084a4a-21fc42f4-de4e-8038-8007-9ef9d94637c9" class="strokes">
+      <g class="stroke-shape">
+        <ellipse cx="170" cy="50" rx="7" ry="7" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)" style="fill:none;fill-opacity:none;stroke-width:1.5;stroke:#ffffff;stroke-opacity:0.9">
+        </ellipse>
+      </g>
+    </g>
+  </g>
+</svg>
+<svg width="4" xmlns="http://www.w3.org/2000/svg" height="4" viewBox="0 0 4 4" xmlns:xlink="http://www.w3.org/1999/xlink" fill="none" version="1.1">
+  <g id="shape-21fc42f4-de4e-8038-8007-9ef9d949a955">
+    <g class="fills" id="fills-21fc42f4-de4e-8038-8007-9ef9d949a955">
+      <ellipse cx="170" cy="50" rx="2" ry="2" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)" style="fill:#ffffff;fill-opacity:0.9">
+      </ellipse>
+    </g>
+  </g>
+</svg>

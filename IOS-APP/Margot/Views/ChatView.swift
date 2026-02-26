@@ -12,6 +12,7 @@ struct ChatView: View {
     @State private var scrollProxy: ScrollViewProxy?
     @State private var showReconnectedToast = false
     @State private var showSlashCommands = false
+    @State private var slashFilter = ""
     @State private var showingAttachmentOptions = false
     @State private var isKeyboardVisible = false
     @State private var pendingAutoScrollTask: Task<Void, Never>?
@@ -91,28 +92,28 @@ struct ChatView: View {
                 }
             }
 
-            // Header overlay with gradient for clean visual boundary
+            // Header background + buttons
             VStack(spacing: 0) {
-                // Gradient background that fades content behind header
+                ChatHeaderView()
+                    .padding(.top, 8)
+                    .padding(.horizontal, 16)
+                    .background(
+                        Constants.UI.backgroundMain
+                            .ignoresSafeArea(edges: .top)
+                    )
+
+                // Gradient fade below header
                 LinearGradient(
                     colors: [
                         Constants.UI.backgroundMain,
-                        Constants.UI.backgroundMain.opacity(0.9),
                         Constants.UI.backgroundMain.opacity(0)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
-                .frame(height: 100)
-                .allowsHitTesting(false) // Let touches pass through to content
-                .ignoresSafeArea(edges: .top)
+                .frame(height: 20)
+                .allowsHitTesting(false)
 
-                Spacer()
-            }
-
-            // Header buttons overlay
-            VStack {
-                ChatHeaderView()
                 Spacer()
             }
 
@@ -180,18 +181,38 @@ struct ChatView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ChatInputBar(
-                text: $inputText,
-                pendingAttachments: $pendingAttachments,
-                isStreaming: viewModel.isStreaming || viewModel.isUploading,
-                onSend: sendMessage,
-                onStop: { viewModel.cancelStream() },
-                onFocusChange: { isFocused in
-                    if isFocused {
-                        scheduleAutoScroll(delay: 0.22, ensure: true)
-                    }
+            VStack(spacing: 0) {
+                if showSlashCommands {
+                    SlashCommandPopup(
+                        filter: slashFilter,
+                        onSelect: { command in
+                            handleSlashCommand(command)
+                            showSlashCommands = false
+                        },
+                        onDismiss: {
+                            showSlashCommands = false
+                        }
+                    )
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
                 }
-            )
+
+                ChatInputBar(
+                    text: $inputText,
+                    pendingAttachments: $pendingAttachments,
+                    isStreaming: viewModel.isStreaming || viewModel.isUploading,
+                    currentStatus: viewModel.streamingState?.currentStatus,
+                    onSend: sendMessage,
+                    onStop: { viewModel.cancelStream() },
+                    onFocusChange: { isFocused in
+                        if isFocused {
+                            scheduleAutoScroll(delay: 0.22, ensure: true)
+                        }
+                    }
+                )
+            }
+            .animation(Constants.Animation.standard, value: showSlashCommands)
         }
         .animation(Constants.Animation.standard, value: viewModel.errorMessage != nil)
         .animation(Constants.Animation.standard, value: showReconnectedToast)
@@ -205,16 +226,17 @@ struct ChatView: View {
             if newValue.hasSuffix("/") {
                 let beforeSlash = newValue.dropLast()
                 if beforeSlash.isEmpty || beforeSlash.last == " " || beforeSlash.last == "\n" {
-                    // Remove the "/" and show menu
-                    inputText = String(beforeSlash)
                     showSlashCommands = true
+                    slashFilter = ""
                 }
             }
-        }
-        .sheet(isPresented: $showSlashCommands) {
-            SlashCommandSheet(onAddFiles: {
-                showingAttachmentOptions = true
-            })
+
+            // Update filter while slash menu is open
+            if showSlashCommands {
+                if let slashRange = newValue.range(of: "/", options: .backwards) {
+                    slashFilter = String(newValue[slashRange.upperBound...])
+                }
+            }
         }
         .sheet(isPresented: $showingAttachmentOptions) {
             AttachmentOptionsSheet(pendingAttachments: $pendingAttachments)
@@ -239,6 +261,33 @@ struct ChatView: View {
         .onDisappear {
             pendingAutoScrollTask?.cancel()
             pendingAutoScrollTask = nil
+        }
+    }
+
+    private func handleSlashCommand(_ command: SlashCommand) {
+        // Remove the "/" and any filter text from input
+        if let slashRange = inputText.range(of: "/", options: .backwards) {
+            inputText = String(inputText[inputText.startIndex..<slashRange.lowerBound])
+        }
+
+        // Toggle the corresponding setting
+        switch command.id {
+        case "research":
+            settings.useDeepResearch.toggle()
+        case "light":
+            settings.useLightResearch.toggle()
+        case "reason":
+            settings.enableReasoning.toggle()
+        case "image":
+            settings.useNanoBanana.toggle()
+        case "video":
+            settings.useVeo.toggle()
+        case "code":
+            settings.useFreya.toggle()
+        case "files":
+            showingAttachmentOptions = true
+        default:
+            break
         }
     }
 
@@ -368,11 +417,14 @@ struct EmptyStateView: View {
     }
 
     var body: some View {
-        VStack {
+        VStack(spacing: 16) {
             Spacer(minLength: 0)
+            Image("MountainLogo")
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 80, height: 80)
             Text("Hi! I'm Margot.")
-                .font(.title2)
-                .fontWeight(.medium)
+                .font(.custom("BricolageGrotesque-Regular", size: 28))
                 .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
             Spacer(minLength: 0)
         }
@@ -394,8 +446,6 @@ struct ChatHeaderView: View {
                     .font(.system(size: 20, weight: .medium))
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
-                    .background(.ultraThinMaterial)
-                    .clipShape(Circle())
             }
 
             Spacer()
@@ -403,7 +453,7 @@ struct ChatHeaderView: View {
             // Title
             if let title = viewModel.conversationTitle {
                 Text(title)
-                    .font(.headline)
+                    .font(.custom("BricolageGrotesque-Medium", size: 16))
                     .foregroundStyle(.white)
                     .lineLimit(1)
             }
@@ -413,25 +463,19 @@ struct ChatHeaderView: View {
             // Settings button
             Button(action: { showSettings = true }) {
                 Image(systemName: "gearshape")
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.system(size: 20, weight: .medium))
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
-                    .background(.ultraThinMaterial)
-                    .clipShape(Circle())
             }
 
             // New chat button
             Button(action: { viewModel.newConversation() }) {
                 Image(systemName: "square.and.pencil")
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.system(size: 20, weight: .medium))
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
-                    .background(.ultraThinMaterial)
-                    .clipShape(Circle())
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
         .sheet(isPresented: $showSettings) {
             SettingsView()
         }

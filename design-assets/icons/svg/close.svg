@@ -1,0 +1,52 @@
+<svg width="20" xmlns="http://www.w3.org/2000/svg" height="20" viewBox="0 0 20 20" xmlns:xlink="http://www.w3.org/1999/xlink" fill="none" version="1.1">
+  <g id="shape-21fc42f4-de4e-8038-8007-9ef9f1be04fc">
+    <defs>
+      <clipPath id="frame-clip-21fc42f4-de4e-8038-8007-9ef9f1be04fc-render-2458" class="frame-clip frame-clip-def">
+        <rect rx="0" ry="0" x="400" y="40" width="20" height="20" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)">
+        </rect>
+      </clipPath>
+    </defs>
+    <g class="frame-container-wrapper">
+      <g class="frame-container-blur">
+        <g class="frame-container-shadows">
+          <g clip-path="url(#frame-clip-21fc42f4-de4e-8038-8007-9ef9f1be04fc-render-2458)" fill="none">
+            <g class="fills" id="fills-21fc42f4-de4e-8038-8007-9ef9f1be04fc">
+              <rect rx="0" ry="0" x="400" y="40" width="20" height="20" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)" class="frame-background">
+              </rect>
+            </g>
+            <g class="frame-children">
+              <g id="shape-21fc42f4-de4e-8038-8007-9ef9f1bfc9d7">
+                <g class="fills" id="fills-21fc42f4-de4e-8038-8007-9ef9f1bfc9d7">
+                  <rect rx="0.75" ry="0.75" x="401.48007755419576" y="53.980077554195745" transform="matrix(0.707107, 0.707107, -0.707107, 0.707107, 158.341054, -272.808964)" width="14" height="1.5" style="fill:#ffffff;fill-opacity:0.9">
+                  </rect>
+                </g>
+              </g>
+              <g id="shape-21fc42f4-de4e-8038-8007-9ef9f1c35d9f">
+                <g class="fills" id="fills-21fc42f4-de4e-8038-8007-9ef9f1c35d9f">
+                  <rect rx="0.75" ry="0.75" x="401.48007755419576" y="53.980077554195745" transform="matrix(0.707107, -0.707107, 0.707107, 0.707107, 80.941036, 304.869101)" width="14" height="1.5" style="fill:#ffffff;fill-opacity:0.9">
+                  </rect>
+                </g>
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>
+<svg width="14" xmlns="http://www.w3.org/2000/svg" height="1.5" viewBox="0 0 14 1.5" xmlns:xlink="http://www.w3.org/1999/xlink" fill="none" version="1.1">
+  <g id="shape-21fc42f4-de4e-8038-8007-9ef9f1bfc9d7">
+    <g class="fills" id="fills-21fc42f4-de4e-8038-8007-9ef9f1bfc9d7">
+      <rect rx="0.75" ry="0.75" x="401.48007755419576" y="53.980077554195745" transform="matrix(0.707107, 0.707107, -0.707107, 0.707107, 158.341054, -272.808964)" width="14" height="1.5" style="fill:#ffffff;fill-opacity:0.9">
+      </rect>
+    </g>
+  </g>
+</svg>
+<svg width="14" xmlns="http://www.w3.org/2000/svg" height="1.5" viewBox="0 0 14 1.5" xmlns:xlink="http://www.w3.org/1999/xlink" fill="none" version="1.1">
+  <g id="shape-21fc42f4-de4e-8038-8007-9ef9f1c35d9f">
+    <g class="fills" id="fills-21fc42f4-de4e-8038-8007-9ef9f1c35d9f">
+      <rect rx="0.75" ry="0.75" x="401.48007755419576" y="53.980077554195745" transform="matrix(0.707107, -0.707107, 0.707107, 0.707107, 80.941036, 304.869101)" width="14" height="1.5" style="fill:#ffffff;fill-opacity:0.9">
+      </rect>
+    </g>
+  </g>
+</svg>

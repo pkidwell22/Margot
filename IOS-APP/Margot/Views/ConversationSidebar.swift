@@ -256,13 +256,11 @@ struct ConversationSidebar: View {
     }
 
     private func selectConversation(_ conversation: Conversation) {
-        // Close sidebar immediately, then load conversation in background
         appState.currentConversationId = conversation.id
         appState.closeSidebar()
         Task {
             await chatViewModel.loadConversation(conversation)
 
-            // Haptic feedback on error (toast already shows via ChatView)
             if chatViewModel.errorMessage != nil {
                 Haptics.error()
             }
@@ -285,8 +283,6 @@ struct ConversationSidebar: View {
             return
         }
 
-        // LOBSTER-13: For seed-message conversations, the backend may still be processing.
-        // Retry once after a 2-second delay.
         try? await Task.sleep(nanoseconds: 2_000_000_000)
         await listViewModel.refresh()
 
@@ -299,6 +295,8 @@ struct ConversationSidebar: View {
     }
 }
 
+// MARK: - Sidebar Header
+
 struct SidebarHeader: View {
     @Environment(AppState.self) private var appState
     @Environment(ChatViewModel.self) private var chatViewModel
@@ -308,49 +306,58 @@ struct SidebarHeader: View {
     let onToggleBulkSelectMode: () -> Void
 
     var body: some View {
-        HStack {
-            Text("CHAT LIBRARY")
-                .font(.caption)
-                .fontWeight(.semibold)
-                .foregroundStyle(.white.opacity(Constants.UI.textTertiary))
-                .tracking(1.2)
-            Spacer()
-            if !isBulkSelectMode && pinnedCount > 1 {
-                EditButton()
-                    .font(.caption)
-                    .tint(.brandGreen)
-                    .accessibilityLabel("Reorder pinned conversations")
-            }
+        VStack(spacing: 12) {
+            Image("MountainLogo")
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 52, height: 52)
+                .frame(maxWidth: .infinity)
 
-            if conversationCount > 0 {
-                Button(action: onToggleBulkSelectMode) {
-                    Text(isBulkSelectMode ? "Done" : "Select")
+            HStack {
+                Text("CHAT LIBRARY")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(Constants.UI.textTertiary))
+                    .tracking(0.88)
+                Spacer()
+                if !isBulkSelectMode && pinnedCount > 1 {
+                    EditButton()
                         .font(.caption)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.brandGreen)
+                        .tint(.brandGreen)
+                        .accessibilityLabel("Reorder pinned conversations")
                 }
-                .padding(.horizontal, 2)
-                .accessibilityLabel(isBulkSelectMode ? "Exit selection mode" : "Enter selection mode")
-            }
 
-            Button(action: {
-                Haptics.light()
-                chatViewModel.newConversation()
-                if isBulkSelectMode {
-                    onToggleBulkSelectMode()
+                if conversationCount > 0 {
+                    Button(action: onToggleBulkSelectMode) {
+                        Text(isBulkSelectMode ? "Done" : "Select")
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
+                    .padding(.horizontal, 2)
+                    .accessibilityLabel(isBulkSelectMode ? "Exit selection mode" : "Enter selection mode")
                 }
-                appState.closeSidebar()
-            }) {
-                Image(systemName: "plus")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(.brandGreen)
+
+                Button(action: {
+                    Haptics.light()
+                    chatViewModel.newConversation()
+                    if isBulkSelectMode {
+                        onToggleBulkSelectMode()
+                    }
+                    appState.closeSidebar()
+                }) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+                .accessibilityLabel("New conversation")
+                .accessibilityHint("Double tap to start a new conversation")
             }
-            .accessibilityLabel("New conversation")
-            .accessibilityHint("Double tap to start a new conversation")
         }
         .padding()
     }
 }
+
+// MARK: - Bulk Selection Toolbar
 
 struct BulkSelectionToolbar: View {
     let selectedCount: Int
@@ -425,6 +432,114 @@ struct BulkSelectionToolbar: View {
     }
 }
 
+// MARK: - Time-Based Section Grouping
+
+enum ConversationTimeGroup: Hashable, Comparable {
+    case pinned
+    case last7Days
+    case last30Days
+    case month(year: Int, month: Int)
+
+    var title: String {
+        switch self {
+        case .pinned:
+            return "PINNED"
+        case .last7Days:
+            return "LAST 7 DAYS"
+        case .last30Days:
+            return "LAST 30 DAYS"
+        case .month(let year, let month):
+            let dateComponents = DateComponents(year: year, month: month)
+            let date = Calendar.current.date(from: dateComponents) ?? Date()
+            let formatter = DateFormatter()
+            formatter.dateFormat = "MMMM yyyy"
+            return formatter.string(from: date).uppercased()
+        }
+    }
+
+    static func < (lhs: ConversationTimeGroup, rhs: ConversationTimeGroup) -> Bool {
+        func sortOrder(_ group: ConversationTimeGroup) -> Int {
+            switch group {
+            case .pinned: return 0
+            case .last7Days: return 1
+            case .last30Days: return 2
+            case .month: return 3
+            }
+        }
+
+        let lhsOrder = sortOrder(lhs)
+        let rhsOrder = sortOrder(rhs)
+
+        if lhsOrder != rhsOrder { return lhsOrder < rhsOrder }
+
+        // For month groups, sort newest first
+        if case .month(let ly, let lm) = lhs, case .month(let ry, let rm) = rhs {
+            if ly != ry { return ly > ry }
+            return lm > rm
+        }
+
+        return false
+    }
+
+    static func group(for date: Date) -> ConversationTimeGroup {
+        let calendar = Calendar.current
+        let now = Date()
+
+        if let sevenDaysAgo = calendar.date(byAdding: .day, value: -7, to: now),
+           date >= sevenDaysAgo {
+            return .last7Days
+        }
+
+        if let thirtyDaysAgo = calendar.date(byAdding: .day, value: -30, to: now),
+           date >= thirtyDaysAgo {
+            return .last30Days
+        }
+
+        let components = calendar.dateComponents([.year, .month], from: date)
+        return .month(year: components.year ?? 2025, month: components.month ?? 1)
+    }
+}
+
+// MARK: - Collapsible Section Header
+
+struct SectionHeaderView: View {
+    let title: String
+    let count: Int
+    let isExpanded: Bool
+    let onToggle: () -> Void
+
+    var body: some View {
+        Button(action: {
+            withAnimation(Constants.Animation.standard) {
+                onToggle()
+            }
+        }) {
+            HStack(spacing: 8) {
+                Image(systemName: "chevron.right")
+                    .rotationEffect(isExpanded ? .degrees(90) : .zero)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white.opacity(Constants.UI.textMuted))
+
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(Constants.UI.textMuted))
+                    .tracking(0.88)
+
+                Spacer()
+
+                Text("\(count)")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(Constants.UI.textMuted))
+            }
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Conversation List
+
 struct ConversationList: View {
     let conversations: [Conversation]
     let selectedId: String?
@@ -434,6 +549,8 @@ struct ConversationList: View {
     let onToggleBulkSelection: (Conversation) -> Void
     let onReorderPinned: ([String]) -> Void
     let onLoadMore: (Conversation) -> Void
+
+    @State private var expandedSections: Set<ConversationTimeGroup> = [.pinned, .last7Days]
 
     private var pinnedConversations: [Conversation] {
         conversations
@@ -466,33 +583,76 @@ struct ConversationList: View {
             }
     }
 
+    private var groupedUnpinned: [(group: ConversationTimeGroup, conversations: [Conversation])] {
+        var groups: [ConversationTimeGroup: [Conversation]] = [:]
+
+        for conversation in unpinnedConversations {
+            let group = ConversationTimeGroup.group(for: conversation.updatedAt)
+            groups[group, default: []].append(conversation)
+        }
+
+        return groups
+            .sorted { $0.key < $1.key }
+            .map { (group: $0.key, conversations: $0.value) }
+    }
+
     var body: some View {
         List {
             if !pinnedConversations.isEmpty {
-                Section("Pinned") {
-                    if isBulkSelectMode {
-                        ForEach(pinnedConversations) { conversation in
-                            conversationListRow(conversation)
+                Section {
+                    SectionHeaderView(
+                        title: "PINNED",
+                        count: pinnedConversations.count,
+                        isExpanded: expandedSections.contains(.pinned),
+                        onToggle: { toggleSection(.pinned) }
+                    )
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+
+                    if expandedSections.contains(.pinned) {
+                        if isBulkSelectMode {
+                            ForEach(pinnedConversations) { conversation in
+                                conversationListRow(conversation)
+                            }
+                        } else {
+                            ForEach(pinnedConversations) { conversation in
+                                conversationListRow(conversation)
+                            }
+                            .onMove(perform: movePinned)
                         }
-                    } else {
-                        ForEach(pinnedConversations) { conversation in
-                            conversationListRow(conversation)
-                        }
-                        .onMove(perform: movePinned)
                     }
                 }
             }
 
-            if !unpinnedConversations.isEmpty {
-                Section(pinnedConversations.isEmpty ? "All Conversations" : "Recent") {
-                    ForEach(unpinnedConversations) { conversation in
-                        conversationListRow(conversation)
+            ForEach(groupedUnpinned, id: \.group) { section in
+                Section {
+                    SectionHeaderView(
+                        title: section.group.title,
+                        count: section.conversations.count,
+                        isExpanded: expandedSections.contains(section.group),
+                        onToggle: { toggleSection(section.group) }
+                    )
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+
+                    if expandedSections.contains(section.group) {
+                        ForEach(section.conversations) { conversation in
+                            conversationListRow(conversation)
+                        }
                     }
                 }
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+    }
+
+    private func toggleSection(_ group: ConversationTimeGroup) {
+        if expandedSections.contains(group) {
+            expandedSections.remove(group)
+        } else {
+            expandedSections.insert(group)
+        }
     }
 
     @ViewBuilder
@@ -516,9 +676,9 @@ struct ConversationList: View {
             .listRowBackground(
                 isBulkSelectMode
                     ? (selectedConversationIds.contains(conversation.id)
-                        ? Color.brandGreen.opacity(0.18)
+                        ? Color.white.opacity(0.1)
                         : Color.clear)
-                    : (conversation.id == selectedId ? Color.brandGreen.opacity(0.15) : Color.clear)
+                    : (conversation.id == selectedId ? Color.white.opacity(0.08) : Color.clear)
             )
             .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
             .accessibilityElement(children: .combine)
@@ -539,17 +699,33 @@ struct ConversationList: View {
     }
 }
 
+// MARK: - Conversation Row
+
 struct ConversationRow: View {
     let conversation: Conversation
     let isSelected: Bool
     let isBulkSelectMode: Bool
     let isBulkSelected: Bool
 
-    /// Display title with common prefixes removed for cleaner sidebar
+    private var isBrowserControl: Bool {
+        conversation.title?.contains("[BROWSER CONTROL MODE]") == true
+            || conversation.conversationType == "browser_control"
+    }
+
     private var displayTitle: String {
         guard let title = conversation.title else { return "New Conversation" }
 
-        // Common greeting prefixes to strip
+        // Strip [BROWSER CONTROL MODE] prefix
+        var cleaned = title
+            .replacingOccurrences(of: "[BROWSER CONTROL MODE]", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // If nothing left after stripping, show "Browser Session"
+        if cleaned.isEmpty {
+            return "Browser Session"
+        }
+
+        // Strip common greeting prefixes
         let prefixes = [
             "Hey Margot, ",
             "Hey Margot ",
@@ -560,22 +736,14 @@ struct ConversationRow: View {
         ]
 
         for prefix in prefixes {
-            if title.lowercased().hasPrefix(prefix.lowercased()) {
-                let stripped = String(title.dropFirst(prefix.count))
-                // Capitalize first letter of remaining text
-                return stripped.prefix(1).uppercased() + stripped.dropFirst()
+            if cleaned.lowercased().hasPrefix(prefix.lowercased()) {
+                let stripped = String(cleaned.dropFirst(prefix.count))
+                cleaned = stripped.prefix(1).uppercased() + stripped.dropFirst()
+                break
             }
         }
 
-        return title
-    }
-
-    private var displayPreview: String? {
-        guard let preview = conversation.previewText?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !preview.isEmpty else {
-            return nil
-        }
-        return preview
+        return cleaned
     }
 
     var body: some View {
@@ -588,31 +756,30 @@ struct ConversationRow: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(displayTitle)
-                    .font(.subheadline)
-                    .fontWeight(isSelected ? .semibold : .regular)
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-
-                if let preview = displayPreview {
-                    Text(preview)
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.65))
-                        .lineLimit(1)
+                HStack(spacing: 6) {
+                    if isBrowserControl {
+                        Image(systemName: "globe")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.5))
+                    }
+                    Text(displayTitle)
+                        .font(.system(size: 14, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
                         .truncationMode(.tail)
                 }
 
-                HStack {
-                    Text(relativeTime(from: conversation.updatedAt))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Text(formatTime(conversation.updatedAt))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(Constants.UI.textMuted))
 
                     if conversation.messageCount > 0 {
-                        Text("\u{2022}").foregroundStyle(.secondary)
+                        Text("\u{00B7}")
+                            .foregroundStyle(.white.opacity(Constants.UI.textMuted))
                         Text("\(conversation.messageCount) messages")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white.opacity(Constants.UI.textMuted))
                     }
                 }
             }
@@ -621,12 +788,21 @@ struct ConversationRow: View {
         .padding(.horizontal, 12)
     }
 
-    private func relativeTime(from date: Date) -> String {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .abbreviated
-        return formatter.localizedString(for: date, relativeTo: Date())
+    private func formatTime(_ date: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) {
+            let formatter = DateFormatter()
+            formatter.dateFormat = "h:mm a"
+            return formatter.string(from: date)
+        } else {
+            let formatter = RelativeDateTimeFormatter()
+            formatter.unitsStyle = .abbreviated
+            return formatter.localizedString(for: date, relativeTo: Date())
+        }
     }
 }
+
+// MARK: - Supporting Views
 
 struct BulkExportArchiveDocument: FileDocument {
     static var readableContentTypes: [UTType] { [.zip] }
@@ -652,15 +828,11 @@ struct LoadingView: View {
             ForEach(0..<8, id: \.self) { _ in
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Conversation title")
-                        .font(.subheadline)
+                        .font(.system(size: 14, weight: .medium))
                         .lineLimit(1)
 
-                    Text("Preview text placeholder")
-                        .font(.caption)
-                        .lineLimit(1)
-
-                    Text("2h ago • 4 messages")
-                        .font(.caption)
+                    Text("2h ago \u{00B7} 4 messages")
+                        .font(.system(size: 11))
                         .lineLimit(1)
                 }
                 .padding(.vertical, 8)

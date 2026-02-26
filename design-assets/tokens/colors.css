@@ -1,0 +1,70 @@
+/* Margot Design System - Color Tokens
+ * Generated from Penpot design file
+ */
+
+:root {
+  /* Background */
+  --bg-primary: #1a1a1a;
+  --bg-sidebar: #171717;
+  --bg-surface: #1d1e1e;
+  --bg-surface-elevated: #2a2a2a;
+  --bg-hover: rgba(255, 255, 255, 0.03);
+  --bg-active: rgba(255, 255, 255, 0.06);
+  --bg-user-message: rgba(255, 255, 255, 0.04);
+
+  /* Text */
+  --text-primary: rgba(255, 255, 255, 0.9);
+  --text-secondary: rgba(255, 255, 255, 0.7);
+  --text-tertiary: rgba(255, 255, 255, 0.6);
+  --text-muted: rgba(255, 255, 255, 0.5);
+  --text-faint: rgba(255, 255, 255, 0.4);
+
+  /* Forest (used for subtle structural elements) */
+  --forest-charcoal: #3e4241;
+  --forest-medium: #555555;
+
+  /* Border */
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-default: rgba(255, 255, 255, 0.1);
+  --border-prominent: rgba(255, 255, 255, 0.15);
+  --border-forest: rgba(85, 85, 85, 0.2);
+
+  /* Glass */
+  --glass-bg: rgba(40, 40, 40, 0.9);
+  --glass-highlight: rgba(255, 255, 255, 0.1);
+  --glass-border: rgba(255, 255, 255, 0.15);
+
+  /* Status */
+  --status-success: #22c55e;
+  --status-error: #dc2626;
+
+  /* Accent */
+  --accent-green: #22c55e;
+  --accent-subtle-bar: rgba(255, 255, 255, 0.5);
+
+  /* Overlay */
+  --overlay-dim: rgba(0, 0, 0, 0.5);
+
+  /* Traffic (macOS titlebar) */
+  --traffic-close: #ff5f57;
+  --traffic-minimize: #ffbd2e;
+  --traffic-maximize: #28c840;
+
+  /* Spacing */
+  --spacing-xs: 4px;
+  --spacing-sm: 8px;
+  --spacing-md: 16px;
+  --spacing-lg: 24px;
+  --spacing-xl: 32px;
+
+  /* Border Radius */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 9999px;
+
+  /* Shadows */
+  --shadow-glass: 0 4px 16px 0 rgba(0, 0, 0, 0.25);
+  --shadow-modal: 0 24px 48px 0 rgba(0, 0, 0, 0.5), 0 8px 16px 0 rgba(0, 0, 0, 0.3);
+  --shadow-menu: 0 16px 32px 0 rgba(0, 0, 0, 0.4);
+}

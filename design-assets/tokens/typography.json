@@ -1,0 +1,62 @@
+{
+  "fontFamily": "Bricolage Grotesque",
+  "googleFontId": "gfont-bricolage-grotesque",
+  "styles": {
+    "heading/greeting": {
+      "fontSize": "28px",
+      "fontWeight": 400,
+      "lineHeight": 1.3,
+      "letterSpacing": "0",
+      "textTransform": "none"
+    },
+    "body": {
+      "fontSize": "15px",
+      "fontWeight": 400,
+      "lineHeight": 1.5,
+      "letterSpacing": "0",
+      "textTransform": "none"
+    },
+    "bodyMedium": {
+      "fontSize": "15px",
+      "fontWeight": 500,
+      "lineHeight": 1.5,
+      "letterSpacing": "0",
+      "textTransform": "none"
+    },
+    "chatTitle": {
+      "fontSize": "14px",
+      "fontWeight": 500,
+      "lineHeight": 1.4,
+      "letterSpacing": "0",
+      "textTransform": "none"
+    },
+    "caption": {
+      "fontSize": "12px",
+      "fontWeight": 400,
+      "lineHeight": 1.3,
+      "letterSpacing": "0",
+      "textTransform": "none"
+    },
+    "ui/small": {
+      "fontSize": "13px",
+      "fontWeight": 400,
+      "lineHeight": 1.4,
+      "letterSpacing": "0",
+      "textTransform": "none"
+    },
+    "ui/smallMedium": {
+      "fontSize": "13px",
+      "fontWeight": 500,
+      "lineHeight": 1.4,
+      "letterSpacing": "0",
+      "textTransform": "none"
+    },
+    "ui/sectionHeader": {
+      "fontSize": "11px",
+      "fontWeight": 500,
+      "lineHeight": 1.3,
+      "letterSpacing": "0.08em",
+      "textTransform": "uppercase"
+    }
+  }
+}

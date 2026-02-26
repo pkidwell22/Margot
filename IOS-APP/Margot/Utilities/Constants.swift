@@ -35,6 +35,18 @@ enum Constants {
         static let textPrimary: Double = 0.9
         static let textSecondary: Double = 0.7
         static let textTertiary: Double = 0.5
+        static let textMuted: Double = 0.5
+        static let textFaint: Double = 0.4
+
+        // Border opacity levels
+        static let borderSubtle: Double = 0.08
+        static let borderDefault: Double = 0.1
+        static let borderProminent: Double = 0.15
+
+        // Input bar
+        static let inputBackground = Color(hex: "1e1e1e")
+        static let inputBackgroundOpacity: Double = 0.45
+        static let inputCornerRadius: CGFloat = 12
 
         // Glass effect
         static let glassBackground = Color(red: 40/255, green: 40/255, blue: 40/255).opacity(0.3)
