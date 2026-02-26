@@ -437,6 +437,7 @@ struct ChatHeaderView: View {
     @Environment(ChatViewModel.self) private var viewModel
     @Environment(AppState.self) private var appState
     @State private var showSettings = false
+    @State private var showScheduledTasks = false
 
     var body: some View {
         HStack {
@@ -460,6 +461,14 @@ struct ChatHeaderView: View {
 
             Spacer()
 
+            // Scheduled Tasks button
+            Button(action: { showScheduledTasks = true }) {
+                Image(systemName: "clock")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+            }
+
             // Settings button
             Button(action: { showSettings = true }) {
                 Image(systemName: "gearshape")
@@ -479,6 +488,9 @@ struct ChatHeaderView: View {
         .sheet(isPresented: $showSettings) {
             SettingsView()
         }
+        .sheet(isPresented: $showScheduledTasks) {
+            ScheduledTasksView()
+        }
     }
 }
 
@@ -487,41 +499,53 @@ struct ErrorToast: View {
     let onDismiss: () -> Void
 
     var body: some View {
-        HStack {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.yellow)
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 14))
+                .foregroundStyle(.white.opacity(0.5))
 
             Text(message)
-                .font(.subheadline)
-                .foregroundStyle(.white)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white.opacity(0.6))
 
             Spacer()
 
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
-                    .foregroundStyle(.white.opacity(0.7))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.3))
             }
         }
-        .padding()
-        .background(Color.red.opacity(0.8))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Color(hex: "1e1e1e").opacity(0.92))
         .clipShape(RoundedRectangle(cornerRadius: 12))
-        .padding(.horizontal)
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+        )
+        .padding(.horizontal, 16)
     }
 }
 
 struct ReconnectedToast: View {
     var body: some View {
-        HStack {
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.green)
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.6))
             Text("Reconnected")
-                .font(.subheadline)
-                .foregroundStyle(.white)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white.opacity(0.6))
         }
-        .padding()
-        .background(Color.green.opacity(0.2))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .padding(.horizontal)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Color(hex: "1e1e1e").opacity(0.92))
+        .clipShape(Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+        )
     }
 }
 

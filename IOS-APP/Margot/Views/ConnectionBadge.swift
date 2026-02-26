@@ -5,19 +5,23 @@ struct ConnectionBadge: View {
 
     var body: some View {
         if appState.connectionMonitor.isCheckingBackend || !appState.connectionMonitor.isBackendReachable {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Circle()
-                    .fill(statusDotColor)
+                    .fill(Color.white.opacity(0.4))
                     .frame(width: 8, height: 8)
 
                 Text(badgeText)
-                    .font(.caption)
-                    .fontWeight(.medium)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.6))
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(.ultraThinMaterial)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(Color(hex: "1e1e1e").opacity(0.92))
             .clipShape(Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+            )
             .transition(.move(edge: .top).combined(with: .opacity))
         }
     }
@@ -30,10 +34,6 @@ struct ConnectionBadge: View {
         } else {
             return "Offline"
         }
-    }
-
-    private var statusDotColor: Color {
-        appState.connectionMonitor.isCheckingBackend ? .yellow : .red
     }
 }
 

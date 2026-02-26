@@ -45,6 +45,7 @@
 		001AAA001AAA004A /* AdvancedSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA004B /* AdvancedSettingsView.swift */; };
 		001AAA001AAA004C /* VideoPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA004D /* VideoPlayerView.swift */; };
 		001AAA001AAA004E /* SlashCommandSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA004F /* SlashCommandSheet.swift */; };
+		001AAA001AAA0070 /* ScheduledTasksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0071 /* ScheduledTasksView.swift */; };
 		001AAA001AAA0050 /* AttachmentProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0051 /* AttachmentProcessor.swift */; };
 		001AAA001AAA0052 /* VegaLiteDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0053 /* VegaLiteDetector.swift */; };
 		001AAA001AAA0054 /* VegaLiteChartView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0055 /* VegaLiteChartView.swift */; };
@@ -98,6 +99,7 @@
 		001AAA001AAA004B /* AdvancedSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedSettingsView.swift; sourceTree = "<group>"; };
 		001AAA001AAA004D /* VideoPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoPlayerView.swift; sourceTree = "<group>"; };
 		001AAA001AAA004F /* SlashCommandSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SlashCommandSheet.swift; sourceTree = "<group>"; };
+		001AAA001AAA0071 /* ScheduledTasksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduledTasksView.swift; sourceTree = "<group>"; };
 		001AAA001AAA0051 /* AttachmentProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentProcessor.swift; sourceTree = "<group>"; };
 		001AAA001AAA0053 /* VegaLiteDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VegaLiteDetector.swift; sourceTree = "<group>"; };
 		001AAA001AAA0055 /* VegaLiteChartView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VegaLiteChartView.swift; sourceTree = "<group>"; };
@@ -218,6 +220,7 @@
 				001AAA001AAA0049 /* FileAttachmentRow.swift */,
 				001AAA001AAA004D /* VideoPlayerView.swift */,
 				001AAA001AAA004F /* SlashCommandSheet.swift */,
+				001AAA001AAA0071 /* ScheduledTasksView.swift */,
 				001AAA001AAA0055 /* VegaLiteChartView.swift */,
 			);
 			path = Views;
@@ -361,6 +364,7 @@
 				001AAA001AAA004A /* AdvancedSettingsView.swift in Sources */,
 				001AAA001AAA004C /* VideoPlayerView.swift in Sources */,
 				001AAA001AAA004E /* SlashCommandSheet.swift in Sources */,
+				001AAA001AAA0070 /* ScheduledTasksView.swift in Sources */,
 				001AAA001AAA0050 /* AttachmentProcessor.swift in Sources */,
 				001AAA001AAA0068 /* NotificationManager.swift in Sources */,
 				001AAA001AAA006A /* NotificationDelegate.swift in Sources */,

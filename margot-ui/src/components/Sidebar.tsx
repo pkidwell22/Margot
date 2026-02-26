@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { MargotLogo } from './MargotLogo';
 
+export type SidebarPage = 'chat' | 'tasks';
+
 export interface SidebarProps {
   isOpen: boolean;
   onToggle: () => void;

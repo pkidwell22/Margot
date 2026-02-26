@@ -76,6 +76,7 @@ export interface ConversationListProps {
   onToggleAccordion?: (key: string) => void;
   onReorderPinned?: (orderedIds: string[]) => void;
   scrollParent?: HTMLElement | null;
+  navSlot?: React.ReactNode;
   headerSlot?: React.ReactNode;
 }
 
@@ -283,6 +284,7 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
   onToggleAccordion,
   onReorderPinned,
   scrollParent,
+  navSlot,
   headerSlot,
 }: ConversationListProps, ref) {
   const listContainerRef = useRef<HTMLDivElement>(null);
@@ -1209,6 +1211,8 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
           )}
         </div>
       )}
+
+      {navSlot}
 
       {headerSlot}
 
