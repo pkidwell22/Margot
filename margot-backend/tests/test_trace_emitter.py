@@ -64,6 +64,20 @@ class TestClassifyOutcome:
         result = {"success": False, "content": "Something went wrong"}
         assert classify_outcome("search_web", result) == "error"
 
+    def test_error_from_nested_success_false_content(self):
+        result = {
+            "success": True,
+            "content": '{"success": false, "error": "Requested entity was not found"}',
+        }
+        assert classify_outcome("gcloud_sheets_get_values", result) == "error"
+
+    def test_error_from_markdown_wrapped_nested_success_false(self):
+        result = {
+            "success": True,
+            "content": '### Result\n```json\n{"success": false, "error": "Invalid range"}\n```',
+        }
+        assert classify_outcome("gcloud_sheets_update_values", result) == "error"
+
     def test_error_from_rate_limit(self):
         result = {"success": True, "content": "Rate limit exceeded, try again later"}
         assert classify_outcome("gcloud_run_report", result) == "error"

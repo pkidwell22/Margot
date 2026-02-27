@@ -503,7 +503,11 @@ export function ScheduledTasksPage() {
   const handlePauseResume = async (task: ScheduledTask) => {
     try {
       if (task.status === 'active') {
-        await pauseScheduledTask(task.id);
+        const updated = await pauseScheduledTask(task.id);
+        if (updated.is_running || updated.cancellation_requested_at) {
+          setRunInfo(`Pausing "${task.name}" and stopping current run...`);
+          setTimeout(() => setRunInfo(null), 4000);
+        }
       } else {
         await resumeScheduledTask(task.id);
       }
@@ -632,7 +636,11 @@ export function ScheduledTasksPage() {
                 {tasks.length === 0 ? 'No scheduled tasks yet. Create one to get started.' : 'No tasks match your search.'}
               </div>
             ) : (
-              filtered.map((task, i) => (
+              filtered.map((task, i) => {
+                const leaseActive = !task.lease_expires_at || new Date(task.lease_expires_at).getTime() > Date.now();
+                const isRunning = task.is_running && leaseActive;
+                const isStopping = isRunning && !!task.cancellation_requested_at;
+                return (
                 <div
                   key={task.id}
                   className={`st-row ${i % 2 === 0 ? 'st-row-alt' : ''} ${selectedTask?.id === task.id ? 'st-row-selected' : ''}`}
@@ -640,7 +648,8 @@ export function ScheduledTasksPage() {
                 >
                   <div className="st-col st-col-name">
                     <span className="st-task-name">
-                      {task.is_running && <span className="st-running-dot" title="Running" />}
+                      {isRunning && !isStopping && <span className="st-running-dot" title="Running" />}
+                      {isStopping && <span className="st-stopping-dot" title="Stopping" />}
                       {task.name}
                     </span>
                     <span className="st-task-desc">{task.description || ''}</span>
@@ -678,10 +687,16 @@ export function ScheduledTasksPage() {
                           <button onClick={() => handlePauseResume(task)}>
                             {task.status === 'active' ? 'Pause' : 'Resume'}
                           </button>
-                          {task.is_running ? (
-                            <button onClick={() => handleStopRun(task)} style={{ color: '#ef4444' }}>
-                              Stop Run
-                            </button>
+                          {isRunning ? (
+                            task.cancellation_requested_at ? (
+                              <button disabled style={{ color: '#f59e0b', opacity: 0.7, cursor: 'default' }}>
+                                Stopping...
+                              </button>
+                            ) : (
+                              <button onClick={() => handleStopRun(task)} style={{ color: '#ef4444' }}>
+                                Stop Run
+                              </button>
+                            )
                           ) : (
                             <button onClick={() => handleRunNow(task)}>Run Now</button>
                           )}
@@ -691,7 +706,8 @@ export function ScheduledTasksPage() {
                     </div>
                   </span>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>

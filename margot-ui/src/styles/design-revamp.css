@@ -391,6 +391,15 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
   animation: st-pulse 1.5s infinite;
 }
 
+.st-stopping-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f59e0b;
+  margin-right: 6px;
+}
+
 @keyframes st-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.3; }

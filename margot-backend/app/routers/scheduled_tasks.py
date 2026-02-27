@@ -19,7 +19,11 @@ from sqlalchemy import text
 from app.config import settings
 from app.database import get_db_session
 from app.routers.devices import get_user_id
-from app.workers.execution_presets import VALID_PRESETS, resolve_preset, check_runtime_needs_upgrade
+from app.workers.execution_presets import (
+    VALID_PRESETS,
+    resolve_preset,
+    check_runtime_needs_upgrade,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -86,12 +90,20 @@ class UpdateTaskRequest(BaseModel):
 # ---------------------------------------------------------------------------
 
 SCHEDULE_FIELDS = {
-    "schedule_mode", "due_at", "time_of_day", "day_of_week",
-    "day_of_month", "interval_minutes", "cron_expression", "timezone",
+    "schedule_mode",
+    "due_at",
+    "time_of_day",
+    "day_of_week",
+    "day_of_month",
+    "interval_minutes",
+    "cron_expression",
+    "timezone",
 }
 
 
-def compute_next_run(task: dict, after: Optional[datetime] = None) -> Optional[datetime]:
+def compute_next_run(
+    task: dict, after: Optional[datetime] = None
+) -> Optional[datetime]:
     """Compute the next execution time for a task (returns UTC datetime)."""
     tz = ZoneInfo(task.get("timezone") or "America/New_York")
     now = (after or datetime.now(timezone.utc)).astimezone(tz)
@@ -136,7 +148,11 @@ def compute_next_run(task: dict, after: Optional[datetime] = None) -> Optional[d
 
     if mode == "interval":
         mins = task.get("interval_minutes", 60)
-        base = task.get("last_run_at") or task.get("created_at") or datetime.now(timezone.utc)
+        base = (
+            task.get("last_run_at")
+            or task.get("created_at")
+            or datetime.now(timezone.utc)
+        )
         if isinstance(base, str):
             base = datetime.fromisoformat(base)
         if base.tzinfo is None:
@@ -146,6 +162,7 @@ def compute_next_run(task: dict, after: Optional[datetime] = None) -> Optional[d
     if mode == "cron":
         try:
             from croniter import croniter
+
             expr = task.get("cron_expression", "0 9 * * *")
             return croniter(expr, now).get_next(datetime).astimezone(timezone.utc)
         except Exception:
@@ -165,8 +182,17 @@ def _advance_month(dt: datetime, day: int, hour: int, minute: int) -> datetime:
     else:
         y, m = dt.year, dt.month + 1
     import calendar
+
     max_day = calendar.monthrange(y, m)[1]
-    return dt.replace(year=y, month=m, day=min(day, max_day), hour=hour, minute=minute, second=0, microsecond=0)
+    return dt.replace(
+        year=y,
+        month=m,
+        day=min(day, max_day),
+        hour=hour,
+        minute=minute,
+        second=0,
+        microsecond=0,
+    )
 
 
 def format_schedule_display(task: dict) -> str:
@@ -190,7 +216,15 @@ def format_schedule_display(task: dict) -> str:
 
     if mode == "weekly":
         dow = task.get("day_of_week", 0)
-        day_names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+        day_names = [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+            "Sunday",
+        ]
         day_name = day_names[dow] if 0 <= dow <= 6 else "Monday"
         return f"Weekly on {day_name} at {tod_display} {tz_abbr}"
 
@@ -247,6 +281,17 @@ def _task_response(row: dict) -> dict:
     """Format a DB row into an API response dict."""
     current_eid = row.get("current_execution_id")
     lease_exp = row.get("lease_expires_at")
+    now_utc = datetime.now(timezone.utc)
+    stale_running = (
+        bool(row.get("is_running")) and bool(lease_exp) and lease_exp <= now_utc
+    )
+    is_running = bool(row.get("is_running")) and not stale_running
+    cancellation_requested_at = row.get("cancellation_requested_at")
+    if stale_running:
+        # A lease-expired run is no longer actively running; suppress stale
+        # stop indicators so UI does not get stuck in "Stopping...".
+        cancellation_requested_at = None
+
     return {
         "id": str(row["id"]),
         "name": row["name"],
@@ -254,7 +299,7 @@ def _task_response(row: dict) -> dict:
         "schedule_mode": row["schedule_mode"],
         "schedule_display": format_schedule_display(row),
         "status": row["status"],
-        "is_running": row.get("is_running", False),
+        "is_running": is_running,
         "prompt": row.get("prompt"),
         "tool_allowlist": row.get("tool_allowlist"),
         "max_iterations": row.get("max_iterations"),
@@ -266,11 +311,15 @@ def _task_response(row: dict) -> dict:
         "day_of_month": row.get("day_of_month"),
         "interval_minutes": row.get("interval_minutes"),
         "cron_expression": row.get("cron_expression"),
-        "last_run_at": row.get("last_run_at").isoformat() if row.get("last_run_at") else None,
+        "last_run_at": row.get("last_run_at").isoformat()
+        if row.get("last_run_at")
+        else None,
         "last_run_status": row.get("last_run_status"),
         "last_run_summary": row.get("last_run_summary"),
         "last_error": row.get("last_error"),
-        "next_run_at": row.get("next_run_at").isoformat() if row.get("next_run_at") else None,
+        "next_run_at": row.get("next_run_at").isoformat()
+        if row.get("next_run_at")
+        else None,
         "run_count": row.get("run_count", 0),
         "error_count": row.get("error_count", 0),
         "consecutive_errors": row.get("consecutive_errors", 0),
@@ -282,12 +331,17 @@ def _task_response(row: dict) -> dict:
         "runtime_needs_upgrade": check_runtime_needs_upgrade(row),
         "continuation_enabled": row.get("continuation_enabled", False),
         "max_total_runtime_seconds": row.get("max_total_runtime_seconds"),
-        "cancellation_requested_at": row.get("cancellation_requested_at").isoformat()
-            if row.get("cancellation_requested_at") else None,
+        "cancellation_requested_at": cancellation_requested_at.isoformat()
+        if cancellation_requested_at
+        else None,
         "current_execution_id": str(current_eid) if current_eid else None,
         "lease_expires_at": lease_exp.isoformat() if lease_exp else None,
-        "created_at": row.get("created_at").isoformat() if row.get("created_at") else None,
-        "updated_at": row.get("updated_at").isoformat() if row.get("updated_at") else None,
+        "created_at": row.get("created_at").isoformat()
+        if row.get("created_at")
+        else None,
+        "updated_at": row.get("updated_at").isoformat()
+        if row.get("updated_at")
+        else None,
     }
 
 
@@ -307,15 +361,22 @@ def _execution_response(row: dict) -> dict:
         "slice_count": row.get("slice_count", 0),
         "continuation_count": row.get("continuation_count", 0),
         "max_runtime_reached": row.get("max_runtime_reached", False),
-        "started_at": row.get("started_at").isoformat() if row.get("started_at") else None,
-        "completed_at": row.get("completed_at").isoformat() if row.get("completed_at") else None,
-        "created_at": row.get("created_at").isoformat() if row.get("created_at") else None,
+        "started_at": row.get("started_at").isoformat()
+        if row.get("started_at")
+        else None,
+        "completed_at": row.get("completed_at").isoformat()
+        if row.get("completed_at")
+        else None,
+        "created_at": row.get("created_at").isoformat()
+        if row.get("created_at")
+        else None,
     }
 
 
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
+
 
 @router.get("/")
 async def list_tasks(
@@ -391,9 +452,13 @@ async def create_task(
     if not body.prompt.strip():
         raise HTTPException(status_code=422, detail="Prompt is required")
     if body.schedule_mode not in VALID_SCHEDULE_MODES:
-        raise HTTPException(status_code=422, detail=f"Invalid schedule_mode: {body.schedule_mode}")
+        raise HTTPException(
+            status_code=422, detail=f"Invalid schedule_mode: {body.schedule_mode}"
+        )
     if body.execution_preset not in VALID_PRESETS:
-        raise HTTPException(status_code=422, detail=f"Invalid execution_preset: {body.execution_preset}")
+        raise HTTPException(
+            status_code=422, detail=f"Invalid execution_preset: {body.execution_preset}"
+        )
 
     # Resolve preset to get effective values
     preset_task = {
@@ -412,18 +477,30 @@ async def create_task(
         effective_timeout = resolved["attempt_timeout_seconds"]
         effective_iterations = resolved["attempt_max_iterations"]
 
-    continuation_enabled = body.continuation_enabled if body.continuation_enabled is not None else resolved["continuation_enabled"]
-    max_total_runtime = body.max_total_runtime_seconds if body.max_total_runtime_seconds is not None else resolved["max_total_runtime_seconds"]
+    continuation_enabled = (
+        body.continuation_enabled
+        if body.continuation_enabled is not None
+        else resolved["continuation_enabled"]
+    )
+    max_total_runtime = (
+        body.max_total_runtime_seconds
+        if body.max_total_runtime_seconds is not None
+        else resolved["max_total_runtime_seconds"]
+    )
 
     async with get_db_session() as db:
         # Enforce 25 active tasks limit
         count_result = await db.execute(
-            text("SELECT COUNT(*) FROM scheduled_tasks WHERE user_id = :uid AND status = 'active'"),
+            text(
+                "SELECT COUNT(*) FROM scheduled_tasks WHERE user_id = :uid AND status = 'active'"
+            ),
             {"uid": user_id},
         )
         active_count = count_result.scalar() or 0
         if active_count >= 25:
-            raise HTTPException(status_code=409, detail="Maximum of 25 active tasks reached")
+            raise HTTPException(
+                status_code=409, detail="Maximum of 25 active tasks reached"
+            )
 
         task_id = uuid4()
         task_dict = body.model_dump()
@@ -533,18 +610,24 @@ async def get_task(
             for s in slice_result.mappings().all():
                 sd = dict(s)
                 eid = str(sd["execution_id"])
-                slices_by_exec.setdefault(eid, []).append({
-                    "id": str(sd["id"]),
-                    "slice_index": sd["slice_index"],
-                    "status": sd["status"],
-                    "summary": sd.get("summary"),
-                    "error": sd.get("error"),
-                    "tool_calls": sd.get("tool_calls", 0),
-                    "iterations": sd.get("iterations", 0),
-                    "duration_ms": sd.get("duration_ms"),
-                    "started_at": sd["started_at"].isoformat() if sd.get("started_at") else None,
-                    "completed_at": sd["completed_at"].isoformat() if sd.get("completed_at") else None,
-                })
+                slices_by_exec.setdefault(eid, []).append(
+                    {
+                        "id": str(sd["id"]),
+                        "slice_index": sd["slice_index"],
+                        "status": sd["status"],
+                        "summary": sd.get("summary"),
+                        "error": sd.get("error"),
+                        "tool_calls": sd.get("tool_calls", 0),
+                        "iterations": sd.get("iterations", 0),
+                        "duration_ms": sd.get("duration_ms"),
+                        "started_at": sd["started_at"].isoformat()
+                        if sd.get("started_at")
+                        else None,
+                        "completed_at": sd["completed_at"].isoformat()
+                        if sd.get("completed_at")
+                        else None,
+                    }
+                )
 
     resp = _task_response(dict(row))
     exec_responses = [_execution_response(e) for e in executions]
@@ -566,8 +649,13 @@ async def update_task(
     if not updates:
         raise HTTPException(status_code=422, detail="No fields to update")
 
-    if "schedule_mode" in updates and updates["schedule_mode"] not in VALID_SCHEDULE_MODES:
-        raise HTTPException(status_code=422, detail=f"Invalid schedule_mode: {updates['schedule_mode']}")
+    if (
+        "schedule_mode" in updates
+        and updates["schedule_mode"] not in VALID_SCHEDULE_MODES
+    ):
+        raise HTTPException(
+            status_code=422, detail=f"Invalid schedule_mode: {updates['schedule_mode']}"
+        )
 
     async with get_db_session() as db:
         # Fetch current task
@@ -586,8 +674,14 @@ async def update_task(
         params: dict = {"id": task_id, "uid": user_id}
 
         # Validate execution_preset if provided
-        if "execution_preset" in updates and updates["execution_preset"] not in VALID_PRESETS:
-            raise HTTPException(status_code=422, detail=f"Invalid execution_preset: {updates['execution_preset']}")
+        if (
+            "execution_preset" in updates
+            and updates["execution_preset"] not in VALID_PRESETS
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail=f"Invalid execution_preset: {updates['execution_preset']}",
+            )
 
         # Re-derive effective timeout/iterations when preset changes
         if "execution_preset" in updates and updates["execution_preset"] != "custom":
@@ -598,14 +692,31 @@ async def update_task(
             if "continuation_enabled" not in updates:
                 updates["continuation_enabled"] = resolved["continuation_enabled"]
             if "max_total_runtime_seconds" not in updates:
-                updates["max_total_runtime_seconds"] = resolved["max_total_runtime_seconds"]
+                updates["max_total_runtime_seconds"] = resolved[
+                    "max_total_runtime_seconds"
+                ]
 
         updatable_fields = [
-            "name", "description", "schedule_mode", "due_at", "time_of_day",
-            "day_of_week", "day_of_month", "interval_minutes", "cron_expression",
-            "timezone", "prompt", "tool_allowlist", "max_iterations", "timeout_seconds",
-            "notify_on_failure", "notify_on_success", "metadata",
-            "execution_preset", "continuation_enabled", "max_total_runtime_seconds",
+            "name",
+            "description",
+            "schedule_mode",
+            "due_at",
+            "time_of_day",
+            "day_of_week",
+            "day_of_month",
+            "interval_minutes",
+            "cron_expression",
+            "timezone",
+            "prompt",
+            "tool_allowlist",
+            "max_iterations",
+            "timeout_seconds",
+            "notify_on_failure",
+            "notify_on_success",
+            "metadata",
+            "execution_preset",
+            "continuation_enabled",
+            "max_total_runtime_seconds",
         ]
 
         for field in updatable_fields:
@@ -667,12 +778,24 @@ async def pause_task(
     task_id: UUID,
     user_id: str = Depends(get_user_id),
 ):
-    """Pause a task."""
+    """Pause a task.
+
+    If a run is currently in flight, also request cooperative cancellation so the
+    run stops shortly after pause is pressed.
+    """
     async with get_db_session() as db:
         result = await db.execute(
             text("""
                 UPDATE scheduled_tasks
-                SET status = 'paused', updated_at = NOW()
+                SET status = 'paused',
+                    cancellation_requested_at = CASE
+                        WHEN (
+                            (is_running = TRUE AND (lease_expires_at IS NULL OR lease_expires_at > NOW()))
+                            OR (is_running = FALSE AND current_execution_id IS NOT NULL)
+                        ) THEN COALESCE(cancellation_requested_at, NOW())
+                        ELSE NULL
+                    END,
+                    updated_at = NOW()
                 WHERE id = :id AND user_id = :uid AND status IN ('active', 'failed')
                 RETURNING *
             """),
@@ -680,7 +803,9 @@ async def pause_task(
         )
         row = result.mappings().first()
         if not row:
-            raise HTTPException(status_code=404, detail="Task not found or not pausable")
+            raise HTTPException(
+                status_code=404, detail="Task not found or not pausable"
+            )
 
     return _task_response(dict(row))
 
@@ -712,6 +837,7 @@ async def resume_task(
                 SET status = 'active',
                     consecutive_errors = 0,
                     next_run_at = :next_run,
+                    cancellation_requested_at = NULL,
                     updated_at = NOW()
                 WHERE id = :id AND user_id = :uid
                 RETURNING *
@@ -758,12 +884,15 @@ async def run_task(
             and task_dict["lease_expires_at"] > datetime.now(timezone.utc)
             and current_eid is not None
         ):
-            return JSONResponse(status_code=202, content={
-                "task_id": str(task_id),
-                "execution_id": str(current_eid),
-                "status": "already_running",
-                "message": "Task is already running",
-            })
+            return JSONResponse(
+                status_code=202,
+                content={
+                    "task_id": str(task_id),
+                    "execution_id": str(current_eid),
+                    "status": "already_running",
+                    "message": "Task is already running",
+                },
+            )
 
         # Enforce daily execution limit
         exec_count_result = await db.execute(
@@ -775,7 +904,10 @@ async def run_task(
         )
         daily_count = exec_count_result.scalar() or 0
         if daily_count >= settings.task_executor_max_daily_executions:
-            raise HTTPException(status_code=429, detail=f"Daily execution limit ({settings.task_executor_max_daily_executions}) reached")
+            raise HTTPException(
+                status_code=429,
+                detail=f"Daily execution limit ({settings.task_executor_max_daily_executions}) reached",
+            )
 
         # Generate execution_id NOW (not inside background task)
         execution_id = uuid4()
@@ -800,7 +932,11 @@ async def run_task(
                     updated_at = NOW()
                 WHERE id = :id
             """),
-            {"eid": execution_id, "id": task_id, "lease": settings.task_executor_lease_seconds},
+            {
+                "eid": execution_id,
+                "id": task_id,
+                "lease": settings.task_executor_lease_seconds,
+            },
         )
         # Transaction commits here — row lock released
 
@@ -811,8 +947,11 @@ async def run_task(
     async def _run_manual():
         try:
             from app.workers.task_executor import TaskExecutor
+
             executor = TaskExecutor()
-            await executor.execute_task(task_dict, manual=True, pre_claimed_execution_id=execution_id)
+            await executor.execute_task(
+                task_dict, manual=True, pre_claimed_execution_id=execution_id
+            )
         except Exception as e:
             logger.error(f"[TASKS] Manual run failed for task {task_id}: {e}")
 
@@ -841,7 +980,10 @@ async def stop_task(
                 UPDATE scheduled_tasks
                 SET cancellation_requested_at = NOW(), updated_at = NOW()
                 WHERE id = :id AND user_id = :uid
-                  AND (is_running = TRUE OR current_execution_id IS NOT NULL)
+                  AND (
+                    (is_running = TRUE AND (lease_expires_at IS NULL OR lease_expires_at > NOW()))
+                    OR (is_running = FALSE AND current_execution_id IS NOT NULL)
+                  )
                 RETURNING id, name, current_execution_id
             """),
             {"id": task_id, "uid": user_id},
@@ -865,7 +1007,9 @@ async def stop_task(
 
     return {
         "task_id": str(task_id),
-        "execution_id": str(row["current_execution_id"]) if row["current_execution_id"] else None,
+        "execution_id": str(row["current_execution_id"])
+        if row["current_execution_id"]
+        else None,
         "status": "stop_requested",
         "message": f"Stop requested for '{row['name']}'. Will terminate within ~15 seconds.",
     }

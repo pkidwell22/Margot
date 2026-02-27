@@ -19,20 +19,48 @@ cp .env.example .env
 # Run server (recommended: watch app/ only, avoids reload on traces/artifacts)
 python run_dev.py
 
+# Run server with live log capture + session runbook updates
+./scripts/run_dev_logged.sh
+
+# Restart entry in runbook (same behavior, different action label)
+./scripts/run_dev_logged.sh restart
+
+# Cleanup old live logs (default: 14 days)
+./scripts/cleanup_live_logs.sh 14
+
 # Alternative direct uvicorn command (same watch exclusions)
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir app --reload-exclude "generated_skills/**" --reload-exclude "test-artifacts/**" --reload-exclude "browser_traces/**" --reload-exclude "terminal_logs/**" --reload-exclude "data/recording_sessions/**" --reload-exclude "app/services/browser_control/skills/**"
 ```
 
+The logged runner writes local files to:
+
+- `terminal_logs/live/backend-YYYYMMDD-HHMMSS.log` (live logs)
+- `terminal_logs/live/backend-latest.log` (symlink to current run)
+- `terminal_logs/backend_sessions.md` (start/restart/stop/cleanup history)
+
+Notes:
+
+- Log files are created with owner-only permissions (`umask 077` + `chmod 700` on log dir).
+- Any process running as your same macOS user can still read these files.
+
 ## API Endpoints
 
-- `GET /health` - Health check
+- `GET /api/health` - Health check
 - `POST /api/chat/completions` - Chat completions (streaming or non-streaming)
+- `GET /api/scheduled-tasks` - List scheduled tasks
+- `POST /api/scheduled-tasks` - Create scheduled task
 
 ## Environment Variables
 
 - `OPENROUTER_API_KEY` - Your OpenRouter API key
-- `COORDINATOR_MODEL` - Model for orchestration (default: openai/gpt-4o-mini)
+- `COORDINATOR_MODEL` - Model for orchestration (default: x-ai/grok-4.1-fast)
 - `DEBUG` - Enable debug mode (default: false)
+
+## Scheduled Task Reliability (Current Branch)
+
+- Spreadsheet mutation workflows now enforce write/read verification before success.
+- PageSpeed->Sheets scheduled workflows include coverage checks (URLs analyzed vs rows written).
+- On verification or timeout failure for this workflow class, executor can run deterministic backend fallback in the same pass.
 
 ## LOBSTER2 Quality Gates
 

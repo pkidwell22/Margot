@@ -1653,10 +1653,10 @@ recurring = gcal_create_recurring_event(
 - Wrapper functions use thread-local context (user_id/connection_id handled by MCP server)
 
 **Deterministic Backend Workflow (PageSpeed -> Sheets)**:
-- Chat router includes a fast-path for backend-only PageSpeed->Sheets runs (no browser loop) when query matches workflow intent and does not include `[BROWSER CONTROL MODE]`.
+- Primary runtime use is scheduled-task recovery (not chat fast-path). When a PageSpeed->Sheets scheduled execution fails verification/timeout, executor can invoke deterministic backend writeback in the same execution pass.
 - Entry points:
-  - `app/routers/chat.py`: `should_run_pagespeed_sheets_backend_workflow(...)` and `run_pagespeed_sheets_backend_workflow(...)`
-  - `app/mcp/tools/browser_control.py`: deterministic step runner with strict fail reporting
+  - `app/workers/task_executor.py`: `_run_pagespeed_sheet_fallback(...)`
+  - `app/mcp/tools/browser_control.py`: `run_pagespeed_sheets_backend_workflow(...)`
 - Strict execution steps:
   1. Run PageSpeed mobile+desktop for all URLs
   2. Save normalized payload JSON to `/tmp/...json`
@@ -1664,8 +1664,8 @@ recurring = gcal_create_recurring_event(
   4. Write rows via Sheets API
   5. Verify exact readback via Sheets API
 - Failure format is standardized as: `FAIL_AT_STEP + exact reason + last successful step`.
-- Browser fallback is explicitly blocked for this workflow unless `[BROWSER CONTROL MODE]` is present.
-- If the destination tab uses Template v2 headers (`A1:V1`), range is auto-expanded to Template v2 width (e.g., `A2:G6` -> `A2:V6`) and rows are generated using Template v2 schema/reference style.
+- For prompts using `select tab: current month ... timezone`, tab selection is timezone-aware (defaults to `America/New_York` when unspecified).
+- If destination tab uses Template v2 headers (`A1:V1`), write range auto-expands to Template v2 width (example: `A2:G6` -> `A2:V6`) and rows are generated from the Template v2 reference shape.
 
 **Core Methods** (2 tools):
 
@@ -2418,11 +2418,11 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 - `app/mcp/tools/browser_control.py` routes LinkedIn and Google Drive/Sheets tasks to `RalphBrowserAgent`.
 - Non-LinkedIn/non-Google browser tasks route to `BrowserAgentV2`.
 
-**Backend-Only Fast-Path (PageSpeed -> Sheets)**:
-- For PageSpeed-to-Sheets tasks without `[BROWSER CONTROL MODE]`, chat routes to a deterministic backend workflow (no browser loop) via `run_pagespeed_sheets_backend_workflow`.
-- The workflow runs strict steps: PageSpeed fetch -> JSON save -> Drive/Sheet resolve -> Sheets write -> Sheets readback verification.
+**Scheduled Task Recovery (PageSpeed -> Sheets)**:
+- Chat no longer auto-routes PageSpeed prompts to deterministic backend writeback.
+- For scheduled tasks, executor applies write-verification guardrails first; when PageSpeed workflows fail verification/timeout, it invokes deterministic backend workflow in the same pass.
+- Deterministic workflow steps remain: PageSpeed fetch -> JSON save -> Drive/Sheet resolve -> Sheets write -> Sheets readback verification.
 - On failure it returns: `FAIL_AT_STEP + exact reason + last successful step`.
-- Browser fallback is disabled for this workflow unless `[BROWSER CONTROL MODE]` is explicitly present.
 - If target tab uses `Template v2` headers (`A1:V1`), write range auto-expands from `A2:G6` to `A2:V6` and uses `Template v2` row shape/reference (`'Template v2'!A2:V2`).
 
 **Architecture** - Ralph Wiggum Loop Pattern (BROWSER-015):
@@ -4380,7 +4380,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Status Snapshot
 
-**Last Reviewed**: 2026-02-22 (`call-of-the-lobster`)
+**Last Reviewed**: 2026-02-27 (`call-of-the-lobster`)
 
 **Current Baseline**:
 - Coordinator model is `x-ai/grok-4.1-fast` (see `margot-backend/app/config.py`).
@@ -4393,10 +4393,36 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 - Call-of-the-Lobster-2 sprint (LOBSTER2-001 through LOBSTER2-012) is complete on `call-of-the-lobster` (`0382d9a`) with deterministic browser recovery, eval gates, scorecard reporting, and operations runbook.
 - Latest backend unit baseline on Python 3.11: 1248 passed, 1 skipped, 0 failed (excluding e2e/integration).
 - Teach recording lifecycle now includes modal-state detection (`modal_state_blocked`), no-empty-capture stop signaling (`no_events_captured`), and same-origin tab re-focus/re-arm behavior.
+- Scheduled task PageSpeed->Sheets reliability now includes write/read verification guardrails, expected URL vs rows-written coverage checks, and same-pass deterministic fallback on verification/timeout failures.
 
 **Doc Scope Note**:
 - This document now prioritizes current architecture and recent, relevant changelog entries.
 - Highly granular implementation logs from earlier phases were trimmed to reduce drift and redundancy; canonical details remain in git history and ticket docs.
+
+---
+
+## Recent Updates (2026-02-27)
+
+### Scheduled Task Reliability Hardening (PageSpeed -> Sheets)
+
+**Status**: ✅ **IMPLEMENTED** (branch-local, tests passing)
+
+- Removed chat-level deterministic PageSpeed fast-path to preserve standard coordinator behavior in chat.
+- Scheduled executor now treats PageSpeed->Sheets as a guarded mutation workflow with enforced write/read verification and coverage checks (`analyzed_url_count` vs `rows_written` / expected URL count).
+- For this workflow class, deterministic backend fallback now runs in the same execution pass on verification or timeout failure conditions.
+- Backend writeback tab selection is now prompt-aware and timezone-aware for `current month` instructions (defaults to `America/New_York` when timezone is not explicit).
+- Template v2 tab handling remains auto-width (`A2:G6` -> `A2:V6`) with strict readback verification.
+
+**Files updated**:
+- `margot-backend/app/workers/task_executor.py`
+- `margot-backend/app/mcp/tools/browser_control.py`
+- `margot-backend/app/services/learning/trace_emitter.py`
+- `margot-backend/tests/test_cancellation.py`
+- `margot-backend/tests/test_browser_control_hybrid_writeback.py`
+- `margot-backend/tests/test_trace_emitter.py`
+
+**Validation**:
+- `./venv/bin/pytest tests/test_browser_control_hybrid_writeback.py tests/test_cancellation.py tests/test_trace_emitter.py`
 
 ---
 

@@ -21,7 +21,9 @@ stop_periodic_flush    – cancel the background flush loop and drain buffer
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import re
 import time
 import uuid as _uuid
 from datetime import datetime
@@ -87,7 +89,13 @@ def classify_outcome(tool_name: str, result: dict | None) -> str:
     success = result.get("success", True)
     content = str(result.get("content", ""))
 
+    # Some tool routers wrap provider payload as string content.
+    # If embedded JSON includes success=false, treat as error.
+    nested_success = _extract_nested_success_flag(result.get("content"))
+
     if not success:
+        return "error"
+    if nested_success is False:
         return "error"
 
     # Check for error patterns in nominally-successful responses
@@ -107,6 +115,46 @@ def classify_outcome(tool_name: str, result: dict | None) -> str:
         return "partial"
 
     return "success"
+
+
+def _extract_nested_success_flag(content: object) -> Optional[bool]:
+    """Parse nested JSON success in wrapped tool content payloads."""
+    parsed = _extract_embedded_json(content)
+    if isinstance(parsed, dict) and isinstance(parsed.get("success"), bool):
+        return parsed["success"]
+    return None
+
+
+def _extract_embedded_json(content: object) -> dict | None:
+    """Best-effort JSON parsing for markdown/result-wrapped payloads."""
+    if not isinstance(content, str):
+        return None
+
+    text_content = content.strip()
+    if not text_content:
+        return None
+
+    candidates: list[str] = [text_content]
+
+    fenced_matches = re.findall(
+        r"```(?:json)?\s*(.*?)```", text_content, flags=re.IGNORECASE | re.DOTALL
+    )
+    candidates.extend(match.strip() for match in fenced_matches if match.strip())
+
+    first_brace = text_content.find("{")
+    last_brace = text_content.rfind("}")
+    if first_brace != -1 and last_brace > first_brace:
+        candidates.append(text_content[first_brace : last_brace + 1])
+
+    for candidate in candidates:
+        try:
+            parsed = json.loads(candidate)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+
+    return None
 
 
 # ---------------------------------------------------------------------------

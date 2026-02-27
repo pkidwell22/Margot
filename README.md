@@ -37,6 +37,13 @@ agents.md                Full architecture reference (living document)
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
 
+## Recent Updates (2026-02-27)
+
+- **Scheduled task write-verification hardening**: PageSpeed->Sheets scheduled executions now enforce write/read verification and expected-coverage checks (analyzed URLs vs rows written).
+- **Same-pass deterministic recovery**: for PageSpeed->Sheets scheduled workflows, verification/timeout failures trigger deterministic backend fallback in the same execution pass.
+- **Timezone-aware month tab resolution**: prompts like `select tab: current month in America/New_York timezone` now resolve the report tab dynamically by timezone (no hardcoded month tabs).
+- **Chat behavior alignment**: chat no longer auto-routes PageSpeed requests to deterministic backend writeback; standard coordinator/browser routing remains intact.
+
 ## Recent Updates (2026-02-22)
 
 - **Teach stop determinism**: stop now focuses the original recording origin before teardown and skips non-http(s) tabs when scanning CDP tabs.
@@ -233,6 +240,8 @@ Common optional integrations:
 | `POST` | `/api/skills/{skill_name}/flows/{flow_name}/rollback` | Roll back a flow to prior version |
 | `GET` | `/api/generated-skills` | List generated skills (self-extending) |
 | `DELETE` | `/api/generated-skills/{name}` | Delete a generated skill |
+| `GET` | `/api/scheduled-tasks` | List scheduled tasks for a user |
+| `POST` | `/api/scheduled-tasks` | Create a scheduled task |
 
 ## Additional Documentation
 

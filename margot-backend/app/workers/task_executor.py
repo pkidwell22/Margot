@@ -16,6 +16,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import socket
 import time
 import uuid as _uuid
@@ -33,7 +34,32 @@ logger = logging.getLogger(__name__)
 
 class TaskCancelled(Exception):
     """Raised when a task's cancellation_requested_at flag is detected."""
+
     pass
+
+
+# Spreadsheet actions that mutate external state and therefore require
+# read-back verification before we can trust a successful completion.
+SHEETS_WRITE_TOOLS = {
+    "gcloud_sheets_update_values",
+    "gcloud_sheets_append_values",
+    "gcloud_sheets_batch_update",
+    "gcloud_sheets_clear_range",
+    "gcloud_sheets_copy_paste_range",
+    "gcloud_sheets_spreadsheet_batch_update",
+}
+
+# Read-style verification tools that can confirm write effects.
+SHEETS_VERIFY_TOOLS = {
+    "gcloud_sheets_get_values",
+    "gcloud_sheets_get_multiple_ranges",
+    "gcloud_sheets_get_metadata",
+}
+
+# Safe high-latency tools that can run concurrently within one model turn.
+PARALLEL_SAFE_TOOLS = {
+    "gcloud_pagespeed_compare_mobile_desktop",
+}
 
 
 class TaskExecutor:
@@ -207,12 +233,16 @@ class TaskExecutor:
 
         # Early cancellation check — catches stop between continuation slices
         if task.get("cancellation_requested_at") is not None:
-            logger.info(f"[TASK_EXEC] Task {task_id} has pending cancellation, skipping")
+            logger.info(
+                f"[TASK_EXEC] Task {task_id} has pending cancellation, skipping"
+            )
             # Only write execution terminal status if an execution row exists
             if is_continuation or pre_claimed_execution_id:
                 await self._complete_execution(
-                    execution_id, "cancelled",
-                    summary="Execution stopped by user (detected at start)", duration_ms=0,
+                    execution_id,
+                    "cancelled",
+                    summary="Execution stopped by user (detected at start)",
+                    duration_ms=0,
                 )
                 await self._clear_execution_state(execution_id)
             await self._update_task_cancelled(task)
@@ -267,7 +297,9 @@ class TaskExecutor:
                     )
 
             # Start heartbeat
-            heartbeat_task = asyncio.create_task(self._heartbeat_loop(task_id, cancel_event))
+            heartbeat_task = asyncio.create_task(
+                self._heartbeat_loop(task_id, cancel_event)
+            )
 
             # Load or initialize state
             state = existing_state or {
@@ -315,6 +347,12 @@ class TaskExecutor:
             state["total_tool_calls"] = slice_result["total_tool_calls"]
             state["total_iterations"] = slice_result["total_iterations"]
             state["total_runtime_ms"] += slice_duration_ms
+            checkpoint = dict(state.get("checkpoint") or {})
+            if slice_result.get("sheet_write_verification"):
+                checkpoint["sheet_write_verification"] = slice_result[
+                    "sheet_write_verification"
+                ]
+            state["checkpoint"] = checkpoint
 
             # Get current slice index
             async with get_db_session() as db:
@@ -394,11 +432,36 @@ class TaskExecutor:
 
             # Terminal completion (finished, max_runtime, or non-continuation timeout/error)
             total_duration_ms = state["total_runtime_ms"]
-            summary = (
-                self._extract_summary(slice_result)
-                if slice_result.get("content")
-                else None
+            full_content = slice_result.get("content") or ""
+            summary = self._extract_summary(slice_result) if full_content else None
+            verification_error_msg: Optional[str] = None
+            verification_state = (state.get("checkpoint") or {}).get(
+                "sheet_write_verification"
+            ) or {}
+            total_writes = int(verification_state.get("total_writes", 0))
+            verified_writes = int(verification_state.get("verified_writes", 0))
+            pending_writes = int(verification_state.get("pending_writes", 0))
+            sheet_read_calls = int(verification_state.get("read_calls", 0))
+            rows_written = int(verification_state.get("rows_written", 0))
+            analyzed_url_count = int(verification_state.get("analyzed_url_count", 0))
+            expected_url_count = self._extract_expected_url_count(task.get("prompt"))
+            claimed_row_changes = self._extract_claimed_sheet_row_changes(
+                full_content or summary
             )
+            expected_sheet_writes = self._task_requires_sheet_writes(task.get("prompt"))
+
+            if total_writes > 0:
+                summary = self._append_verification_note(
+                    summary,
+                    total_writes=total_writes,
+                    verified_writes=verified_writes,
+                    pending_writes=pending_writes,
+                    read_calls=sheet_read_calls,
+                    rows_written=rows_written,
+                    analyzed_url_count=analyzed_url_count,
+                    expected_url_count=expected_url_count,
+                )
+
             final_status = (
                 "ok"
                 if finished
@@ -408,6 +471,194 @@ class TaskExecutor:
                     else "error"
                 )
             )
+
+            if finished and total_writes > 0 and pending_writes > 0:
+                final_status = "error"
+                verification_error_msg = (
+                    "Task completed without read-back verification for one or more "
+                    "spreadsheet write actions"
+                )
+                summary = self._append_verification_note(
+                    summary,
+                    total_writes=total_writes,
+                    verified_writes=verified_writes,
+                    pending_writes=pending_writes,
+                    read_calls=sheet_read_calls,
+                    rows_written=rows_written,
+                    analyzed_url_count=analyzed_url_count,
+                    expected_url_count=expected_url_count,
+                    failed=True,
+                )
+
+            if (
+                finished
+                and claimed_row_changes > 0
+                and total_writes == 0
+                and sheet_read_calls > 0
+            ):
+                final_status = "error"
+                verification_error_msg = (
+                    "Task summary claims spreadsheet row changes, but no successful "
+                    "spreadsheet write tool calls were executed"
+                )
+                summary = self._append_verification_note(
+                    summary,
+                    total_writes=total_writes,
+                    verified_writes=verified_writes,
+                    pending_writes=pending_writes,
+                    read_calls=sheet_read_calls,
+                    claimed_row_changes=claimed_row_changes,
+                    rows_written=rows_written,
+                    analyzed_url_count=analyzed_url_count,
+                    expected_url_count=expected_url_count,
+                    failed=True,
+                )
+
+            if (
+                finished
+                and expected_sheet_writes
+                and total_writes == 0
+                and sheet_read_calls > 0
+            ):
+                final_status = "error"
+                verification_error_msg = (
+                    "Task prompt requires spreadsheet write operations, but no "
+                    "successful spreadsheet write tool calls were executed"
+                )
+                summary = self._append_verification_note(
+                    summary,
+                    total_writes=total_writes,
+                    verified_writes=verified_writes,
+                    pending_writes=pending_writes,
+                    read_calls=sheet_read_calls,
+                    claimed_row_changes=claimed_row_changes,
+                    rows_written=rows_written,
+                    analyzed_url_count=analyzed_url_count,
+                    expected_url_count=expected_url_count,
+                    failed=True,
+                )
+
+            if (
+                verification_error_msg is None
+                and finished
+                and expected_url_count > 0
+                and analyzed_url_count >= expected_url_count
+                and rows_written < expected_url_count
+            ):
+                final_status = "error"
+                verification_error_msg = (
+                    f"Task analyzed {analyzed_url_count} URLs but only wrote "
+                    f"{rows_written} spreadsheet rows (expected at least "
+                    f"{expected_url_count})"
+                )
+                summary = self._append_verification_note(
+                    summary,
+                    total_writes=total_writes,
+                    verified_writes=verified_writes,
+                    pending_writes=pending_writes,
+                    read_calls=sheet_read_calls,
+                    claimed_row_changes=claimed_row_changes,
+                    rows_written=rows_written,
+                    analyzed_url_count=analyzed_url_count,
+                    expected_url_count=expected_url_count,
+                    failed=True,
+                )
+
+            checkpoint = dict(state.get("checkpoint") or {})
+            verification_retry_count = int(
+                checkpoint.get("verification_retry_count", 0)
+            )
+            is_pagespeed_sheet_workflow = (
+                self._task_looks_like_pagespeed_sheet_workflow(task.get("prompt"))
+            )
+            should_retry_for_verification = (
+                finished
+                and final_status == "error"
+                and verification_error_msg is not None
+                and self._is_verification_error_retryable(verification_error_msg)
+                and not is_pagespeed_sheet_workflow
+                and preset["continuation_enabled"]
+                and state["total_runtime_ms"]
+                < preset["max_total_runtime_seconds"] * 1000
+                and verification_retry_count < 2
+            )
+
+            if should_retry_for_verification:
+                checkpoint["verification_retry_count"] = verification_retry_count + 1
+                state["checkpoint"] = checkpoint
+                state_messages = list(state.get("messages") or [])
+                state_messages.append(
+                    {
+                        "role": "system",
+                        "content": self._build_verification_retry_instruction(
+                            total_writes=total_writes,
+                            verified_writes=verified_writes,
+                            pending_writes=pending_writes,
+                            rows_written=rows_written,
+                            analyzed_url_count=analyzed_url_count,
+                            expected_url_count=expected_url_count,
+                        ),
+                    }
+                )
+                state["messages"] = state_messages
+
+                await self._save_execution_state(execution_id, task_id, user_id, state)
+
+                async with get_db_session() as db:
+                    await db.execute(
+                        text(
+                            """
+                            UPDATE task_executions
+                            SET slice_count = slice_count + 1,
+                                continuation_count = continuation_count + 1,
+                                tool_calls = :tc,
+                                iterations = :iters,
+                                duration_ms = :dur
+                            WHERE id = :eid
+                        """
+                        ),
+                        {
+                            "eid": execution_id,
+                            "tc": state["total_tool_calls"],
+                            "iters": state["total_iterations"],
+                            "dur": state["total_runtime_ms"],
+                        },
+                    )
+
+                await self._release_task(task, manual=manual, continuation=True)
+                released = True
+                logger.warning(
+                    "[TASK_EXEC] Verification guard failed for task %s; "
+                    "queued continuation retry %s/2",
+                    task_id,
+                    checkpoint["verification_retry_count"],
+                )
+                return
+
+            should_use_pagespeed_fallback = (
+                is_pagespeed_sheet_workflow
+                and final_status in {"error", "timeout"}
+                and (
+                    verification_error_msg is not None
+                    or max_runtime_reached
+                    or slice_status == "timeout"
+                )
+            )
+
+            if should_use_pagespeed_fallback:
+                fallback_result = await self._run_pagespeed_sheet_fallback(
+                    prompt=task.get("prompt") or "",
+                    user_id=user_id,
+                    connection_id=(task.get("metadata") or {}).get("connection_id"),
+                )
+                if fallback_result.get("success"):
+                    final_status = "ok"
+                    verification_error_msg = None
+                    fallback_summary = fallback_result.get("content")
+                    if isinstance(fallback_summary, str) and fallback_summary.strip():
+                        summary = fallback_summary.strip()[:4000]
+                    else:
+                        summary = (summary or "Task completed").strip()[:4000]
 
             # Update execution row with final counts
             async with get_db_session() as db:
@@ -425,6 +676,7 @@ class TaskExecutor:
                 execution_id,
                 final_status,
                 summary=summary,
+                error=verification_error_msg,
                 duration_ms=total_duration_ms,
                 tool_calls=state["total_tool_calls"],
                 iterations=state["total_iterations"],
@@ -433,14 +685,17 @@ class TaskExecutor:
             # Clear continuation state
             await self._clear_execution_state(execution_id)
 
-            if finished:
+            if finished and final_status == "ok":
                 await self._update_task_success(task, summary or "Task completed")
                 if task.get("notify_on_success"):
                     await self._notify_success(
                         task, summary or "Task completed", execution_id
                     )
             elif final_status == "error":
-                error_msg = "Task did not finish and continuation is not enabled"
+                error_msg = (
+                    verification_error_msg
+                    or "Task did not finish and continuation is not enabled"
+                )
                 await self._update_task_failure(task, error_msg)
                 if task.get("notify_on_failure"):
                     await self._notify_failure(task, error_msg, execution_id)
@@ -542,7 +797,9 @@ class TaskExecutor:
                     )
                     row = result.mappings().first()
                     if row and row["cancellation_requested_at"] is not None:
-                        logger.info(f"[TASK_EXEC] Cancellation detected via heartbeat for task {task_id}")
+                        logger.info(
+                            f"[TASK_EXEC] Cancellation detected via heartbeat for task {task_id}"
+                        )
                         cancel_event.set()
             except Exception:
                 logger.warning(f"[TASK_EXEC] Heartbeat failed for task {task_id}")
@@ -597,11 +854,24 @@ class TaskExecutor:
         slice_tool_calls = 0
         slice_iterations = 0
         content = ""
+        verification_checkpoint = (state.get("checkpoint") or {}).get(
+            "sheet_write_verification"
+        ) or {}
+        pending_sheet_writes = int(verification_checkpoint.get("pending_writes", 0))
+        verified_sheet_writes = int(verification_checkpoint.get("verified_writes", 0))
+        total_sheet_writes = int(verification_checkpoint.get("total_writes", 0))
+        sheet_read_calls = int(verification_checkpoint.get("read_calls", 0))
+        total_sheet_rows_written = int(verification_checkpoint.get("rows_written", 0))
+        analyzed_pagespeed_urls = set(
+            verification_checkpoint.get("analyzed_pagespeed_urls", [])
+        )
 
         for _ in range(max_iterations):
             # Cancellation checkpoint — before each LLM call
             if cancel_event and cancel_event.is_set():
-                raise TaskCancelled(f"Cancellation detected before iteration {slice_iterations + 1}")
+                raise TaskCancelled(
+                    f"Cancellation detected before iteration {slice_iterations + 1}"
+                )
 
             slice_iterations += 1
 
@@ -635,12 +905,8 @@ class TaskExecutor:
             assistant_msg["tool_calls"] = tc_list
             messages.append(assistant_msg)
 
-            # Execute each tool call
+            parsed_calls = []
             for tc in tool_calls:
-                # Cancellation checkpoint — before each tool call
-                if cancel_event and cancel_event.is_set():
-                    raise TaskCancelled(f"Cancellation detected before tool call {tc.function.name}")
-
                 try:
                     args = (
                         json.loads(tc.function.arguments)
@@ -649,11 +915,15 @@ class TaskExecutor:
                     )
                 except (json.JSONDecodeError, TypeError):
                     args = {}
+                parsed_calls.append((tc, args if isinstance(args, dict) else {}))
 
+            async def _execute_single_tool_call(tool_call, tool_args):
+                tool_name = tool_call.function.name
+                result = None
                 try:
                     result = await execute_tool_call(
-                        function_name=tc.function.name,
-                        arguments=args,
+                        function_name=tool_name,
+                        arguments=tool_args,
                         user_query=prompt,
                         user_id=user_id,
                         source="task_executor",
@@ -666,11 +936,80 @@ class TaskExecutor:
                 except Exception as e:
                     result_content = f"Tool error: {type(e).__name__}: {e}"
 
+                tool_succeeded = not result_content.startswith("Tool error:")
+                if tool_succeeded and isinstance(result, dict):
+                    if result.get("success") is False:
+                        tool_succeeded = False
+                    else:
+                        nested_success = self._extract_nested_success_flag(
+                            result.get("content")
+                        )
+                        if nested_success is False:
+                            tool_succeeded = False
+
+                return {
+                    "tool_call_id": tool_call.id,
+                    "tool_name": tool_name,
+                    "args": tool_args,
+                    "result": result if isinstance(result, dict) else None,
+                    "result_content": result_content,
+                    "tool_succeeded": tool_succeeded,
+                }
+
+            tool_names = [tc.function.name for tc, _ in parsed_calls]
+            run_parallel = self._should_run_tool_calls_in_parallel(tool_names)
+
+            if run_parallel:
+                if cancel_event and cancel_event.is_set():
+                    raise TaskCancelled(
+                        "Cancellation detected before parallel tool batch"
+                    )
+                tool_outcomes = await asyncio.gather(
+                    *[_execute_single_tool_call(tc, args) for tc, args in parsed_calls]
+                )
+            else:
+                tool_outcomes = []
+                for tc, args in parsed_calls:
+                    if cancel_event and cancel_event.is_set():
+                        raise TaskCancelled(
+                            f"Cancellation detected before tool call {tc.function.name}"
+                        )
+                    tool_outcomes.append(await _execute_single_tool_call(tc, args))
+
+            for outcome in tool_outcomes:
+                tool_name = outcome["tool_name"]
+                result = outcome["result"]
+                tool_succeeded = outcome["tool_succeeded"]
+                args = outcome["args"]
+
+                if tool_succeeded and tool_name in SHEETS_WRITE_TOOLS:
+                    total_sheet_writes += 1
+                    pending_sheet_writes += 1
+                    total_sheet_rows_written += self._extract_sheet_rows_written(
+                        result=result,
+                        arguments=args,
+                    )
+                elif tool_succeeded and tool_name in SHEETS_VERIFY_TOOLS:
+                    sheet_read_calls += 1
+                    if pending_sheet_writes > 0:
+                        verified_sheet_writes += pending_sheet_writes
+                        pending_sheet_writes = 0
+
+                if (
+                    tool_succeeded
+                    and tool_name == "gcloud_pagespeed_compare_mobile_desktop"
+                ):
+                    analyzed_url = self._extract_pagespeed_url(args)
+                    if analyzed_url:
+                        analyzed_pagespeed_urls.add(analyzed_url)
+
                 messages.append(
                     {
                         "role": "tool",
-                        "tool_call_id": tc.id,
-                        "content": result_content[:10000],  # Truncate large results
+                        "tool_call_id": outcome["tool_call_id"],
+                        "content": outcome["result_content"][
+                            :10000
+                        ],  # Truncate large results
                     }
                 )
                 slice_tool_calls += 1
@@ -684,6 +1023,15 @@ class TaskExecutor:
                 "iterations": slice_iterations,
                 "total_tool_calls": state["total_tool_calls"] + slice_tool_calls,
                 "total_iterations": state["total_iterations"] + slice_iterations,
+                "sheet_write_verification": {
+                    "pending_writes": pending_sheet_writes,
+                    "verified_writes": verified_sheet_writes,
+                    "total_writes": total_sheet_writes,
+                    "read_calls": sheet_read_calls,
+                    "rows_written": total_sheet_rows_written,
+                    "analyzed_pagespeed_urls": sorted(analyzed_pagespeed_urls),
+                    "analyzed_url_count": len(analyzed_pagespeed_urls),
+                },
             }
 
         return {
@@ -694,6 +1042,15 @@ class TaskExecutor:
             "iterations": slice_iterations,
             "total_tool_calls": state["total_tool_calls"] + slice_tool_calls,
             "total_iterations": state["total_iterations"] + slice_iterations,
+            "sheet_write_verification": {
+                "pending_writes": pending_sheet_writes,
+                "verified_writes": verified_sheet_writes,
+                "total_writes": total_sheet_writes,
+                "read_calls": sheet_read_calls,
+                "rows_written": total_sheet_rows_written,
+                "analyzed_pagespeed_urls": sorted(analyzed_pagespeed_urls),
+                "analyzed_url_count": len(analyzed_pagespeed_urls),
+            },
         }
 
     # ── State persistence ──
@@ -860,6 +1217,245 @@ class TaskExecutor:
         if not content:
             return "Task completed (no output)"
         return content[:500]
+
+    def _append_verification_note(
+        self,
+        summary: Optional[str],
+        total_writes: int,
+        verified_writes: int,
+        pending_writes: int,
+        read_calls: int = 0,
+        claimed_row_changes: int = 0,
+        rows_written: int = 0,
+        analyzed_url_count: int = 0,
+        expected_url_count: int = 0,
+        failed: bool = False,
+    ) -> str:
+        """Append deterministic spreadsheet verification evidence to summary."""
+        base = (summary or "Task completed (no output)").strip()
+        note = (
+            "Verification: "
+            f"spreadsheet writes={total_writes}, "
+            f"verified={verified_writes}, "
+            f"pending={pending_writes}, "
+            f"reads={read_calls}, "
+            f"claimed_changes={claimed_row_changes}"
+        )
+        if rows_written > 0:
+            note += f", rows_written={rows_written}"
+        if expected_url_count > 0 or analyzed_url_count > 0:
+            note += (
+                f", url_expected={expected_url_count}, "
+                f"url_analyzed={analyzed_url_count}"
+            )
+        if failed:
+            note += " (FAILED)"
+
+        if note in base:
+            return base
+
+        return f"{base}\n\n{note}"
+
+    def _extract_claimed_sheet_row_changes(self, summary: Optional[str]) -> int:
+        """Best-effort parse of claimed row additions/updates from summary text."""
+        if not summary:
+            return 0
+
+        total = 0
+        for line in summary.splitlines():
+            lower = line.lower()
+            if "high" not in lower and "medium" not in lower and "low" not in lower:
+                continue
+
+            match = re.search(r"\((\d+)\)", line)
+            if not match:
+                match = re.search(r":\s*(\d+)\b", line)
+            if match:
+                total += int(match.group(1))
+
+        return total
+
+    def _extract_nested_success_flag(self, content) -> Optional[bool]:
+        """Parse embedded JSON content and return nested success when present."""
+        parsed = self._extract_embedded_json(content)
+        if isinstance(parsed, dict) and isinstance(parsed.get("success"), bool):
+            return parsed["success"]
+        return None
+
+    def _extract_embedded_json(self, content) -> Optional[dict]:
+        """Best-effort parse for JSON wrapped in markdown/result envelopes."""
+        if not isinstance(content, str):
+            return None
+
+        text_content = content.strip()
+        if not text_content:
+            return None
+
+        candidates: list[str] = [text_content]
+
+        fenced_matches = re.findall(
+            r"```(?:json)?\s*(.*?)```", text_content, flags=re.IGNORECASE | re.DOTALL
+        )
+        candidates.extend(match.strip() for match in fenced_matches if match.strip())
+
+        first_brace = text_content.find("{")
+        last_brace = text_content.rfind("}")
+        if first_brace != -1 and last_brace > first_brace:
+            candidates.append(text_content[first_brace : last_brace + 1])
+
+        for candidate in candidates:
+            try:
+                parsed = json.loads(candidate)
+            except (json.JSONDecodeError, TypeError):
+                continue
+            if isinstance(parsed, dict):
+                return parsed
+
+        return None
+
+    def _task_requires_sheet_writes(self, prompt: Optional[str]) -> bool:
+        """Heuristic for tasks that explicitly require spreadsheet mutations."""
+        if not prompt:
+            return False
+
+        prompt_lower = prompt.lower()
+        keywords = (
+            "upsert",
+            "append a new row",
+            "append a row",
+            "populate columns",
+            "update metrics",
+            "write to sheet",
+            "insert row",
+        )
+        return any(keyword in prompt_lower for keyword in keywords)
+
+    def _should_run_tool_calls_in_parallel(self, tool_names: list[str]) -> bool:
+        """Allow parallel execution only for explicitly safe read-only tools."""
+        if len(tool_names) < 2:
+            return False
+        return all(name in PARALLEL_SAFE_TOOLS for name in tool_names)
+
+    def _extract_sheet_rows_written(
+        self, result: Optional[dict], arguments: dict
+    ) -> int:
+        """Infer how many spreadsheet rows were mutated by a write tool call."""
+        if isinstance(result, dict):
+            updated_rows = result.get("updated_rows")
+            if isinstance(updated_rows, int) and updated_rows > 0:
+                return updated_rows
+
+            nested = self._extract_embedded_json(result.get("content"))
+            if isinstance(nested, dict):
+                nested_rows = nested.get("updated_rows")
+                if isinstance(nested_rows, int) and nested_rows > 0:
+                    return nested_rows
+
+        values = arguments.get("values") if isinstance(arguments, dict) else None
+        if isinstance(values, list) and values:
+            return len(values)
+
+        return 1
+
+    def _extract_pagespeed_url(self, arguments: dict) -> Optional[str]:
+        """Extract URL from PageSpeed tool args."""
+        if not isinstance(arguments, dict):
+            return None
+
+        url = arguments.get("url")
+        if not isinstance(url, str):
+            return None
+
+        normalized = url.strip().rstrip(",.")
+        if normalized.startswith("http://") or normalized.startswith("https://"):
+            return normalized
+        return None
+
+    def _extract_expected_url_count(self, prompt: Optional[str]) -> int:
+        """Infer expected URL count for PageSpeed workflows from prompt text."""
+        if not prompt:
+            return 0
+
+        prompt_lower = prompt.lower()
+        if "pagespeed" not in prompt_lower and "once per url" not in prompt_lower:
+            return 0
+
+        urls = re.findall(r"https?://[^\s)\]]+", prompt)
+        deduped_urls = []
+        seen = set()
+        for url in urls:
+            normalized = url.strip().rstrip(".,")
+            if not normalized or normalized in seen:
+                continue
+            deduped_urls.append(normalized)
+            seen.add(normalized)
+
+        return len(deduped_urls)
+
+    def _is_verification_error_retryable(self, error_msg: str) -> bool:
+        """Return True for verification-guard failures that can be auto-corrected."""
+        lowered = (error_msg or "").lower()
+        return "spreadsheet" in lowered
+
+    def _build_verification_retry_instruction(
+        self,
+        total_writes: int,
+        verified_writes: int,
+        pending_writes: int,
+        rows_written: int,
+        analyzed_url_count: int,
+        expected_url_count: int,
+    ) -> str:
+        """Construct a targeted correction message for continuation retries."""
+        return (
+            "Verification guard failed on your previous completion. Continue the SAME task "
+            "and fix spreadsheet execution before giving a final summary.\n\n"
+            "Observed state:\n"
+            f"- spreadsheet writes: {total_writes}\n"
+            f"- verified writes: {verified_writes}\n"
+            f"- pending writes: {pending_writes}\n"
+            f"- rows written: {rows_written}\n"
+            f"- URLs analyzed: {analyzed_url_count}/{expected_url_count}\n\n"
+            "Required now:\n"
+            "1) Execute missing Sheets write/upsert tool calls for every analyzed URL.\n"
+            "2) Execute read-back verification for the written ranges.\n"
+            "3) Only after successful verification, produce the final response."
+        )
+
+    def _task_looks_like_pagespeed_sheet_workflow(self, prompt: Optional[str]) -> bool:
+        """Detect PageSpeed->Sheets workflows eligible for deterministic fallback."""
+        if not prompt:
+            return False
+
+        lowered = prompt.lower()
+        has_pagespeed = "pagespeed" in lowered
+        has_api = "google api" in lowered or "apis only" in lowered
+        has_sheet_target = "sheet" in lowered or "spreadsheet" in lowered
+        return has_pagespeed and has_api and has_sheet_target
+
+    async def _run_pagespeed_sheet_fallback(
+        self,
+        prompt: str,
+        user_id: str,
+        connection_id: Optional[str] = None,
+    ) -> dict:
+        """Run deterministic PageSpeed->Sheets fallback after repeated AI failures."""
+        try:
+            from app.mcp.tools.browser_control import (
+                run_pagespeed_sheets_backend_workflow,
+            )
+
+            return await run_pagespeed_sheets_backend_workflow(
+                task=prompt,
+                user_id=user_id,
+                connection_id=connection_id,
+            )
+        except Exception as exc:
+            logger.exception("[TASK_EXEC] PageSpeed fallback failed")
+            return {
+                "success": False,
+                "content": f"Fallback failed: {type(exc).__name__}: {exc}",
+            }
 
     async def _complete_execution(
         self,
