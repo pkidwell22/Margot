@@ -4133,7 +4133,11 @@ logger.info(f"[CACHE] Cache hit: {cached_tokens}/{prompt_tokens} tokens ({hit_ra
 4. `episodic_memories`: Past conversation summaries
 5. `procedural_memories`: Workflows and procedures
 6. `memory_operations`: Operation audit log
-7. `alembic_version`: Migration tracking
+7. `scheduled_tasks`: Task definitions with scheduling, preset, and lease columns
+8. `task_executions`: Execution history with status, duration, and tool call counts
+9. `task_execution_slices`: V2 slice-based execution records with checkpoints
+10. `task_execution_state`: V2 continuation state (messages, counters, runtime) for resumable tasks
+11. `alembic_version`: Migration tracking
 
 **Performance Optimizations**:
 - HNSW vector indexes (m=16, ef_construction=64)
@@ -4584,6 +4588,189 @@ html_email = format_email_html(markdown_content)
 
 **Files**:
 - `margot-backend/app/services/email_formatter.py` - Email formatter service
+
+---
+
+### 20. Scheduled Tasks System
+
+**Purpose**: Automated task scheduling and execution with LLM-powered coordinator workflows
+
+**Status**: **FULLY IMPLEMENTED** (2026-03-01) — Executor V2 with continuations and cooperative cancellation
+
+**Architecture**:
+```
+┌─────────────────────────────────────────────────────────────┐
+│ Scheduled Tasks Router (/api/scheduled-tasks)              │
+│                                                             │
+│ • CRUD endpoints (create, read, update, delete)            │
+│ • Control endpoints (pause, resume, run, stop)             │
+│ • Max 25 active tasks per user                             │
+└──────────────────┬──────────────────────────────────────────┘
+                   │
+┌──────────────────▼──────────────────────────────────────────┐
+│ Task Executor (background worker)                          │
+│                                                             │
+│ • Poll loop with atomic claim (FOR UPDATE SKIP LOCKED)     │
+│ • Execution presets (short/standard/long/extended/custom)   │
+│ • Slice-based execution with continuation support          │
+│ • Lease heartbeat for stale recovery                       │
+│ • Cooperative cancellation                                 │
+│ • Write-verification guardrails                            │
+└──────────────────┬──────────────────────────────────────────┘
+                   │
+     ┌─────────────┼─────────────────────┐
+     │             │                     │
+┌────▼─────┐ ┌────▼──────────┐ ┌────────▼────────────────┐
+│ Coord.   │ │ Runtime Skill │ │ Verification Engine     │
+│ ReAct    │ │ Prompt        │ │                          │
+│ Loop     │ │               │ │ • Sheets write/readback │
+│          │ │ • Non-destruct│ │ • File write/readback   │
+│ • LLM    │ │   defaults    │ │ • Coverage checks       │
+│ • Tools  │ │ • Artifact-   │ │ • Truncation detection  │
+│ • Result │ │   first mode  │ │ • Self-report parsing   │
+│   trunc. │ │ • RESET       │ │ • Destructive guard     │
+│          │ │   protocol    │ │                          │
+└──────────┘ └───────────────┘ └──────────────────────────┘
+```
+
+**Schedule Modes**:
+
+| Mode | Fields Used | Description |
+|------|------------|-------------|
+| `once` | `due_at` | Single execution at specified time |
+| `daily` | `time_of_day` | Every day at specified time |
+| `weekly` | `time_of_day`, `day_of_week` | Weekly on specified day (0=Mon) |
+| `monthly` | `time_of_day`, `day_of_month` | Monthly on specified date |
+| `interval` | `interval_minutes` | Repeating interval |
+| `cron` | `cron_expression` | Full cron syntax (via croniter) |
+
+All times are timezone-aware (default: `America/New_York`).
+
+**Execution Presets** (V2):
+
+| Preset | Timeout/Slice | Iterations | Continuation | Max Total Runtime |
+|--------|--------------|------------|--------------|-------------------|
+| `short` | 120s | 1× base | No | 120s |
+| `standard` | 600s | 2× base | Yes | 1,800s (30min) |
+| `long` | 1,800s | 4× base | Yes | 7,200s (2hr) |
+| `extended` | 3,600s | 6× base | Yes | 86,400s (hard cap) |
+| `custom` | from task | from task | from task | from task |
+
+Base iterations = `coordinator_max_tool_iterations` (default 30). All values clamped to hard caps.
+
+**Task Executor**:
+
+The executor runs as a background worker polling for due tasks:
+
+- **Claim**: Atomically claims a batch of due tasks using `SELECT ... FOR UPDATE SKIP LOCKED`, also recovering stale leases (where `lease_expires_at < NOW()`)
+- **Heartbeat**: Every 15 seconds, extends lease and checks for cancellation requests
+- **ReAct Loop**: Non-streaming coordinator loop with tool execution, result truncation (10K chars), and iteration tracking
+- **Continuations**: When a slice finishes without completing, state (messages, tool call counts, runtime) is persisted to `task_execution_state` and the task is re-queued immediately with `next_run_at = NOW()`
+- **State Pruning**: Before saving, messages are pruned to last 100 non-system entries and tool results halved iteratively until total serialized size ≤ 2MB
+
+**Execution Paths**:
+1. **Continuation**: `current_execution_id` set AND state row exists → resume from saved messages
+2. **Manual (pre-claimed)**: From `/run` endpoint → execution row pre-created atomically
+3. **Scheduled (new)**: Create fresh execution row
+
+**API Endpoints** (`/api/scheduled-tasks`):
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/` | List tasks with status filter, pagination, counts by status |
+| `POST` | `/` | Create task (max 25 active enforced) |
+| `GET` | `/{task_id}` | Get task + last 20 executions; `include_slices=true` for slice details |
+| `PATCH` | `/{task_id}` | Update task; recomputes `next_run_at` if schedule fields change |
+| `DELETE` | `/{task_id}` | Hard delete (cascades to executions/slices/state) |
+| `POST` | `/{task_id}/pause` | Set status=paused; triggers cancellation if currently running |
+| `POST` | `/{task_id}/resume` | Set status=active, reset `consecutive_errors=0`, recompute `next_run_at` |
+| `POST` | `/{task_id}/run` | Manual trigger with atomic deduplication (`FOR UPDATE`); returns `already_running` if lease active |
+| `POST` | `/{task_id}/stop` | Sets `cancellation_requested_at`; executor detects within ~15s |
+
+**Verification System**:
+
+All task completions pass through a verification engine that checks for correctness:
+
+| Check | Trigger | Behavior |
+|-------|---------|----------|
+| No tool execution | Always | Fail if no successful tool call occurred |
+| Unverified Sheets writes | Sheets write tools called | Fail unless every write was followed by a readback |
+| Unverified file writes | File write tools called | Fail unless every write was followed by a read |
+| Coverage mismatch | PageSpeed workflows | Fail if `analyzed_url_count` ≠ `rows_written` |
+| Destructive write | Non-destructive task | Fail if rewrite/overwrite/truncate detected in non-destructive context |
+| Suspicious truncation | File writes | Fail if post-write file size < 65% of pre-write size |
+| Self-report failure | Model output | Fail if model outputs `VERIFIED: false` |
+| Wrong file path | File writes | Fail if writes target unexpected paths |
+
+**Tool Categories**:
+
+| Category | Tools |
+|----------|-------|
+| Sheets Write | `gcloud_sheets_update_values`, `gcloud_sheets_append_values`, `gcloud_sheets_batch_update`, `gcloud_sheets_clear_range`, `gcloud_sheets_copy_paste_range`, `gcloud_sheets_spreadsheet_batch_update` |
+| Sheets Verify | `gcloud_sheets_get_values`, `gcloud_sheets_get_multiple_ranges`, `gcloud_sheets_get_metadata` |
+| File Write | `write_file`, `create_file`, `edit_block`, `file_write` |
+| File Verify | `read_file`, `view`, `file_read` |
+| Parallel Safe | `gcloud_pagespeed_compare_mobile_desktop` |
+
+**Cooperative Cancellation**:
+
+Two-layer architecture for graceful task stopping:
+1. `/stop` endpoint (or `/pause` on running task) sets `cancellation_requested_at = NOW()` in the database
+2. Heartbeat loop (every 15s) reads the column back and sets an in-memory `cancel_event`
+3. Executor checks `cancel_event.is_set()` before each LLM call and before each sequential tool call
+4. Raises `TaskCancelled` exception → status recorded as `cancelled`
+
+**Runtime Skill Prompt**:
+
+Loaded from `margot-backend/prompts/scheduled_task_runtime_skill.md` and injected as a second system message for every task execution. Key behaviors:
+- Non-destructive by default (append/upsert, not replace)
+- Strict 4-phase flow for Google Cloud tasks: Collect → Normalize → Apply → Verify
+- Artifact-first mode for high-volume runs (persist to `/tmp/...json`)
+- RESET protocol when verification fails: re-read → identify → corrective action → re-verify
+- `VERIFIED: true/false` output contract for self-reporting
+
+**Auto-Disable**: After 3 consecutive errors, task status is set to `failed`. Resume via `/resume` resets `consecutive_errors = 0`.
+
+**Configuration** (from `app/config.py`):
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `task_executor_enabled` | `False` | Enable the executor worker |
+| `task_executor_batch_size` | `5` | Tasks claimed per poll cycle |
+| `task_executor_lease_seconds` | `300` | Lease duration before stale recovery |
+| `task_executor_max_daily_executions` | `200` | Daily execution cap |
+| `task_executor_max_attempt_timeout_seconds` | `3,600` | Hard cap per slice |
+| `task_executor_max_attempt_iterations` | `300` | Hard cap iterations per slice |
+| `task_executor_hard_total_runtime_seconds` | `86,400` | Hard cap total (24h) |
+| `task_executor_lease_heartbeat_seconds` | `15` | Heartbeat interval |
+
+**Poll Intervals**: 2s when work found, 15s when idle. Maintenance (prune old executions) every 24h.
+
+**Key Files**:
+
+| File | Purpose |
+|------|---------|
+| `margot-backend/app/routers/scheduled_tasks.py` | REST API (9 endpoints) |
+| `margot-backend/app/workers/task_executor.py` | Executor worker (~2,700 lines) |
+| `margot-backend/app/workers/execution_presets.py` | Preset resolution |
+| `margot-backend/prompts/scheduled_task_runtime_skill.md` | Runtime guidance prompt |
+| `margot-backend/alembic/versions/013_add_scheduled_tasks.py` | Initial schema |
+| `margot-backend/alembic/versions/014_task_executor_v2_continuations.py` | V2: presets, slices, state |
+| `margot-backend/alembic/versions/015_cancellation_support.py` | Cancellation column |
+| `margot-backend/tests/test_cancellation.py` | Cancellation + verification tests |
+| `margot-backend/tests/test_execution_presets.py` | Preset resolution tests |
+| `margot-ui/src/components/ScheduledTasksPage.tsx` | Desktop UI |
+| `margot-ui/src/services/scheduledTasksApi.ts` | Desktop API client |
+| `IOS-APP/Margot/Views/ScheduledTasksView.swift` | iOS UI |
+| `specs/scheduled-tasks-v1.md` | V1 specification |
+| `specs/scheduled-tasks-v2-runtime-continuations.md` | V2 spec (continuations) |
+| `specs/scheduled-tasks-v2-runtime-ux.md` | V2 spec (UX) |
+
+**Database Tables** (see Database Architecture section):
+- `scheduled_tasks` — Task definitions and scheduling configuration
+- `task_executions` — Execution history and results
+- `task_execution_slices` — V2 slice-based execution records
+- `task_execution_state` — V2 continuation state for resumable tasks
 
 ---
 
