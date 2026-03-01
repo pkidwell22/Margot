@@ -61,6 +61,10 @@ Use directly for:
 - Directory operations
 - Running terminal commands
 
+Routing notes:
+- For local documents/spreadsheets on disk, use Desktop Commander file tools (`read_file`, `write_file`) and always read back after writes.
+- Use "observe first, then act": inspect current state before mutation and verify state after mutation.
+
 ### Web Search
 Use directly for:
 - Quick lookups
@@ -73,6 +77,11 @@ Use directly for:
 - Gmail operations
 - Drive access
 - Calendar management
+
+Routing notes:
+- For Google Sheets/Drive mutations, prefer Google Cloud tools over browser simulation.
+- Use bounded A1 ranges and batch operations when possible.
+- Verify write effects with read-back before claiming success.
 
 ## Routing Decision Tree
 

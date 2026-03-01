@@ -6,25 +6,25 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                    Coordinator Agent                         │
-│          (Grok 4.1 Fast via OpenRouter)                      │
-│                                                              │
-│  • ReAct loop orchestration (max 30 iterations)              │
-│  • Tool routing and execution                                │
-│  • Context assembly from memory layers                       │
-│  • Enhanced reasoning (2M token context)                     │
+│ Coordinator Agent │
+│ (Grok 4.1 Fast via OpenRouter) │
+│ │
+│ • ReAct loop orchestration (max 30 iterations) │
+│ • Tool routing and execution │
+│ • Context assembly from memory layers │
+│ • Enhanced reasoning (2M token context) │
 └──────────────────┬──────────────────────────────────────────┘
-                   │
-       ┌───────────┼───────────────────────────────────┐
-       │           │                                   │
+ │
+ ┌───────────┼───────────────────────────────────┐
+ │ │ │
 ┌──────▼─────┐ ┌───▼────────────┐ ┌────────────────────▼─────┐
-│  Memory    │ │ Tool Services  │ │  Specialized Subagents   │
-│  Manager   │ │                │ │                          │
-│            │ │ • Web Search   │ │  • Nano Banana (Images)  │
-│ • Short    │ │ • File Ops     │ │  • Veo 3.1 (Video)       │
-│ • Semantic │ │ • GitHub       │ │  • Freya (Coding)        │
-│ • Episodic │ │ • Google Cloud │ │  • Browser Agent (Web)   │
-│ • Procedur │ │ • Voice TTS    │ │  • Light Research V2      │
+│ Memory │ │ Tool Services │ │ Specialized Subagents │
+│ Manager │ │ │ │ │
+│ │ │ • Web Search │ │ • Nano Banana (Images) │
+│ • Short │ │ • File Ops │ │ • Veo 3.1 (Video) │
+│ • Semantic │ │ • GitHub │ │ • Freya (Coding) │
+│ • Episodic │ │ • Google Cloud │ │ • Browser Agent (Web) │
+│ • Procedur │ │ • Voice TTS │ │ • Light Research V2 │
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
 
@@ -82,11 +82,11 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 **Prompt Engineering**:
 - Loaded from `margot-backend/prompts/coordinator.txt`
 - Detailed instructions for:
-  - Tool selection and usage
-  - Conversation history utilization
-  - Default property handling (Google Cloud)
-  - Web search vs local file prioritization
-  - Calculation and data synthesis
+ - Tool selection and usage
+ - Conversation history utilization
+ - Default property handling (Google Cloud)
+ - Web search vs local file prioritization
+ - Calculation and data synthesis
 
 **Tool Selection Strategy** (LOBSTER-01):
 1. **Tier 1 - Purpose-built tools first** (Google Cloud, GitHub, Desktop Commander file tools, research/image/video tools)
@@ -94,7 +94,7 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 3. **Tier 3 - Browser navigation** using Browser Lite tools for known-URL interaction; `browser_control` remains opt-in for full agentic workflows
 4. **Tier 4 - Direct answer** only when tools are not the better path
 
-**Parallel Tool Calling** ✅ **IMPLEMENTED** (2025-11-20):
+**Parallel Tool Calling** **IMPLEMENTED** (2025-11-20):
 - Independent tools execute concurrently via `asyncio.gather()`
 - Dependency detection prevents conflicts (write/read on same file)
 - 30-50% reduction in API calls for multi-tool queries
@@ -110,37 +110,37 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 
 **Purpose**: Orchestrate all memory layers to provide comprehensive context to the Coordinator.
 
-**Status**: ✅ **FULLY IMPLEMENTED** (2025-01-16)
+**Status**: **FULLY IMPLEMENTED** (2025-01-16)
 
 **Core Methods**:
-- ✅ `get_context()`: Assemble context from all layers with similarity threshold filtering (target: <150ms)
-  - Semantic threshold: 0.7 (configurable)
-  - Episodic threshold: 0.6 (configurable)
-  - Procedural threshold: 0.5 (configurable)
-  - Returns metadata including total context items
-- ✅ `format_context_for_llm()`: Format memories for LLM consumption
-  - Structured markdown with clear hierarchy
-  - Optional metadata display (similarity, confidence, importance)
-  - Optimized for prompt engineering best practices
-- ✅ `create_conversation()`: Create new conversation sessions
-- ✅ `add_message()`: Add messages to conversations
-- ✅ `get_memory_stats()`: Get memory statistics for user
-- ✅ `extract_and_store_memories()`: Extract insights from conversations
-  - LLM-based semantic memory extraction
-  - Episodic summary generation
-  - Procedural workflow pattern detection
-  - Returns extraction statistics
-- ✅ `process_conversation()`: Background task wrapper for extraction
+- `get_context()`: Assemble context from all layers with similarity threshold filtering (target: <150ms)
+ - Semantic threshold: 0.7 (configurable)
+ - Episodic threshold: 0.6 (configurable)
+ - Procedural threshold: 0.5 (configurable)
+ - Returns metadata including total context items
+- `format_context_for_llm()`: Format memories for LLM consumption
+ - Structured markdown with clear hierarchy
+ - Optional metadata display (similarity, confidence, importance)
+ - Optimized for prompt engineering best practices
+- `create_conversation()`: Create new conversation sessions
+- `add_message()`: Add messages to conversations
+- `get_memory_stats()`: Get memory statistics for user
+- `extract_and_store_memories()`: Extract insights from conversations
+ - LLM-based semantic memory extraction
+ - Episodic summary generation
+ - Procedural workflow pattern detection
+ - Returns extraction statistics
+- `process_conversation()`: Background task wrapper for extraction
 
 **Key Features**:
-- ✅ Orchestrates all four memory layers (short-term, semantic, episodic, procedural)
-- ✅ Similarity threshold filtering for relevance
-- ✅ Configurable context assembly parameters
-- ✅ Well-formatted LLM prompts with structured sections
-- ✅ Memory statistics and monitoring
-- ✅ LLM-based memory extraction (MemoryExtractor)
-- ✅ Background processing support
-- ✅ 11 comprehensive tests (3 passing, 8 require DB environment)
+- Orchestrates all four memory layers (short-term, semantic, episodic, procedural)
+- Similarity threshold filtering for relevance
+- Configurable context assembly parameters
+- Well-formatted LLM prompts with structured sections
+- Memory statistics and monitoring
+- LLM-based memory extraction (MemoryExtractor)
+- Background processing support
+- 11 comprehensive tests (3 passing, 8 require DB environment)
 
 **Persistence vs Memory** (iOS-036):
 - **Persistence**: Conversations and messages are ALWAYS saved when `user_id` is provided
@@ -148,15 +148,15 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 - This allows users to disable AI learning while still keeping conversation history
 
 **MemoryExtractor**:
-- ✅ LLM-powered extraction using Coordinator model (Grok 4.1 Fast)
-- ✅ Three extraction methods:
-  - `extract_semantic_memories()`: Extract facts, preferences, context, entities
-  - `create_episodic_summary()`: Generate conversation summaries with importance scoring
-  - `identify_workflow_patterns()`: Detect repeatable workflows from tool usage
-- ✅ Structured JSON output with validation
-- ✅ Robust error handling (invalid JSON, LLM failures)
-- ✅ Smart extraction (skips short conversations, checks for tool usage)
-- ✅ 15 comprehensive tests (all passing)
+- LLM-powered extraction using Coordinator model (Grok 4.1 Fast)
+- Three extraction methods:
+ - `extract_semantic_memories()`: Extract facts, preferences, context, entities
+ - `create_episodic_summary()`: Generate conversation summaries with importance scoring
+ - `identify_workflow_patterns()`: Detect repeatable workflows from tool usage
+- Structured JSON output with validation
+- Robust error handling (invalid JSON, LLM failures)
+- Smart extraction (skips short conversations, checks for tool usage)
+- 15 comprehensive tests (all passing)
 
 **Memory Layers**:
 
@@ -168,32 +168,32 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 
 **Retention**: Until conversation ends
 
-**Status**: ✅ **ENHANCED** (2025-01-17) - Chat history metadata added
+**Status**: **ENHANCED** (2025-01-17) - Chat history metadata added
 
 **Key Features**:
 - Message history with role tracking (user/assistant/system/tool)
 - Tool call and result storage
 - Pagination support for long conversations
 - Conversation metadata and titles
-- ✅ **NEW**: Auto-updating conversation metadata (message count, timestamps)
-- ✅ **NEW**: Pinning support for important conversations
-- ✅ **NEW**: Preview text caching for quick list views
-- ✅ **NEW**: Token usage tracking per conversation
-- ✅ **NEW**: Optimized indexes for chat history library
+- **NEW**: Auto-updating conversation metadata (message count, timestamps)
+- **NEW**: Pinning support for important conversations
+- **NEW**: Preview text caching for quick list views
+- **NEW**: Token usage tracking per conversation
+- **NEW**: Optimized indexes for chat history library
 
 **Schema**:
 - **Conversations**:
-  - Core: id, user_id, created_at, updated_at, metadata
-  - Content: title, preview_text
-  - Metrics: message_count, token_count, last_message_at
-  - Organization: is_pinned
+ - Core: id, user_id, created_at, updated_at, metadata
+ - Content: title, preview_text
+ - Metrics: message_count, token_count, last_message_at
+ - Organization: is_pinned
 - **Messages**: id, conversation_id, role, content, metadata, tool_calls, tool_results, created_at
 
 **Auto-Update Trigger**:
 - Database trigger automatically updates conversation metadata on message insert:
-  - `message_count`: Increments by 1
-  - `last_message_at`: Updates to NOW()
-  - `updated_at`: Updates to NOW()
+ - `message_count`: Increments by 1
+ - `last_message_at`: Updates to NOW()
+ - `updated_at`: Updates to NOW()
 - Zero application overhead (handled at database level)
 - Transaction-safe and atomic
 
@@ -216,18 +216,18 @@ messages = await short_term.get_recent_messages(db, conversation_id, limit=20)
 
 # List conversations (optimized with indexes)
 conversations = await db.fetch("""
-    SELECT id, title, preview_text, message_count, last_message_at, is_pinned
-    FROM conversations
-    WHERE user_id = $1
-    ORDER BY is_pinned DESC, last_message_at DESC
-    LIMIT 20
+ SELECT id, title, preview_text, message_count, last_message_at, is_pinned
+ FROM conversations
+ WHERE user_id = $1
+ ORDER BY is_pinned DESC, last_message_at DESC
+ LIMIT 20
 """, user_id)
 
 # Search conversations by title (full-text search)
 results = await db.fetch("""
-    SELECT * FROM conversations
-    WHERE user_id = $1
-    AND to_tsvector('english', title) @@ to_tsquery('english', $2)
+ SELECT * FROM conversations
+ WHERE user_id = $1
+ AND to_tsvector('english', title) @@ to_tsquery('english', $2)
 """, user_id, search_query)
 ```
 
@@ -239,7 +239,7 @@ results = await db.fetch("""
 
 **Retention**: Persistent (with confidence decay)
 
-**Status**: ✅ **FULLY IMPLEMENTED** (2025-01-16)
+**Status**: **FULLY IMPLEMENTED** (2025-01-16)
 
 **Categories** (MemoryCategory enum):
 - **PREFERENCE**: User preferences and settings
@@ -248,15 +248,15 @@ results = await db.fetch("""
 - **ENTITY**: People, places, organizations
 
 **Key Features**:
-- ✅ Type-safe MemoryCategory enum (prevents typos, enables IDE autocomplete)
-- ✅ Vector embeddings for semantic search (OpenAI text-embedding-3-small, 1536 dims)
-- ✅ Confidence scoring (0.0-1.0) with filtering
-- ✅ Automatic metadata tracking (extracted_at, last_seen, source_conversation_id)
-- ✅ Deduplication via similarity threshold (>0.95 updates existing memory)
-- ✅ Batch upsert operations (efficient multi-fact insertion)
-- ✅ HNSW vector similarity search (m=16, ef_construction=64)
-- ✅ Category and confidence filtering
-- 🟡 Memory extraction placeholder (LLM-based extraction pending)
+- Type-safe MemoryCategory enum (prevents typos, enables IDE autocomplete)
+- Vector embeddings for semantic search (OpenAI text-embedding-3-small, 1536 dims)
+- Confidence scoring (0.0-1.0) with filtering
+- Automatic metadata tracking (extracted_at, last_seen, source_conversation_id)
+- Deduplication via similarity threshold (>0.95 updates existing memory)
+- Batch upsert operations (efficient multi-fact insertion)
+- HNSW vector similarity search (m=16, ef_construction=64)
+- Category and confidence filtering
+- Memory extraction placeholder (LLM-based extraction pending)
 
 **Schema**:
 - id, user_id, content, category, confidence, embedding (vector), created_at, updated_at, source_conversation_id, metadata
@@ -272,34 +272,34 @@ from app.services.memory.types import MemoryCategory
 
 # Add semantic memory (type-safe!)
 await semantic.upsert(
-    db,
-    content="User prefers concise responses",
-    category=MemoryCategory.PREFERENCE,  # Enum - IDE autocomplete works!
-    confidence=0.95,
-    source_conversation_id=conversation_id
+ db,
+ content="User prefers concise responses",
+ category=MemoryCategory.PREFERENCE, # Enum - IDE autocomplete works!
+ confidence=0.95,
+ source_conversation_id=conversation_id
 )
 
 # Search with filters
 results = await semantic.retrieve(
-    query="user preferences",
-    db=db,
-    top_k=5,
-    category_filter=MemoryCategory.PREFERENCE,  # Only preferences
-    min_confidence=0.7  # Filter low-quality memories
+ query="user preferences",
+ db=db,
+ top_k=5,
+ category_filter=MemoryCategory.PREFERENCE, # Only preferences
+ min_confidence=0.7 # Filter low-quality memories
 )
 
 # Batch insert (efficient for multi-fact extraction)
 memories = [
-    {"content": "User prefers dark mode", "category": MemoryCategory.PREFERENCE},
-    {"content": "User lives in Boston", "category": MemoryCategory.FACT}
+ {"content": "User prefers dark mode", "category": MemoryCategory.PREFERENCE},
+ {"content": "User lives in Boston", "category": MemoryCategory.FACT}
 ]
-ids = await semantic.upsert_batch(db, memories)  # Batch embedding generation
+ids = await semantic.upsert_batch(db, memories) # Batch embedding generation
 
 # Get by category
 preferences = await semantic.get_by_category(
-    db=db,
-    category=MemoryCategory.PREFERENCE,
-    limit=50
+ db=db,
+ category=MemoryCategory.PREFERENCE,
+ limit=50
 )
 ```
 
@@ -322,19 +322,19 @@ preferences = await semantic.get_by_category(
 
 **Retention**: Persistent (with importance decay)
 
-**Status**: ✅ **FULLY IMPLEMENTED** (2025-01-16)
+**Status**: **FULLY IMPLEMENTED** (2025-01-16)
 
 **Key Features**:
-- ✅ Conversation summaries with vector embeddings (OpenAI text-embedding-3-small)
-- ✅ Hybrid search (semantic + temporal + importance)
-- ✅ Time filtering (after/before/days_ago)
-- ✅ Importance scoring and management (0.1-1.0 scale)
-- ✅ Weighted score ranking (similarity * importance)
-- ✅ Topic-based retrieval (PostgreSQL array operators)
-- ✅ Importance boost mechanism (+0.2 when user references)
-- ✅ Importance decay for old conversations (-0.1/month)
-- ✅ HNSW vector index (m=16, ef_construction=64)
-- ✅ Composite indexes for temporal queries
+- Conversation summaries with vector embeddings (OpenAI text-embedding-3-small)
+- Hybrid search (semantic + temporal + importance)
+- Time filtering (after/before/days_ago)
+- Importance scoring and management (0.1-1.0 scale)
+- Weighted score ranking (similarity * importance)
+- Topic-based retrieval (PostgreSQL array operators)
+- Importance boost mechanism (+0.2 when user references)
+- Importance decay for old conversations (-0.1/month)
+- HNSW vector index (m=16, ef_construction=64)
+- Composite indexes for temporal queries
 
 **Schema**:
 - id, user_id, conversation_id, summary, key_topics (ARRAY), importance_score (0.1-1.0), embedding (vector 1536), created_at, metadata (JSONB)
@@ -350,51 +350,51 @@ preferences = await semantic.get_by_category(
 ```python
 # Create episodic memory
 memory_id = await episodic.create_summary(
-    db,
-    conversation_id=conv_id,
-    summary="Discussed memory architecture and implementation patterns",
-    key_topics=["memory", "architecture", "implementation"],
-    importance_score=0.8
+ db,
+ conversation_id=conv_id,
+ summary="Discussed memory architecture and implementation patterns",
+ key_topics=["memory", "architecture", "implementation"],
+ importance_score=0.8
 )
 
 # Hybrid search (semantic + temporal + importance)
 results = await episodic.retrieve(
-    query="database design discussions",
-    db=db,
-    top_k=5,
-    time_filter={"days_ago": 30},  # Last month
-    min_importance=0.7  # High importance only
+ query="database design discussions",
+ db=db,
+ top_k=5,
+ time_filter={"days_ago": 30}, # Last month
+ min_importance=0.7 # High importance only
 )
 # Returns memories ranked by weighted_score (similarity * importance)
 
 # Retrieve by topic (fast exact-match)
 python_convs = await episodic.retrieve_by_topic(
-    topic="Python",
-    db=db,
-    limit=10
+ topic="Python",
+ db=db,
+ limit=10
 )
 
 # Boost importance when user references
 # User: "Remember when we talked about Python last week?"
 await episodic.boost_importance(
-    memory_id=found_memory_id,
-    db=db,
-    boost=0.2  # 0.6 → 0.8
+ memory_id=found_memory_id,
+ db=db,
+ boost=0.2 # 0.6 → 0.8
 )
 
 # Periodic importance decay (cron job)
 count = await episodic.decay_importance(
-    db=db,
-    days_threshold=30,  # Month-old conversations
-    decay_amount=0.1  # Reduce by 0.1
+ db=db,
+ days_threshold=30, # Month-old conversations
+ decay_amount=0.1 # Reduce by 0.1
 )
 
 # Get recent important conversations
 recent = await episodic.retrieve_temporal(
-    db=db,
-    days_ago=7,  # Last week
-    min_importance=0.5,
-    limit=10
+ db=db,
+ days_ago=7, # Last week
+ min_importance=0.5,
+ limit=10
 )
 ```
 
@@ -412,18 +412,18 @@ recent = await episodic.retrieve_temporal(
 
 **Retention**: Persistent (usage-based ranking)
 
-**Status**: ✅ **FULLY IMPLEMENTED** (2025-01-16)
+**Status**: **FULLY IMPLEMENTED** (2025-01-16)
 
 **Key Features**:
-- ✅ Workflow templates with JSONB (flexible structure)
-- ✅ Tag-based retrieval with AND/OR logic
-- ✅ Semantic search with success rate weighting
-- ✅ Usage tracking and running average success rate
-- ✅ Versioning for workflow evolution
-- ✅ Global workflows (user_id=None) for shared procedures
-- ✅ GIN index on tags for fast array operations
-- ✅ HNSW vector index for semantic search
-- ✅ Weighted scoring (similarity * success_rate)
+- Workflow templates with JSONB (flexible structure)
+- Tag-based retrieval with AND/OR logic
+- Semantic search with success rate weighting
+- Usage tracking and running average success rate
+- Versioning for workflow evolution
+- Global workflows (user_id=None) for shared procedures
+- GIN index on tags for fast array operations
+- HNSW vector index for semantic search
+- Weighted scoring (similarity * success_rate)
 
 **Schema**:
 - id, user_id (nullable), name, description, workflow_template (JSONB), tags (ARRAY), usage_count, success_rate, version, embedding (vector 1536), created_at, updated_at, metadata (JSONB)
@@ -437,75 +437,75 @@ recent = await episodic.retrieve_temporal(
 ```python
 # Create workflow
 workflow_id = await procedural.create_workflow(
-    db=db,
-    name="Research and Report Workflow",
-    description="Standard workflow for research tasks",
-    workflow_template={
-        "steps": [
-            {
-                "action": "tool_call",
-                "tool": "web_search",
-                "parameters": {"query": "{topic}"}
-            },
-            {
-                "action": "analyze",
-                "description": "Extract key facts"
-            },
-            {
-                "action": "respond",
-                "format": "markdown_report"
-            }
-        ],
-        "variables": ["topic"],
-        "expected_duration": "30s"
-    },
-    tags=["research", "reports", "web_search"]
+ db=db,
+ name="Research and Report Workflow",
+ description="Standard workflow for research tasks",
+ workflow_template={
+ "steps": [
+ {
+ "action": "tool_call",
+ "tool": "web_search",
+ "parameters": {"query": "{topic}"}
+ },
+ {
+ "action": "analyze",
+ "description": "Extract key facts"
+ },
+ {
+ "action": "respond",
+ "format": "markdown_report"
+ }
+ ],
+ "variables": ["topic"],
+ "expected_duration": "30s"
+ },
+ tags=["research", "reports", "web_search"]
 )
 
 # Semantic search for workflows (ranked by similarity * success_rate)
 workflows = await procedural.retrieve_by_query(
-    query="deploy application to production",
-    db=db,
-    top_k=2
+ query="deploy application to production",
+ db=db,
+ top_k=2
 )
 
 # Tag-based search with OR logic (match ANY tag)
 research_workflows = await procedural.retrieve_by_tags(
-    db=db,
-    tags=["research", "analysis"],
-    match_all=False  # OR logic
+ db=db,
+ tags=["research", "analysis"],
+ match_all=False # OR logic
 )
 
 # Tag-based search with AND logic (match ALL tags)
 deploy_prod = await procedural.retrieve_by_tags(
-    db=db,
-    tags=["deployment", "production"],
-    match_all=True  # AND logic
+ db=db,
+ tags=["deployment", "production"],
+ match_all=True # AND logic
 )
 
 # Track workflow usage and success
 await procedural.record_usage(
-    memory_id=workflow_id,
-    db=db,
-    success=True  # Updates usage_count and success_rate
+ memory_id=workflow_id,
+ db=db,
+ success=True # Updates usage_count and success_rate
 )
 
 # Update workflow with versioning
 await procedural.update_workflow(
-    memory_id=workflow_id,
-    db=db,
-    workflow_template=new_template,
-    increment_version=True  # Version 1 → 2
+ memory_id=workflow_id,
+ db=db,
+ workflow_template=new_template,
+ increment_version=True # Version 1 → 2
 )
 
 # Create global workflow (available to all users)
 global_proc = ProceduralMemory(user_id=None)
 await global_proc.create_workflow(
-    db=db,
-    name="Standard Code Review",
-    description="Standard PR review workflow",
-    workflow_template=review_template,
-    tags=["code_review", "github"]
+ db=db,
+ name="Standard Code Review",
+ description="Standard PR review workflow",
+ workflow_template=review_template,
+ tags=["code_review", "github"]
 )
 ```
 
@@ -533,8 +533,8 @@ await global_proc.create_workflow(
 - Default results: 10 comprehensive results
 - Max results: 20
 - Search limits (per query):
-  - Simple queries: 1-2 searches maximum
-  - Complex research topics: Up to 6 searches allowed for thorough analysis
+ - Simple queries: 1-2 searches maximum
+ - Complex research topics: Up to 6 searches allowed for thorough analysis
 - Includes: title, URL, snippet, publish date, source domain, confidence score
 
 **API**:
@@ -638,55 +638,55 @@ await search_service.search_web(query="latest AI news", num_results=10)
 
 #### Multi-Connection Architecture
 
-**Status**: ✅ **FULLY IMPLEMENTED** (2025-11-18)
+**Status**: **FULLY IMPLEMENTED** (2025-11-18)
 
 **Purpose**: Enable multiple Google Cloud OAuth connections per user, supporting different services (marketing, productivity, custom) without losing access to existing connections.
 
 **Architecture Overview**:
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│              Multi-Connection Manager                        │
-│                                                              │
-│  • User-scoped connection management                         │
-│  • Encrypted token storage (Fernet AES-128)                  │
-│  • Default connection fallback                               │
-│  • Connection type routing (marketing/productivity/custom)   │
+│ Multi-Connection Manager │
+│ │
+│ • User-scoped connection management │
+│ • Encrypted token storage (Fernet AES-128) │
+│ • Default connection fallback │
+│ • Connection type routing (marketing/productivity/custom) │
 └──────────────────┬──────────────────────────────────────────┘
-                   │
-        ┌──────────┴──────────┬────────────────────┐
-        │                     │                    │
-┌───────▼────────┐  ┌────────▼────────┐  ┌───────▼────────┐
-│  Marketing     │  │  Productivity   │  │  Custom        │
-│  Connection    │  │  Connection     │  │  Connection    │
-│                │  │                 │  │                │
-│  • GA4         │  │  • Gmail        │  │  • User-       │
-│  • GSC         │  │  • Drive        │  │    defined     │
-│  • GMC         │  │  • Sheets       │  │    scopes      │
-└────────────────┘  └─────────────────┘  └────────────────┘
+ │
+ ┌──────────┴──────────┬────────────────────┐
+ │ │ │
+┌───────▼────────┐ ┌────────▼────────┐ ┌───────▼────────┐
+│ Marketing │ │ Productivity │ │ Custom │
+│ Connection │ │ Connection │ │ Connection │
+│ │ │ │ │ │
+│ • GA4 │ │ • Gmail │ │ • User- │
+│ • GSC │ │ • Drive │ │ defined │
+│ • GMC │ │ • Sheets │ │ scopes │
+└────────────────┘ └─────────────────┘ └────────────────┘
 ```
 
 **Connection Types**:
 
 1. **Marketing** (Default for existing users)
-   - Scopes:
-     - `https://www.googleapis.com/auth/analytics.readonly`
-     - `https://www.googleapis.com/auth/webmasters.readonly`
-     - `https://www.googleapis.com/auth/content`
-   - Use cases: GA4 reports, Search Console analytics, Merchant Center products
-   - OAuth Client: Primary (Gate Depot/Light Exports)
+ - Scopes:
+ - `https://www.googleapis.com/auth/analytics.readonly`
+ - `https://www.googleapis.com/auth/webmasters.readonly`
+ - `https://www.googleapis.com/auth/content`
+ - Use cases: GA4 reports, Search Console analytics, Merchant Center products
+ - OAuth Client: Primary (Gate Depot/Light Exports)
 
 2. **Productivity** (New capability)
-   - Scopes:
-     - `https://www.googleapis.com/auth/gmail.readonly`
-     - `https://www.googleapis.com/auth/drive.readonly`
-     - `https://www.googleapis.com/auth/spreadsheets.readonly`
-   - Use cases: Email access, file management, spreadsheet data
-   - OAuth Client: Secondary (Mountain Meadow Systems)
+ - Scopes:
+ - `https://www.googleapis.com/auth/gmail.readonly`
+ - `https://www.googleapis.com/auth/drive.readonly`
+ - `https://www.googleapis.com/auth/spreadsheets.readonly`
+ - Use cases: Email access, file management, spreadsheet data
+ - OAuth Client: Secondary (Mountain Meadow Systems)
 
 3. **Custom**
-   - Scopes: User-defined
-   - Use cases: Specialized Google API access
-   - OAuth Client: Configurable
+ - Scopes: User-defined
+ - Use cases: Specialized Google API access
+ - OAuth Client: Configurable
 
 **Database Schema**:
 
@@ -694,107 +694,107 @@ Table: `google_cloud_connections`
 
 ```sql
 CREATE TABLE google_cloud_connections (
-    id UUID PRIMARY KEY,
-    user_id VARCHAR(255) NOT NULL,
+ id UUID PRIMARY KEY,
+ user_id VARCHAR(255) NOT NULL,
 
-    -- Connection metadata
-    name VARCHAR(100) NOT NULL,              -- User-defined name
-    description TEXT,
-    connection_type VARCHAR(50) NOT NULL,    -- 'marketing', 'productivity', 'custom'
+ -- Connection metadata
+ name VARCHAR(100) NOT NULL, -- User-defined name
+ description TEXT,
+ connection_type VARCHAR(50) NOT NULL, -- 'marketing', 'productivity', 'custom'
 
-    -- OAuth credentials (encrypted)
-    refresh_token TEXT NOT NULL,             -- Fernet encrypted
-    access_token TEXT,                       -- Cached (short-lived)
-    token_expiry TIMESTAMP,
+ -- OAuth credentials (encrypted)
+ refresh_token TEXT NOT NULL, -- Fernet encrypted
+ access_token TEXT, -- Cached (short-lived)
+ token_expiry TIMESTAMP,
 
-    -- Google account info
-    google_email VARCHAR(255) NOT NULL,
-    google_user_id VARCHAR(100),
+ -- Google account info
+ google_email VARCHAR(255) NOT NULL,
+ google_user_id VARCHAR(100),
 
-    -- Permissions
-    scopes TEXT[] NOT NULL,
+ -- Permissions
+ scopes TEXT[] NOT NULL,
 
-    -- State
-    is_active BOOLEAN DEFAULT TRUE,
-    is_default BOOLEAN DEFAULT FALSE,        -- One per user
-    last_used_at TIMESTAMP,
+ -- State
+ is_active BOOLEAN DEFAULT TRUE,
+ is_default BOOLEAN DEFAULT FALSE, -- One per user
+ last_used_at TIMESTAMP,
 
-    -- Audit
-    created_at TIMESTAMP DEFAULT NOW(),
-    updated_at TIMESTAMP DEFAULT NOW(),
+ -- Audit
+ created_at TIMESTAMP DEFAULT NOW(),
+ updated_at TIMESTAMP DEFAULT NOW(),
 
-    -- Constraints
-    UNIQUE(user_id, name),
-    UNIQUE(user_id, google_email),
-    UNIQUE(user_id) WHERE is_default = TRUE  -- Partial unique index
+ -- Constraints
+ UNIQUE(user_id, name),
+ UNIQUE(user_id, google_email),
+ UNIQUE(user_id) WHERE is_default = TRUE -- Partial unique index
 );
 ```
 
 **API Endpoints** (`/api/google-cloud`):
 
 1. **List Connections**
-   ```http
-   GET /api/google-cloud/connections?user_id={user_id}
-   ```
-   Returns all connections with metadata (sorted by default, then recent)
+ ```http
+ GET /api/google-cloud/connections?user_id={user_id}
+ ```
+ Returns all connections with metadata (sorted by default, then recent)
 
 2. **Create Connection** (OAuth Flow)
-   ```http
-   POST /api/google-cloud/connections/oauth/start
-   {
-     "user_id": "user-123",
-     "connection_name": "Personal Gmail",
-     "connection_type": "productivity",
-     "use_secondary_client": true
-   }
-   ```
-   Starts OAuth flow, opens browser, creates connection on success
+ ```http
+ POST /api/google-cloud/connections/oauth/start
+ {
+ "user_id": "user-123",
+ "connection_name": "Personal Gmail",
+ "connection_type": "productivity",
+ "use_secondary_client": true
+ }
+ ```
+ Starts OAuth flow, opens browser, creates connection on success
 
 3. **Get Connection**
-   ```http
-   GET /api/google-cloud/connections/{id}?user_id={user_id}
-   ```
+ ```http
+ GET /api/google-cloud/connections/{id}?user_id={user_id}
+ ```
 
 4. **Update Connection**
-   ```http
-   PATCH /api/google-cloud/connections/{id}?user_id={user_id}
-   {
-     "name": "Updated Name",
-     "is_default": true
-   }
-   ```
+ ```http
+ PATCH /api/google-cloud/connections/{id}?user_id={user_id}
+ {
+ "name": "Updated Name",
+ "is_default": true
+ }
+ ```
 
 5. **Delete Connection** (soft delete)
-   ```http
-   DELETE /api/google-cloud/connections/{id}?user_id={user_id}
-   ```
+ ```http
+ DELETE /api/google-cloud/connections/{id}?user_id={user_id}
+ ```
 
 6. **Set Default Connection**
-   ```http
-   POST /api/google-cloud/connections/{id}/set-default?user_id={user_id}
-   ```
+ ```http
+ POST /api/google-cloud/connections/{id}/set-default?user_id={user_id}
+ ```
 
 7. **Get Default Connection**
-   ```http
-   GET /api/google-cloud/connections/default/{user_id}
-   ```
+ ```http
+ GET /api/google-cloud/connections/default/{user_id}
+ ```
 
 8. **System Status**
-   ```http
-   GET /api/google-cloud/status?user_id={user_id}
-   ```
-   Returns connection statistics and system health
+ ```http
+ GET /api/google-cloud/status?user_id={user_id}
+ ```
+ Returns connection statistics and system health
 
 **Usage Examples**:
 
 ```python
 # Create new productivity connection
 response = await client.post("/api/google-cloud/connections/oauth/start", json={
-    "user_id": "patrick",
-    "connection_name": "Personal Gmail",
-    "connection_type": "productivity",
-    "description": "Personal email and documents",
-    "use_secondary_client": True  # Mountain Meadow Systems OAuth app
+ "user_id": "patrick",
+ "connection_name": "Personal Gmail",
+ "connection_type": "productivity",
+ "description": "Personal email and documents",
+ "use_secondary_client": True # Mountain Meadow Systems OAuth app
 })
 # Opens browser, user authenticates, connection created automatically
 
@@ -802,80 +802,80 @@ response = await client.post("/api/google-cloud/connections/oauth/start", json={
 connections = await client.get("/api/google-cloud/connections?user_id=patrick")
 # Returns:
 # [
-#   {
-#     "id": "uuid-1",
-#     "name": "Digital Marketing",
-#     "connection_type": "marketing",
-#     "google_email": "patrick@lightexports.com",
-#     "is_default": True,
-#     "scopes": ["analytics.readonly", "webmasters.readonly", "content"],
-#     "last_used_at": "2025-11-18T10:30:00Z"
-#   },
-#   {
-#     "id": "uuid-2",
-#     "name": "Personal Gmail",
-#     "connection_type": "productivity",
-#     "google_email": "patrick@gmail.com",
-#     "is_default": False,
-#     "scopes": ["gmail.readonly", "drive.readonly", "spreadsheets.readonly"],
-#     "last_used_at": "2025-11-18T09:15:00Z"
-#   }
+# {
+# "id": "uuid-1",
+# "name": "Digital Marketing",
+# "connection_type": "marketing",
+# "google_email": "patrick@lightexports.com",
+# "is_default": True,
+# "scopes": ["analytics.readonly", "webmasters.readonly", "content"],
+# "last_used_at": "2025-11-18T10:30:00Z"
+# },
+# {
+# "id": "uuid-2",
+# "name": "Personal Gmail",
+# "connection_type": "productivity",
+# "google_email": "patrick@gmail.com",
+# "is_default": False,
+# "scopes": ["gmail.readonly", "drive.readonly", "spreadsheets.readonly"],
+# "last_used_at": "2025-11-18T09:15:00Z"
+# }
 # ]
 
 # Use specific connection in chat (future)
 await client.post("/api/chat", json={
-    "message": "Check my Gmail inbox",
-    "user_id": "patrick",
-    "connection_id": "uuid-2"  # Explicitly use Gmail connection
+ "message": "Check my Gmail inbox",
+ "user_id": "patrick",
+ "connection_id": "uuid-2" # Explicitly use Gmail connection
 })
 
 # Default connection fallback
 await client.post("/api/chat", json={
-    "message": "Show me Gate Depot revenue",
-    "user_id": "patrick"
-    # No connection_id → uses default (Digital Marketing)
+ "message": "Show me Gate Depot revenue",
+ "user_id": "patrick"
+ # No connection_id → uses default (Digital Marketing)
 })
 ```
 
 **Security Features**:
 
 1. **Token Encryption**
-   - Fernet symmetric encryption (AES-128 CBC + HMAC)
-   - Encryption key from environment: `ENCRYPTION_KEY`
-   - Refresh tokens encrypted at rest
-   - Access tokens cached in memory (short-lived)
+ - Fernet symmetric encryption (AES-128 CBC + HMAC)
+ - Encryption key from environment: `ENCRYPTION_KEY`
+ - Refresh tokens encrypted at rest
+ - Access tokens cached in memory (short-lived)
 
 2. **User Scoping**
-   - All connections scoped to `user_id`
-   - Cross-user access prevented at database level
-   - Authorization checks on all endpoints
+ - All connections scoped to `user_id`
+ - Cross-user access prevented at database level
+ - Authorization checks on all endpoints
 
 3. **Audit Trail**
-   - `created_at`, `updated_at`, `last_used_at` tracking
-   - Soft deletes (`is_active=FALSE`) preserve audit history
-   - Connection usage tracked per query
+ - `created_at`, `updated_at`, `last_used_at` tracking
+ - Soft deletes (`is_active=FALSE`) preserve audit history
+ - Connection usage tracked per query
 
 4. **OAuth Security**
-   - State parameter for CSRF protection
-   - Refresh token rotation support
-   - Access token expiry management
-   - Scope validation and enforcement
+ - State parameter for CSRF protection
+ - Refresh token rotation support
+ - Access token expiry management
+ - Scope validation and enforcement
 
 **Connection Manager Service**:
 
 Located: `app/services/google_cloud/connection_manager.py`
 
 Core Methods:
-- ✅ `create_connection()`: Create new connection with encrypted token
-- ✅ `get_connection()`: Retrieve specific connection
-- ✅ `get_default_connection()`: Get user's default connection
-- ✅ `list_connections()`: List all connections (active/all)
-- ✅ `update_connection()`: Update metadata (name, description, default status)
-- ✅ `delete_connection()`: Soft delete connection
-- ✅ `get_credentials()`: Retrieve decrypted credentials for API use
-- ✅ `update_tokens()`: Update cached access token
-- ✅ `_encrypt_token()`: Fernet encryption
-- ✅ `_decrypt_token()`: Fernet decryption
+- `create_connection()`: Create new connection with encrypted token
+- `get_connection()`: Retrieve specific connection
+- `get_default_connection()`: Get user's default connection
+- `list_connections()`: List all connections (active/all)
+- `update_connection()`: Update metadata (name, description, default status)
+- `delete_connection()`: Soft delete connection
+- `get_credentials()`: Retrieve decrypted credentials for API use
+- `update_tokens()`: Update cached access token
+- `_encrypt_token()`: Fernet encryption
+- `_decrypt_token()`: Fernet decryption
 
 **OAuth Service**:
 
@@ -900,7 +900,7 @@ GOOGLE_CLIENT_SECRET_PATH_2=/path/to/client_secret_2.json
 
 # Multi-connection settings
 ENCRYPTION_KEY=<32-byte-fernet-key>
-DEFAULT_USER_ID=default-user  # For migration
+DEFAULT_USER_ID=default-user # For migration
 ```
 
 **Migration from Single Connection**:
@@ -926,7 +926,7 @@ This creates a default "Digital Marketing" connection from the existing keychain
 - OAuth flow: ~10-30s (user interaction time)
 - Database queries: Optimized with composite indexes
 
-**MCP Server Integration** ✅ **COMPLETED** (2025-11-19):
+**MCP Server Integration** **COMPLETED** (2025-11-19):
 
 Connection-aware operations fully implemented with `connection_id` routing.
 
@@ -941,41 +941,41 @@ All 68 Google Cloud tools now support multi-connection through automatic routing
 
 **Implementation Status** (Updated 2025-11-19):
 
-**✅ Phase 1-3: Infrastructure** (Completed 2025-11-18)
+** Phase 1-3: Infrastructure** (Completed 2025-11-18)
 - Database schema with encryption
 - OAuth service with multi-connection support
 - API endpoints (8 routes)
 
-**✅ Phase 4: Chat Integration** (Completed 2025-11-19)
+** Phase 4: Chat Integration** (Completed 2025-11-19)
 - Added `connection_id` field to ChatRequest
 - Updated tool execution to pass connection context
 - Connection-specific logging implemented
 
-**✅ Phase 5: MCP Server Integration** (Completed 2025-11-19)
+** Phase 5: MCP Server Integration** (Completed 2025-11-19)
 - Thread-local context storage
 - Database-backed credential loading (replaced Keychain)
 - Automatic connection routing in MCP server
 - **All 68 Google Cloud tools** now support multi-connection (63 active, 5 banned for safety)
 - Backward compatible with default connection fallback
 
-**✅ Phase 6: Automatic Connection Routing** (Completed 2025-11-19)
+** Phase 6: Automatic Connection Routing** (Completed 2025-11-19)
 - Tool-to-connection mapping system
 - Auto-selection logic in MCP client
 - Database-backed connection lookup
 - Prevents scope errors (Gmail on marketing account, GA4 on productivity account)
 - **Implementation**:
-  - `TOOL_CONNECTION_MAPPING` dictionary maps 60+ tools to connection types
-  - `_auto_select_connection()` method queries database for appropriate connection
-  - Automatically injects `connection_id` into tool arguments
-  - User can still override with explicit `connection_id` parameter
+ - `TOOL_CONNECTION_MAPPING` dictionary maps 60+ tools to connection types
+ - `_auto_select_connection()` method queries database for appropriate connection
+ - Automatically injects `connection_id` into tool arguments
+ - User can still override with explicit `connection_id` parameter
 - **Connection Routing**:
-  - Gmail/Drive/Sheets/Calendar tools → Productivity connection ([REDACTED_EMAIL])
-  - GA4/GSC/GMC tools → Marketing connection ([REDACTED_EMAIL])
+ - Gmail/Drive/Sheets/Calendar tools → Productivity connection ([REDACTED_EMAIL])
+ - GA4/GSC/GMC tools → Marketing connection ([REDACTED_EMAIL])
 - **Benefits**:
-  - Zero configuration required - works automatically
-  - Prevents "insufficient authentication scopes" errors
-  - Maintains backward compatibility
-  - Transparent operation with detailed logging
+ - Zero configuration required - works automatically
+ - Prevents "insufficient authentication scopes" errors
+ - Maintains backward compatibility
+ - Transparent operation with detailed logging
 
 **Active Connections**:
 1. **Mountain Meadow Gmail** (productivity) - [REDACTED_EMAIL] - DEFAULT
@@ -983,8 +983,8 @@ All 68 Google Cloud tools now support multi-connection through automatic routing
 
 **Future Enhancements**:
 
-1. ~~Connection-aware MCP tool execution~~ ✅ **COMPLETED**
-2. ~~Automatic tool-to-connection routing~~ ✅ **COMPLETED** (2025-11-19)
+1. ~~Connection-aware MCP tool execution~~ **COMPLETED**
+2. ~~Automatic tool-to-connection routing~~ **COMPLETED** (2025-11-19)
 3. Automatic token refresh on expiry
 4. Connection health monitoring
 5. Scope upgrade flows (add permissions without re-auth)
@@ -997,7 +997,7 @@ All 68 Google Cloud tools now support multi-connection through automatic routing
 
 **Purpose**: Email management and operations
 
-**Status**: ✅ **FULLY IMPLEMENTED** (2025-11-19) - **REFACTORED TO MODULAR ARCHITECTURE**
+**Status**: **FULLY IMPLEMENTED** (2025-11-19) - **REFACTORED TO MODULAR ARCHITECTURE**
 
 **Architecture**:
 - **Module**: `app/mcp/tools/gmail_tools.py`
@@ -1019,54 +1019,54 @@ All 68 Google Cloud tools now support multi-connection through automatic routing
 
 **Search & Listing (3 tools)**:
 - `gmail_search_messages`: Search using Gmail query syntax (from:, subject:, is:unread, etc.)
-  - Uses `GmailTools.search_messages()`
-  - Returns messages with metadata, snippets, and labels
+ - Uses `GmailTools.search_messages()`
+ - Returns messages with metadata, snippets, and labels
 - `gmail_list_messages`: List messages by label or mailbox
-  - Uses `GmailTools.list_messages()`
-  - Supports pagination with next_page_token
+ - Uses `GmailTools.list_messages()`
+ - Supports pagination with next_page_token
 - `gmail_list_threads`: List email threads with conversation context
-  - Uses `GmailTools.list_threads()`
-  - Returns thread summaries with participant lists
+ - Uses `GmailTools.list_threads()`
+ - Returns thread summaries with participant lists
 
 **Message Reading (3 tools)**:
 - `gmail_get_message`: Get full message with body, headers, attachments
-  - Uses `GmailTools.get_message()`
-  - Parses email addresses, extracts text/HTML bodies
+ - Uses `GmailTools.get_message()`
+ - Parses email addresses, extracts text/HTML bodies
 - `gmail_get_thread`: Get all messages in a thread
-  - Uses `GmailTools.get_thread()`
-  - Returns full conversation history
+ - Uses `GmailTools.get_thread()`
+ - Returns full conversation history
 - `gmail_get_attachment`: Download email attachments
-  - Uses `GmailTools.get_attachment()`
-  - Returns base64-encoded attachment data
+ - Uses `GmailTools.get_attachment()`
+ - Returns base64-encoded attachment data
 
 **Message Sending (2 tools)**:
 - `gmail_send_message`: Send new emails (supports CC, BCC, HTML)
-  - Uses `GmailTools.send_message()`
-  - Creates properly formatted MIME messages
+ - Uses `GmailTools.send_message()`
+ - Creates properly formatted MIME messages
 - `gmail_reply_to_message`: Reply to messages with proper threading
-  - Uses `GmailTools.reply_to_message()`
-  - Maintains thread context with In-Reply-To headers
+ - Uses `GmailTools.reply_to_message()`
+ - Maintains thread context with In-Reply-To headers
 
 **Organization (4 tools)**:
 - `gmail_list_labels`: List all labels (system and custom)
-  - Uses `GmailTools.list_labels()`
+ - Uses `GmailTools.list_labels()`
 - `gmail_modify_labels`: Add/remove labels from messages
-  - Uses `GmailTools.modify_labels()`
-  - Batch operations for multiple messages
+ - Uses `GmailTools.modify_labels()`
+ - Batch operations for multiple messages
 - `gmail_mark_as_read`: Mark messages as read
-  - Uses `GmailTools.mark_as_read()`
-  - Wrapper around modify_labels
+ - Uses `GmailTools.mark_as_read()`
+ - Wrapper around modify_labels
 - `gmail_mark_as_unread`: Mark messages as unread
-  - Uses `GmailTools.mark_as_unread()`
-  - Adds UNREAD label
+ - Uses `GmailTools.mark_as_unread()`
+ - Adds UNREAD label
 
 **Batch Operations (2 tools)**:
 - `gmail_batch_delete`: Delete multiple messages (trash or permanent)
-  - Uses `GmailTools.batch_delete()`
-  - Supports both trash and permanent deletion
+ - Uses `GmailTools.batch_delete()`
+ - Supports both trash and permanent deletion
 - `gmail_batch_archive`: Archive multiple messages
-  - Uses `GmailTools.batch_archive()`
-  - Removes INBOX label efficiently
+ - Uses `GmailTools.batch_archive()`
+ - Removes INBOX label efficiently
 
 **Gmail Query Syntax Examples**:
 - `from:support@example.com` - From specific sender
@@ -1078,13 +1078,13 @@ All 68 Google Cloud tools now support multi-connection through automatic routing
 
 **Implementation Details**:
 - **Helper Methods**:
-  - `_get_message_metadata()` - Fetch message headers only
-  - `_parse_message()` - Extract full message structure
-  - `_parse_email_address()` - Parse "Name <email>" format
-  - `_extract_body()` - Extract text/HTML from multipart messages
-  - `_extract_attachments()` - Get attachment metadata
-  - `_decode_body()` - Base64url decoding with error handling
-  - `_create_message()` - Build RFC 2822 compliant emails
+ - `_get_message_metadata()` - Fetch message headers only
+ - `_parse_message()` - Extract full message structure
+ - `_parse_email_address()` - Parse "Name <email>" format
+ - `_extract_body()` - Extract text/HTML from multipart messages
+ - `_extract_attachments()` - Get attachment metadata
+ - `_decode_body()` - Base64url decoding with error handling
+ - `_create_message()` - Build RFC 2822 compliant emails
 
 **OAuth Scopes** (configured in `oauth_service.py`):
 - `gmail.readonly` - Read emails
@@ -1118,7 +1118,7 @@ All 68 Google Cloud tools now support multi-connection through automatic routing
 
 **Purpose**: File and folder management in Google Drive
 
-**Status**: ✅ **FULLY IMPLEMENTED** (2025-01-19)
+**Status**: **FULLY IMPLEMENTED** (2025-01-19)
 
 **When to Use**:
 - User needs to search for files in Drive
@@ -1138,64 +1138,64 @@ All 68 Google Cloud tools now support multi-connection through automatic routing
 **Core Methods** (10 tools):
 
 **File Search & Discovery**:
-- ✅ `search_files(query, max_results, order_by)`: Advanced Drive search
-  - Query syntax: "name contains 'report'", "mimeType='application/pdf'", "starred = true"
-  - Date filters: "modifiedTime > '2024-01-01T00:00:00'"
-  - Combination queries with 'and'
-  - Max 1-100 results, auto-clamped
-  - Returns: files list, count, next_page_token
-- ✅ `list_files_in_folder(folder_id, max_results, order_by)`: List folder contents
-  - Auto-filters for non-trashed files
-  - Returns all files within specified folder
-- ✅ `list_recent_files(max_results, days)`: Recently modified files
-  - Default: last 7 days
-  - Sorted by modification time descending
-- ✅ `list_folders(parent_folder_id, max_results)`: List folders
-  - Optional parent filtering
-  - Returns folder structure
+- `search_files(query, max_results, order_by)`: Advanced Drive search
+ - Query syntax: "name contains 'report'", "mimeType='application/pdf'", "starred = true"
+ - Date filters: "modifiedTime > '2024-01-01T00:00:00'"
+ - Combination queries with 'and'
+ - Max 1-100 results, auto-clamped
+ - Returns: files list, count, next_page_token
+- `list_files_in_folder(folder_id, max_results, order_by)`: List folder contents
+ - Auto-filters for non-trashed files
+ - Returns all files within specified folder
+- `list_recent_files(max_results, days)`: Recently modified files
+ - Default: last 7 days
+ - Sorted by modification time descending
+- `list_folders(parent_folder_id, max_results)`: List folders
+ - Optional parent filtering
+ - Returns folder structure
 
 **File Reading & Export**:
-- ✅ `get_file_metadata(file_id, include_permissions)`: Detailed file info
-  - Includes: id, name, size, MIME type, dates, owners
-  - Optional: sharing permissions
-- ✅ `read_file_content(file_id, mime_type)`: Read file content
-  - Plain text files: direct download
-  - Google Docs: auto-exports to text/CSV
-  - Binary files: base64 encoded
-  - Returns: content, mime_type, file_name, size
-- ✅ `export_google_doc(file_id, format)`: Export Google Docs
-  - Formats: text, html, pdf, docx
-  - Binary formats returned as base64
+- `get_file_metadata(file_id, include_permissions)`: Detailed file info
+ - Includes: id, name, size, MIME type, dates, owners
+ - Optional: sharing permissions
+- `read_file_content(file_id, mime_type)`: Read file content
+ - Plain text files: direct download
+ - Google Docs: auto-exports to text/CSV
+ - Binary files: base64 encoded
+ - Returns: content, mime_type, file_name, size
+- `export_google_doc(file_id, format)`: Export Google Docs
+ - Formats: text, html, pdf, docx
+ - Binary formats returned as base64
 
 **File Operations**:
-- ✅ `download_file(file_id, destination_path)`: Download to filesystem
-  - Google Workspace files: auto-exports as PDF
-  - Regular files: direct download
-  - Progress logging
-  - Returns: file_path, size, mime_type
-- ✅ `upload_file(file_path, name, parent_folder_id, mime_type)`: Upload to Drive
-  - Auto-detects MIME type
-  - Optional custom name
-  - Optional parent folder
-  - Resumable uploads
-  - Returns: id, name, webViewLink, size
+- `download_file(file_id, destination_path)`: Download to filesystem
+ - Google Workspace files: auto-exports as PDF
+ - Regular files: direct download
+ - Progress logging
+ - Returns: file_path, size, mime_type
+- `upload_file(file_path, name, parent_folder_id, mime_type)`: Upload to Drive
+ - Auto-detects MIME type
+ - Optional custom name
+ - Optional parent folder
+ - Resumable uploads
+ - Returns: id, name, webViewLink, size
 
 **Folder Management**:
-- ✅ `create_folder(name, parent_folder_id)`: Create new folder
-  - Optional parent folder
-  - Returns: id, name, webViewLink
+- `create_folder(name, parent_folder_id)`: Create new folder
+ - Optional parent folder
+ - Returns: id, name, webViewLink
 
 **Implementation Details**:
 
 **Helper Methods**:
 ```python
 def get_drive_tools(user_id: str, connection_id: Optional[str] = None) -> DriveTools:
-    """Get DriveTools instance for specific user/connection"""
-    credentials = load_credentials(
-        user_id=user_id,
-        connection_id=connection_id
-    )
-    return DriveTools(credentials=credentials)
+ """Get DriveTools instance for specific user/connection"""
+ credentials = load_credentials(
+ user_id=user_id,
+ connection_id=connection_id
+ )
+ return DriveTools(credentials=credentials)
 ```
 
 **Drive Query Syntax Examples**:
@@ -1269,16 +1269,16 @@ def get_drive_tools(user_id: str, connection_id: Optional[str] = None) -> DriveT
 ```python
 # Download with auto-export
 result = drive_tools.download_file(
-    file_id='doc_id',
-    destination_path='/path/to/folder'
+ file_id='doc_id',
+ destination_path='/path/to/folder'
 )
 # Google Docs auto-exported as PDF
 
 # Upload with folder organization
 result = drive_tools.upload_file(
-    file_path='/path/to/file.pdf',
-    name='Custom Name.pdf',
-    parent_folder_id='folder_id'
+ file_path='/path/to/file.pdf',
+ name='Custom Name.pdf',
+ parent_folder_id='folder_id'
 )
 
 # Search and read workflow
@@ -1292,7 +1292,7 @@ content = drive_tools.read_file_content(files['files'][0]['id'])
 
 **Purpose**: Read and write Google Sheets data
 
-**Status**: ✅ **FULLY IMPLEMENTED** (2025-01-19)
+**Status**: **FULLY IMPLEMENTED** (2025-01-19)
 
 **When to Use**:
 - User needs to read spreadsheet data
@@ -1312,41 +1312,41 @@ content = drive_tools.read_file_content(files['files'][0]['id'])
 **Core Methods** (8 tools):
 
 **Spreadsheet Reading**:
-- ✅ `get_sheet_values(spreadsheet_id, range, value_render_option)`: Read values from range
-  - A1 notation: "Sheet1!A1:C10", "Sheet1", "A:A", "1:1"
-  - Value options: FORMATTED_VALUE, UNFORMATTED_VALUE, FORMULA
-  - Returns: range, values (2D array), row_count, column_count
-- ✅ `get_multiple_ranges(spreadsheet_id, ranges, value_render_option)`: Read multiple ranges
-  - Single efficient request
-  - Returns array of range results
-- ✅ `get_sheet_metadata(spreadsheet_id)`: Get spreadsheet metadata
-  - Sheet names, dimensions, frozen rows/columns
-  - Locale and timezone information
+- `get_sheet_values(spreadsheet_id, range, value_render_option)`: Read values from range
+ - A1 notation: "Sheet1!A1:C10", "Sheet1", "A:A", "1:1"
+ - Value options: FORMATTED_VALUE, UNFORMATTED_VALUE, FORMULA
+ - Returns: range, values (2D array), row_count, column_count
+- `get_multiple_ranges(spreadsheet_id, ranges, value_render_option)`: Read multiple ranges
+ - Single efficient request
+ - Returns array of range results
+- `get_sheet_metadata(spreadsheet_id)`: Get spreadsheet metadata
+ - Sheet names, dimensions, frozen rows/columns
+ - Locale and timezone information
 
 **Data Writing**:
-- ✅ `update_values(spreadsheet_id, range, values, value_input_option)`: Update range
-  - 2D array: [[row1], [row2], ...]
-  - Value input: RAW (as-is) or USER_ENTERED (formulas, dates)
-- ✅ `append_values(spreadsheet_id, range, values, value_input_option)`: Append rows
-  - Automatically finds next empty row
-  - Returns where data was appended
-- ✅ `batch_update_values(spreadsheet_id, updates, value_input_option)`: Batch update
-  - Multiple range updates in one request
-  - List of {range, values} objects
+- `update_values(spreadsheet_id, range, values, value_input_option)`: Update range
+ - 2D array: [[row1], [row2], ...]
+ - Value input: RAW (as-is) or USER_ENTERED (formulas, dates)
+- `append_values(spreadsheet_id, range, values, value_input_option)`: Append rows
+ - Automatically finds next empty row
+ - Returns where data was appended
+- `batch_update_values(spreadsheet_id, updates, value_input_option)`: Batch update
+ - Multiple range updates in one request
+ - List of {range, values} objects
 
 **Range Operations**:
-- ✅ `clear_range(spreadsheet_id, range)`: Clear values (keeps formatting)
-- ✅ `copy_paste_range(spreadsheet_id, source_range, destination_range, paste_type)`: Copy data
-  - Paste types: NORMAL, VALUES, FORMAT
+- `clear_range(spreadsheet_id, range)`: Clear values (keeps formatting)
+- `copy_paste_range(spreadsheet_id, source_range, destination_range, paste_type)`: Copy data
+ - Paste types: NORMAL, VALUES, FORMAT
 
 **Implementation Details**:
 
 **Helper Methods**:
 ```python
 def get_sheets_tools() -> SheetsTools:
-    """Get SheetsTools instance with current connection credentials"""
-    credentials = load_credentials()
-    return SheetsTools(credentials=credentials)
+ """Get SheetsTools instance with current connection credentials"""
+ credentials = load_credentials()
+ return SheetsTools(credentials=credentials)
 ```
 
 **A1 Notation Examples**:
@@ -1373,13 +1373,13 @@ def get_sheets_tools() -> SheetsTools:
 **Value Options**:
 ```python
 # Reading options (value_render_option)
-"FORMATTED_VALUE"    # "1,234.56", "Jan 1, 2025" (default)
-"UNFORMATTED_VALUE"  # 1234.56, date serial numbers
-"FORMULA"            # "=SUM(A1:A10)"
+"FORMATTED_VALUE" # "1,234.56", "Jan 1, 2025" (default)
+"UNFORMATTED_VALUE" # 1234.56, date serial numbers
+"FORMULA" # "=SUM(A1:A10)"
 
 # Writing options (value_input_option)
-"RAW"           # Store as-is: "100" → text (default)
-"USER_ENTERED"  # Parse: "100" → number, "=SUM(A1:A10)" → formula
+"RAW" # Store as-is: "100" → text (default)
+"USER_ENTERED" # Parse: "100" → number, "=SUM(A1:A10)" → formula
 ```
 
 **MCP Server Integration**:
@@ -1421,26 +1421,26 @@ result = sheets_tools.get_sheet_values('spreadsheet_id', 'Sheet1!A1:E100')
 
 # Writing formulas
 sheets_tools.update_values(
-    'spreadsheet_id',
-    'Sheet1!A10',
-    values=[['=SUM(A1:A9)']],
-    value_input_option='USER_ENTERED'
+ 'spreadsheet_id',
+ 'Sheet1!A10',
+ values=[['=SUM(A1:A9)']],
+ value_input_option='USER_ENTERED'
 )
 
 # Appending rows
 sheets_tools.append_values(
-    'spreadsheet_id',
-    'Sheet1!A:C',
-    values=[['John Doe', '2025-01-19', 1500]]
+ 'spreadsheet_id',
+ 'Sheet1!A:C',
+ values=[['John Doe', '2025-01-19', 1500]]
 )
 
 # Batch updates
 sheets_tools.batch_update_values(
-    'spreadsheet_id',
-    updates=[
-        {'range': 'Sheet1!B10', 'values': [[1500]]},
-        {'range': 'Sheet1!D10', 'values': [[2300]]}
-    ]
+ 'spreadsheet_id',
+ updates=[
+ {'range': 'Sheet1!B10', 'values': [[1500]]},
+ {'range': 'Sheet1!D10', 'values': [[2300]]}
+ ]
 )
 
 # Getting metadata
@@ -1464,7 +1464,7 @@ metadata = sheets_tools.get_sheet_metadata('spreadsheet_id')
 
 **Purpose**: Calendar management, event scheduling, and availability checking
 
-**Status**: ✅ **FULLY IMPLEMENTED** (2025-11-22)
+**Status**: **FULLY IMPLEMENTED** (2025-11-22)
 
 **When to Use**:
 - User wants to view their calendar or upcoming events
@@ -1484,63 +1484,63 @@ metadata = sheets_tools.get_sheet_metadata('spreadsheet_id')
 **Core Methods** (13 tools):
 
 **Calendar Discovery (2 tools)**:
-- ✅ `gcal_list_calendars`: List all accessible calendars
-  - Uses `CalendarTools.list_calendars()`
-  - Returns: calendars list with id, summary, timeZone, accessRole
-- ✅ `gcal_get_primary_calendar`: Get user's primary calendar details
-  - Uses `CalendarTools.get_primary_calendar()`
-  - Returns: id, summary, timeZone, accessRole
+- `gcal_list_calendars`: List all accessible calendars
+ - Uses `CalendarTools.list_calendars()`
+ - Returns: calendars list with id, summary, timeZone, accessRole
+- `gcal_get_primary_calendar`: Get user's primary calendar details
+ - Uses `CalendarTools.get_primary_calendar()`
+ - Returns: id, summary, timeZone, accessRole
 
 **Event Listing & Search (3 tools)**:
-- ✅ `gcal_list_events`: List events within a time range
-  - Uses `CalendarTools.list_events(calendar_id, time_min, time_max, max_results, order_by)`
-  - RFC3339 datetime format: `2025-11-22T09:00:00-08:00`
-  - Default: next 7 days, up to 100 events
-  - Returns: events with id, summary, start, end, attendees, status
-- ✅ `gcal_get_event`: Get detailed event by ID
-  - Uses `CalendarTools.get_event(calendar_id, event_id)`
-  - Returns: full event object including description, location, attendees, reminders
-- ✅ `gcal_search_events`: Search events by text query
-  - Uses `CalendarTools.search_events(calendar_id, query, time_min, time_max, max_results)`
-  - Searches summary, description, location, attendee names
-  - Returns: matching events list
+- `gcal_list_events`: List events within a time range
+ - Uses `CalendarTools.list_events(calendar_id, time_min, time_max, max_results, order_by)`
+ - RFC3339 datetime format: `2025-11-22T09:00:00-08:00`
+ - Default: next 7 days, up to 100 events
+ - Returns: events with id, summary, start, end, attendees, status
+- `gcal_get_event`: Get detailed event by ID
+ - Uses `CalendarTools.get_event(calendar_id, event_id)`
+ - Returns: full event object including description, location, attendees, reminders
+- `gcal_search_events`: Search events by text query
+ - Uses `CalendarTools.search_events(calendar_id, query, time_min, time_max, max_results)`
+ - Searches summary, description, location, attendee names
+ - Returns: matching events list
 
 **Event Creation (3 tools)**:
-- ✅ `gcal_create_event`: Create a new calendar event
-  - Uses `CalendarTools.create_event(summary, start, end, calendar_id, description, location, attendees, reminders, color_id, visibility, send_updates)`
-  - Supports: attendees list, custom reminders, Google Meet links
-  - Returns: created event with id, htmlLink
-- ✅ `gcal_quick_add`: Create event using natural language
-  - Uses `CalendarTools.quick_add(text, calendar_id)`
-  - Example: "Meeting with John tomorrow at 3pm for 1 hour"
-  - Google parses the text automatically
-- ✅ `gcal_create_recurring_event`: Create recurring events with RRULE
-  - Uses `CalendarTools.create_recurring_event(summary, start, end, recurrence_rule, calendar_id, ...)`
-  - Simple patterns: DAILY, WEEKLY, MONTHLY, YEARLY
-  - Custom RRULE: "RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;COUNT=10"
-  - Supports: count, until, timezone
+- `gcal_create_event`: Create a new calendar event
+ - Uses `CalendarTools.create_event(summary, start, end, calendar_id, description, location, attendees, reminders, color_id, visibility, send_updates)`
+ - Supports: attendees list, custom reminders, Google Meet links
+ - Returns: created event with id, htmlLink
+- `gcal_quick_add`: Create event using natural language
+ - Uses `CalendarTools.quick_add(text, calendar_id)`
+ - Example: "Meeting with John tomorrow at 3pm for 1 hour"
+ - Google parses the text automatically
+- `gcal_create_recurring_event`: Create recurring events with RRULE
+ - Uses `CalendarTools.create_recurring_event(summary, start, end, recurrence_rule, calendar_id, ...)`
+ - Simple patterns: DAILY, WEEKLY, MONTHLY, YEARLY
+ - Custom RRULE: "RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;COUNT=10"
+ - Supports: count, until, timezone
 
 **Event Management (2 tools)**:
-- ✅ `gcal_update_event`: Update existing event
-  - Uses `CalendarTools.update_event(calendar_id, event_id, summary, start, end, description, location, attendees, reminders, color_id, visibility, send_updates)`
-  - Only provided fields are updated (patch semantics)
-- ✅ `gcal_delete_event`: Delete an event
-  - Uses `CalendarTools.delete_event(calendar_id, event_id, send_updates)`
-  - Optional attendee notifications
+- `gcal_update_event`: Update existing event
+ - Uses `CalendarTools.update_event(calendar_id, event_id, summary, start, end, description, location, attendees, reminders, color_id, visibility, send_updates)`
+ - Only provided fields are updated (patch semantics)
+- `gcal_delete_event`: Delete an event
+ - Uses `CalendarTools.delete_event(calendar_id, event_id, send_updates)`
+ - Optional attendee notifications
 
 **Recurring Event Management (1 tool)**:
-- ✅ `gcal_list_recurring_instances`: List instances of a recurring event
-  - Uses `CalendarTools.list_recurring_instances(calendar_id, event_id, time_min, time_max, max_results)`
-  - Returns: individual event instances
+- `gcal_list_recurring_instances`: List instances of a recurring event
+ - Uses `CalendarTools.list_recurring_instances(calendar_id, event_id, time_min, time_max, max_results)`
+ - Returns: individual event instances
 
 **Availability (2 tools)**:
-- ✅ `gcal_check_freebusy`: Check busy periods for calendars
-  - Uses `CalendarTools.check_freebusy(time_min, time_max, calendar_ids)`
-  - Returns: busy periods with start/end times per calendar
-- ✅ `gcal_find_available_slots`: Find available meeting slots
-  - Uses `CalendarTools.find_available_slots(time_min, time_max, duration_minutes, calendar_id, working_hours_start, working_hours_end)`
-  - Intelligent algorithm respects working hours (default 9-17)
-  - Returns: list of available slots with start/end times
+- `gcal_check_freebusy`: Check busy periods for calendars
+ - Uses `CalendarTools.check_freebusy(time_min, time_max, calendar_ids)`
+ - Returns: busy periods with start/end times per calendar
+- `gcal_find_available_slots`: Find available meeting slots
+ - Uses `CalendarTools.find_available_slots(time_min, time_max, duration_minutes, calendar_id, working_hours_start, working_hours_end)`
+ - Intelligent algorithm respects working hours (default 9-17)
+ - Returns: list of available slots with start/end times
 
 **Connection**: Uses Mountain Meadow Systems productivity connection (`[REDACTED_EMAIL]`)
 
@@ -1557,18 +1557,18 @@ metadata = sheets_tools.get_sheet_metadata('spreadsheet_id')
 **Recurrence Rule Examples**:
 ```python
 # Simple patterns (auto-expanded)
-"DAILY"   # Every day
-"WEEKLY"  # Every week
+"DAILY" # Every day
+"WEEKLY" # Every week
 "MONTHLY" # Every month
-"YEARLY"  # Every year
+"YEARLY" # Every year
 
 # With count/until
-recurrence_rule="WEEKLY", count=10  # 10 occurrences
-recurrence_rule="DAILY", until="20251231T235959Z"  # Until date
+recurrence_rule="WEEKLY", count=10 # 10 occurrences
+recurrence_rule="DAILY", until="20251231T235959Z" # Until date
 
 # Custom RRULE
-"RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR"  # Mon/Wed/Fri
-"RRULE:FREQ=MONTHLY;BYMONTHDAY=15"   # 15th of each month
+"RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR" # Mon/Wed/Fri
+"RRULE:FREQ=MONTHLY;BYMONTHDAY=15" # 15th of each month
 ```
 
 **Safety Rules**:
@@ -1597,29 +1597,29 @@ events = gcal_list_events(time_min="2025-11-22T00:00:00-08:00")
 
 # Create a meeting
 event = gcal_create_event(
-    summary="Team Standup",
-    start="2025-11-25T10:00:00-08:00",
-    end="2025-11-25T10:30:00-08:00",
-    attendees=["alice@example.com", "bob@example.com"]
+ summary="Team Standup",
+ start="2025-11-25T10:00:00-08:00",
+ end="2025-11-25T10:30:00-08:00",
+ attendees=["alice@example.com", "bob@example.com"]
 )
 
 # Find available slots for a 1-hour meeting
 slots = gcal_find_available_slots(
-    time_min="2025-11-25T00:00:00-08:00",
-    time_max="2025-11-29T00:00:00-08:00",
-    duration_minutes=60,
-    working_hours_start=9,
-    working_hours_end=17
+ time_min="2025-11-25T00:00:00-08:00",
+ time_max="2025-11-29T00:00:00-08:00",
+ duration_minutes=60,
+ working_hours_start=9,
+ working_hours_end=17
 )
 
 # Create weekly recurring meeting
 recurring = gcal_create_recurring_event(
-    summary="Weekly 1:1",
-    start="2025-11-25T14:00:00-08:00",
-    end="2025-11-25T14:30:00-08:00",
-    recurrence_rule="WEEKLY",
-    count=12,
-    timezone="America/Los_Angeles"
+ summary="Weekly 1:1",
+ start="2025-11-25T14:00:00-08:00",
+ end="2025-11-25T14:30:00-08:00",
+ recurrence_rule="WEEKLY",
+ count=12,
+ timezone="America/Los_Angeles"
 )
 ```
 
@@ -1629,7 +1629,7 @@ recurring = gcal_create_recurring_event(
 
 **Purpose**: Website performance analysis and Core Web Vitals monitoring
 
-**Status**: ✅ **FULLY OPERATIONAL** (2025-11-20)
+**Status**: **FULLY OPERATIONAL** (2025-11-20)
 
 **When to Use**:
 - User asks about website performance
@@ -1655,14 +1655,14 @@ recurring = gcal_create_recurring_event(
 **Deterministic Backend Workflow (PageSpeed -> Sheets)**:
 - Primary runtime use is scheduled-task recovery (not chat fast-path). When a PageSpeed->Sheets scheduled execution fails verification/timeout, executor can invoke deterministic backend writeback in the same execution pass.
 - Entry points:
-  - `app/workers/task_executor.py`: `_run_pagespeed_sheet_fallback(...)`
-  - `app/mcp/tools/browser_control.py`: `run_pagespeed_sheets_backend_workflow(...)`
+ - `app/workers/task_executor.py`: `_run_pagespeed_sheet_fallback(...)`
+ - `app/mcp/tools/browser_control.py`: `run_pagespeed_sheets_backend_workflow(...)`
 - Strict execution steps:
-  1. Run PageSpeed mobile+desktop for all URLs
-  2. Save normalized payload JSON to `/tmp/...json`
-  3. Resolve spreadsheet + tab via Drive/Sheets metadata
-  4. Write rows via Sheets API
-  5. Verify exact readback via Sheets API
+ 1. Run PageSpeed mobile+desktop for all URLs
+ 2. Save normalized payload JSON to `/tmp/...json`
+ 3. Resolve spreadsheet + tab via Drive/Sheets metadata
+ 4. Write rows via Sheets API
+ 5. Verify exact readback via Sheets API
 - Failure format is standardized as: `FAIL_AT_STEP + exact reason + last successful step`.
 - For prompts using `select tab: current month ... timezone`, tab selection is timezone-aware (defaults to `America/New_York` when unspecified).
 - If destination tab uses Template v2 headers (`A1:V1`), write range auto-expands to Template v2 width (example: `A2:G6` -> `A2:V6`) and rows are generated from the Template v2 reference shape.
@@ -1670,15 +1670,15 @@ recurring = gcal_create_recurring_event(
 **Core Methods** (2 tools):
 
 **Performance Analysis**:
-- ✅ `run_analysis(url, strategy, categories, locale)`: Run PageSpeed analysis
-  - Strategies: "mobile" (default), "desktop"
-  - Categories: PERFORMANCE, ACCESSIBILITY, BEST_PRACTICES, SEO
-  - Returns: Scores (0-100), Core Web Vitals, opportunities, diagnostics
-  - Includes CrUX real user experience data when available
-- ✅ `compare_mobile_desktop(url, categories)`: Mobile vs desktop comparison
-  - Parallel execution of both strategies
-  - Side-by-side metric comparison
-  - Score differences for identifying platform gaps
+- `run_analysis(url, strategy, categories, locale)`: Run PageSpeed analysis
+ - Strategies: "mobile" (default), "desktop"
+ - Categories: PERFORMANCE, ACCESSIBILITY, BEST_PRACTICES, SEO
+ - Returns: Scores (0-100), Core Web Vitals, opportunities, diagnostics
+ - Includes CrUX real user experience data when available
+- `compare_mobile_desktop(url, categories)`: Mobile vs desktop comparison
+ - Parallel execution of both strategies
+ - Side-by-side metric comparison
+ - Score differences for identifying platform gaps
 
 **Key Metrics Returned**:
 - **Core Web Vitals**: LCP, FID, CLS
@@ -1690,7 +1690,7 @@ recurring = gcal_create_recurring_event(
 
 **OAuth Scopes** (Productivity Connection):
 ```python
-"openid"  # PageSpeed API is public, requires only basic authentication
+"openid" # PageSpeed API is public, requires only basic authentication
 ```
 
 **Rate Limiting**:
@@ -1721,21 +1721,21 @@ recurring = gcal_create_recurring_event(
 ```python
 # Basic performance analysis
 result = pagespeed_tools.run_analysis(
-    url="https://lightexports.com",
-    strategy="mobile",
-    categories=["PERFORMANCE", "SEO"]
+ url="https://lightexports.com",
+ strategy="mobile",
+ categories=["PERFORMANCE", "SEO"]
 )
 
 # Full audit (all categories)
 result = pagespeed_tools.run_analysis(
-    url="https://example.com",
-    categories=["PERFORMANCE", "ACCESSIBILITY", "BEST_PRACTICES", "SEO"]
+ url="https://example.com",
+ categories=["PERFORMANCE", "ACCESSIBILITY", "BEST_PRACTICES", "SEO"]
 )
 
 # Mobile vs desktop comparison
 comparison = pagespeed_tools.compare_mobile_desktop(
-    url="https://example.com",
-    categories=["PERFORMANCE"]
+ url="https://example.com",
+ categories=["PERFORMANCE"]
 )
 
 # Check score differences
@@ -1746,41 +1746,41 @@ perf_diff = comparison["comparison"]["categories"]["PERFORMANCE"]["difference"]
 **Typical Response Structure**:
 ```json
 {
-  "url": "https://example.com/",
-  "strategy": "mobile",
-  "lighthouse_version": "10.0.0",
-  "fetch_time": "2025-01-20T12:00:00Z",
-  "categories": {
-    "PERFORMANCE": 85,
-    "SEO": 92
-  },
-  "metrics": {
-    "first_contentful_paint": {
-      "value": 1.8,
-      "display_value": "1.8 s",
-      "score": 90
-    },
-    "largest_contentful_paint": {
-      "value": 2.5,
-      "display_value": "2.5 s",
-      "score": 75
-    }
-  },
-  "opportunities": [
-    {
-      "id": "unused-css-rules",
-      "title": "Reduce unused CSS",
-      "description": "Remove unused CSS to reduce network payload",
-      "score": 45,
-      "display_value": "Potential savings of 180 KB"
-    }
-  ],
-  "crux_metrics": {
-    "first_contentful_paint": {
-      "category": "FAST",
-      "percentile": 1200
-    }
-  }
+ "url": "https://example.com/",
+ "strategy": "mobile",
+ "lighthouse_version": "10.0.0",
+ "fetch_time": "2025-01-20T12:00:00Z",
+ "categories": {
+ "PERFORMANCE": 85,
+ "SEO": 92
+ },
+ "metrics": {
+ "first_contentful_paint": {
+ "value": 1.8,
+ "display_value": "1.8 s",
+ "score": 90
+ },
+ "largest_contentful_paint": {
+ "value": 2.5,
+ "display_value": "2.5 s",
+ "score": 75
+ }
+ },
+ "opportunities": [
+ {
+ "id": "unused-css-rules",
+ "title": "Reduce unused CSS",
+ "description": "Remove unused CSS to reduce network payload",
+ "score": 45,
+ "display_value": "Potential savings of 180 KB"
+ }
+ ],
+ "crux_metrics": {
+ "first_contentful_paint": {
+ "category": "FAST",
+ "percentile": 1200
+ }
+ }
 }
 ```
 
@@ -1807,7 +1807,7 @@ perf_diff = comparison["comparison"]["categories"]["PERFORMANCE"]["difference"]
 
 **Purpose**: AI video generation using OpenAI Sora 2
 
-**Status**: ✅ **IMPLEMENTED**
+**Status**: **IMPLEMENTED**
 
 **Models**:
 - `sora-2` (default) - Standard quality
@@ -1831,7 +1831,7 @@ perf_diff = comparison["comparison"]["categories"]["PERFORMANCE"]["difference"]
 
 **Purpose**: AI image generation, editing, and blending using Google's Gemini 3 Pro Image model
 
-**Status**: ✅ **FULLY IMPLEMENTED** (2025-11-23)
+**Status**: **FULLY IMPLEMENTED** (2025-11-23)
 
 **Model**: `gemini-3-pro-image-preview` (Nano Banana Pro) via Google AI Studio
 
@@ -1889,26 +1889,26 @@ perf_diff = comparison["comparison"]["categories"]["PERFORMANCE"]["difference"]
 **Chat Integration** (Primary usage):
 ```
 User enables Nano Banana toggle
-  ↓
+ ↓
 Types prompt: "Create a mountain sunset"
-  ↓
+ ↓
 Backend routes to ImageService (bypasses Grok)
-  ↓
+ ↓
 Image generated and streamed to chat
-  ↓
+ ↓
 Toggle auto-resets (one-shot mode)
 ```
 
 **Image Editing Flow**:
 ```
 User attaches image via file upload
-  ↓
+ ↓
 User enables Nano Banana toggle
-  ↓
+ ↓
 Types edit: "Make the sky purple"
-  ↓
+ ↓
 Backend detects: 1 image + Nano Banana = edit_image()
-  ↓
+ ↓
 Edited image streamed to chat
 ```
 
@@ -1942,7 +1942,7 @@ IMAGE_ENABLE_SEARCH_GROUNDING=true
 - API endpoint tests (17 tests)
 - Image upload/routing integration tests (8 tests)
 
-**Conversation Persistence** (✅ Added 2025-11-26):
+**Conversation Persistence** ( Added 2025-11-26):
 - IMAGE conversation type added (`ConversationType.IMAGE`)
 - User messages saved with attached image metadata
 - Assistant responses saved with image URLs, resolution, cost
@@ -1955,7 +1955,7 @@ IMAGE_ENABLE_SEARCH_GROUNDING=true
 
 **Purpose**: Specialized coding agent with RAG-enhanced best practices for code generation, refactoring, debugging, and test writing.
 
-**Status**: ✅ **COMPLETE** - All tickets implemented (001-006 + Sandbox)
+**Status**: **COMPLETE** - All tickets implemented (001-006 + Sandbox)
 
 **Model**: MiniMax-M2 via OpenRouter - `minimaxai/minimax-m2`
 
@@ -1983,30 +1983,30 @@ IMAGE_ENABLE_SEARCH_GROUNDING=true
 **Architecture**:
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                    Frontend UI                              │
-│         User selects "Freya" mode (use_freya=true)          │
+│ Frontend UI │
+│ User selects "Freya" mode (use_freya=true) │
 └──────────────────┬──────────────────────────────────────────┘
-                   │ (bypasses Grok entirely)
-                   │
+ │ (bypasses Grok entirely)
+ │
 ┌──────────────────▼──────────────────────────────────────────┐
-│ Freya Coding Agent (MiniMax-M2)                             │
-│                                                              │
-│  ┌────────────┐ ┌────────────────┐ ┌──────────────────────┐ │
-│  │ ReAct Loop │ │  RAG System    │ │  Tool Services       │ │
-│  │            │ │                │ │                      │ │
-│  │ • Reasoning│ │ • Best         │ │  • read_file         │ │
-│  │ • Tool Use │ │   Practices    │ │  • write_file        │ │
-│  │ • Self-    │ │ • Patterns     │ │    (auto-lint!)      │ │
-│  │   correct  │ │ • Examples     │ │    (auto-commit!)    │ │
-│  │            │ │                │ │  • list_directory    │ │
-│  │            │ │ PostgreSQL +   │ │  • search_files      │ │
-│  │            │ │ pgvector       │ │  • execute_command   │ │
-│  │            │ │ HNSW index     │ │  • git_* tools       │ │
-│  └────────────┘ └────────────────┘ └──────────────────────┘ │
+│ Freya Coding Agent (MiniMax-M2) │
+│ │
+│ ┌────────────┐ ┌────────────────┐ ┌──────────────────────┐ │
+│ │ ReAct Loop │ │ RAG System │ │ Tool Services │ │
+│ │ │ │ │ │ │ │
+│ │ • Reasoning│ │ • Best │ │ • read_file │ │
+│ │ • Tool Use │ │ Practices │ │ • write_file │ │
+│ │ • Self- │ │ • Patterns │ │ (auto-lint!) │ │
+│ │ correct │ │ • Examples │ │ (auto-commit!) │ │
+│ │ │ │ │ │ • list_directory │ │
+│ │ │ │ PostgreSQL + │ │ • search_files │ │
+│ │ │ │ pgvector │ │ • execute_command │ │
+│ │ │ │ HNSW index │ │ • git_* tools │ │
+│ └────────────┘ └────────────────┘ └──────────────────────┘ │
 └─────────────────────────────────────────────────────────────┘
 ```
 
-**RAG System** (✅ Complete - Ticket 001):
+**RAG System** ( Complete - Ticket 001):
 
 **Database Schema** (`coding_practices` table):
 - Vector embeddings (pgvector with HNSW index)
@@ -2059,30 +2059,30 @@ GIT_WORKFLOW, CI_CD
 - `app/routers/coding_practices.py` - REST API
 
 **Completed Tickets**:
-- ✅ Ticket 001: RAG Foundation (coding_practices table, vector search, API)
-- ✅ Ticket 002: Subagent Core (MiniMax-M2 integration, reasoning preservation, ReAct loop)
-- ✅ Ticket 003: Direct UI (coding mode toggle, SSE streaming, reasoning block display)
-- ✅ Ticket 004: Coordinator Integration (historical); routing later standardized to explicit user-selected Freya mode
-- ✅ Ticket 005: Best Practices Corpus (20 curated docs, ingestion scripts)
-- ✅ Ticket 006: End-to-End Testing (automated test suite, manual checklist)
-- ✅ Sandbox Configuration (path validation, security hardening)
-- ✅ Harness Phase 1: Lint-on-Save Middleware (auto-linting, self-correction)
+- Ticket 001: RAG Foundation (coding_practices table, vector search, API)
+- Ticket 002: Subagent Core (MiniMax-M2 integration, reasoning preservation, ReAct loop)
+- Ticket 003: Direct UI (coding mode toggle, SSE streaming, reasoning block display)
+- Ticket 004: Coordinator Integration (historical); routing later standardized to explicit user-selected Freya mode
+- Ticket 005: Best Practices Corpus (20 curated docs, ingestion scripts)
+- Ticket 006: End-to-End Testing (automated test suite, manual checklist)
+- Sandbox Configuration (path validation, security hardening)
+- Harness Phase 1: Lint-on-Save Middleware (auto-linting, self-correction)
 
 **Sandbox Configuration** (Security):
 - **Purpose**: Restrict Freya's file access to designated directories only
 - **Default Path**: `/Users/user/Desktop/Freya`
 - **Config Settings**:
-  - `coding_agent_sandbox_enabled`: bool (default: True)
-  - `coding_agent_allowed_paths`: list[str] (configurable)
+ - `coding_agent_sandbox_enabled`: bool (default: True)
+ - `coding_agent_allowed_paths`: list[str] (configurable)
 - **Path Validation**:
-  - Validates before ANY file operation (read, write, list, search)
-  - Blocks path traversal attacks (`../` sequences resolved and checked)
-  - Expands home directory shortcuts (`~`)
-  - Clear error messages on sandbox violations
+ - Validates before ANY file operation (read, write, list, search)
+ - Blocks path traversal attacks (`../` sequences resolved and checked)
+ - Expands home directory shortcuts (`~`)
+ - Clear error messages on sandbox violations
 - **System Prompt**: Freya is informed of workspace restrictions and required to use absolute paths
 
 **UI Access**:
-- **Menu Item**: Lightning bolt icon (⚡) + "Coding Agent" in the + menu
+- **Menu Item**: Lightning bolt icon () + "Coding Agent" in the + menu
 - **Indicator**: Purple "Coding Agent" text when active (transparent background)
 - **Placeholder**: "Ask Freya to write code..." when coding mode enabled
 - **Persistence**: Mode stays active until manually disabled (unlike Nano Banana's one-shot)
@@ -2104,13 +2104,13 @@ The Freya Harness is a series of upgrades to transform Freya from a chat-bot wit
 
 | Phase | Feature | Status | ROI |
 |-------|---------|--------|-----|
-| 1 | Lint-on-Save Middleware | ✅ Complete | HIGHEST |
-| 2 | Git Integration | ✅ Complete | HIGH |
-| 3 | Test Runner Integration | 🔲 Planned | HIGH |
-| 4 | Code Intelligence (LSP + Tree-sitter) | 🔲 Planned | MEDIUM |
-| 5 | Containerization (Docker) | 🔲 Future | MEDIUM |
+| 1 | Lint-on-Save Middleware | Complete | HIGHEST |
+| 2 | Git Integration | Complete | HIGH |
+| 3 | Test Runner Integration | Planned | HIGH |
+| 4 | Code Intelligence (LSP + Tree-sitter) | Planned | MEDIUM |
+| 5 | Containerization (Docker) | Future | MEDIUM |
 
-**Phase 1: Lint-on-Save Middleware** (✅ Complete - 2025-11-25)
+**Phase 1: Lint-on-Save Middleware** ( Complete - 2025-11-25)
 
 Automatic linting of written files with self-correction capability.
 
@@ -2142,20 +2142,20 @@ Automatic linting of written files with self-correction capability.
 **Example Tool Response with Lint Errors**:
 ```json
 {
-  "success": true,
-  "path": "/Users/patrick/Desktop/Freya/app.py",
-  "bytes_written": 1234,
-  "lint_status": "ERROR",
-  "lint_errors": [
-    {"line": 12, "column": 5, "code": "E302", "message": "expected 2 blank lines, found 1"}
-  ],
-  "lint_summary": "1 error(s) found. Fix before proceeding."
+ "success": true,
+ "path": "/Users/patrick/Desktop/Freya/app.py",
+ "bytes_written": 1234,
+ "lint_status": "ERROR",
+ "lint_errors": [
+ {"line": 12, "column": 5, "code": "E302", "message": "expected 2 blank lines, found 1"}
+ ],
+ "lint_summary": "1 error(s) found. Fix before proceeding."
 }
 ```
 
 **System Prompt Update**: Freya is instructed to read lint errors and immediately re-write files with corrections before declaring task complete.
 
-**Phase 2: Git Integration** (✅ Complete - 2025-11-26)
+**Phase 2: Git Integration** ( Complete - 2025-11-26)
 
 Branch-based task isolation with auto-commit and rollback capabilities.
 
@@ -2189,11 +2189,11 @@ Branch-based task isolation with auto-commit and rollback capabilities.
 **Example Auto-Commit Flow**:
 ```
 write_file("app.py", content)
-    ↓
+ ↓
 lint_after_write("app.py") → PASSED
-    ↓
+ ↓
 git_commit("Update app.py") → {"commit_hash": "abc123", "success": true}
-    ↓
+ ↓
 Tool response includes: {"git_commit": "abc123", ...}
 ```
 
@@ -2211,16 +2211,16 @@ Tool response includes: {"git_commit": "abc123", ...}
 # Route 3: Standard Grok chat
 
 if request.use_freya:
-    # Direct to CodingChatService, bypasses Grok entirely
-    return StreamingResponse(freya_stream(), ...)
+ # Direct to CodingChatService, bypasses Grok entirely
+ return StreamingResponse(freya_stream(), ...)
 ```
 
 **ChatRequest Flags**:
 ```python
 class ChatRequest:
-    use_freya: bool = False  # Route to Freya coding agent
-    language: Optional[str] = None  # Target programming language
-    framework: Optional[str] = None  # Target framework
+ use_freya: bool = False # Route to Freya coding agent
+ language: Optional[str] = None # Target programming language
+ framework: Optional[str] = None # Target framework
 ```
 
 ---
@@ -2265,10 +2265,10 @@ python scripts/validate_practices.py --verbose
 
 **Ticket 006 Details (Testing Status)**:
 - Current automated coverage is maintained primarily in unit-level suites:
-  - `tests/test_coding_agent.py`
-  - `tests/test_coding_rag.py`
+ - `tests/test_coding_agent.py`
+ - `tests/test_coding_rag.py`
 - Existing manual validation checklist remains at:
-  - `tests/e2e/MANUAL_TEST_CHECKLIST.md`
+ - `tests/e2e/MANUAL_TEST_CHECKLIST.md`
 - Legacy coding-subagent e2e test module (`tests/e2e/test_coding_subagent.py`) was removed during test-suite cleanup and is no longer the source of truth.
 
 **Running Tests**:
@@ -2285,7 +2285,7 @@ python scripts/validate_practices.py --verbose
 
 **Purpose**: AI video generation using Google's Veo 3.1 model for text-to-video, image-to-video, and video extension
 
-**Status**: ✅ **FULLY IMPLEMENTED** (2025-11-28)
+**Status**: **FULLY IMPLEMENTED** (2025-11-28)
 
 **Model**: `veo-3.1-generate-preview` (Veo 3.1) via Google AI Studio
 
@@ -2341,26 +2341,26 @@ python scripts/validate_practices.py --verbose
 **Chat Integration** (Primary usage):
 ```
 User enables Veo 3.1 toggle
-  ↓
+ ↓
 Types prompt: "A cat walking through a garden"
-  ↓
+ ↓
 Backend routes to VideoService (bypasses Grok)
-  ↓
+ ↓
 Video generated with audio (1-3 minutes)
-  ↓
+ ↓
 Video streamed to chat with download option
 ```
 
 **Image-to-Video Flow**:
 ```
 User attaches image via file upload
-  ↓
+ ↓
 User enables Veo 3.1 toggle
-  ↓
+ ↓
 Types prompt: "Make the clouds move slowly"
-  ↓
+ ↓
 Backend detects: 1 image + Veo = generate_video_from_image()
-  ↓
+ ↓
 Animated video streamed to chat
 ```
 
@@ -2399,7 +2399,7 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 
 **Purpose**: Intelligent browser automation using the Ralph Loop pattern for reliable multi-step web tasks. Controls the user's Chrome browser via Playwright MCP with fresh context each iteration.
 
-**Status**: ✅ **MAJOR REFACTOR** (2025-01-12) + **Deterministic Easy Apply** (2026-02-03) + **Modal-Only DOM Snapshot + Location Autofill** (2026-02-04)
+**Status**: **MAJOR REFACTOR** (2025-01-12) + **Deterministic Easy Apply** (2026-02-03) + **Modal-Only DOM Snapshot + Location Autofill** (2026-02-04)
 
 **Model**: Browser loop model is runtime-configured via `settings.browser_model` (default `google/gemini-3-flash-preview`) with `settings.browser_model_fallback` (default `google/gemini-2.5-flash`), while orchestration/decomposition uses `x-ai/grok-4.1-fast`.
 
@@ -2428,52 +2428,52 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 **Architecture** - Ralph Wiggum Loop Pattern (BROWSER-015):
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                   BrowserOrchestrator                        │
-│                                                              │
-│  OrchestrationPlan: "Apply to 3 jobs"                       │
-│  ├─ Cycle 1: [find_job] → [apply] → [return_to_list]       │
-│  ├─ Cycle 2: [find_job] → [apply] → [return_to_list]       │
-│  └─ Cycle 3: [find_job] → [apply] → [return_to_list]       │
-│                                                              │
-│  Progress: completed=2, total=3                             │
+│ BrowserOrchestrator │
+│ │
+│ OrchestrationPlan: "Apply to 3 jobs" │
+│ ├─ Cycle 1: [find_job] → [apply] → [return_to_list] │
+│ ├─ Cycle 2: [find_job] → [apply] → [return_to_list] │
+│ └─ Cycle 3: [find_job] → [apply] → [return_to_list] │
+│ │
+│ Progress: completed=2, total=3 │
 └──────────────────────────┬──────────────────────────────────┘
-                           │
-                           ▼
+ │
+ ▼
 ┌─────────────────────────────────────────────────────────────┐
-│                      RalphLoop                               │
-│              (Fresh context each iteration)                  │
-│                                                              │
-│  ┌──────────────────────────────────────────────────────┐   │
-│  │  1. OBSERVE: Get page snapshot (NO HISTORY)          │   │
-│  │     • Modal-aware filtering (extracts dialog only)   │   │
-│  │     • Strips console noise, truncates to 40K chars   │   │
-│  └──────────────────────────────────────────────────────┘   │
-│                           │                                  │
-│                           ▼                                  │
-│  ┌──────────────────────────────────────────────────────┐   │
-│  │  2. VERIFY: Check success criteria                   │   │
-│  │     • LLM-based verification (YES/NO)                │   │
-│  │     • Exit loop early if criteria met                │   │
-│  └──────────────────────────────────────────────────────┘   │
-│                           │                                  │
-│                           ▼                                  │
-│  ┌──────────────────────────────────────────────────────┐   │
-│  │  3. DECIDE: LLM picks ONE action                     │   │
-│  │     • Fresh reasoning (no message history)           │   │
-│  │     • Skill context injected                         │   │
-│  │     • Blacklisted elements excluded (BROWSER-016)    │   │
-│  └──────────────────────────────────────────────────────┘   │
-│                           │                                  │
-│                           ▼                                  │
-│  ┌──────────────────────────────────────────────────────┐   │
-│  │  4. EXECUTE: Run action with verification            │   │
-│  │     • ActionVerifier checks effect                   │   │
-│  │     • LoopDetector catches repetition                │   │
-│  │     • FallbackStrategy tries alternatives            │   │
-│  └──────────────────────────────────────────────────────┘   │
-│                           │                                  │
-│                           ▼                                  │
-│               Repeat until success or limits                 │
+│ RalphLoop │
+│ (Fresh context each iteration) │
+│ │
+│ ┌──────────────────────────────────────────────────────┐ │
+│ │ 1. OBSERVE: Get page snapshot (NO HISTORY) │ │
+│ │ • Modal-aware filtering (extracts dialog only) │ │
+│ │ • Strips console noise, truncates to 40K chars │ │
+│ └──────────────────────────────────────────────────────┘ │
+│ │ │
+│ ▼ │
+│ ┌──────────────────────────────────────────────────────┐ │
+│ │ 2. VERIFY: Check success criteria │ │
+│ │ • LLM-based verification (YES/NO) │ │
+│ │ • Exit loop early if criteria met │ │
+│ └──────────────────────────────────────────────────────┘ │
+│ │ │
+│ ▼ │
+│ ┌──────────────────────────────────────────────────────┐ │
+│ │ 3. DECIDE: LLM picks ONE action │ │
+│ │ • Fresh reasoning (no message history) │ │
+│ │ • Skill context injected │ │
+│ │ • Blacklisted elements excluded (BROWSER-016) │ │
+│ └──────────────────────────────────────────────────────┘ │
+│ │ │
+│ ▼ │
+│ ┌──────────────────────────────────────────────────────┐ │
+│ │ 4. EXECUTE: Run action with verification │ │
+│ │ • ActionVerifier checks effect │ │
+│ │ • LoopDetector catches repetition │ │
+│ │ • FallbackStrategy tries alternatives │ │
+│ └──────────────────────────────────────────────────────┘ │
+│ │ │
+│ ▼ │
+│ Repeat until success or limits │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -2497,13 +2497,13 @@ GOOGLE_AI_STUDIO_API_KEY=your_key_here
 ```python
 @dataclass
 class LoopConfig:
-    task: str                    # What to do
-    success_criteria: str        # How to verify success
-    max_iterations: int = 15     # Loop limit
-    timeout_seconds: int = 300   # Overall timeout
-    model: str = settings.browser_model
-    fallback_model: Optional[str] = settings.browser_model_fallback
-    skill_context: Optional[str] = None
+ task: str # What to do
+ success_criteria: str # How to verify success
+ max_iterations: int = 15 # Loop limit
+ timeout_seconds: int = 300 # Overall timeout
+ model: str = settings.browser_model
+ fallback_model: Optional[str] = settings.browser_model_fallback
+ skill_context: Optional[str] = None
 ```
 - Fresh context each iteration (browser IS the memory)
 - Modal-only snapshot extraction using live DOM (LinkedIn Easy Apply)
@@ -2518,11 +2518,11 @@ class LoopConfig:
 ```python
 @dataclass
 class OrchestrationPlan:
-    goal: str
-    loops: List[LoopTask]
-    repeat_count: int = 1        # For "apply to N jobs"
-    failure_mode: FailureMode    # FAIL_FAST, SKIP_CYCLE, CONTINUE
-    min_success_rate: float      # 0.5 = 50% success acceptable
+ goal: str
+ loops: List[LoopTask]
+ repeat_count: int = 1 # For "apply to N jobs"
+ failure_mode: FailureMode # FAIL_FAST, SKIP_CYCLE, CONTINUE
+ min_success_rate: float # 0.5 = 50% success acceptable
 ```
 - Manages sequences of Ralph Loops
 - Tracks `completed_cycles` / `total_cycles` for application counting
@@ -2533,8 +2533,8 @@ class OrchestrationPlan:
 # In _truncate_snapshot():
 # Extracts ONLY modal content when LinkedIn Easy Apply dialog is open
 modal_match = re.search(
-    r'(dialog\s+"[^"]+".*?Dialog content start\..*?Dialog content end\.)',
-    text, re.DOTALL | re.IGNORECASE
+ r'(dialog\s+"[^"]+".*?Dialog content start\..*?Dialog content end\.)',
+ text, re.DOTALL | re.IGNORECASE
 )
 ```
 - Prevents LLM confusion from seeing background elements
@@ -2559,8 +2559,8 @@ modal_match = re.search(
 **Job Count Extraction** (`agent.py`):
 ```python
 def _extract_job_count(self, task: str) -> int:
-    # Parses "apply to one job", "apply to 5 jobs", etc.
-    # Returns 1 as safe default
+ # Parses "apply to one job", "apply to 5 jobs", etc.
+ # Returns 1 as safe default
 ```
 
 **Available Browser Tools** (via Playwright MCP):
@@ -2588,7 +2588,7 @@ A unified, intelligent skill selection system with weighted scoring, token budge
 **Current Runtime Notes**:
 - Canonical skill root is `margot-backend/skills/` (configured by `settings.skills_dir`, default `"skills"`).
 - February browser skills were migrated into backend canonical `skills/` (31 added skill folders).
-- Skills V2 remains feature-flagged for Ralph browser-control flows via `enable_skills_v2` (default: `False` in code).
+- Skills V2 remains feature-flagged via `enable_skills_v2` (default: `False` in code); when enabled, selection/injection can run in coordinator chat, browser-control flows, and scheduled-task execution.
 
 **Architecture**:
 - **Types**: `app/services/skills/types.py` - Core dataclasses and enums
@@ -2599,10 +2599,10 @@ A unified, intelligent skill selection system with weighted scoring, token budge
 **Agent Types**:
 ```python
 class AgentType(Enum):
-    BROWSER = "browser"      # Browser automation tasks
-    COORDINATOR = "coordinator"  # General orchestration
-    DESKTOP = "desktop"      # Desktop file operations
-    RESEARCH = "research"    # Research tasks
+ BROWSER = "browser" # Browser automation tasks
+ COORDINATOR = "coordinator" # General orchestration
+ DESKTOP = "desktop" # Desktop file operations
+ RESEARCH = "research" # Research tasks
 ```
 
 **Scoring Weights**:
@@ -2628,30 +2628,30 @@ description: LinkedIn job search and Easy Apply automation
 homepage: https://www.linkedin.com/jobs/
 primary_env:
 requires:
-  env: []
-  bins: []
-  any_bins: []
-  os: []
-  connections: []
+ env: []
+ bins: []
+ any_bins: []
+ os: []
+ connections: []
 install: []
 agent_types: [browser]
 triggers:
-  - search for jobs
-  - find jobs on linkedin
-  - apply to jobs
+ - search for jobs
+ - find jobs on linkedin
+ - apply to jobs
 domains:
-  - linkedin.com
+ - linkedin.com
 url_patterns:
-  - /jobs/**
-  - /in/*/jobs
+ - /jobs/**
+ - /in/*/jobs
 tags:
-  - employment
-  - job-search
+ - employment
+ - job-search
 max_context_tokens: 1500
 allowed_tools:
-  - browser_navigate
-  - browser_click
-  - browser_type
+ - browser_navigate
+ - browser_click
+ - browser_type
 force_inject: false
 available_only: false
 ---
@@ -2682,9 +2682,9 @@ available_only: false
 ```python
 @dataclass
 class SkillReevalPolicy:
-    on_domain_change: bool = True      # Re-eval when URL domain changes
-    on_consecutive_failures: int = 3   # Re-eval after N failures
-    on_tool_not_found: bool = True     # Re-eval when tool not in allowed_tools
+ on_domain_change: bool = True # Re-eval when URL domain changes
+ on_consecutive_failures: int = 3 # Re-eval after N failures
+ on_tool_not_found: bool = True # Re-eval when tool not in allowed_tools
 ```
 
 **API Endpoints**:
@@ -2703,7 +2703,7 @@ self._current_skill_selection = self._select_skills_for_task(task, url)
 
 # During execution - re-evaluate on domain change
 if self._should_reeval_skills(url):
-    self.reeval_skills(task, url)
+ self.reeval_skills(task, url)
 
 # Skill context injected into loop prompt
 skill_context = self._build_skill_context(self._current_skill_selection)
@@ -2731,11 +2731,11 @@ Logs show:
 Return value includes:
 ```python
 {
-    "success": True,
-    "result": "Completed 1/1 cycles. Loops: 3 succeeded, 0 failed.",
-    "completed": 1,  # Number of successful applications
-    "total": 1,      # Target count
-    "details": [...] # Per-loop breakdown
+ "success": True,
+ "result": "Completed 1/1 cycles. Loops: 3 succeeded, 0 failed.",
+ "completed": 1, # Number of successful applications
+ "total": 1, # Target count
+ "details": [...] # Per-loop breakdown
 }
 ```
 
@@ -2748,39 +2748,39 @@ Return value includes:
 **Example Flow** - LinkedIn Job Application:
 ```
 User enables Browser Control toggle
-  ↓
+ ↓
 Types: "Apply to one junior AI developer job with easy apply"
-  ↓
+ ↓
 Backend routes to BrowserAgent
-  ↓
+ ↓
 _extract_job_count() → returns 1
 linkedin_apply_plan() → creates OrchestrationPlan with 3 loops:
-  - find_job: Find Easy Apply job
-  - apply: Complete application form
-  - return_to_list: Close modal, return to results
-  ↓
+ - find_job: Find Easy Apply job
+ - apply: Complete application form
+ - return_to_list: Close modal, return to results
+ ↓
 BrowserOrchestrator.execute_plan() starts Cycle 1:
-  ↓
-  RalphLoop "find_job" (max 5 iterations):
-    Iteration 1: browser_navigate → linkedin.com/jobs
-    Iteration 2: browser_type → "junior AI developer"
-    Iteration 3: browser_press_key → Enter
-    Iteration 4: browser_click → first Easy Apply job
-    → Success criteria met ✓
-  ↓
-  RalphLoop "apply" (max 20 iterations):
-    [RALPH] Modal detected, focusing on 8432 chars of modal content
-    Iteration 1: browser_click → "Next" button
-    Iteration 2: browser_click → "Next" button
-    Iteration 3: browser_click → "Submit application"
-    → Success criteria met ✓
-  ↓
-  RalphLoop "return_to_list" (max 3 iterations):
-    Iteration 1: browser_click → "Dismiss" button
-    → Success criteria met ✓
-  ↓
+ ↓
+ RalphLoop "find_job" (max 5 iterations):
+ Iteration 1: browser_navigate → linkedin.com/jobs
+ Iteration 2: browser_type → "junior AI developer"
+ Iteration 3: browser_press_key → Enter
+ Iteration 4: browser_click → first Easy Apply job
+ → Success criteria met ✓
+ ↓
+ RalphLoop "apply" (max 20 iterations):
+ [RALPH] Modal detected, focusing on 8432 chars of modal content
+ Iteration 1: browser_click → "Next" button
+ Iteration 2: browser_click → "Next" button
+ Iteration 3: browser_click → "Submit application"
+ → Success criteria met ✓
+ ↓
+ RalphLoop "return_to_list" (max 3 iterations):
+ Iteration 1: browser_click → "Dismiss" button
+ → Success criteria met ✓
+ ↓
 [ORCHESTRATOR] ✓ Cycle 1 completed successfully (1/1 applications)
-  ↓
+ ↓
 Return: {"success": true, "completed": 1, "total": 1}
 ```
 
@@ -2859,7 +2859,7 @@ Margot offers three research capabilities:
 
 **Purpose**: Premium tier research with 4 independent researcher agents, qualifying questions, dynamic angle assignment, cross-pollination between agents, and comprehensive synthesis with consensus/disagreement analysis.
 
-**Status**: ✅ **IMPLEMENTED** (2025-11-30)
+**Status**: **IMPLEMENTED** (2025-11-30)
 
 > **Note**: Deep Research V2 is the premium tier, above Light Research V2. It provides the most thorough research with required criticism searches, source credibility assessment, and cross-pollination between agents.
 
@@ -2867,37 +2867,37 @@ Margot offers three research capabilities:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                    Deep Research V2 Orchestrator                         │
-│                      (x-ai/grok-4.1-fast)                          │
-│                                                                         │
-│  Phase 1: Query Analysis → Clarification Questions (if ambiguous)       │
-│  Phase 2: Generate 4 Research Angles → Assign to Agents                 │
-│  Phase 3: Round 1 - Independent Research (parallel)                     │
-│  Phase 4: Summary Extraction                                            │
-│  Phase 5: Round 2 - Cross-Pollination (parallel)                        │
-│  Phase 6: Final Synthesis                                               │
+│ Deep Research V2 Orchestrator │
+│ (x-ai/grok-4.1-fast) │
+│ │
+│ Phase 1: Query Analysis → Clarification Questions (if ambiguous) │
+│ Phase 2: Generate 4 Research Angles → Assign to Agents │
+│ Phase 3: Round 1 - Independent Research (parallel) │
+│ Phase 4: Summary Extraction │
+│ Phase 5: Round 2 - Cross-Pollination (parallel) │
+│ Phase 6: Final Synthesis │
 └────────────────────────────────┬────────────────────────────────────────┘
-                                 │
-        ┌────────────────────────┼────────────────────────────────────────┐
-        │                        │                        │               │
+ │
+ ┌────────────────────────┼────────────────────────────────────────┐
+ │ │ │ │
 ┌───────▼───────┐ ┌──────────────▼──────────────┐ ┌───────▼───────┐ ┌─────▼─────────┐
-│  Researcher   │ │      Researcher              │ │  Researcher   │ │  Researcher   │
-│    Alpha      │ │        Beta                  │ │    Gamma      │ │    Delta      │
-│  (Grok 4.1)   │ │     (Grok 4.1)               │ │  (Grok 4.1)   │ │  (Grok 4.1)   │
-│               │ │                              │ │               │ │               │
-│ Balanced      │ │ Fast iteration               │ │ Efficient     │ │ Fast          │
-│ research      │ │ Broad coverage               │ │ analysis      │ │ comprehensive │
+│ Researcher │ │ Researcher │ │ Researcher │ │ Researcher │
+│ Alpha │ │ Beta │ │ Gamma │ │ Delta │
+│ (Grok 4.1) │ │ (Grok 4.1) │ │ (Grok 4.1) │ │ (Grok 4.1) │
+│ │ │ │ │ │ │ │
+│ Balanced │ │ Fast iteration │ │ Efficient │ │ Fast │
+│ research │ │ Broad coverage │ │ analysis │ │ comprehensive │
 └───────────────┘ └──────────────────────────────┘ └───────────────┘ └───────────────┘
-                                 │
-                    ┌────────────▼────────────┐
-                    │  x-ai/grok-4.1-fast │
-                    │    (Final Synthesis)     │
-                    │                          │
-                    │ • Consensus points       │
-                    │ • Key insights           │
-                    │ • Disagreements          │
-                    │ • Final report           │
-                    └──────────────────────────┘
+ │
+ ┌────────────▼────────────┐
+ │ x-ai/grok-4.1-fast │
+ │ (Final Synthesis) │
+ │ │
+ │ • Consensus points │
+ │ • Key insights │
+ │ • Disagreements │
+ │ • Final report │
+ └──────────────────────────┘
 ```
 
 **Research Phases**:
@@ -2924,8 +2924,8 @@ Margot offers three research capabilities:
 
 **Model Requirements for Tool Calling**:
 Research agents require models that reliably execute (not simulate) tool calls via OpenRouter:
-- ✅ **Reliable**: Grok, OpenAI (GPT-4o, GPT-4o-mini), Anthropic Claude, Google Gemini, some Mistral variants
-- ❌ **Unreliable**: DeepSeek (simulates tool calls instead of executing), many open-source models
+- **Reliable**: Grok, OpenAI (GPT-4o, GPT-4o-mini), Anthropic Claude, Google Gemini, some Mistral variants
+- **Unreliable**: DeepSeek (simulates tool calls instead of executing), many open-source models
 
 DeepSeek models tend to "role-play" tool usage - generating fake placeholder results like `https://www.example.com/article1` instead of actually calling the web_search function. This produces hallucinated research data.
 
@@ -3054,10 +3054,10 @@ When deep research V2 is active, `DeepResearchV2Progress` component shows:
 - **Phase Progress**: Current phase with progress bar and description
 - **Research Angles Overview**: Compact 4-column grid with angle titles, descriptions, and status indicators
 - **Agent Research Reports**: 4 vertical columns showing full Round 1 reports from each agent:
-  - Column header with status indicator, angle title, and model name
-  - Metrics bar showing searches, sources, and word count
-  - Full markdown-rendered report content (scrollable)
-  - Placeholder states for pending/running/error agents
+ - Column header with status indicator, angle title, and model name
+ - Metrics bar showing searches, sources, and word count
+ - Full markdown-rendered report content (scrollable)
+ - Placeholder states for pending/running/error agents
 - Status indicators: pending (gray dot), running (green spinner), complete (green checkmark), error (red X)
 - Unified logo green color (`rgb(34, 197, 94)`)
 - Glass aesthetic with backdrop blur
@@ -3085,21 +3085,21 @@ The worker service uses GPT-4o-mini to compress search results before they reach
 **How it works**:
 ```
 Search Tool Result → GPT-4o-mini (compression) → Compressed JSON → Grok (researcher)
-                     ~$0.001 per result            300-500 tokens    Saves 5,000-15,000 tokens
+ ~$0.001 per result 300-500 tokens Saves 5,000-15,000 tokens
 ```
 
 **Compressed output structure**:
 ```json
 {
-  "title": "Page title",
-  "url": "https://...",
-  "date": "2024-01-15",
-  "source_tier": "tier_1",
-  "credibility_notes": "Peer-reviewed journal article",
-  "stance": "Supports the hypothesis with strong evidence",
-  "key_claims": ["Specific claim 1", "Claim with data: 85% success rate"],
-  "entities": ["Organization X", "Dr. Smith", "Technology Y"],
-  "relevance_score": 0.85
+ "title": "Page title",
+ "url": "https://...",
+ "date": "2024-01-15",
+ "source_tier": "tier_1",
+ "credibility_notes": "Peer-reviewed journal article",
+ "stance": "Supports the hypothesis with strong evidence",
+ "key_claims": ["Specific claim 1", "Claim with data: 85% success rate"],
+ "entities": ["Organization X", "Dr. Smith", "Technology Y"],
+ "relevance_score": 0.85
 }
 ```
 
@@ -3119,14 +3119,14 @@ All 6 search tools are compressed with tailored extraction prompts:
 **Code flow**:
 ```python
 # researcher_agent.py
-if tool_name in SEARCH_TOOLS:  # All 6 tools
-    result = await self._compress_search_results(result, query, tool_name)
+if tool_name in SEARCH_TOOLS: # All 6 tools
+ result = await self._compress_search_results(result, query, tool_name)
 
 # _compress_search_results passes source_type to worker
 compressed = await self.worker.compress_web_results_batch(
-    results=items,
-    query_context=query_context,
-    source_type=tool_name,  # Triggers source-specific prompt
+ results=items,
+ query_context=query_context,
+ source_type=tool_name, # Triggers source-specific prompt
 )
 ```
 
@@ -3139,13 +3139,13 @@ compressed = await self.worker.compress_web_results_batch(
 ```python
 @dataclass
 class WorkerConfig:
-    model: str = "openai/gpt-4o-mini"
-    max_tokens: int = 800
-    temperature: float = 0.2
-    enabled: bool = True
-    compress_threshold: int = 2000   # Skip if content < threshold
-    max_content_chars: int = 15000   # Truncate before sending
-    parallel_limit: int = 5          # Max concurrent worker calls
+ model: str = "openai/gpt-4o-mini"
+ max_tokens: int = 800
+ temperature: float = 0.2
+ enabled: bool = True
+ compress_threshold: int = 2000 # Skip if content < threshold
+ max_content_chars: int = 15000 # Truncate before sending
+ parallel_limit: int = 5 # Max concurrent worker calls
 ```
 
 ---
@@ -3154,7 +3154,7 @@ class WorkerConfig:
 
 **Purpose**: Fast, cost-effective research (~$0.01 per query) using a subtopic-based approach that decomposes queries into focused research areas, researches them in parallel, and synthesizes findings into a comprehensive report.
 
-**Status**: ✅ **V2 IMPLEMENTED** (2025-01-20)
+**Status**: **V2 IMPLEMENTED** (2025-01-20)
 
 > **Note**: Light Research V2 replaces the previous 4-agent system (Explorer, Analyst, Synthesizer, Specialist) with a simpler subtopic-based pipeline that provides granular progress events and built-in report formatting.
 
@@ -3162,39 +3162,39 @@ class WorkerConfig:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                    Light Research Orchestrator V2                        │
-│                      (LightResearchOrchestrator)                         │
+│ Light Research Orchestrator V2 │
+│ (LightResearchOrchestrator) │
 └────────────────────────────────┬────────────────────────────────────────┘
-                                 │
-                    ┌────────────▼────────────┐
-                    │     PLANNING PHASE      │
-                    │     (Grok 4.1 Fast)     │
-                    │                         │
-                    │ • Query decomposition   │
-                    │ • Subtopic generation   │
-                    │ • Search query planning │
-                    └────────────┬────────────┘
-                                 │
-        ┌────────────────────────┼────────────────────────────────────┐
-        │                        │                                    │
+ │
+ ┌────────────▼────────────┐
+ │ PLANNING PHASE │
+ │ (Grok 4.1 Fast) │
+ │ │
+ │ • Query decomposition │
+ │ • Subtopic generation │
+ │ • Search query planning │
+ └────────────┬────────────┘
+ │
+ ┌────────────────────────┼────────────────────────────────────┐
+ │ │ │
 ┌───────▼───────┐ ┌──────────────▼──────────────┐ ┌──────────────────▼────┐
-│  Subtopic 1   │ │        Subtopic 2           │ │      Subtopic N       │
-│  Researcher   │ │        Researcher           │ │      Researcher       │
-│               │ │                             │ │                       │
-│ • Search      │ │ • Search                    │ │ • Search              │
-│ • Scrape      │ │ • Scrape                    │ │ • Scrape              │
-│ • Compress    │ │ • Compress                  │ │ • Compress            │
+│ Subtopic 1 │ │ Subtopic 2 │ │ Subtopic N │
+│ Researcher │ │ Researcher │ │ Researcher │
+│ │ │ │ │ │
+│ • Search │ │ • Search │ │ • Search │
+│ • Scrape │ │ • Scrape │ │ • Scrape │
+│ • Compress │ │ • Compress │ │ • Compress │
 └───────────────┘ └─────────────────────────────┘ └───────────────────────┘
-                                 │
-                    ┌────────────▼────────────┐
-                    │   SYNTHESIS PHASE       │
-                    │   (Grok 4.1 Fast)       │
-                    │                         │
-                    │ • Combine findings      │
-                    │ • Generate sections     │
-                    │ • Format citations      │
-                    │ • to_markdown() output  │
-                    └─────────────────────────┘
+ │
+ ┌────────────▼────────────┐
+ │ SYNTHESIS PHASE │
+ │ (Grok 4.1 Fast) │
+ │ │
+ │ • Combine findings │
+ │ • Generate sections │
+ │ • Format citations │
+ │ • to_markdown() output │
+ └─────────────────────────┘
 ```
 
 **Research Pipeline**:
@@ -3240,12 +3240,12 @@ class WorkerConfig:
 
 **SSE Event Types** (V2):
 - `research_progress` - Unified progress event with nested data:
-  - `state`: "exploring" | "generating_report" | "complete" | "error"
-  - `progress_percent`: 0-100
-  - `sources_found`: cumulative count
-  - `facts_extracted`: cumulative count
-  - `message`: human-readable status
-  - `event_type`: granular event name
+ - `state`: "exploring" | "generating_report" | "complete" | "error"
+ - `progress_percent`: 0-100
+ - `sources_found`: cumulative count
+ - `facts_extracted`: cumulative count
+ - `message`: human-readable status
+ - `event_type`: granular event name
 
 **Granular Event Types** (in `event_type` field):
 - `planning_started` - Query decomposition begun
@@ -3326,7 +3326,7 @@ When light research is active, `LightResearchProgress` component shows:
 
 **Purpose**: Chat history management and conversation operations
 
-**Status**: ✅ **FULLY IMPLEMENTED** (2025-01-17)
+**Status**: **FULLY IMPLEMENTED** (2025-01-17)
 
 **When to Use**:
 - Managing conversation metadata (titles, pinning)
@@ -3335,28 +3335,28 @@ When light research is active, `LightResearchProgress` component shows:
 - Auto-generating conversation titles
 
 **Core Methods**:
-- ✅ `generate_title()`: Auto-generate conversation titles using LLM
-  - Analyzes first 1-2 messages
-  - Generates concise, descriptive title (max 50 chars)
-  - Fallback to truncated user message if LLM fails
-- ✅ `update_conversation()`: Update title and pinning status
-- ✅ `list_conversations()`: Paginated conversation listing
-  - Sort by: recent, created, pinned
-  - Filter by: pinned_only
-  - Full pagination support
-- ✅ `search_conversations()`: Full-text search
-  - Searches titles and message content
-  - PostgreSQL GIN indexes for performance
-  - Ranked by relevance
-- ✅ `get_conversation()`: Get single conversation details
-- ✅ `get_conversation_messages()`: Retrieve all messages for a conversation (2025-01-18)
-  - Returns messages with role, content, and timestamp
-  - Ordered chronologically (oldest to newest)
-  - Authorization via user_id
-  - Used for loading past conversations in UI
-- ✅ `export_conversation()`: Export in JSON or Markdown
-  - JSON: Structured data with metadata
-  - Markdown: Human-readable document
+- `generate_title()`: Auto-generate conversation titles using LLM
+ - Analyzes first 1-2 messages
+ - Generates concise, descriptive title (max 50 chars)
+ - Fallback to truncated user message if LLM fails
+- `update_conversation()`: Update title and pinning status
+- `list_conversations()`: Paginated conversation listing
+ - Sort by: recent, created, pinned
+ - Filter by: pinned_only
+ - Full pagination support
+- `search_conversations()`: Full-text search
+ - Searches titles and message content
+ - PostgreSQL GIN indexes for performance
+ - Ranked by relevance
+- `get_conversation()`: Get single conversation details
+- `get_conversation_messages()`: Retrieve all messages for a conversation (2025-01-18)
+ - Returns messages with role, content, and timestamp
+ - Ordered chronologically (oldest to newest)
+ - Authorization via user_id
+ - Used for loading past conversations in UI
+- `export_conversation()`: Export in JSON or Markdown
+ - JSON: Structured data with metadata
+ - Markdown: Human-readable document
 
 **API Endpoints** (`/api/conversations`):
 - `POST /{id}/generate-title`: Auto-generate title from messages
@@ -3374,35 +3374,35 @@ title = await conversation_service.generate_title(db, conversation_id)
 
 # Update conversation
 updated = await conversation_service.update_conversation(
-    db=db,
-    conversation_id=conv_id,
-    updates=ConversationUpdate(title="Custom Title", is_pinned=True),
-    user_id=user_id
+ db=db,
+ conversation_id=conv_id,
+ updates=ConversationUpdate(title="Custom Title", is_pinned=True),
+ user_id=user_id
 )
 
 # List conversations with filters
 result = await conversation_service.list_conversations(
-    db=db,
-    user_id=user_id,
-    page=1,
-    limit=20,
-    sort="pinned",  # pinned first, then recent
-    pinned_only=False
+ db=db,
+ user_id=user_id,
+ page=1,
+ limit=20,
+ sort="pinned", # pinned first, then recent
+ pinned_only=False
 )
 
 # Search conversations
 results = await conversation_service.search_conversations(
-    db=db,
-    user_id=user_id,
-    query="memory architecture"
+ db=db,
+ user_id=user_id,
+ query="memory architecture"
 )
 
 # Export conversation
 json_export = await conversation_service.export_conversation(
-    db=db,
-    conversation_id=conv_id,
-    user_id=user_id,
-    format="json"
+ db=db,
+ conversation_id=conv_id,
+ user_id=user_id,
+ format="json"
 )
 ```
 
@@ -3472,7 +3472,7 @@ The Coordinator uses a ReAct (Reasoning + Acting) loop for complex multi-step ta
 
 ## Parallel Tool Calling
 
-**Status**: ✅ **FULLY OPERATIONAL** (2025-11-20)
+**Status**: **FULLY OPERATIONAL** (2025-11-20)
 
 **Purpose**: Execute multiple independent tool calls simultaneously to reduce latency and improve response times.
 
@@ -3485,33 +3485,33 @@ The Coordinator uses a ReAct (Reasoning + Acting) loop for complex multi-step ta
 **How It Works**:
 
 1. **LLM Request**: Model is allowed to request multiple tools in a single response
-   ```python
-   # Example: Model requests 2 tools at once
-   tool_calls = [
-       {"function": {"name": "search_web", "arguments": {...}}},
-       {"function": {"name": "github_search_repos", "arguments": {...}}}
-   ]
-   ```
+ ```python
+ # Example: Model requests 2 tools at once
+ tool_calls = [
+ {"function": {"name": "search_web", "arguments": {...}}},
+ {"function": {"name": "github_search_repos", "arguments": {...}}}
+ ]
+ ```
 
 2. **Dependency Analysis**: System checks if tools can run in parallel
-   - Independent tools (read operations): ✅ Execute in parallel
-   - Dependent tools (write → read same file): ❌ Execute sequentially
-   - Simple heuristics: Check for write operations and path conflicts
+ - Independent tools (read operations): Execute in parallel
+ - Dependent tools (write → read same file): Execute sequentially
+ - Simple heuristics: Check for write operations and path conflicts
 
 3. **Execution**:
-   ```python
-   if dependencies["parallel_safe"]:
-       # Execute all tools concurrently
-       results = await asyncio.gather(*tasks)
-   else:
-       # Execute sequentially to preserve dependencies
-       results = [await execute_tool(call) for call in tool_calls]
-   ```
+ ```python
+ if dependencies["parallel_safe"]:
+ # Execute all tools concurrently
+ results = await asyncio.gather(*tasks)
+ else:
+ # Execute sequentially to preserve dependencies
+ results = [await execute_tool(call) for call in tool_calls]
+ ```
 
 4. **Performance Tracking**:
-   - Execution mode logged (PARALLEL vs SEQUENTIAL)
-   - Duration measured
-   - Metrics recorded for monitoring
+ - Execution mode logged (PARALLEL vs SEQUENTIAL)
+ - Duration measured
+ - Metrics recorded for monitoring
 
 **Performance Benefits**:
 - **30-50% reduction** in API calls for multi-tool queries
@@ -3541,11 +3541,11 @@ Query: "Read config.yaml, modify timeout to 30, and save it"
 **Monitoring**:
 - Admin endpoint: `GET /api/admin/tool-metrics`
 - Metrics include:
-  - `parallel_executions`: Number of parallel tool batches
-  - `sequential_executions`: Number of sequential tool batches
-  - `parallel_percentage`: % of executions that were parallel
-  - `avg_parallel_time`: Average duration for parallel execution
-  - `time_saved_estimate`: Estimated time saved
+ - `parallel_executions`: Number of parallel tool batches
+ - `sequential_executions`: Number of sequential tool batches
+ - `parallel_percentage`: % of executions that were parallel
+ - `avg_parallel_time`: Average duration for parallel execution
+ - `time_saved_estimate`: Estimated time saved
 
 **Implementation Notes**:
 - OpenRouter path does not require or accept a `parallel_tool_calls` request parameter
@@ -3564,7 +3564,7 @@ Query: "Read config.yaml, modify timeout to 30, and save it"
 
 ## Real-Time Status Indicators
 
-**Status**: ✅ **FULLY OPERATIONAL** (2025-11-21)
+**Status**: **FULLY OPERATIONAL** (2025-11-21)
 
 **Purpose**: Provide real-time visibility into what Margot is doing during the ReAct loop, replacing generic "thinking..." messages with specific status updates.
 
@@ -3588,21 +3588,21 @@ Query: "Read config.yaml, modify timeout to 30, and save it"
 ```python
 # Status emission helper
 def emit_status(status: str, detail: str = "") -> str:
-    event_data = {
-        "type": "status",
-        "status": status,
-        "detail": detail,
-        "timestamp": datetime.now(timezone.utc).isoformat()
-    }
-    return f"data: {json.dumps(event_data)}\n\n"
+ event_data = {
+ "type": "status",
+ "status": status,
+ "detail": detail,
+ "timestamp": datetime.now(timezone.utc).isoformat()
+ }
+ return f"data: {json.dumps(event_data)}\n\n"
 
 # Tool display names for user-friendly messages
 TOOL_DISPLAY_NAMES = {
-    "search_web": "Web Search",
-    "read_file": "File Reader",
-    "github_search_repositories": "GitHub Search",
-    "gcloud_run_ga4_report": "Analytics Report",
-    # ... 65+ tools mapped
+ "search_web": "Web Search",
+ "read_file": "File Reader",
+ "github_search_repositories": "GitHub Search",
+ "gcloud_run_ga4_report": "Analytics Report",
+ # ... 65+ tools mapped
 }
 ```
 
@@ -3621,15 +3621,15 @@ const [statusInfo, setStatusInfo] = useState<StatusInfo | null>(null);
 
 // SSE event handler
 if (parsed.type === 'status') {
-  setStatusInfo({
-    status: parsed.status,
-    detail: parsed.detail || ''
-  });
+ setStatusInfo({
+ status: parsed.status,
+ detail: parsed.detail || ''
+ });
 }
 
 // Clear on content
 if (content) {
-  setStatusInfo(null);
+ setStatusInfo(null);
 }
 ```
 
@@ -3673,7 +3673,7 @@ if (content) {
 
 ## Context Window Management & Tool Result Summarization
 
-**Status**: ✅ **FULLY OPERATIONAL** (2025-11-20)
+**Status**: **FULLY OPERATIONAL** (2025-11-20)
 
 **Performance Benefits**:
 - **80-95% token reduction** on large tool results (GA4 reports, web searches, file reads)
@@ -3687,34 +3687,34 @@ if (content) {
 **Two-Component System**:
 
 1. **ContextWindowManager** (`app/services/context_manager.py`)
-   - Implements sliding window strategy
-   - Uses tiktoken for accurate token counting
-   - Enforces max 50K tokens and 30 messages
-   - Always preserves system message (index 0)
-   - Adds messages from newest to oldest until limit
+ - Implements sliding window strategy
+ - Uses tiktoken for accurate token counting
+ - Enforces max 50K tokens and 30 messages
+ - Always preserves system message (index 0)
+ - Adds messages from newest to oldest until limit
 
 2. **ToolResultSummarizer** (`app/services/tool_summarizer.py`)
-   - Summarizes large tool results before adding to context
-   - Uses gpt-4o-mini (fast_model) for cheap, fast summarization
-   - Tool-specific thresholds (3K-10K characters)
-   - Custom prompts for different tool types
+ - Summarizes large tool results before adding to context
+ - Uses gpt-4o-mini (fast_model) for cheap, fast summarization
+ - Tool-specific thresholds (3K-10K characters)
+ - Custom prompts for different tool types
 
 ### When It Activates
 
 **Context Pruning** (before each LLM call):
 ```python
 if context_manager.should_prune(messages):
-    # Prune to 50K tokens or 30 messages
-    messages = context_manager.apply_sliding_window(messages)
-    # Track: context_pruned_count += 1, tokens_saved += N
+ # Prune to 50K tokens or 30 messages
+ messages = context_manager.apply_sliding_window(messages)
+ # Track: context_pruned_count += 1, tokens_saved += N
 ```
 
 **Tool Result Summarization** (after each tool execution):
 ```python
-if len(result_json) > threshold:  # 3K-10K chars depending on tool
-    # Summarize using configured fast_model (default: gpt-4o-mini)
-    summary = await summarizer.summarize(tool_name, result)
-    # Add summary instead of full result to context
+if len(result_json) > threshold: # 3K-10K chars depending on tool
+ # Summarize using configured fast_model (default: gpt-4o-mini)
+ summary = await summarizer.summarize(tool_name, result)
+ # Add summary instead of full result to context
 ```
 
 ### Tool-Specific Thresholds
@@ -3739,8 +3739,8 @@ if len(result_json) > threshold:  # 3K-10K chars depending on tool
 **Example**:
 ```
 Before Pruning: 45 messages, 75K tokens
-After Pruning:  30 messages, 48K tokens
-Tokens Saved:   27K tokens
+After Pruning: 30 messages, 48K tokens
+Tokens Saved: 27K tokens
 ```
 
 ### Database Tracking
@@ -3754,7 +3754,7 @@ Tokens Saved:   27K tokens
 ```python
 UPDATE conversations
 SET tokens_saved = tokens_saved + 27000,
-    context_pruned_count = context_pruned_count + 1
+ context_pruned_count = context_pruned_count + 1
 WHERE id = :conversation_id
 ```
 
@@ -3765,23 +3765,23 @@ WHERE id = :conversation_id
 **Returns**:
 ```json
 {
-  "total_conversations": 1247,
-  "total_tokens_saved": 18453921,
-  "total_context_prunes": 3891,
-  "avg_tokens_saved_per_conversation": 14793.2,
-  "conversations_with_pruning": 892,
-  "pruning_percentage": 71.53
+ "total_conversations": 1247,
+ "total_tokens_saved": 18453921,
+ "total_context_prunes": 3891,
+ "avg_tokens_saved_per_conversation": 14793.2,
+ "conversations_with_pruning": 892,
+ "pruning_percentage": 71.53
 }
 ```
 
 **Per-Conversation Stats**: Available in conversation response:
 ```json
 {
-  "id": "...",
-  "token_count": 52341,
-  "tokens_saved": 23491,
-  "context_pruned_count": 7,
-  ...
+ "id": "...",
+ "token_count": 52341,
+ "tokens_saved": 23491,
+ "context_pruned_count": 7,
+ ...
 }
 ```
 
@@ -3870,7 +3870,7 @@ Keep under 300 words.
 
 ## Prompt Caching (OpenRouter)
 
-**Status**: ✅ **FULLY OPERATIONAL** (2025-11-20)
+**Status**: **FULLY OPERATIONAL** (2025-11-20)
 
 **Performance Benefits**:
 - **500ms+ faster responses** on cache hits (even with free Grok)
@@ -3886,10 +3886,10 @@ OpenRouter automatically caches prompts for Grok 4.1 Fast with zero configuratio
 **Cache Miss** (first request):
 ```
 ┌─────────────────────────────────────┐
-│ System prompt (500 tokens)          │ ← Cached for 5 min
-│ User context (2000 tokens)          │ ← Cached for 5 min
-│ Conversation (1500 tokens)          │ ← Cached for 5 min
-│ User query (50 tokens)              │ ← Not cached (unique)
+│ System prompt (500 tokens) │ ← Cached for 5 min
+│ User context (2000 tokens) │ ← Cached for 5 min
+│ Conversation (1500 tokens) │ ← Cached for 5 min
+│ User query (50 tokens) │ ← Not cached (unique)
 └─────────────────────────────────────┘
 Processing: Full prompt (4050 tokens)
 ```
@@ -3897,10 +3897,10 @@ Processing: Full prompt (4050 tokens)
 **Cache Hit** (within 5 minutes):
 ```
 ┌─────────────────────────────────────┐
-│ System prompt (500 tokens)          │ ← CACHE HIT! ⚡
-│ User context (2000 tokens)          │ ← CACHE HIT! ⚡
-│ Conversation (1500 tokens)          │ ← CACHE HIT! ⚡
-│ New user query (50 tokens)          │ ← Process only
+│ System prompt (500 tokens) │ ← CACHE HIT! 
+│ User context (2000 tokens) │ ← CACHE HIT! 
+│ Conversation (1500 tokens) │ ← CACHE HIT! 
+│ New user query (50 tokens) │ ← Process only
 └─────────────────────────────────────┘
 Processing: Only new content (50 tokens)
 Speedup: ~50x faster prompt processing!
@@ -3913,30 +3913,30 @@ Speedup: ~50x faster prompt processing!
 **Optimized Structure** (Margot implementation):
 ```python
 messages = [
-    # ──────────────────────────────────────────
-    # STATIC PREFIX (100% cacheable)
-    # ──────────────────────────────────────────
-    {
-        "role": "system",
-        "content": system_prompt,  # Same every time
-    },
+ # ──────────────────────────────────────────
+ # STATIC PREFIX (100% cacheable)
+ # ──────────────────────────────────────────
+ {
+ "role": "system",
+ "content": system_prompt, # Same every time
+ },
 
-    # ──────────────────────────────────────────
-    # SEMI-STATIC CONTEXT (80-90% cacheable)
-    # ──────────────────────────────────────────
-    {
-        "role": "system",
-        "content": f"## User Context\n{memory_context}"  # Separate message!
-    },
+ # ──────────────────────────────────────────
+ # SEMI-STATIC CONTEXT (80-90% cacheable)
+ # ──────────────────────────────────────────
+ {
+ "role": "system",
+ "content": f"## User Context\n{memory_context}" # Separate message!
+ },
 
-    # ──────────────────────────────────────────
-    # DYNAMIC SUFFIX (never cached)
-    # ──────────────────────────────────────────
-    *recent_conversation[-10:],  # Last 10 messages
-    {
-        "role": "user",
-        "content": user_query,  # Always unique
-    }
+ # ──────────────────────────────────────────
+ # DYNAMIC SUFFIX (never cached)
+ # ──────────────────────────────────────────
+ *recent_conversation[-10:], # Last 10 messages
+ {
+ "role": "user",
+ "content": user_query, # Always unique
+ }
 ]
 ```
 
@@ -3961,27 +3961,27 @@ messages.insert(1, {"role": "system", "content": f"## User Context\n{memory_cont
 **Returns**:
 ```json
 {
-  "period": "last_1000_requests",
-  "total_requests": 847,
-  "requests_with_cache_hits": 721,
-  "cache_hit_request_rate": 85.12,
-  "total_prompt_tokens": 3421938,
-  "total_cached_tokens": 2894847,
-  "overall_cache_hit_rate": 84.6,
-  "avg_cache_hit_rate": 83.2,
-  "last_10_requests": [...]
+ "period": "last_1000_requests",
+ "total_requests": 847,
+ "requests_with_cache_hits": 721,
+ "cache_hit_request_rate": 85.12,
+ "total_prompt_tokens": 3421938,
+ "total_cached_tokens": 2894847,
+ "overall_cache_hit_rate": 84.6,
+ "avg_cache_hit_rate": 83.2,
+ "last_10_requests": [...]
 }
 ```
 
 **Per-Request Tracking**:
 ```json
 {
-  "timestamp": "2025-11-20T12:34:56.789Z",
-  "model": "x-ai/grok-4.1-fast",
-  "prompt_tokens": 4050,
-  "cached_tokens": 4000,
-  "completion_tokens": 120,
-  "cache_hit_rate": 98.77
+ "timestamp": "2025-11-20T12:34:56.789Z",
+ "model": "x-ai/grok-4.1-fast",
+ "prompt_tokens": 4050,
+ "cached_tokens": 4000,
+ "completion_tokens": 120,
+ "cache_hit_rate": 98.77
 }
 ```
 
@@ -3997,7 +3997,7 @@ Request 3: 90% cache hit (stable prefix)
 Request 4: 90% cache hit (stable prefix)
 Request 5: 90% cache hit (stable prefix)
 
-Average: ~71% cache hit rate ✅
+Average: ~71% cache hit rate 
 ```
 
 **Response Time Improvement**:
@@ -4016,9 +4016,9 @@ Average: ~71% cache hit rate ✅
 **Usage Tracking**:
 ```python
 # OpenRouter returns cached_tokens in response
-response.usage.cached_tokens  # Tokens served from cache
-response.usage.prompt_tokens  # Total prompt tokens
-response.usage.completion_tokens  # Generated tokens
+response.usage.cached_tokens # Tokens served from cache
+response.usage.prompt_tokens # Total prompt tokens
+response.usage.completion_tokens # Generated tokens
 
 # Margot automatically tracks and logs
 logger.info(f"[CACHE] Cache hit: {cached_tokens}/{prompt_tokens} tokens ({hit_rate}%)")
@@ -4064,7 +4064,7 @@ logger.info(f"[CACHE] Cache hit: {cached_tokens}/{prompt_tokens} tokens ({hit_ra
 **Savings** (10 queries, 70% cache hit rate):
 - Without cache: $0.15
 - With cache: $0.07425
-- **Savings: 50%** 💰
+- **Savings: 50%** 
 
 ### Best Practices
 
@@ -4124,10 +4124,10 @@ logger.info(f"[CACHE] Cache hit: {cached_tokens}/{prompt_tokens} tokens ({hit_ra
 - HNSW indexes: Fast approximate nearest neighbor search
 
 **Tables**:
-1. `conversations`: Conversation sessions (✅ Enhanced 2025-01-17)
-   - Chat history metadata: is_pinned, last_message_at, message_count, token_count, preview_text
-   - Auto-update trigger for metadata
-   - Performance indexes for listing, pinning, and search
+1. `conversations`: Conversation sessions ( Enhanced 2025-01-17)
+ - Chat history metadata: is_pinned, last_message_at, message_count, token_count, preview_text
+ - Auto-update trigger for metadata
+ - Performance indexes for listing, pinning, and search
 2. `messages`: Message history
 3. `semantic_memories`: Facts and preferences
 4. `episodic_memories`: Past conversation summaries
@@ -4151,31 +4151,31 @@ logger.info(f"[CACHE] Cache hit: {cached_tokens}/{prompt_tokens} tokens ({hit_ra
 
 ```
 1. User sends query
-   ↓
+ ↓
 2. Coordinator receives query
-   ↓
+ ↓
 3. MemoryManager assembles context:
-   - Short-term: Last 20 messages
-   - Semantic: Top 5 relevant facts
-   - Episodic: Top 3 related conversations
-   - Procedural: Top 2 applicable workflows
-   ↓
+ - Short-term: Last 20 messages
+ - Semantic: Top 5 relevant facts
+ - Episodic: Top 3 related conversations
+ - Procedural: Top 2 applicable workflows
+ ↓
 4. Coordinator analyzes query + context
-   ↓
+ ↓
 5. If tool needed:
-   - Call appropriate tool
-   - Receive result
-   - Synthesize with context
-   ↓
+ - Call appropriate tool
+ - Receive result
+ - Synthesize with context
+ ↓
 6. Generate response
-   ↓
+ ↓
 7. Store message in short-term memory
-   ↓
+ ↓
 8. Extract memories (async background task):
-   - Update semantic facts
-   - Create episodic summary
-   - Identify workflow patterns
-   ↓
+ - Update semantic facts
+ - Create episodic summary
+ - Identify workflow patterns
+ ↓
 9. Return response to user
 ```
 
@@ -4219,10 +4219,10 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 **Configured Models** (in `app/config.py`):
 | Model Config | Default Value | Purpose | Status |
 |--------------|---------------|---------|--------|
-| `coordinator_model` | `x-ai/grok-4.1-fast` | Main chat agent | ✅ Active |
-| `fast_model` | `gpt-4o-mini` | Tool result summarization | ✅ Active |
-| `writer_model` | `gpt-oss-120b` | Reserved for future writing tasks | ⏸️ Configured, not used |
-| `image_model` | `gemini-3-pro-image-preview` | Image generation (via Google AI Studio) | ✅ Configured |
+| `coordinator_model` | `x-ai/grok-4.1-fast` | Main chat agent | Active |
+| `fast_model` | `gpt-4o-mini` | Tool result summarization | Active |
+| `writer_model` | `gpt-oss-120b` | Reserved for future writing tasks | Configured, not used |
+| `image_model` | `gemini-3-pro-image-preview` | Image generation (via Google AI Studio) | Configured |
 
 ---
 
@@ -4270,74 +4270,74 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 ## Future Enhancements
 
 **Completed Recently**:
-1. ✅ Episodic memory implementation (ticket 006) - 2025-01-16
-2. ✅ Procedural memory implementation (ticket 007) - 2025-01-16
-3. ✅ Memory Manager orchestration (ticket 008) - 2025-01-16
-4. ✅ Memory Extraction Pipeline (ticket 009) - 2025-01-16
-5. ✅ Chat Integration with memory system (ticket 010) - 2025-01-16
-6. ✅ Testing & Validation (ticket 011) - 2025-01-16
-7. ✅ Chat History Backend Schema Enhancements (chat-history-001) - 2025-01-17
-   - Added conversation metadata (is_pinned, last_message_at, message_count, token_count, preview_text)
-   - Implemented auto-update trigger for metadata tracking
-   - Created performance indexes for listing, pinning, and search
-   - Added Pydantic schemas for conversation operations
-   - Migration tested and verified (upgrade + rollback)
-8. ✅ Chat History Backend API Enhancements (chat-history-002) - 2025-01-17
-   - Implemented ConversationService with comprehensive business logic
-   - Auto-title generation using LLM (smart title inference from conversation)
-   - Full-text search across conversations (PostgreSQL GIN indexes)
-   - Pagination, sorting, and filtering for conversation lists
-   - Export functionality (JSON and Markdown formats)
-   - 7 RESTful API endpoints registered at /api/conversations
-   - 14 comprehensive tests covering all operations
-9. ✅ File Upload & Attachment System (chat-files-001) - 2025-11-22
-   - File upload API (single and batch upload, up to 5 files)
-   - File validation (10MB limit, allowed types: text, PDF, images, code, ZIP)
-   - Content extraction (text, PDF via PyPDF2, images via Pillow)
-   - React hook (useFileUpload) for state management
-   - ChatInput integration with inline indicators and dropdown menu
-   - Apple glass aesthetic menu styling (backdrop-filter blur)
-10. ✅ Image Generation Configuration - 2025-11-23
-    - Added Google AI Studio API key configuration
-    - Image model setting (gemini-3-pro-image)
-    - Default resolution (2K) and search grounding options
-11. ✅ UI Polish & Bug Fixes - 2025-11-23
-    - Fixed z-index issues (chat library menu above date separators)
-    - Hidden scrollbar on messages container
-    - Fixed sidebar scrolling (Chat Library header stays fixed)
-    - Fixed conversation deletion foreign key constraint
-    - Increased MCP buffer to 10MB for large GA4 responses
-12. ✅ Freya Coding Subagent RAG Foundation (coding-subagent-001) - 2025-11-23
-    - Created `coding_practices` table with pgvector embeddings
-    - HNSW vector index for fast similarity search
-    - 18 practice categories (React, FastAPI, Testing, Security, etc.)
-    - RAG service with hybrid search (vector + filters)
-    - Deduplication logic (>95% similarity updates existing)
-    - Usage tracking and success rate metrics
-    - REST API with 8 endpoints at `/api/coding-practices`
-    - Comprehensive unit tests (20+ test cases)
-13. ✅ Freya Subagent Core (coding-subagent-002) - 2025-11-23
-    - CodingAgent service using MiniMax-M2 via OpenRouter
-    - Reasoning block preservation for tool calling continuity
-    - ReAct loop with max iterations and early exit
-    - Desktop Commander MCP integration for file operations
-    - 5 tools: read_file, write_file, list_directory, search_files, execute_command
-    - RAG-enhanced system prompt with best practices
-    - File operation tracking (created, modified, tests)
-    - API endpoint at `/api/coding-agent/execute`
-    - Comprehensive unit tests (15+ test cases)
-14. ✅ Freya Direct UI (coding-subagent-003) - 2025-11-23
-    - Database migration for `conversation_type` column
-    - CodingChatService with SSE streaming
-    - `/api/chat/coding` endpoint for direct Freya chat
-    - ChatInput mode toggle (Main/Coding)
-    - ReasoningBlock component for collapsible thinking display
-    - ChatMessage integration with reasoning blocks
-    - CSS styles for reasoning blocks (blue-themed)
-    - Message type updated with `reasoningBlocks` and `toolCalls`
+1. Episodic memory implementation (ticket 006) - 2025-01-16
+2. Procedural memory implementation (ticket 007) - 2025-01-16
+3. Memory Manager orchestration (ticket 008) - 2025-01-16
+4. Memory Extraction Pipeline (ticket 009) - 2025-01-16
+5. Chat Integration with memory system (ticket 010) - 2025-01-16
+6. Testing & Validation (ticket 011) - 2025-01-16
+7. Chat History Backend Schema Enhancements (chat-history-001) - 2025-01-17
+ - Added conversation metadata (is_pinned, last_message_at, message_count, token_count, preview_text)
+ - Implemented auto-update trigger for metadata tracking
+ - Created performance indexes for listing, pinning, and search
+ - Added Pydantic schemas for conversation operations
+ - Migration tested and verified (upgrade + rollback)
+8. Chat History Backend API Enhancements (chat-history-002) - 2025-01-17
+ - Implemented ConversationService with comprehensive business logic
+ - Auto-title generation using LLM (smart title inference from conversation)
+ - Full-text search across conversations (PostgreSQL GIN indexes)
+ - Pagination, sorting, and filtering for conversation lists
+ - Export functionality (JSON and Markdown formats)
+ - 7 RESTful API endpoints registered at /api/conversations
+ - 14 comprehensive tests covering all operations
+9. File Upload & Attachment System (chat-files-001) - 2025-11-22
+ - File upload API (single and batch upload, up to 5 files)
+ - File validation (10MB limit, allowed types: text, PDF, images, code, ZIP)
+ - Content extraction (text, PDF via PyPDF2, images via Pillow)
+ - React hook (useFileUpload) for state management
+ - ChatInput integration with inline indicators and dropdown menu
+ - Apple glass aesthetic menu styling (backdrop-filter blur)
+10. Image Generation Configuration - 2025-11-23
+ - Added Google AI Studio API key configuration
+ - Image model setting (gemini-3-pro-image)
+ - Default resolution (2K) and search grounding options
+11. UI Polish & Bug Fixes - 2025-11-23
+ - Fixed z-index issues (chat library menu above date separators)
+ - Hidden scrollbar on messages container
+ - Fixed sidebar scrolling (Chat Library header stays fixed)
+ - Fixed conversation deletion foreign key constraint
+ - Increased MCP buffer to 10MB for large GA4 responses
+12. Freya Coding Subagent RAG Foundation (coding-subagent-001) - 2025-11-23
+ - Created `coding_practices` table with pgvector embeddings
+ - HNSW vector index for fast similarity search
+ - 18 practice categories (React, FastAPI, Testing, Security, etc.)
+ - RAG service with hybrid search (vector + filters)
+ - Deduplication logic (>95% similarity updates existing)
+ - Usage tracking and success rate metrics
+ - REST API with 8 endpoints at `/api/coding-practices`
+ - Comprehensive unit tests (20+ test cases)
+13. Freya Subagent Core (coding-subagent-002) - 2025-11-23
+ - CodingAgent service using MiniMax-M2 via OpenRouter
+ - Reasoning block preservation for tool calling continuity
+ - ReAct loop with max iterations and early exit
+ - Desktop Commander MCP integration for file operations
+ - 5 tools: read_file, write_file, list_directory, search_files, execute_command
+ - RAG-enhanced system prompt with best practices
+ - File operation tracking (created, modified, tests)
+ - API endpoint at `/api/coding-agent/execute`
+ - Comprehensive unit tests (15+ test cases)
+14. Freya Direct UI (coding-subagent-003) - 2025-11-23
+ - Database migration for `conversation_type` column
+ - CodingChatService with SSE streaming
+ - `/api/chat/coding` endpoint for direct Freya chat
+ - ChatInput mode toggle (Main/Coding)
+ - ReasoningBlock component for collapsible thinking display
+ - ChatMessage integration with reasoning blocks
+ - CSS styles for reasoning blocks (blue-themed)
+ - Message type updated with `reasoningBlocks` and `toolCalls`
 
 **Memory System Status**:
-✅ **COMPLETE** - All 11 memory system tickets (001-011) implemented and validated
+ **COMPLETE** - All 11 memory system tickets (001-011) implemented and validated
 - 98 comprehensive tests
 - Production-ready
 - Fully integrated with chat endpoint
@@ -4350,13 +4350,13 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 5. Redis caching for embeddings (cross-instance)
 6. Memory compression for large histories
 7. Tool usage analytics and optimization
-8. ✅ Freya Coding Subagent (COMPLETED)
-   - ✅ Ticket 001: RAG Foundation
-   - ✅ Ticket 002: Subagent Core (MiniMax-M2)
-   - ✅ Ticket 003: Direct UI
-   - ✅ Ticket 004: Auto-delegation from Grok coordinator
-   - ✅ Ticket 005: Best practices corpus (20 curated docs)
-   - ✅ Ticket 006: End-to-end testing suite
+8. Freya Coding Subagent (COMPLETED)
+ - Ticket 001: RAG Foundation
+ - Ticket 002: Subagent Core (MiniMax-M2)
+ - Ticket 003: Direct UI
+ - Ticket 004: Auto-delegation from Grok coordinator
+ - Ticket 005: Best practices corpus (20 curated docs)
+ - Ticket 006: End-to-end testing suite
 9. Voice input integration
 10. Metadata-based filtering (JSONB queries)
 
@@ -4380,7 +4380,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Status Snapshot
 
-**Last Reviewed**: 2026-02-27 (`call-of-the-lobster`)
+**Last Reviewed**: 2026-03-01 (`call-of-the-lobster`)
 
 **Current Baseline**:
 - Coordinator model is `x-ai/grok-4.1-fast` (see `margot-backend/app/config.py`).
@@ -4394,6 +4394,10 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 - Latest backend unit baseline on Python 3.11: 1248 passed, 1 skipped, 0 failed (excluding e2e/integration).
 - Teach recording lifecycle now includes modal-state detection (`modal_state_blocked`), no-empty-capture stop signaling (`no_events_captured`), and same-origin tab re-focus/re-arm behavior.
 - Scheduled task PageSpeed->Sheets reliability now includes write/read verification guardrails, expected URL vs rows-written coverage checks, and same-pass deterministic fallback on verification/timeout failures.
+- Scheduled executor supports selected skill-context injection for scheduled runs (including `read_skill` handling) when Skills V2 is enabled, aligned with chat Skills V2 behavior.
+- Scheduled runtime guidance is now loaded from editable markdown (`margot-backend/prompts/scheduled_task_runtime_skill.md`) instead of hardcoded text.
+- Scheduled mutation guardrails now enforce non-destructive defaults unless prompt explicitly requests replacement; destructive-looking truncation now fails verification.
+- Runtime code defaults remain conservative: `worker_mode="off"`, `task_executor_enabled=False`, and `enable_skills_v2=False` (enable via environment for active scheduling/skills behavior).
 
 **Doc Scope Note**:
 - This document now prioritizes current architecture and recent, relevant changelog entries.
@@ -4401,11 +4405,42 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ---
 
+## Recent Updates (2026-03-01)
+
+### Scheduled Task Runtime + Mutation Guardrails
+
+**Status**: ✅ **IMPLEMENTED** (branch-local, tests passing)
+
+- Scheduled runs now prepare/inject skill context and support `read_skill` execution path during task loops when Skills V2 is enabled.
+- Runtime skill instructions moved to file-based prompt loading:
+  - `margot-backend/prompts/scheduled_task_runtime_skill.md`
+  - loaded dynamically by `TaskExecutor` each run with fallback protection.
+- Runtime skill expanded for Google Cloud workflows with artifact-first guidance (`/tmp/...json`) and explicit coverage/readback requirements.
+- Global verification contract strengthened for scheduled tasks:
+  - fail if no successful tool execution occurred,
+  - fail when prompt-required file writes are missing,
+  - fail when file writes are not read-back verified,
+  - fail when model self-reports `VERIFIED: false`.
+- Non-destructive update guard added for preserve/append/upsert tasks:
+  - detects suspicious file truncation and fails run unless prompt explicitly allows replacement.
+
+**Files updated**:
+- `margot-backend/app/workers/task_executor.py`
+- `margot-backend/prompts/scheduled_task_runtime_skill.md`
+- `margot-backend/skills/google-drive-sheets/SKILL.md`
+- `margot-backend/skills/tool-routing/SKILL.md`
+- `margot-backend/tests/test_cancellation.py`
+
+**Validation**:
+- `./venv/bin/pytest tests/test_cancellation.py tests/test_browser_control_hybrid_writeback.py tests/test_trace_emitter.py`
+
+---
+
 ## Recent Updates (2026-02-27)
 
 ### Scheduled Task Reliability Hardening (PageSpeed -> Sheets)
 
-**Status**: ✅ **IMPLEMENTED** (branch-local, tests passing)
+**Status**: **IMPLEMENTED** (branch-local, tests passing)
 
 - Removed chat-level deterministic PageSpeed fast-path to preserve standard coordinator behavior in chat.
 - Scheduled executor now treats PageSpeed->Sheets as a guarded mutation workflow with enforced write/read verification and coverage checks (`analyzed_url_count` vs `rows_written` / expected URL count).
@@ -4430,7 +4465,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ### Teach Recording Lifecycle Hardening (Upwork Flow Reliability)
 
-**Status**: ✅ **IMPLEMENTED** (local branch changes validated by tests/build)
+**Status**: **IMPLEMENTED** (local branch changes validated by tests/build)
 
 Focused on deterministic Teach behavior when users upload files and navigate within Upwork tabs:
 
@@ -4457,7 +4492,7 @@ Focused on deterministic Teach behavior when users upload files and navigate wit
 
 ### TEACH Upload Reliability (Upwork + Recorded Flows)
 
-**Status**: ✅ **IMPLEMENTED** (local branch changes validated by tests)
+**Status**: **IMPLEMENTED** (local branch changes validated by tests)
 
 Improved recording and deterministic replay for file uploads (resume/attachments), with backward compatibility for legacy flows:
 
@@ -4485,7 +4520,7 @@ Improved recording and deterministic replay for file uploads (resume/attachments
 
 ### Call-of-the-Lobster-2 Sprint (LOBSTER2-001 through LOBSTER2-012)
 
-**Status**: ✅ **IMPLEMENTED** on `call-of-the-lobster` (latest: `0382d9a`)
+**Status**: **IMPLEMENTED** on `call-of-the-lobster` (latest: `0382d9a`)
 
 Contract-driven browser autonomy hardening with deterministic recovery and release gating:
 
@@ -4507,7 +4542,7 @@ Contract-driven browser autonomy hardening with deterministic recovery and relea
 
 ### 19. Email Formatter Service
 
-**Status**: ✅ **IMPLEMENTED** (2025-12-04)
+**Status**: **IMPLEMENTED** (2025-12-04)
 
 **Overview**: Converts markdown content to professionally styled HTML emails with proper formatting for tables, code blocks, and visual hierarchy.
 
@@ -4517,11 +4552,11 @@ Contract-driven browser autonomy hardening with deterministic recovery and relea
 - **Markdown Extensions**: tables, fenced_code, nl2br, sane_lists
 - **Professional Styling**: Apple-style font stack, responsive tables
 - **Smart Formatting**:
-  - Positive percentages (+6%) highlighted in green
-  - Negative percentages (-13%) highlighted in red
-  - Tables with alternating row colors and hover states
-  - Code blocks with dark theme styling
-  - Blockquotes with blue accent border
+ - Positive percentages (+6%) highlighted in green
+ - Negative percentages (-13%) highlighted in red
+ - Tables with alternating row colors and hover states
+ - Code blocks with dark theme styling
+ - Blockquotes with blue accent border
 
 **Email CSS Highlights**:
 ```css
@@ -4556,7 +4591,7 @@ html_email = format_email_html(markdown_content)
 
 ### Call-of-the-Lobster Sprint (LOBSTER-01 through LOBSTER-13)
 
-**Status**: ✅ **IMPLEMENTED** — merged to `main`
+**Status**: **IMPLEMENTED** — merged to `main`
 
 Three capability pillars delivering 11 tickets across backend and iOS:
 
@@ -4587,10 +4622,10 @@ Extends the existing heartbeat/watch system with flexible scheduling, new evalua
 
 - **LOBSTER-07 — Heartbeat Schema Extension**: Alembic migration adds `schedule_mode` (slot/interval/cron), `interval_minutes`, `cron_expression`, `seed_message_template` to watches. Alert lifecycle columns: `acknowledged_at`, `resolved_at`, `acknowledged_by`. `croniter` dependency for cron scheduling. `acknowledge_watch()` and `resolve_watch()` methods with notification suppression for acknowledged alerts.
 - **LOBSTER-08 — New Watch Evaluator Types**: 3 evaluators added to `watch_evaluators.py`:
-  - `UptimeCheckEvaluator` — HTTP health checks with configurable timeout/status/redirects
-  - `ContentChangeEvaluator` — SHA-256 hash-based content change detection with optional CSS selector
-  - `GitHubPRStaleEvaluator` — detects PRs older than configurable threshold via GitHub MCP
-- **LOBSTER-09 — Coordinator Watch Tools & Alert Injection**: 5 coordinator tools (`create_watch`, `list_watches`, `toggle_watch`, `delete_watch`, `acknowledge_watch`). Natural language schedule parsing (`schedule_parser.py`). Pending alert injection into coordinator context before ReAct loop. Prompt section for watch management guidance.
+ - `UptimeCheckEvaluator` — HTTP health checks with configurable timeout/status/redirects
+ - `ContentChangeEvaluator` — SHA-256 hash-based content change detection with optional CSS selector
+ - `GitHubPRStaleEvaluator` — detects PRs older than configurable threshold via GitHub MCP
+- **LOBSTER-09 — Coordinator Watch Tools & Alert Injection**: 6 coordinator tools (`create_watch`, `list_watches`, `toggle_watch`, `delete_watch`, `acknowledge_watch`, `resolve_watch`). Natural language schedule parsing (`schedule_parser.py`). Pending alert injection into coordinator context before ReAct loop. Prompt section for watch management guidance.
 - **LOBSTER-13 — Notification Tap → Contextual Conversation**: Watch alerts include `seed_message` in APNs payload. iOS extracts seed on tap, creates new conversation, sends seed to backend. Coordinator investigates alert proactively. APNs 4KB truncation guard. Retry-with-delay for seed conversations in `ConversationSidebar`.
 
 **Files**: `app/services/schedule_parser.py`, `watch_tools.py`, `pending_alerts.py` (new), `app/services/watch_evaluators.py`, `watch_registry.py`, `heartbeat_service.py`, `apns_service.py`, `notification_orchestrator.py` (modified), `IOS-APP/Margot/Services/NotificationDelegate.swift`, `NotificationReplyHandler.swift`, `Views/ConversationSidebar.swift` (modified)
@@ -4606,35 +4641,35 @@ All sprint tickets include unit tests. Latest merged regression baseline: **1248
 
 ### Reminder + Notification Production Hardening
 
-**Status**: ✅ **IMPLEMENTED AND VERIFIED**
+**Status**: **IMPLEMENTED AND VERIFIED**
 
 **Backend** (`margot-backend/`):
 - Notification/reminder runtime now validated in production-style mode:
-  - `WORKER_MODE=dedicated`
-  - `NOTIFICATION_ORCHESTRATOR_ENABLED=true`
-  - `APNS_ENABLED=true`
+ - `WORKER_MODE=dedicated`
+ - `NOTIFICATION_ORCHESTRATOR_ENABLED=true`
+ - `APNS_ENABLED=true`
 - APNs credential path and environment wiring validated with live delivery attempts.
 - Reminder smoke tests repeatedly verified:
-  - `scheduled_reminders` insert
-  - worker dispatch
-  - `notification_events` creation
-  - APNs provider acceptance (`200`)
+ - `scheduled_reminders` insert
+ - worker dispatch
+ - `notification_events` creation
+ - APNs provider acceptance (`200`)
 - Added service templates/docs for long-running worker operation:
-  - `margot-backend/deploy/notifications/margot-reminder-worker.launchd.plist`
-  - `margot-backend/deploy/notifications/margot-reminder-worker.service`
-  - `margot-backend/deploy/notifications/README.md`
+ - `margot-backend/deploy/notifications/margot-reminder-worker.launchd.plist`
+ - `margot-backend/deploy/notifications/margot-reminder-worker.service`
+ - `margot-backend/deploy/notifications/README.md`
 
 **iOS + APNs Setup Alignment** (`IOS-APP/Margot/`):
 - Added explicit push entitlements per build configuration:
-  - `Margot.Debug.entitlements` (`aps-environment=development`)
-  - `Margot.Release.entitlements` (`aps-environment=production`)
+ - `Margot.Debug.entitlements` (`aps-environment=development`)
+ - `Margot.Release.entitlements` (`aps-environment=production`)
 - Wired `CODE_SIGN_ENTITLEMENTS` for Debug/Release in Xcode project settings.
 - Added upload compliance key in `Info.plist`:
-  - `ITSAppUsesNonExemptEncryption=false`
+ - `ITSAppUsesNonExemptEncryption=false`
 
 ### Notification Tap Crash Regression Note (Critical)
 
-**Status**: ✅ **FIXED**
+**Status**: **FIXED**
 
 **Issue**:
 - TestFlight crash on tapping push notifications in `NotificationDelegate.userNotificationCenter(_:didReceive:)`.
@@ -4644,8 +4679,8 @@ All sprint tickets include unit tests. Latest merged regression baseline: **1248
 
 **Fix Implemented**:
 - Use completion-handler delegate signatures (non-async) in `NotificationDelegate`:
-  - `userNotificationCenter(_:willPresent:withCompletionHandler:)`
-  - `userNotificationCenter(_:didReceive:withCompletionHandler:)`
+ - `userNotificationCenter(_:willPresent:withCompletionHandler:)`
+ - `userNotificationCenter(_:didReceive:withCompletionHandler:)`
 - Always call completion handler (`defer { completionHandler() }`).
 - Post app-navigation/reply notifications on main queue (`DispatchQueue.main.async`).
 
@@ -4658,31 +4693,31 @@ All sprint tickets include unit tests. Latest merged regression baseline: **1248
 
 ### iOS Chat UX/Performance Stabilization
 
-**Status**: ✅ **MERGED TO MAIN**
+**Status**: **MERGED TO MAIN**
 
 **Overview**: Stabilized iOS chat behavior under heavy threads and keyboard transitions, with focused fixes for bottom overlap, startup responsiveness, and media-related jank.
 
 **Key Changes** (`IOS-APP/Margot/`):
 - `Views/ChatView.swift`
-  - Migrated input bar layout to `.safeAreaInset(edge: .bottom)` for native keyboard-safe scrolling behavior.
-  - Added controlled auto-scroll scheduling and reduced scroll thrash during streaming/keyboard transitions.
-  - Simplified bottom spacing strategy with explicit bottom anchor spacer and reliable empty-state centering.
+ - Migrated input bar layout to `.safeAreaInset(edge: .bottom)` for native keyboard-safe scrolling behavior.
+ - Added controlled auto-scroll scheduling and reduced scroll thrash during streaming/keyboard transitions.
+ - Simplified bottom spacing strategy with explicit bottom anchor spacer and reliable empty-state centering.
 - `Services/ConnectionMonitor.swift`
-  - Added `isCheckingBackend` state + overlap guard and minimum interval throttle for backend checks.
-  - Added `force` path for explicit retry actions.
+ - Added `isCheckingBackend` state + overlap guard and minimum interval throttle for backend checks.
+ - Added `force` path for explicit retry actions.
 - `Views/ConnectionBadge.swift`
-  - Added explicit "Connecting" state while backend checks are in-flight.
+ - Added explicit "Connecting" state while backend checks are in-flight.
 - `Views/MessageBubble.swift`
-  - Cached parsed content segments to avoid repeated markdown/chart parsing churn.
-  - Deferred rich media subtree rendering by one yield to prioritize text paint.
+ - Cached parsed content segments to avoid repeated markdown/chart parsing churn.
+ - Deferred rich media subtree rendering by one yield to prioritize text paint.
 - `Utilities/VegaLiteDetector.swift`
-  - Added cheap chart-parsing pre-check to skip expensive parsing for normal markdown.
+ - Added cheap chart-parsing pre-check to skip expensive parsing for normal markdown.
 - `ViewModels/ChatViewModel.swift`
-  - Added background media prefetch actor (`MediaPrefetcher`) for message/search/video thumbnails.
+ - Added background media prefetch actor (`MediaPrefetcher`) for message/search/video thumbnails.
 - `Utilities/Haptics.swift`
-  - Reused prepared feedback generators and disabled simulator haptics execution path to avoid startup noise.
+ - Reused prepared feedback generators and disabled simulator haptics execution path to avoid startup noise.
 - `Views/ChatInputBar.swift`
-  - Disabled autocorrection for chat input to reduce candidate/autocorrect pipeline churn.
+ - Disabled autocorrection for chat input to reduce candidate/autocorrect pipeline churn.
 
 **Validation**:
 - iOS build verified after incremental slices with `xcodebuild` (simulator target): **BUILD SUCCEEDED**.
@@ -4690,15 +4725,15 @@ All sprint tickets include unit tests. Latest merged regression baseline: **1248
 
 ### Backend/Repo Alignment Follow-Ups
 
-**Status**: ✅ **MERGED TO MAIN**
+**Status**: **MERGED TO MAIN**
 
 **Changes**:
 - Added Alembic compatibility placeholder revision to restore historical graph continuity:
-  - `margot-backend/alembic/versions/008_create_rag_documents.py`
+ - `margot-backend/alembic/versions/008_create_rag_documents.py`
 - Added latest reporting template asset for PageSpeed workflow operations:
-  - `Gate Depot Reports - Template v2.csv`
+ - `Gate Depot Reports - Template v2.csv`
 - Updated coordinator prompt content in:
-  - `margot-backend/prompts/coordinator.txt`
+ - `margot-backend/prompts/coordinator.txt`
 
 ---
 
@@ -4706,36 +4741,36 @@ All sprint tickets include unit tests. Latest merged regression baseline: **1248
 
 ### Conversation History Foundation Closeout (Slices A-M)
 
-**Status**: ✅ **COMPLETED**
+**Status**: **COMPLETED**
 
 **Overview**: Conversation history work is now closed out across backend, desktop, and iOS for planned foundation slices A-M, including automated validation gates and paired manual race-condition QA.
 
 #### Slice L: Jump-to-Date (Desktop)
 
 - Added month jump controls in the desktop chat library sidebar:
-  - loaded-month quick jump with per-month counts,
-  - explicit `type="month"` target input with "Load & Jump" for not-yet-loaded months.
+ - loaded-month quick jump with per-month counts,
+ - explicit `type="month"` target input with "Load & Jump" for not-yet-loaded months.
 - Added pagination-aware jump flow that loads older pages until the target month appears (or history ends).
 - Added hardening for long-running jump flows:
-  - single-flight load guards,
-  - cancel pending jump,
-  - loop-stall detection for no-growth pagination responses,
-  - status feedback for found/not-found/error paths.
+ - single-flight load guards,
+ - cancel pending jump,
+ - loop-stall detection for no-growth pagination responses,
+ - status feedback for found/not-found/error paths.
 
 #### Slice M: Matrix Closeout
 
 - Automated validation gates passed:
-  - Backend: `./venv/bin/pytest tests/test_conversation_metadata.py tests/test_conversation_service.py -q` -> **39 passed**
-  - Desktop: `npm run build` -> passed
-  - iOS: `xcodebuild ... build` -> **BUILD SUCCEEDED**
+ - Backend: `./venv/bin/pytest tests/test_conversation_metadata.py tests/test_conversation_service.py -q` -> **39 passed**
+ - Desktop: `npm run build` -> passed
+ - iOS: `xcodebuild ... build` -> **BUILD SUCCEEDED**
 - Added backend reconciliation coverage for closeout:
-  - cross-page bulk delete selection behavior,
-  - stale pinned reorder rejection after cross-client pin-state drift,
-  - deterministic append behavior for partial reorder requests.
+ - cross-page bulk delete selection behavior,
+ - stale pinned reorder rejection after cross-client pin-state drift,
+ - deterministic append behavior for partial reorder requests.
 - Paired manual runbook sweep executed and passed:
-  - Scenario A (bulk selection across pagination + virtualization): PASS
-  - Scenario B (desktop/iOS reorder race reconciliation): PASS
-  - Scenario C (cross-client delete with stale desktop selection): PASS
+ - Scenario A (bulk selection across pagination + virtualization): PASS
+ - Scenario B (desktop/iOS reorder race reconciliation): PASS
+ - Scenario C (cross-client delete with stale desktop selection): PASS
 
 #### Desktop Stability and UX Follow-Ups
 
@@ -4747,11 +4782,11 @@ All sprint tickets include unit tests. Latest merged regression baseline: **1248
 #### Source-of-Truth Tracker Docs
 
 - Final matrix and audit closeout captured in:
-  - `IOS-BROWSER/misc/README.md`
-  - `IOS-BROWSER/misc/CONVERSATION-INTEGRATION-TEST-MATRIX-001.md`
-  - `IOS-BROWSER/misc/CONVERSATION-DONE-AUDIT-001.md`
-  - `IOS-BROWSER/misc/CONVERSATION-STATE-CONSISTENCY-001.md`
-  - `IOS-BROWSER/misc/CONVERSATION-MATRIX-MANUAL-QA-RUNBOOK-001.md`
+ - `IOS-BROWSER/misc/README.md`
+ - `IOS-BROWSER/misc/CONVERSATION-INTEGRATION-TEST-MATRIX-001.md`
+ - `IOS-BROWSER/misc/CONVERSATION-DONE-AUDIT-001.md`
+ - `IOS-BROWSER/misc/CONVERSATION-STATE-CONSISTENCY-001.md`
+ - `IOS-BROWSER/misc/CONVERSATION-MATRIX-MANUAL-QA-RUNBOOK-001.md`
 
 ---
 
@@ -4759,7 +4794,7 @@ All sprint tickets include unit tests. Latest merged regression baseline: **1248
 
 ### LinkedIn Recording Reliability (Browser Control)
 
-**Status**: ✅ **IMPLEMENTED**
+**Status**: **IMPLEMENTED**
 
 **Overview**: Fixed recorder start/stop reliability for LinkedIn by hardening Playwright MCP result parsing, verifying recorder activation, and keeping recording attached to the current tab.
 
@@ -4779,7 +4814,7 @@ All sprint tickets include unit tests. Latest merged regression baseline: **1248
 
 ### Skills Metadata + Scaffolding
 
-**Status**: ✅ **IMPLEMENTED**
+**Status**: **IMPLEMENTED**
 
 **Highlights**:
 - New frontmatter fields: `homepage`, `primary_env`, `requires`, `install` (unknown keys now error).
@@ -4795,7 +4830,7 @@ All sprint tickets include unit tests. Latest merged regression baseline: **1248
 
 ### iOS Vega-Lite Chart Rendering (IOS-FEAT-002)
 
-**Status**: ✅ **IMPLEMENTED**
+**Status**: **IMPLEMENTED**
 
 **Location**: `IOS-APP/Margot/`
 
@@ -4804,29 +4839,29 @@ All sprint tickets include unit tests. Latest merged regression baseline: **1248
 #### New Files Created
 
 1. **`Utilities/VegaLiteDetector.swift`** - Detection and extraction utilities:
-   - `ContentSegment` enum for markdown/chart content
-   - `isVegaLiteSpec(_:)` - Detects Vega-Lite JSON by `$schema` or structure (data + mark/encoding)
-   - `splitContentByCharts(_:)` - Parses markdown to extract Vega-Lite code blocks
-   - `containsVegaLiteSpec(_:)` - Quick check if content has any charts
+ - `ContentSegment` enum for markdown/chart content
+ - `isVegaLiteSpec(_:)` - Detects Vega-Lite JSON by `$schema` or structure (data + mark/encoding)
+ - `splitContentByCharts(_:)` - Parses markdown to extract Vega-Lite code blocks
+ - `containsVegaLiteSpec(_:)` - Quick check if content has any charts
 
 2. **`Views/VegaLiteChartView.swift`** - Chart rendering component:
-   - `VegaLiteChartView` - SwiftUI wrapper with loading/error states
-   - `VegaLiteWebView` - UIViewRepresentable wrapping WKWebView
-   - HTML template loading Vega/Vega-Lite/Vega-Embed from CDN
-   - Dark theme config (white labels, brandGreen marks)
-   - JavaScript message handler for load completion and height detection
+ - `VegaLiteChartView` - SwiftUI wrapper with loading/error states
+ - `VegaLiteWebView` - UIViewRepresentable wrapping WKWebView
+ - HTML template loading Vega/Vega-Lite/Vega-Embed from CDN
+ - Dark theme config (white labels, brandGreen marks)
+ - JavaScript message handler for load completion and height detection
 
 #### Files Modified
 
 1. **`Views/MessageBubble.swift`**:
-   - Added `MessageContentView` component that splits content into segments
-   - Updated `MessageBubble` to use `MessageContentView` for assistant messages
-   - Updated `StreamingMessageBubble` to use `MessageContentView`
-   - User messages continue to render plain markdown (no chart detection)
+ - Added `MessageContentView` component that splits content into segments
+ - Updated `MessageBubble` to use `MessageContentView` for assistant messages
+ - Updated `StreamingMessageBubble` to use `MessageContentView`
+ - User messages continue to render plain markdown (no chart detection)
 
 2. **`Info.plist`**:
-   - Added explicit `NSExceptionDomains` for Tailscale IP and localhost
-   - Fixes ATS policy blocking HTTP connections to backend
+ - Added explicit `NSExceptionDomains` for Tailscale IP and localhost
+ - Fixes ATS policy blocking HTTP connections to backend
 
 #### How It Works
 
@@ -4857,7 +4892,7 @@ All sprint tickets include unit tests. Latest merged regression baseline: **1248
 
 ### iOS App Rebuild & Advanced Settings (iOS-010)
 
-**Status**: ✅ **IMPLEMENTED**
+**Status**: **IMPLEMENTED**
 
 **Location**: `IOS-APP/Margot/`
 
@@ -4870,13 +4905,13 @@ All sprint tickets include unit tests. Latest merged regression baseline: **1248
 
 **Files Modified**:
 1. `ViewModels/AppSettings.swift` - Added new `@AppStorage` properties:
-   - Specialized agents: `useFreya`, `useNanoBanana`, `useVeo`, `useBrowserControl`
-   - Model parameters: `temperature` (Double), `maxTokens` (Int)
-   - Debug: `showDebugInfo`
+ - Specialized agents: `useFreya`, `useNanoBanana`, `useVeo`, `useBrowserControl`
+ - Model parameters: `temperature` (Double), `maxTokens` (Int)
+ - Debug: `showDebugInfo`
 
 2. `Models/ChatRequest.swift` - Added agent mode fields:
-   - `useFreya`, `useNanoBanana`, `useVeo`, `useBrowserControl`
-   - Mapped to snake_case for API: `use_freya`, `use_nano_banana`, `use_veo`, `use_browser_control`
+ - `useFreya`, `useNanoBanana`, `useVeo`, `useBrowserControl`
+ - Mapped to snake_case for API: `use_freya`, `use_nano_banana`, `use_veo`, `use_browser_control`
 
 3. `Views/SettingsView.swift` - Added NavigationLink to AdvancedSettingsView
 
@@ -4903,17 +4938,17 @@ All sprint tickets include unit tests. Latest merged regression baseline: **1248
 
 ```json
 {
-  "messages": [...],
-  "temperature": 0.3,
-  "max_tokens": 4096,
-  "use_freya": false,
-  "use_nano_banana": false,
-  "use_veo": false,
-  "use_browser_control": false,
-  "enable_memory": true,
-  "enable_reasoning": false,
-  "use_light_research": false,
-  "use_deep_research_v2": false
+ "messages": [...],
+ "temperature": 0.3,
+ "max_tokens": 4096,
+ "use_freya": false,
+ "use_nano_banana": false,
+ "use_veo": false,
+ "use_browser_control": false,
+ "enable_memory": true,
+ "enable_reasoning": false,
+ "use_light_research": false,
+ "use_deep_research_v2": false
 }
 ```
 
@@ -4923,7 +4958,7 @@ All sprint tickets include unit tests. Latest merged regression baseline: **1248
 
 ### MCP Client Initialization Timeout Protection
 
-**Status**: ✅ **IMPLEMENTED**
+**Status**: **IMPLEMENTED**
 
 **Problem**: Backend server would hang indefinitely during startup if MCP subprocess clients (Desktop Commander, GitHub, Google Cloud) were slow to respond. The blocking `subprocess.Popen.stdout.readline()` calls inside async functions caused the entire server to freeze.
 
@@ -4934,7 +4969,7 @@ All sprint tickets include unit tests. Latest merged regression baseline: **1248
 
 **Configuration**:
 ```python
-MCP_INIT_TIMEOUT = 30  # seconds
+MCP_INIT_TIMEOUT = 30 # seconds
 
 # Desktop Commander with timeout
 dc_client = await asyncio.wait_for(get_desktop_commander_client(), timeout=MCP_INIT_TIMEOUT)
@@ -4957,7 +4992,7 @@ gcloud_client = await asyncio.wait_for(get_google_cloud_client(), timeout=MCP_IN
 
 ### Scout PSI Audit Agent Removed
 
-**Status**: ❌ **REMOVED**
+**Status**: **REMOVED**
 
 **Reason**: The Scout Agent's LLM-based ReAct loop was unreliable for the full 6-stage audit workflow. The coordinator would frequently stop after spreadsheet creation without completing the Google Doc generation, PDF attachment, and email delivery stages.
 
@@ -4977,7 +5012,7 @@ gcloud_client = await asyncio.wait_for(get_google_cloud_client(), timeout=MCP_IN
 - `app/main.py` - Removed scout router registration
 - `app/services/coordinator_prompts.py` - Removed Scout system prompt
 
-**Skills System**: Skills V2 is available via `skills_selector.py` and is feature-flagged in browser-control (`enable_skills_v2`, default `False`). Skills under backend `skills/` are discovered automatically and selected by task/url/agent-type relevance. See [Skills Framework V2](#skills-framework-v2-browser-006-skills-001) for details.
+**Skills System**: Skills V2 is available via `skills_selector.py` and is feature-flagged globally by `enable_skills_v2` (default `False`), with usage across coordinator chat, browser-control flows, and scheduled-task execution when enabled. Skills under backend `skills/` are discovered automatically and selected by task/url/agent-type relevance. See [Skills Framework V2](#skills-framework-v2-browser-006-skills-001) for details.
 
 ---
 
@@ -4985,7 +5020,7 @@ gcloud_client = await asyncio.wait_for(get_google_cloud_client(), timeout=MCP_IN
 
 ### iOS App
 
-**Status**: ✅ **IMPLEMENTED**
+**Status**: **IMPLEMENTED**
 
 **Location**: `IOS-APP/Margot/`
 
@@ -4993,98 +5028,98 @@ gcloud_client = await asyncio.wait_for(get_google_cloud_client(), timeout=MCP_IN
 
 #### Key Features
 
-- ✅ **Glass UI Design**
-  - `.ultraThinMaterial` frosted glass effect on all input elements
-  - Floating circular buttons in header (sidebar, new chat)
-  - Black background with white text
-  - Margot green accent (#00D26A)
+- **Glass UI Design**
+ - `.ultraThinMaterial` frosted glass effect on all input elements
+ - Floating circular buttons in header (sidebar, new chat)
+ - Black background with white text
+ - Margot green accent (#00D26A)
 
-- ✅ **Chat Interface**
-  - Real-time SSE streaming via `URLSessionDataDelegate`
-  - User messages right-aligned, assistant left-aligned
-  - Markdown rendering with MarkdownUI
-  - Code syntax highlighting
-  - Image and video attachment support
-  - Vega-Lite chart rendering (IOS-FEAT-002)
+- **Chat Interface**
+ - Real-time SSE streaming via `URLSessionDataDelegate`
+ - User messages right-aligned, assistant left-aligned
+ - Markdown rendering with MarkdownUI
+ - Code syntax highlighting
+ - Image and video attachment support
+ - Vega-Lite chart rendering (IOS-FEAT-002)
 
-- ✅ **Conversation Management**
-  - Sliding sidebar overlay with search
-  - Pinned conversations section
-  - Grouped by date (Today, Yesterday, This Week, etc.)
-  - Highlighted search results
+- **Conversation Management**
+ - Sliding sidebar overlay with search
+ - Pinned conversations section
+ - Grouped by date (Today, Yesterday, This Week, etc.)
+ - Highlighted search results
 
-- ✅ **Input Components**
-  - Glass-effect text field (24pt rounded corners)
-  - Attachment menu (Photo Library, Camera, Files)
-  - Send/Stop button with conditional styling
-  - Multi-line input (1-6 lines)
+- **Input Components**
+ - Glass-effect text field (24pt rounded corners)
+ - Attachment menu (Photo Library, Camera, Files)
+ - Send/Stop button with conditional styling
+ - Multi-line input (1-6 lines)
 
-- ✅ **Status Indicator**
-  - Fixed 24pt height container (no layout shift)
-  - Opacity-based fade in/out animation
-  - Shows tool status during processing
+- **Status Indicator**
+ - Fixed 24pt height container (no layout shift)
+ - Opacity-based fade in/out animation
+ - Shows tool status during processing
 
-- ✅ **File Attachments** (iOS-009)
-  - Photo library, camera, and file picker integration
-  - Attachment preview bar with thumbnails
-  - Multi-file upload with progress tracking
-  - Image gallery view for assistant responses
+- **File Attachments** (iOS-009)
+ - Photo library, camera, and file picker integration
+ - Attachment preview bar with thumbnails
+ - Multi-file upload with progress tracking
+ - Image gallery view for assistant responses
 
-- ✅ **Advanced Settings** (iOS-010)
-  - Specialized agent toggles (Freya, Nano Banana, Veo, Browser Control)
-  - Temperature slider (0-1) for response randomness
-  - Max tokens slider (1024-16384) for response length
-  - Debug info toggle and export logs functionality
+- **Advanced Settings** (iOS-010)
+ - Specialized agent toggles (Freya, Nano Banana, Veo, Browser Control)
+ - Temperature slider (0-1) for response randomness
+ - Max tokens slider (1024-16384) for response length
+ - Debug info toggle and export logs functionality
 
 #### Architecture
 
 ```
 IOS-APP/Margot/
-├── ContentView.swift              # Root view container
-├── MargotApp.swift                # App entry point
+├── ContentView.swift # Root view container
+├── MargotApp.swift # App entry point
 ├── Views/
-│   ├── ChatView.swift              # Main interface with floating buttons
-│   ├── ChatInputBar.swift          # Glass-effect input bar
-│   ├── MessageBubble.swift         # Message display with markdown
-│   ├── ConversationSidebar.swift   # Conversation list sidebar
-│   ├── SidebarContainer.swift      # Sidebar wrapper
-│   ├── SettingsView.swift          # Settings panel
-│   ├── AdvancedSettingsView.swift  # Advanced settings (iOS-010)
-│   ├── AttachmentButton.swift      # Attachment menu (iOS-009)
-│   ├── AttachmentPreviewBar.swift  # Attachment previews (iOS-009)
-│   ├── ImageGalleryView.swift      # Image gallery (iOS-009)
-│   ├── FileAttachmentRow.swift     # File display (iOS-009)
-│   ├── VideoPlayerView.swift       # Full-screen video player
-│   ├── SlashCommandSheet.swift     # Slash command menu (/)
-│   ├── StatusBadge.swift           # Status indicator
-│   ├── TypingIndicator.swift       # Typing animation
-│   ├── ConnectionBadge.swift       # Connection status
-│   └── VegaLiteChartView.swift     # Vega-Lite chart rendering (IOS-FEAT-002)
+│ ├── ChatView.swift # Main interface with floating buttons
+│ ├── ChatInputBar.swift # Glass-effect input bar
+│ ├── MessageBubble.swift # Message display with markdown
+│ ├── ConversationSidebar.swift # Conversation list sidebar
+│ ├── SidebarContainer.swift # Sidebar wrapper
+│ ├── SettingsView.swift # Settings panel
+│ ├── AdvancedSettingsView.swift # Advanced settings (iOS-010)
+│ ├── AttachmentButton.swift # Attachment menu (iOS-009)
+│ ├── AttachmentPreviewBar.swift # Attachment previews (iOS-009)
+│ ├── ImageGalleryView.swift # Image gallery (iOS-009)
+│ ├── FileAttachmentRow.swift # File display (iOS-009)
+│ ├── VideoPlayerView.swift # Full-screen video player
+│ ├── SlashCommandSheet.swift # Slash command menu (/)
+│ ├── StatusBadge.swift # Status indicator
+│ ├── TypingIndicator.swift # Typing animation
+│ ├── ConnectionBadge.swift # Connection status
+│ └── VegaLiteChartView.swift # Vega-Lite chart rendering (IOS-FEAT-002)
 ├── ViewModels/
-│   ├── ChatViewModel.swift         # @Observable chat state
-│   ├── ConversationListViewModel.swift
-│   ├── AppSettings.swift           # Persisted settings (@AppStorage)
-│   └── AppState.swift              # App-wide state
+│ ├── ChatViewModel.swift # @Observable chat state
+│ ├── ConversationListViewModel.swift
+│ ├── AppSettings.swift # Persisted settings (@AppStorage)
+│ └── AppState.swift # App-wide state
 ├── Services/
-│   ├── APIClient.swift             # SSE streaming client
-│   ├── SSEClient.swift             # SSE connection handler
-│   ├── SSEParser.swift             # Event parsing
-│   ├── ConnectionMonitor.swift     # Network monitoring
-│   └── AttachmentProcessor.swift   # Shared attachment processing (iOS-019)
+│ ├── APIClient.swift # SSE streaming client
+│ ├── SSEClient.swift # SSE connection handler
+│ ├── SSEParser.swift # Event parsing
+│ ├── ConnectionMonitor.swift # Network monitoring
+│ └── AttachmentProcessor.swift # Shared attachment processing (iOS-019)
 ├── Models/
-│   ├── Message.swift               # Chat message model
-│   ├── Conversation.swift          # Conversation metadata
-│   ├── ChatRequest.swift           # API request model
-│   ├── SSEEvent.swift              # SSE event types
-│   ├── StreamingState.swift        # Streaming state
-│   ├── Attachments.swift           # Attachment models (iOS-009)
-│   ├── FileUpload.swift            # Upload response (iOS-009)
-│   └── ToolCall.swift              # Tool call model
+│ ├── Message.swift # Chat message model
+│ ├── Conversation.swift # Conversation metadata
+│ ├── ChatRequest.swift # API request model
+│ ├── SSEEvent.swift # SSE event types
+│ ├── StreamingState.swift # Streaming state
+│ ├── Attachments.swift # Attachment models (iOS-009)
+│ ├── FileUpload.swift # Upload response (iOS-009)
+│ └── ToolCall.swift # Tool call model
 └── Utilities/
-    ├── Constants.swift             # API URLs, defaults
-    ├── Colors.swift                # Brand colors
-    ├── Haptics.swift               # Haptic feedback
-    └── VegaLiteDetector.swift      # Vega-Lite spec detection (IOS-FEAT-002)
+ ├── Constants.swift # API URLs, defaults
+ ├── Colors.swift # Brand colors
+ ├── Haptics.swift # Haptic feedback
+ └── VegaLiteDetector.swift # Vega-Lite spec detection (IOS-FEAT-002)
 ```
 
 #### Swift Patterns
@@ -5100,9 +5135,9 @@ IOS-APP/Margot/
 ```bash
 # Build and install
 xcodebuild -scheme Margot -sdk iphonesimulator \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' clean build
+ -destination 'platform=iOS Simulator,name=iPhone 17 Pro' clean build
 xcrun simctl install "iPhone 17 Pro" \
-  ~/Library/Developer/Xcode/DerivedData/Margot-*/Build/Products/Debug-iphonesimulator/Margot.app
+ ~/Library/Developer/Xcode/DerivedData/Margot-*/Build/Products/Debug-iphonesimulator/Margot.app
 xcrun simctl launch "iPhone 17 Pro" com.mountainmeadowsystems.margot
 ```
 
@@ -5117,30 +5152,30 @@ xcrun simctl launch "iPhone 17 Pro" com.mountainmeadowsystems.margot
 
 ### Markdown Tree Structure Rendering
 
-**Status**: ✅ **IMPLEMENTED**
+**Status**: **IMPLEMENTED**
 
 **Overview**: Tree structures in code blocks (├──, └──) are now rendered as styled React components with professional directory listing appearance.
 
 #### Features
 
-- ✅ **Tree Structure Detection** (`ChatMessage.tsx`)
-  - Detects tree characters (├──, └──) in code blocks
-  - Parses directory/file names and descriptions (after #)
-  - Renders as React components (not HTML strings)
+- **Tree Structure Detection** (`ChatMessage.tsx`)
+ - Detects tree characters (├──, └──) in code blocks
+ - Parses directory/file names and descriptions (after #)
+ - Renders as React components (not HTML strings)
 
-- ✅ **Styled Components**
-  - `.tree-list` - Flex container with vertical layout
-  - `.tree-item` - Row with name and description
-  - `.tree-name` - Green monospace badge (matches inline code style)
-  - `.tree-desc` - Muted gray description text
+- **Styled Components**
+ - `.tree-list` - Flex container with vertical layout
+ - `.tree-item` - Row with name and description
+ - `.tree-name` - Green monospace badge (matches inline code style)
+ - `.tree-desc` - Muted gray description text
 
 #### Example Rendering
 
 **Input** (in code block):
 ```
-├── data_pipeline/     # Real-time + historical data
-├── feature_engineer/  # ML features (TA, sentiment)
-└── backtester/        # Simulate years of trades
+├── data_pipeline/ # Real-time + historical data
+├── feature_engineer/ # ML features (TA, sentiment)
+└── backtester/ # Simulate years of trades
 ```
 
 **Output**: Styled directory listing with green name badges and gray descriptions.
@@ -5149,41 +5184,41 @@ xcrun simctl launch "iPhone 17 Pro" com.mountainmeadowsystems.margot
 
 ```css
 .tree-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 12px 0;
+ display: flex;
+ flex-direction: column;
+ gap: 6px;
+ margin: 12px 0;
 }
 
 .tree-name {
-  font-family: 'SF Mono', Monaco, Menlo, monospace;
-  color: #22c55e;
-  background: rgba(34, 197, 94, 0.1);
-  padding: 2px 8px;
-  border-radius: 4px;
-  border: 1px solid rgba(34, 197, 94, 0.2);
+ font-family: 'SF Mono', Monaco, Menlo, monospace;
+ color: #22c55e;
+ background: rgba(34, 197, 94, 0.1);
+ padding: 2px 8px;
+ border-radius: 4px;
+ border: 1px solid rgba(34, 197, 94, 0.2);
 }
 
 .tree-desc {
-  color: rgba(255, 255, 255, 0.6);
-  font-size: 0.9em;
+ color: rgba(255, 255, 255, 0.6);
+ font-size: 0.9em;
 }
 ```
 
 #### Files Modified
 
 - `margot-ui/src/components/ChatMessage.tsx`
-  - Added tree structure detection in code block handler
-  - Renders tree items as React components directly
+ - Added tree structure detection in code block handler
+ - Renders tree items as React components directly
 
 - `margot-ui/src/index.css`
-  - Added `.tree-list`, `.tree-item`, `.tree-name`, `.tree-desc` styles
+ - Added `.tree-list`, `.tree-item`, `.tree-name`, `.tree-desc` styles
 
 ---
 
 ### Fullscreen Header Positioning
 
-**Status**: ✅ **IMPLEMENTED**
+**Status**: **IMPLEMENTED**
 
 **Overview**: Titlebar controls reposition to top-left corner when app is in fullscreen mode.
 
@@ -5204,38 +5239,38 @@ xcrun simctl launch "iPhone 17 Pro" com.mountainmeadowsystems.margot
 
 ### UI Code Block Enhancements
 
-**Status**: ✅ **IMPLEMENTED**
+**Status**: **IMPLEMENTED**
 
 **Overview**: Improved code block rendering with syntax highlighting, copy functionality, and smart highlighting for file names and commands.
 
 #### Features
 
-- ✅ **Syntax Highlighting** (`ChatMessage.tsx`)
-  - Full multi-color syntax highlighting using `react-syntax-highlighter` with `oneDark` theme
-  - Automatically detects language from markdown code fence (```python, ```json, etc.)
-  - Plain code blocks (no language) render in white
+- **Syntax Highlighting** (`ChatMessage.tsx`)
+ - Full multi-color syntax highlighting using `react-syntax-highlighter` with `oneDark` theme
+ - Automatically detects language from markdown code fence (```python, ```json, etc.)
+ - Plain code blocks (no language) render in white
 
-- ✅ **Copy Button** (`ChatMessage.tsx`, `index.css`)
-  - Positioned in bottom-right corner of code blocks
-  - Shows on hover only (clean UI)
-  - SVG icon changes to checkmark when copied
-  - 2-second feedback before resetting
-  - Transparent background, no visual clutter
+- **Copy Button** (`ChatMessage.tsx`, `index.css`)
+ - Positioned in bottom-right corner of code blocks
+ - Shows on hover only (clean UI)
+ - SVG icon changes to checkmark when copied
+ - 2-second feedback before resetting
+ - Transparent background, no visual clutter
 
-- ✅ **Smart Highlighting** (`ChatMessage.tsx`)
-  - File names with extensions highlighted in orange (#f97316)
-  - Supports 100+ file extensions (.json, .ts, .py, .yaml, .md, etc.)
-  - `pip` commands highlighted in orange
-  - Only applies to plain code blocks (syntax-highlighted blocks use theme colors)
+- **Smart Highlighting** (`ChatMessage.tsx`)
+ - File names with extensions highlighted in orange (#f97316)
+ - Supports 100+ file extensions (.json, .ts, .py, .yaml, .md, etc.)
+ - `pip` commands highlighted in orange
+ - Only applies to plain code blocks (syntax-highlighted blocks use theme colors)
 
 #### Implementation Details
 
 **CopyButton Component**:
 ```tsx
 const CopyButton = ({ code }: { code: string }) => {
-  const [copied, setCopied] = useState(false);
-  // Uses navigator.clipboard.writeText()
-  // SVG icons for copy/checkmark states
+ const [copied, setCopied] = useState(false);
+ // Uses navigator.clipboard.writeText()
+ // SVG icons for copy/checkmark states
 };
 ```
 
@@ -5254,14 +5289,14 @@ const CopyButton = ({ code }: { code: string }) => {
 #### Files Modified
 
 - `margot-ui/src/components/ChatMessage.tsx`
-  - Added `CopyButton` component
-  - Added `highlightCodeElements` function
-  - Updated code block rendering logic
+ - Added `CopyButton` component
+ - Added `highlightCodeElements` function
+ - Updated code block rendering logic
 
 - `margot-ui/src/index.css`
-  - Added `.code-copy-button` styles
-  - Added `.code-filename` and `.code-command` styles
-  - Added `.code-block-content` and `.code-block-wrapper` styles
+ - Added `.code-copy-button` styles
+ - Added `.code-filename` and `.code-command` styles
+ - Added `.code-block-content` and `.code-block-wrapper` styles
 
 ---
 
@@ -5269,33 +5304,33 @@ const CopyButton = ({ code }: { code: string }) => {
 
 ### File Upload & Attachment System (chat-files-001)
 
-**Status**: ✅ **FULLY IMPLEMENTED**
+**Status**: **FULLY IMPLEMENTED**
 
 **Overview**: Users can now upload files to conversations for analysis and context. Files are validated, stored temporarily, and their content is extracted and included in chat messages.
 
 #### Backend Components
 
-- ✅ **File Upload Router** (app/routers/uploads.py)
-  - `POST /api/files/upload` - Single file upload
-  - `POST /api/files/upload/batch` - Multiple file upload (up to 5)
-  - `GET /api/files` - List files for user/conversation
-  - `GET /api/files/{file_id}` - Get file details
-  - `DELETE /api/files/{file_id}` - Delete file
-  - `POST /api/files/cleanup` - Trigger cleanup of expired files
+- **File Upload Router** (app/routers/uploads.py)
+ - `POST /api/files/upload` - Single file upload
+ - `POST /api/files/upload/batch` - Multiple file upload (up to 5)
+ - `GET /api/files` - List files for user/conversation
+ - `GET /api/files/{file_id}` - Get file details
+ - `DELETE /api/files/{file_id}` - Delete file
+ - `POST /api/files/cleanup` - Trigger cleanup of expired files
 
-- ✅ **File Processor Service** (app/services/file_processor.py)
-  - FileValidator: Size limits (10MB), allowed MIME types/extensions
-  - FileProcessor: Saves files, extracts content from text/PDF/images/ZIP
-  - Content extraction with 10K char limit, 500 char preview
-  - In-memory metadata storage with 24-hour expiration
+- **File Processor Service** (app/services/file_processor.py)
+ - FileValidator: Size limits (10MB), allowed MIME types/extensions
+ - FileProcessor: Saves files, extracts content from text/PDF/images/ZIP
+ - Content extraction with 10K char limit, 500 char preview
+ - In-memory metadata storage with 24-hour expiration
 
-- ✅ **File Models** (app/models/file_attachment.py)
-  - FileAttachment, FileUploadResponse, FileListResponse, FileValidationError
-  - Pydantic models for type-safe API responses
+- **File Models** (app/models/file_attachment.py)
+ - FileAttachment, FileUploadResponse, FileListResponse, FileValidationError
+ - Pydantic models for type-safe API responses
 
-- ✅ **Database Migration** (alembic/versions/005_add_uploaded_files_table.py)
-  - Optional migration for persistent file storage
-  - Currently using in-memory storage for simplicity
+- **Database Migration** (alembic/versions/005_add_uploaded_files_table.py)
+ - Optional migration for persistent file storage
+ - Currently using in-memory storage for simplicity
 
 **Dependencies Added**:
 - `aiofiles` - Async file I/O
@@ -5305,62 +5340,62 @@ const CopyButton = ({ code }: { code: string }) => {
 
 #### Frontend Components
 
-- ✅ **File Upload API** (src/services/fileUploadApi.ts)
-  - File validation (size, type, extension checks)
-  - Upload/delete/list functions
-  - formatFileSize utility
-  - Allowed types: .txt, .md, .json, .csv, .py, .js, .ts, .tsx, .jsx, .pdf, .png, .jpg, .jpeg, .gif, .webp, .zip
+- **File Upload API** (src/services/fileUploadApi.ts)
+ - File validation (size, type, extension checks)
+ - Upload/delete/list functions
+ - formatFileSize utility
+ - Allowed types: .txt, .md, .json, .csv, .py, .js, .ts, .tsx, .jsx, .pdf, .png, .jpg, .jpeg, .gif, .webp, .zip
 
-- ✅ **useFileUpload Hook** (src/hooks/useFileUpload.ts)
-  - React hook managing attachment state
-  - uploadFiles, removeAttachment, clearAttachments functions
-  - getAttachmentsForMessage for including file content in messages
+- **useFileUpload Hook** (src/hooks/useFileUpload.ts)
+ - React hook managing attachment state
+ - uploadFiles, removeAttachment, clearAttachments functions
+ - getAttachmentsForMessage for including file content in messages
 
-- ✅ **ChatInput Integration** (src/components/ChatInput.tsx)
-  - Connects to existing "Add Files" menu option
-  - Single file: Shows inline indicator with filename, size, remove button
-  - Multiple files: Shows "X Files Added" button with dropdown menu
-  - Dropdown menu matches Apple glass aesthetic (backdrop-filter blur)
-  - Menu positioned at left:110px, bottom:68px
+- **ChatInput Integration** (src/components/ChatInput.tsx)
+ - Connects to existing "Add Files" menu option
+ - Single file: Shows inline indicator with filename, size, remove button
+ - Multiple files: Shows "X Files Added" button with dropdown menu
+ - Dropdown menu matches Apple glass aesthetic (backdrop-filter blur)
+ - Menu positioned at left:110px, bottom:68px
 
-- ✅ **FileAttachmentCard** (src/components/FileAttachmentCard.tsx)
-  - Inline span with truncated filename (max 16 chars)
-  - File size display
-  - Upload status indicator (uploading, error states)
-  - Remove button
+- **FileAttachmentCard** (src/components/FileAttachmentCard.tsx)
+ - Inline span with truncated filename (max 16 chars)
+ - File size display
+ - Upload status indicator (uploading, error states)
+ - Remove button
 
 #### UI Behavior
 
 - **Single File Attached**: Shows green inline indicator like "Reasoning" with:
-  - Truncated filename (e.g., "document.txt")
-  - File size (e.g., "2.5 KB")
-  - "x" button to remove
+ - Truncated filename (e.g., "document.txt")
+ - File size (e.g., "2.5 KB")
+ - "x" button to remove
 
 - **Multiple Files Attached**: Shows "2 Files Added" button that opens dropdown menu with:
-  - List of all attached files
-  - Each with filename, size, remove button
-  - Menu matches + button menu styling (Apple glass aesthetic)
+ - List of all attached files
+ - Each with filename, size, remove button
+ - Menu matches + button menu styling (Apple glass aesthetic)
 
 **Files Modified**:
 - Backend:
-  - `margot-backend/app/main.py` - Registered uploads router
-  - `margot-backend/app/routers/uploads.py` (NEW)
-  - `margot-backend/app/services/file_processor.py` (NEW)
-  - `margot-backend/app/models/file_attachment.py` (NEW)
-  - `margot-backend/alembic/versions/005_add_uploaded_files_table.py` (NEW)
+ - `margot-backend/app/main.py` - Registered uploads router
+ - `margot-backend/app/routers/uploads.py` (NEW)
+ - `margot-backend/app/services/file_processor.py` (NEW)
+ - `margot-backend/app/models/file_attachment.py` (NEW)
+ - `margot-backend/alembic/versions/005_add_uploaded_files_table.py` (NEW)
 
 - Frontend:
-  - `margot-ui/src/types.ts` - Added FileAttachment, FileUploadResponse types
-  - `margot-ui/src/services/fileUploadApi.ts` (NEW)
-  - `margot-ui/src/hooks/useFileUpload.ts` (NEW)
-  - `margot-ui/src/components/FileAttachmentCard.tsx` (NEW)
-  - `margot-ui/src/components/ChatInput.tsx` - Added file attachment UI
-  - `margot-ui/src/App.tsx` - Integrated useFileUpload hook
-  - `margot-ui/src/index.css` - Added file indicator and menu styles
+ - `margot-ui/src/types.ts` - Added FileAttachment, FileUploadResponse types
+ - `margot-ui/src/services/fileUploadApi.ts` (NEW)
+ - `margot-ui/src/hooks/useFileUpload.ts` (NEW)
+ - `margot-ui/src/components/FileAttachmentCard.tsx` (NEW)
+ - `margot-ui/src/components/ChatInput.tsx` - Added file attachment UI
+ - `margot-ui/src/App.tsx` - Integrated useFileUpload hook
+ - `margot-ui/src/index.css` - Added file indicator and menu styles
 
 ### Analytics Report Formatting Fix
 
-**Status**: ✅ **IMPLEMENTED**
+**Status**: **IMPLEMENTED**
 
 **Problem**: GA4 analytics reports were being rendered in monospace code blocks instead of properly formatted markdown, making reports harder to read.
 
@@ -5383,7 +5418,7 @@ const CopyButton = ({ code }: { code: string }) => {
 
 ### Parallel Tool Calling Implementation
 
-**Status**: ✅ **FULLY OPERATIONAL**
+**Status**: **FULLY OPERATIONAL**
 
 **Overview**: Margot now executes multiple independent tools concurrently, reducing response time by 60-70% for multi-tool queries.
 
@@ -5419,10 +5454,10 @@ const CopyButton = ({ code }: { code: string }) => {
 - `app/services/llm_service.py`: Removed unsupported `parallel_tool_calls` parameter
 
 **Bug Fix Applied**:
-- ❌ OpenRouter does NOT support `parallel_tool_calls` parameter
-- ✅ Removed from `stream_completion_with_tools()` (lines 98, 131)
-- ✅ Removed from `get_completion()` (lines 165, 193)
-- ✅ Model still calls tools in parallel automatically - parameter not needed
+- OpenRouter does NOT support `parallel_tool_calls` parameter
+- Removed from `stream_completion_with_tools()` (lines 98, 131)
+- Removed from `get_completion()` (lines 165, 193)
+- Model still calls tools in parallel automatically - parameter not needed
 
 ---
 
@@ -5430,115 +5465,115 @@ const CopyButton = ({ code }: { code: string }) => {
 
 ### Configuration Changes
 
-- ✅ **Increased Max Tool Iterations** (chat.py:63)
-  - Current code default: 30 iterations
-  - Updated 2025-11-19: Changed from 10 to 15 iterations
-  - Previous: Changed from 7 to 10 iterations (2025-11-18)
-  - Allows very complex multi-step workflows
-  - Especially useful for research tasks requiring multiple web searches
-  - Supports workflows with up to 29 tool calls before final text response
+- **Increased Max Tool Iterations** (chat.py:63)
+ - Current code default: 30 iterations
+ - Updated 2025-11-19: Changed from 10 to 15 iterations
+ - Previous: Changed from 7 to 10 iterations (2025-11-18)
+ - Allows very complex multi-step workflows
+ - Especially useful for research tasks requiring multiple web searches
+ - Supports workflows with up to 29 tool calls before final text response
 
-- ✅ **Web Search Limits Updated** (prompts/coordinator.txt:520-527)
-  - Simple queries: 1-2 searches maximum
-  - Complex research topics: Up to 6 searches allowed
-  - Each search returns 10 comprehensive results
-  - Enables thorough analysis for complex questions
+- **Web Search Limits Updated** (prompts/coordinator.txt:520-527)
+ - Simple queries: 1-2 searches maximum
+ - Complex research topics: Up to 6 searches allowed
+ - Each search returns 10 comprehensive results
+ - Enables thorough analysis for complex questions
 
 ### Bug Fixes and Improvements
 
-- ✅ **New Chat Button Fixed** (App.tsx:149-164)
-  - Removed confirmation dialog that was being cancelled/hidden
-  - Button now immediately clears conversation and shows empty state
-  - Auto-focuses input field for quick typing
-  - Scrolls to top smoothly
-  - No data loss - all conversations saved in sidebar history
-  - Works for both header button and sidebar button
+- **New Chat Button Fixed** (App.tsx:149-164)
+ - Removed confirmation dialog that was being cancelled/hidden
+ - Button now immediately clears conversation and shows empty state
+ - Auto-focuses input field for quick typing
+ - Scrolls to top smoothly
+ - No data loss - all conversations saved in sidebar history
+ - Works for both header button and sidebar button
 
-- ✅ **SQL Syntax Error Fixed** - Semantic Memory Storage
-  - Fixed PostgreSQL parameter binding issue with vector operations
-  - Changed `:embedding::vector` to `CAST(:embedding AS vector)` syntax
-  - Resolves asyncpg compatibility issues with named parameters
-  - Files updated:
-    - app/services/memory/semantic.py:140-150
-    - app/services/memory/db_helpers.py:86-91
-  - Background memory extraction now works without SQL errors
+- **SQL Syntax Error Fixed** - Semantic Memory Storage
+ - Fixed PostgreSQL parameter binding issue with vector operations
+ - Changed `:embedding::vector` to `CAST(:embedding AS vector)` syntax
+ - Resolves asyncpg compatibility issues with named parameters
+ - Files updated:
+ - app/services/memory/semantic.py:140-150
+ - app/services/memory/db_helpers.py:86-91
+ - Background memory extraction now works without SQL errors
 
-- ✅ **GA4 Large Response Buffer Overflow Fixed** (2025-11-20)
-  - **Problem**: GA4 queries with large date ranges (380+ daily rows) exceeded 64KB buffer limit
-  - **Error**: "Separator is not found, and chunk exceed the limit"
-  - **Impact**: Queries like "Oct 25, 2024 to Nov 19, 2025" failed despite returning valid data
-  - **Solution**:
-    - Increased MCP client buffer from 64KB to 1MB (google_cloud_client.py:110)
-    - Increased timeout from 5s to 30s for large data transfers (google_cloud_client.py:206)
-    - Improved error logging to show response size instead of full JSON
-  - **Result**: Now handles multi-month GA4 queries returning $1M+ revenue data across 380+ daily rows
-  - **Files Updated**:
-    - app/mcp/google_cloud_client.py (buffer limit, timeout, logging)
-    - prompts/coordinator.txt (DATE FORMAT RULES for GA4)
+- **GA4 Large Response Buffer Overflow Fixed** (2025-11-20)
+ - **Problem**: GA4 queries with large date ranges (380+ daily rows) exceeded 64KB buffer limit
+ - **Error**: "Separator is not found, and chunk exceed the limit"
+ - **Impact**: Queries like "Oct 25, 2024 to Nov 19, 2025" failed despite returning valid data
+ - **Solution**:
+ - Increased MCP client buffer from 64KB to 1MB (google_cloud_client.py:110)
+ - Increased timeout from 5s to 30s for large data transfers (google_cloud_client.py:206)
+ - Improved error logging to show response size instead of full JSON
+ - **Result**: Now handles multi-month GA4 queries returning $1M+ revenue data across 380+ daily rows
+ - **Files Updated**:
+ - app/mcp/google_cloud_client.py (buffer limit, timeout, logging)
+ - prompts/coordinator.txt (DATE FORMAT RULES for GA4)
 
 ### UI/UX Improvements
 
 #### Sidebar Enhancements
-- ✅ **Removed "+ New Chat" Button from Sidebar** (Sidebar.tsx)
-  - Functionality preserved via header button and Cmd+N keyboard shortcut
-  - Cleaner sidebar UI without redundant controls
+- **Removed "+ New Chat" Button from Sidebar** (Sidebar.tsx)
+ - Functionality preserved via header button and Cmd+N keyboard shortcut
+ - Cleaner sidebar UI without redundant controls
 
-- ✅ **Fixed Toggle Button Overlap** (index.css)
-  - Added 72px top padding to sidebar content
-  - Search bar now appears properly below toggle button
+- **Fixed Toggle Button Overlap** (index.css)
+ - Added 72px top padding to sidebar content
+ - Search bar now appears properly below toggle button
 
-- ✅ **Removed Search Placeholder Text** (SearchBar.tsx)
-  - Changed from "Search conversations..." to empty string
-  - Cleaner, more minimal UI
+- **Removed Search Placeholder Text** (SearchBar.tsx)
+ - Changed from "Search conversations..." to empty string
+ - Cleaner, more minimal UI
 
-- ✅ **Hidden Scrollbars in Conversation History** (index.css)
-  - Hides scrollbars while maintaining scroll functionality
-  - Cleaner visual appearance
+- **Hidden Scrollbars in Conversation History** (index.css)
+ - Hides scrollbars while maintaining scroll functionality
+ - Cleaner visual appearance
 
-- ✅ **Fixed Search Bar and Filters** (Sidebar.tsx, App.tsx, index.css)
-  - Search bar and "Pinned only" filter now fixed at top
-  - Only conversation list scrolls
-  - Added `fixedHeader` prop to Sidebar component
-  - New `.sidebar-fixed-header` CSS class
+- **Fixed Search Bar and Filters** (Sidebar.tsx, App.tsx, index.css)
+ - Search bar and "Pinned only" filter now fixed at top
+ - Only conversation list scrolls
+ - Added `fixedHeader` prop to Sidebar component
+ - New `.sidebar-fixed-header` CSS class
 
-- ✅ **Added Company Branding** (Sidebar.tsx, index.css)
-  - Added "Mountain Meadow Systems" text in top-left
-  - Fixed position, professional branding
-  - New `.sidebar-company-name` CSS class
+- **Added Company Branding** (Sidebar.tsx, index.css)
+ - Added "Mountain Meadow Systems" text in top-left
+ - Fixed position, professional branding
+ - New `.sidebar-company-name` CSS class
 
 #### Header Improvements
-- ✅ **Removed TTS Controls** (App.tsx)
-  - Removed "Voice Off" button from header
-  - Cleaner header layout
+- **Removed TTS Controls** (App.tsx)
+ - Removed "Voice Off" button from header
+ - Cleaner header layout
 
-- ✅ **Removed Settings Button** (App.tsx)
-  - Removed non-functional settings gear button
-  - Simplified header actions
+- **Removed Settings Button** (App.tsx)
+ - Removed non-functional settings gear button
+ - Simplified header actions
 
-- ✅ **Moved Toggle Button to Header** (Sidebar.tsx, App.tsx, index.css)
-  - Moved hamburger menu from sidebar to main header
-  - Positioned left of "Margot" title
-  - New `.chat-header-left` container
-  - New `.sidebar-toggle-button-header` CSS class
+- **Moved Toggle Button to Header** (Sidebar.tsx, App.tsx, index.css)
+ - Moved hamburger menu from sidebar to main header
+ - Positioned left of "Margot" title
+ - New `.chat-header-left` container
+ - New `.sidebar-toggle-button-header` CSS class
 
-- ✅ **Header Spacing Consistency** (index.css)
-  - Standardized left/right padding using `var(--space-lg)`
-  - Improved visual balance
+- **Header Spacing Consistency** (index.css)
+ - Standardized left/right padding using `var(--space-lg)`
+ - Improved visual balance
 
 #### Input Area Enhancements
-- ✅ **Conditional Button Borders** (index.css)
-  - Send and Microphone buttons show white borders only on hover
-  - Transparent borders in default state
-  - Better visual feedback
+- **Conditional Button Borders** (index.css)
+ - Send and Microphone buttons show white borders only on hover
+ - Transparent borders in default state
+ - Better visual feedback
 
-- ✅ **Improved Text Centering** (index.css)
-  - Better vertical alignment of text in input field
-  - Updated wrapper and textarea styling
+- **Improved Text Centering** (index.css)
+ - Better vertical alignment of text in input field
+ - Updated wrapper and textarea styling
 
 #### Branding
-- ✅ **Updated Window Title** (tauri.conf.json)
-  - Changed from "Margot" to "Mountain Meadow Systems"
-  - Appears in macOS title bar
+- **Updated Window Title** (tauri.conf.json)
+ - Changed from "Margot" to "Mountain Meadow Systems"
+ - Appears in macOS title bar
 
 **Files Modified**:
 - `margot-ui/src/components/Sidebar.tsx` - Fixed header prop, removed buttons
@@ -5547,7 +5582,7 @@ const CopyButton = ({ code }: { code: string }) => {
 - `margot-ui/src/index.css` - Multiple CSS improvements
 - `margot-ui/src-tauri/tauri.conf.json` - Window title update
 
-- 🟡 Cross-user workflows (pending)
+- Cross-user workflows (pending)
 
 ---
 

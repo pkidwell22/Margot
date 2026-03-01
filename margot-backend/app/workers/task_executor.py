@@ -21,6 +21,7 @@ import socket
 import time
 import uuid as _uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Optional
 
 from sqlalchemy import text
@@ -60,6 +61,45 @@ SHEETS_VERIFY_TOOLS = {
 PARALLEL_SAFE_TOOLS = {
     "gcloud_pagespeed_compare_mobile_desktop",
 }
+
+# Local file writes that should be read-back verified before success.
+FILE_WRITE_TOOLS = {
+    "write_file",
+    "create_file",
+    "edit_block",
+    "file_write",
+}
+
+# Local file reads that can confirm file-write effects.
+FILE_VERIFY_TOOLS = {
+    "read_file",
+    "view",
+    "file_read",
+}
+
+# Write modes that indicate destructive replacement instead of append/upsert.
+DESTRUCTIVE_FILE_WRITE_MODES = {
+    "rewrite",
+    "overwrite",
+    "truncate",
+    "replace",
+    "clobber",
+}
+
+# Write modes that mutate incrementally (content length is delta, not full file size).
+INCREMENTAL_FILE_WRITE_MODES = {
+    "append",
+    "upsert",
+    "insert",
+    "patch",
+    "merge",
+    "edit",
+    "update",
+}
+
+SCHEDULED_TASK_RUNTIME_SKILL_FILE = (
+    Path(__file__).resolve().parents[2] / "prompts" / "scheduled_task_runtime_skill.md"
+)
 
 
 class TaskExecutor:
@@ -198,6 +238,7 @@ class TaskExecutor:
         # Determine execution context
         is_continuation = False
         existing_state = None
+        stale_execution_id: Optional[_uuid.UUID] = None
 
         if task.get("current_execution_id"):
             # Check if state exists (continuation vs pre-claimed manual)
@@ -213,6 +254,7 @@ class TaskExecutor:
             else:
                 # Stale lease recovery or scheduled claim with leftover current_execution_id
                 # Clear it and start fresh
+                stale_execution_id = task["current_execution_id"]
                 execution_id = _uuid.uuid4()
         elif pre_claimed_execution_id:
             execution_id = pre_claimed_execution_id
@@ -251,6 +293,12 @@ class TaskExecutor:
             return
 
         try:
+            if stale_execution_id is not None:
+                await self._mark_execution_abandoned(
+                    stale_execution_id,
+                    "Execution state missing before continuation; marked abandoned",
+                )
+
             # Daily cap check — only for new executions (not continuations or pre-claimed)
             if not is_continuation and not pre_claimed_execution_id:
                 async with get_db_session() as db:
@@ -444,11 +492,66 @@ class TaskExecutor:
             sheet_read_calls = int(verification_state.get("read_calls", 0))
             rows_written = int(verification_state.get("rows_written", 0))
             analyzed_url_count = int(verification_state.get("analyzed_url_count", 0))
+            pending_file_paths = [
+                self._normalize_file_path(path)
+                for path in verification_state.get("pending_file_paths", [])
+                if self._normalize_file_path(path)
+            ]
+            written_file_paths = {
+                self._normalize_file_path(path)
+                for path in verification_state.get("written_file_paths", [])
+                if self._normalize_file_path(path)
+            }
+            total_file_writes = int(verification_state.get("total_file_writes", 0))
+            verified_file_writes = int(
+                verification_state.get("verified_file_writes", 0)
+            )
+            file_read_calls = int(verification_state.get("file_read_calls", 0))
+            successful_tool_calls = int(
+                verification_state.get(
+                    "successful_tool_calls", slice_result.get("tool_calls", 0)
+                )
+            )
+            file_read_size_by_path = {
+                str(path): int(size)
+                for path, size in (
+                    verification_state.get("file_read_size_by_path") or {}
+                ).items()
+                if isinstance(path, str)
+            }
+            file_write_size_by_path = {
+                str(path): int(size)
+                for path, size in (
+                    verification_state.get("file_write_size_by_path") or {}
+                ).items()
+                if isinstance(path, str)
+            }
+            file_write_mode_by_path = {
+                str(path): str(mode).strip().lower()
+                for path, mode in (
+                    verification_state.get("file_write_mode_by_path") or {}
+                ).items()
+                if isinstance(path, str)
+            }
             expected_url_count = self._extract_expected_url_count(task.get("prompt"))
             claimed_row_changes = self._extract_claimed_sheet_row_changes(
                 full_content or summary
             )
             expected_sheet_writes = self._task_requires_sheet_writes(task.get("prompt"))
+            expected_file_writes = self._task_requires_file_writes(task.get("prompt"))
+            expected_write_file_paths = self._extract_expected_write_file_paths(
+                task.get("prompt")
+            )
+            preserve_existing_entries = self._task_requires_non_destructive_updates(
+                task.get("prompt")
+            )
+            checkpoint = dict(state.get("checkpoint") or {})
+            verification_retry_count = int(
+                checkpoint.get("verification_retry_count", 0)
+            )
+            self_verified_false_seen = bool(
+                verification_state.get("self_verified_false_seen", False)
+            )
 
             if total_writes > 0:
                 summary = self._append_verification_note(
@@ -460,6 +563,27 @@ class TaskExecutor:
                     rows_written=rows_written,
                     analyzed_url_count=analyzed_url_count,
                     expected_url_count=expected_url_count,
+                    total_file_writes=total_file_writes,
+                    verified_file_writes=verified_file_writes,
+                    pending_file_writes=len(pending_file_paths),
+                    file_read_calls=file_read_calls,
+                    successful_tool_calls=successful_tool_calls,
+                )
+            elif total_file_writes > 0 or expected_file_writes:
+                summary = self._append_verification_note(
+                    summary,
+                    total_writes=total_writes,
+                    verified_writes=verified_writes,
+                    pending_writes=pending_writes,
+                    read_calls=sheet_read_calls,
+                    rows_written=rows_written,
+                    analyzed_url_count=analyzed_url_count,
+                    expected_url_count=expected_url_count,
+                    total_file_writes=total_file_writes,
+                    verified_file_writes=verified_file_writes,
+                    pending_file_writes=len(pending_file_paths),
+                    file_read_calls=file_read_calls,
+                    successful_tool_calls=successful_tool_calls,
                 )
 
             final_status = (
@@ -471,6 +595,30 @@ class TaskExecutor:
                     else "error"
                 )
             )
+
+            if finished and successful_tool_calls == 0:
+                final_status = "error"
+                verification_error_msg = (
+                    "Task completed without any successful tool execution; cannot "
+                    "confirm scheduled task work was performed"
+                )
+                summary = self._append_verification_note(
+                    summary,
+                    total_writes=total_writes,
+                    verified_writes=verified_writes,
+                    pending_writes=pending_writes,
+                    read_calls=sheet_read_calls,
+                    claimed_row_changes=claimed_row_changes,
+                    rows_written=rows_written,
+                    analyzed_url_count=analyzed_url_count,
+                    expected_url_count=expected_url_count,
+                    total_file_writes=total_file_writes,
+                    verified_file_writes=verified_file_writes,
+                    pending_file_writes=len(pending_file_paths),
+                    file_read_calls=file_read_calls,
+                    successful_tool_calls=successful_tool_calls,
+                    failed=True,
+                )
 
             if finished and total_writes > 0 and pending_writes > 0:
                 final_status = "error"
@@ -511,6 +659,11 @@ class TaskExecutor:
                     rows_written=rows_written,
                     analyzed_url_count=analyzed_url_count,
                     expected_url_count=expected_url_count,
+                    total_file_writes=total_file_writes,
+                    verified_file_writes=verified_file_writes,
+                    pending_file_writes=len(pending_file_paths),
+                    file_read_calls=file_read_calls,
+                    successful_tool_calls=successful_tool_calls,
                     failed=True,
                 )
 
@@ -535,6 +688,255 @@ class TaskExecutor:
                     rows_written=rows_written,
                     analyzed_url_count=analyzed_url_count,
                     expected_url_count=expected_url_count,
+                    failed=True,
+                )
+
+            if (
+                verification_error_msg is None
+                and finished
+                and expected_file_writes
+                and total_file_writes == 0
+            ):
+                final_status = "error"
+                verification_error_msg = (
+                    "Task prompt requires file write operations, but no successful "
+                    "file write tool calls were executed"
+                )
+                summary = self._append_verification_note(
+                    summary,
+                    total_writes=total_writes,
+                    verified_writes=verified_writes,
+                    pending_writes=pending_writes,
+                    read_calls=sheet_read_calls,
+                    claimed_row_changes=claimed_row_changes,
+                    rows_written=rows_written,
+                    analyzed_url_count=analyzed_url_count,
+                    expected_url_count=expected_url_count,
+                    total_file_writes=total_file_writes,
+                    verified_file_writes=verified_file_writes,
+                    pending_file_writes=len(pending_file_paths),
+                    file_read_calls=file_read_calls,
+                    successful_tool_calls=successful_tool_calls,
+                    failed=True,
+                )
+
+            if (
+                verification_error_msg is None
+                and finished
+                and expected_file_writes
+                and expected_write_file_paths
+                and written_file_paths.isdisjoint(expected_write_file_paths)
+            ):
+                final_status = "error"
+                verification_error_msg = (
+                    "Task did not write to expected target file path(s): "
+                    + ", ".join(sorted(expected_write_file_paths))
+                )
+                summary = self._append_verification_note(
+                    summary,
+                    total_writes=total_writes,
+                    verified_writes=verified_writes,
+                    pending_writes=pending_writes,
+                    read_calls=sheet_read_calls,
+                    claimed_row_changes=claimed_row_changes,
+                    rows_written=rows_written,
+                    analyzed_url_count=analyzed_url_count,
+                    expected_url_count=expected_url_count,
+                    total_file_writes=total_file_writes,
+                    verified_file_writes=verified_file_writes,
+                    pending_file_writes=len(pending_file_paths),
+                    file_read_calls=file_read_calls,
+                    successful_tool_calls=successful_tool_calls,
+                    failed=True,
+                )
+
+            if (
+                verification_error_msg is None
+                and finished
+                and total_file_writes > 0
+                and len(pending_file_paths) > 0
+            ):
+                final_status = "error"
+                verification_error_msg = (
+                    "Task completed without read-back verification for one or more "
+                    "file write actions"
+                )
+                summary = self._append_verification_note(
+                    summary,
+                    total_writes=total_writes,
+                    verified_writes=verified_writes,
+                    pending_writes=pending_writes,
+                    read_calls=sheet_read_calls,
+                    claimed_row_changes=claimed_row_changes,
+                    rows_written=rows_written,
+                    analyzed_url_count=analyzed_url_count,
+                    expected_url_count=expected_url_count,
+                    total_file_writes=total_file_writes,
+                    verified_file_writes=verified_file_writes,
+                    pending_file_writes=len(pending_file_paths),
+                    file_read_calls=file_read_calls,
+                    successful_tool_calls=successful_tool_calls,
+                    failed=True,
+                )
+
+            if (
+                verification_error_msg is None
+                and finished
+                and preserve_existing_entries
+                and total_file_writes > 0
+            ):
+                candidate_paths = set(written_file_paths)
+                if expected_write_file_paths:
+                    candidate_paths = candidate_paths.intersection(
+                        expected_write_file_paths
+                    )
+
+                destructive_mode_paths: list[str] = []
+                for path in sorted(candidate_paths):
+                    mode = str(file_write_mode_by_path.get(path, "")).strip().lower()
+                    if mode in DESTRUCTIVE_FILE_WRITE_MODES:
+                        destructive_mode_paths.append(f"{path} (mode={mode})")
+
+                if destructive_mode_paths:
+                    final_status = "error"
+                    verification_error_msg = (
+                        "Task used destructive write mode(s) despite "
+                        "non-destructive update requirements: "
+                        + ", ".join(destructive_mode_paths)
+                    )
+                    summary = self._append_verification_note(
+                        summary,
+                        total_writes=total_writes,
+                        verified_writes=verified_writes,
+                        pending_writes=pending_writes,
+                        read_calls=sheet_read_calls,
+                        claimed_row_changes=claimed_row_changes,
+                        rows_written=rows_written,
+                        analyzed_url_count=analyzed_url_count,
+                        expected_url_count=expected_url_count,
+                        total_file_writes=total_file_writes,
+                        verified_file_writes=verified_file_writes,
+                        pending_file_writes=len(pending_file_paths),
+                        file_read_calls=file_read_calls,
+                        successful_tool_calls=successful_tool_calls,
+                        failed=True,
+                    )
+
+            if (
+                verification_error_msg is None
+                and finished
+                and preserve_existing_entries
+                and total_file_writes > 0
+            ):
+                candidate_paths = set(written_file_paths)
+                if expected_write_file_paths:
+                    candidate_paths = candidate_paths.intersection(
+                        expected_write_file_paths
+                    )
+
+                suspicious_paths: list[str] = []
+                for path in sorted(candidate_paths):
+                    mode = str(file_write_mode_by_path.get(path, "")).strip().lower()
+                    if mode in INCREMENTAL_FILE_WRITE_MODES:
+                        # For append/upsert-style writes, the captured write size is only
+                        # the delta payload, not resulting file size.
+                        continue
+
+                    pre_write_size = int(file_read_size_by_path.get(path, 0))
+                    post_write_size = int(file_write_size_by_path.get(path, 0))
+                    if pre_write_size >= 1000 and 0 < post_write_size < int(
+                        pre_write_size * 0.65
+                    ):
+                        suspicious_paths.append(path)
+
+                if suspicious_paths:
+                    final_status = "error"
+                    verification_error_msg = (
+                        "Task appears to have overwritten/truncated existing entries "
+                        "despite non-destructive update requirements: "
+                        + ", ".join(suspicious_paths)
+                    )
+                    summary = self._append_verification_note(
+                        summary,
+                        total_writes=total_writes,
+                        verified_writes=verified_writes,
+                        pending_writes=pending_writes,
+                        read_calls=sheet_read_calls,
+                        claimed_row_changes=claimed_row_changes,
+                        rows_written=rows_written,
+                        analyzed_url_count=analyzed_url_count,
+                        expected_url_count=expected_url_count,
+                        total_file_writes=total_file_writes,
+                        verified_file_writes=verified_file_writes,
+                        pending_file_writes=len(pending_file_paths),
+                        file_read_calls=file_read_calls,
+                        successful_tool_calls=successful_tool_calls,
+                        failed=True,
+                    )
+
+            expects_self_verification = self._task_requests_self_verification_status(
+                task.get("prompt")
+            )
+            self_verified = self._extract_self_reported_verification(
+                full_content or summary
+            )
+
+            if (
+                verification_error_msg is None
+                and finished
+                and expects_self_verification
+                and self_verified is False
+            ):
+                final_status = "error"
+                verification_error_msg = (
+                    "Task self-reported verification failure (VERIFIED: false)"
+                )
+                summary = self._append_verification_note(
+                    summary,
+                    total_writes=total_writes,
+                    verified_writes=verified_writes,
+                    pending_writes=pending_writes,
+                    read_calls=sheet_read_calls,
+                    claimed_row_changes=claimed_row_changes,
+                    rows_written=rows_written,
+                    analyzed_url_count=analyzed_url_count,
+                    expected_url_count=expected_url_count,
+                    total_file_writes=total_file_writes,
+                    verified_file_writes=verified_file_writes,
+                    pending_file_writes=len(pending_file_paths),
+                    file_read_calls=file_read_calls,
+                    successful_tool_calls=successful_tool_calls,
+                    failed=True,
+                )
+
+            if (
+                verification_error_msg is None
+                and finished
+                and expects_self_verification
+                and self_verified is True
+                and self_verified_false_seen
+                and verification_retry_count == 0
+            ):
+                final_status = "error"
+                verification_error_msg = (
+                    "Task run contained an earlier self-reported verification "
+                    "failure (VERIFIED: false) before final success"
+                )
+                summary = self._append_verification_note(
+                    summary,
+                    total_writes=total_writes,
+                    verified_writes=verified_writes,
+                    pending_writes=pending_writes,
+                    read_calls=sheet_read_calls,
+                    claimed_row_changes=claimed_row_changes,
+                    rows_written=rows_written,
+                    analyzed_url_count=analyzed_url_count,
+                    expected_url_count=expected_url_count,
+                    total_file_writes=total_file_writes,
+                    verified_file_writes=verified_file_writes,
+                    pending_file_writes=len(pending_file_paths),
+                    file_read_calls=file_read_calls,
+                    successful_tool_calls=successful_tool_calls,
                     failed=True,
                 )
 
@@ -571,16 +973,20 @@ class TaskExecutor:
             is_pagespeed_sheet_workflow = (
                 self._task_looks_like_pagespeed_sheet_workflow(task.get("prompt"))
             )
+            max_verification_retries = (
+                2
+                if preset["continuation_enabled"]
+                else (1 if expects_self_verification else 0)
+            )
             should_retry_for_verification = (
                 finished
                 and final_status == "error"
                 and verification_error_msg is not None
                 and self._is_verification_error_retryable(verification_error_msg)
                 and not is_pagespeed_sheet_workflow
-                and preset["continuation_enabled"]
                 and state["total_runtime_ms"]
                 < preset["max_total_runtime_seconds"] * 1000
-                and verification_retry_count < 2
+                and verification_retry_count < max_verification_retries
             )
 
             if should_retry_for_verification:
@@ -597,6 +1003,11 @@ class TaskExecutor:
                             rows_written=rows_written,
                             analyzed_url_count=analyzed_url_count,
                             expected_url_count=expected_url_count,
+                            total_file_writes=total_file_writes,
+                            verified_file_writes=verified_file_writes,
+                            pending_file_writes=len(pending_file_paths),
+                            file_read_calls=file_read_calls,
+                            successful_tool_calls=successful_tool_calls,
                         ),
                     }
                 )
@@ -629,9 +1040,10 @@ class TaskExecutor:
                 released = True
                 logger.warning(
                     "[TASK_EXEC] Verification guard failed for task %s; "
-                    "queued continuation retry %s/2",
+                    "queued continuation retry %s/%s",
                     task_id,
                     checkpoint["verification_retry_count"],
+                    max_verification_retries,
                 )
                 return
 
@@ -660,6 +1072,15 @@ class TaskExecutor:
                     else:
                         summary = (summary or "Task completed").strip()[:4000]
 
+            recurring_completion_requested = (
+                finished
+                and final_status == "ok"
+                and task.get("schedule_mode") != "once"
+                and self._summary_marks_recurring_task_complete(
+                    f"{full_content or ''}\n{summary or ''}"
+                )
+            )
+
             # Update execution row with final counts
             async with get_db_session() as db:
                 await db.execute(
@@ -686,10 +1107,17 @@ class TaskExecutor:
             await self._clear_execution_state(execution_id)
 
             if finished and final_status == "ok":
-                await self._update_task_success(task, summary or "Task completed")
-                if task.get("notify_on_success"):
+                await self._update_task_success(
+                    task,
+                    summary or "Task completed",
+                    mark_completed=recurring_completion_requested,
+                )
+                if task.get("notify_on_success") or recurring_completion_requested:
                     await self._notify_success(
-                        task, summary or "Task completed", execution_id
+                        task,
+                        summary or "Task completed",
+                        execution_id,
+                        completion=recurring_completion_requested,
                     )
             elif final_status == "error":
                 error_msg = (
@@ -831,7 +1259,12 @@ class TaskExecutor:
         """
         from app.services.llm_service import get_llm_service
         from app.services.coordinator_prompts import build_system_prompt
-        from app.routers.chat import initialize_tools_cache, execute_tool_call
+        from app.routers.chat import (
+            initialize_tools_cache,
+            execute_tool_call,
+            prepare_skills_for_request,
+            handle_read_skill,
+        )
 
         llm = get_llm_service()
 
@@ -842,14 +1275,30 @@ class TaskExecutor:
         else:
             tools = list(all_tools)
 
+        skill_context = ""
+        request_context = None
+        try:
+            skill_context, request_context = await prepare_skills_for_request(
+                task=prompt,
+                user_id=user_id,
+            )
+        except Exception:
+            logger.exception("[TASK_EXEC] Failed to prepare skills for scheduled task")
+            skill_context = ""
+            request_context = None
+
         # Initialize or resume messages
         messages = state["messages"]
         if not messages:
             system_prompt = build_system_prompt()
+            runtime_skill_prompt = self._build_scheduled_task_runtime_skill(prompt)
             messages = [
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": prompt},
+                {"role": "system", "content": runtime_skill_prompt},
             ]
+            if skill_context:
+                messages.append({"role": "system", "content": skill_context})
+            messages.append({"role": "user", "content": prompt})
 
         slice_tool_calls = 0
         slice_iterations = 0
@@ -865,6 +1314,50 @@ class TaskExecutor:
         analyzed_pagespeed_urls = set(
             verification_checkpoint.get("analyzed_pagespeed_urls", [])
         )
+        pending_file_paths: set[str] = set()
+        for path in verification_checkpoint.get("pending_file_paths", []):
+            normalized_path = self._normalize_file_path(path)
+            if normalized_path:
+                pending_file_paths.add(normalized_path)
+
+        written_file_paths: set[str] = set()
+        for path in verification_checkpoint.get("written_file_paths", []):
+            normalized_path = self._normalize_file_path(path)
+            if normalized_path:
+                written_file_paths.add(normalized_path)
+        verified_file_writes = int(
+            verification_checkpoint.get("verified_file_writes", 0)
+        )
+        total_file_writes = int(verification_checkpoint.get("total_file_writes", 0))
+        file_read_calls = int(verification_checkpoint.get("file_read_calls", 0))
+        successful_tool_calls = int(
+            verification_checkpoint.get("successful_tool_calls", 0)
+        )
+        file_read_size_by_path = {
+            str(path): int(size)
+            for path, size in (
+                verification_checkpoint.get("file_read_size_by_path") or {}
+            ).items()
+            if isinstance(path, str)
+        }
+        file_write_size_by_path = {
+            str(path): int(size)
+            for path, size in (
+                verification_checkpoint.get("file_write_size_by_path") or {}
+            ).items()
+            if isinstance(path, str)
+        }
+        file_write_mode_by_path = {
+            str(path): str(mode).strip().lower()
+            for path, mode in (
+                verification_checkpoint.get("file_write_mode_by_path") or {}
+            ).items()
+            if isinstance(path, str)
+        }
+        self_verified_false_seen = bool(
+            verification_checkpoint.get("self_verified_false_seen", False)
+        )
+        preserve_existing_entries = self._task_requires_non_destructive_updates(prompt)
 
         for _ in range(max_iterations):
             # Cancellation checkpoint — before each LLM call
@@ -882,6 +1375,9 @@ class TaskExecutor:
             )
 
             content = response.get("content") or ""
+            self_verified = self._extract_self_reported_verification(content)
+            if self_verified is False:
+                self_verified_false_seen = True
             tool_calls = response.get("tool_calls")
 
             if not tool_calls:
@@ -921,13 +1417,46 @@ class TaskExecutor:
                 tool_name = tool_call.function.name
                 result = None
                 try:
-                    result = await execute_tool_call(
-                        function_name=tool_name,
-                        arguments=tool_args,
-                        user_query=prompt,
-                        user_id=user_id,
-                        source="task_executor",
-                    )
+                    if (
+                        preserve_existing_entries
+                        and tool_name in FILE_WRITE_TOOLS
+                        and self._extract_file_write_mode(tool_args)
+                        in DESTRUCTIVE_FILE_WRITE_MODES
+                    ):
+                        blocked_mode = self._extract_file_write_mode(tool_args)
+                        result = {
+                            "success": False,
+                            "error": (
+                                "Destructive file write mode blocked for "
+                                "non-destructive task: "
+                                f"mode={blocked_mode}"
+                            ),
+                        }
+                        result_content = (
+                            "Tool error: Destructive file write mode blocked for "
+                            f"non-destructive task (mode={blocked_mode})"
+                        )
+                        return {
+                            "tool_call_id": tool_call.id,
+                            "tool_name": tool_name,
+                            "args": tool_args,
+                            "result": result,
+                            "result_content": result_content,
+                            "tool_succeeded": False,
+                        }
+
+                    if tool_name == "read_skill" and request_context:
+                        skill_name = str(tool_args.get("skill_name") or "")
+                        result = await handle_read_skill(skill_name, request_context)
+                    else:
+                        result = await execute_tool_call(
+                            function_name=tool_name,
+                            arguments=tool_args,
+                            user_query=prompt,
+                            user_id=user_id,
+                            request_context=request_context,
+                            source="task_executor",
+                        )
                     result_content = (
                         result.get("content", str(result))
                         if isinstance(result, dict)
@@ -982,6 +1511,9 @@ class TaskExecutor:
                 tool_succeeded = outcome["tool_succeeded"]
                 args = outcome["args"]
 
+                if tool_succeeded:
+                    successful_tool_calls += 1
+
                 if tool_succeeded and tool_name in SHEETS_WRITE_TOOLS:
                     total_sheet_writes += 1
                     pending_sheet_writes += 1
@@ -1002,6 +1534,37 @@ class TaskExecutor:
                     analyzed_url = self._extract_pagespeed_url(args)
                     if analyzed_url:
                         analyzed_pagespeed_urls.add(analyzed_url)
+
+                file_path = self._extract_file_path_from_arguments(args)
+                if tool_succeeded and tool_name in FILE_WRITE_TOOLS:
+                    total_file_writes += 1
+                    if file_path:
+                        normalized_path = self._normalize_file_path(file_path)
+                        if normalized_path:
+                            written_file_paths.add(normalized_path)
+                            pending_file_paths.add(normalized_path)
+                            write_content = args.get("content")
+                            if isinstance(write_content, str):
+                                file_write_size_by_path[normalized_path] = len(
+                                    write_content
+                                )
+                            write_mode = self._extract_file_write_mode(args)
+                            if write_mode:
+                                file_write_mode_by_path[normalized_path] = write_mode
+                elif tool_succeeded and tool_name in FILE_VERIFY_TOOLS:
+                    file_read_calls += 1
+                    if file_path:
+                        normalized_path = self._normalize_file_path(file_path)
+                        if normalized_path:
+                            observed_size = len(outcome["result_content"] or "")
+                            prior_size = file_read_size_by_path.get(normalized_path, 0)
+                            file_read_size_by_path[normalized_path] = max(
+                                prior_size,
+                                observed_size,
+                            )
+                        if normalized_path and normalized_path in pending_file_paths:
+                            pending_file_paths.remove(normalized_path)
+                            verified_file_writes += 1
 
                 messages.append(
                     {
@@ -1031,6 +1594,16 @@ class TaskExecutor:
                     "rows_written": total_sheet_rows_written,
                     "analyzed_pagespeed_urls": sorted(analyzed_pagespeed_urls),
                     "analyzed_url_count": len(analyzed_pagespeed_urls),
+                    "pending_file_paths": sorted(pending_file_paths),
+                    "written_file_paths": sorted(written_file_paths),
+                    "verified_file_writes": verified_file_writes,
+                    "total_file_writes": total_file_writes,
+                    "file_read_calls": file_read_calls,
+                    "successful_tool_calls": successful_tool_calls,
+                    "file_read_size_by_path": file_read_size_by_path,
+                    "file_write_size_by_path": file_write_size_by_path,
+                    "file_write_mode_by_path": file_write_mode_by_path,
+                    "self_verified_false_seen": self_verified_false_seen,
                 },
             }
 
@@ -1050,6 +1623,16 @@ class TaskExecutor:
                 "rows_written": total_sheet_rows_written,
                 "analyzed_pagespeed_urls": sorted(analyzed_pagespeed_urls),
                 "analyzed_url_count": len(analyzed_pagespeed_urls),
+                "pending_file_paths": sorted(pending_file_paths),
+                "written_file_paths": sorted(written_file_paths),
+                "verified_file_writes": verified_file_writes,
+                "total_file_writes": total_file_writes,
+                "file_read_calls": file_read_calls,
+                "successful_tool_calls": successful_tool_calls,
+                "file_read_size_by_path": file_read_size_by_path,
+                "file_write_size_by_path": file_write_size_by_path,
+                "file_write_mode_by_path": file_write_mode_by_path,
+                "self_verified_false_seen": self_verified_false_seen,
             },
         }
 
@@ -1229,6 +1812,11 @@ class TaskExecutor:
         rows_written: int = 0,
         analyzed_url_count: int = 0,
         expected_url_count: int = 0,
+        total_file_writes: int = 0,
+        verified_file_writes: int = 0,
+        pending_file_writes: int = 0,
+        file_read_calls: int = 0,
+        successful_tool_calls: int = 0,
         failed: bool = False,
     ) -> str:
         """Append deterministic spreadsheet verification evidence to summary."""
@@ -1248,6 +1836,13 @@ class TaskExecutor:
                 f", url_expected={expected_url_count}, "
                 f"url_analyzed={analyzed_url_count}"
             )
+        note += (
+            f", file_writes={total_file_writes}, "
+            f"file_verified={verified_file_writes}, "
+            f"file_pending={pending_file_writes}, "
+            f"file_reads={file_read_calls}, "
+            f"successful_tools={successful_tool_calls}"
+        )
         if failed:
             note += " (FAILED)"
 
@@ -1330,6 +1925,190 @@ class TaskExecutor:
         )
         return any(keyword in prompt_lower for keyword in keywords)
 
+    def _task_requires_file_writes(self, prompt: Optional[str]) -> bool:
+        """Heuristic for tasks that explicitly require local file mutations."""
+        if not prompt:
+            return False
+
+        prompt_lower = prompt.lower()
+        if "sheet" in prompt_lower or "spreadsheet" in prompt_lower:
+            return False
+
+        write_keywords = (
+            "write",
+            "upsert",
+            "append",
+            "replace",
+            "update frontmatter",
+            "reflections_file",
+            "output_file",
+            "target_file",
+        )
+        file_indicators = (
+            "source_book",
+            "reflections_file",
+            ".md",
+            "/users/",
+            "write_file",
+            "read_file",
+        )
+
+        return any(keyword in prompt_lower for keyword in write_keywords) and any(
+            indicator in prompt_lower for indicator in file_indicators
+        )
+
+    def _extract_expected_write_file_paths(self, prompt: Optional[str]) -> set[str]:
+        """Extract expected output file paths from prompt labels."""
+        if not prompt:
+            return set()
+
+        matches = re.findall(
+            r"(?im)^\s*(?:reflections_file|target_file|output_file|write_file|destination_file)\s*:\s*(.+?)\s*$",
+            prompt,
+        )
+        paths: set[str] = set()
+        for match in matches:
+            normalized = self._normalize_file_path(match)
+            if normalized:
+                paths.add(normalized)
+        return paths
+
+    def _task_requires_non_destructive_updates(self, prompt: Optional[str]) -> bool:
+        """Detect tasks that require preserving existing entries by default."""
+        if not prompt:
+            return False
+
+        lowered = prompt.lower()
+        non_destructive_keywords = (
+            "preserve",
+            "do not delete",
+            "do not replace existing",
+            "keep existing",
+            "append",
+            "upsert",
+            "non-destructive",
+        )
+        return any(keyword in lowered for keyword in non_destructive_keywords)
+
+    def _extract_file_path_from_arguments(
+        self, arguments: Optional[dict]
+    ) -> Optional[str]:
+        """Extract local path argument from file tool calls."""
+        if not isinstance(arguments, dict):
+            return None
+
+        for key in ("path", "file_path", "filepath"):
+            value = arguments.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        return None
+
+    def _extract_file_write_mode(self, arguments: Optional[dict]) -> Optional[str]:
+        """Extract normalized write mode argument from file tool calls."""
+        if not isinstance(arguments, dict):
+            return None
+
+        mode = arguments.get("mode")
+        if not isinstance(mode, str):
+            return None
+
+        normalized = mode.strip().lower()
+        return normalized or None
+
+    def _normalize_file_path(self, path_value: Optional[str]) -> Optional[str]:
+        """Normalize prompt/tool path strings for comparisons."""
+        if not isinstance(path_value, str):
+            return None
+
+        candidate = path_value.strip().strip("`\"'")
+        if (
+            not candidate
+            or candidate.startswith("http://")
+            or candidate.startswith("https://")
+        ):
+            return None
+
+        return candidate.rstrip(".,;)")
+
+    def _summary_marks_recurring_task_complete(self, summary: Optional[str]) -> bool:
+        """Detect explicit completion sentinels for recurring tasks."""
+        if not summary:
+            return False
+
+        content = summary.strip()
+        if not content:
+            return False
+
+        if re.search(r"\[\s*task_complete\s*\]", content, flags=re.IGNORECASE):
+            return True
+
+        return bool(
+            re.search(
+                r"\brun_status\s*[:=]\s*(book_complete|book_complete_already|complete|completed)\b",
+                content,
+                flags=re.IGNORECASE,
+            )
+        )
+
+    def _task_requests_self_verification_status(self, prompt: Optional[str]) -> bool:
+        """Detect prompts that require explicit VERIFIED true/false status output."""
+        if not prompt:
+            return False
+
+        lowered = prompt.lower()
+        return "run_status" in lowered and "verified" in lowered
+
+    def _load_scheduled_task_runtime_skill_template(self) -> str:
+        """Load the scheduled task runtime skill from editable markdown file."""
+        try:
+            text = SCHEDULED_TASK_RUNTIME_SKILL_FILE.read_text(encoding="utf-8").strip()
+            if text:
+                return text
+        except FileNotFoundError:
+            logger.warning(
+                "[TASK_EXEC] Runtime skill file missing: %s",
+                SCHEDULED_TASK_RUNTIME_SKILL_FILE,
+            )
+        except Exception:
+            logger.exception(
+                "[TASK_EXEC] Failed reading runtime skill file: %s",
+                SCHEDULED_TASK_RUNTIME_SKILL_FILE,
+            )
+
+        return (
+            "Scheduled Task Runtime Skill\n\n"
+            "- Re-read the full user prompt before acting and again before final output.\n"
+            "- Execute the task with tools; do not claim work that tool calls did not perform.\n"
+            "- After each write/mutation, read back and verify the exact target state.\n"
+            "- If verification fails, run RESET protocol before final answer:\n"
+            "  1) Re-read prompt and constraints\n"
+            "  2) Re-read current target state\n"
+            "  3) Identify mismatch\n"
+            "  4) Apply one corrective action\n"
+            "  5) Verify again\n"
+            "- If still not verified, return explicit failure details instead of success."
+        )
+
+    def _extract_self_reported_verification(
+        self, content: Optional[str]
+    ) -> Optional[bool]:
+        """Parse VERIFIED:true/false markers from model output.
+
+        Returns True/False when explicitly present, else None.
+        """
+        if not content:
+            return None
+
+        matches = re.findall(
+            r"\bverified\b\s*[:=]\s*[*_`~\-]*\s*(true|false)\b",
+            content,
+            flags=re.IGNORECASE,
+        )
+        if not matches:
+            return None
+
+        return matches[-1].lower() == "true"
+
     def _should_run_tool_calls_in_parallel(self, tool_names: list[str]) -> bool:
         """Allow parallel execution only for explicitly safe read-only tools."""
         if len(tool_names) < 2:
@@ -1395,7 +2174,26 @@ class TaskExecutor:
     def _is_verification_error_retryable(self, error_msg: str) -> bool:
         """Return True for verification-guard failures that can be auto-corrected."""
         lowered = (error_msg or "").lower()
-        return "spreadsheet" in lowered
+        return (
+            "spreadsheet" in lowered
+            or "file write" in lowered
+            or "successful tool execution" in lowered
+            or "read-back verification" in lowered
+            or "self-reported verification failure" in lowered
+        )
+
+    def _build_scheduled_task_runtime_skill(self, prompt: Optional[str]) -> str:
+        """Universal runtime behavior contract injected for scheduled tasks."""
+        base_skill = self._load_scheduled_task_runtime_skill_template()
+        output_contract = (
+            "When the task prompt asks for status fields (for example RUN_STATUS or "
+            "VERIFIED), always output them explicitly and truthfully."
+            if self._task_requests_self_verification_status(prompt)
+            else ""
+        )
+        if not output_contract:
+            return base_skill
+        return f"{base_skill}\n\n- {output_contract}"
 
     def _build_verification_retry_instruction(
         self,
@@ -1405,20 +2203,36 @@ class TaskExecutor:
         rows_written: int,
         analyzed_url_count: int,
         expected_url_count: int,
+        total_file_writes: int = 0,
+        verified_file_writes: int = 0,
+        pending_file_writes: int = 0,
+        file_read_calls: int = 0,
+        successful_tool_calls: int = 0,
     ) -> str:
         """Construct a targeted correction message for continuation retries."""
         return (
             "Verification guard failed on your previous completion. Continue the SAME task "
-            "and fix spreadsheet execution before giving a final summary.\n\n"
+            "and fix missing execution/verification before giving a final summary.\n\n"
+            "RESET protocol for this retry:\n"
+            "1) Re-read the original task prompt and constraints.\n"
+            "2) Re-read the current target state from tools/files/sheets.\n"
+            "3) Identify the exact mismatch causing verification failure.\n"
+            "4) Apply corrective actions only for that mismatch.\n"
+            "5) Re-verify and only then finalize.\n\n"
             "Observed state:\n"
+            f"- successful tool calls: {successful_tool_calls}\n"
             f"- spreadsheet writes: {total_writes}\n"
             f"- verified writes: {verified_writes}\n"
             f"- pending writes: {pending_writes}\n"
             f"- rows written: {rows_written}\n"
             f"- URLs analyzed: {analyzed_url_count}/{expected_url_count}\n\n"
+            f"- file writes: {total_file_writes}\n"
+            f"- file verified reads: {verified_file_writes}\n"
+            f"- pending file verifications: {pending_file_writes}\n"
+            f"- file read calls: {file_read_calls}\n\n"
             "Required now:\n"
-            "1) Execute missing Sheets write/upsert tool calls for every analyzed URL.\n"
-            "2) Execute read-back verification for the written ranges.\n"
+            "1) Execute missing required tool actions (writes/upserts) for the task.\n"
+            "2) Execute read-back verification for every write target before final output.\n"
             "3) Only after successful verification, produce the final response."
         )
 
@@ -1491,8 +2305,44 @@ class TaskExecutor:
                 },
             )
 
-    async def _update_task_success(self, task: dict, summary: str):
+    async def _mark_execution_abandoned(self, execution_id, reason: str):
+        """Mark a stale running execution as error when continuation state is missing."""
         async with get_db_session() as db:
+            await db.execute(
+                text(
+                    """
+                    UPDATE task_executions
+                    SET status = 'error',
+                        error = :reason,
+                        completed_at = NOW()
+                    WHERE id = :id AND status = 'running'
+                    """
+                ),
+                {"id": execution_id, "reason": reason[:2000]},
+            )
+
+    async def _update_task_success(
+        self, task: dict, summary: str, mark_completed: bool = False
+    ):
+        async with get_db_session() as db:
+            if mark_completed:
+                await db.execute(
+                    text("""
+                        UPDATE scheduled_tasks
+                        SET last_run_at = NOW(),
+                            last_run_status = 'ok',
+                            last_run_summary = :summary,
+                            last_error = NULL,
+                            consecutive_errors = 0,
+                            status = 'completed',
+                            next_run_at = NULL,
+                            updated_at = NOW()
+                        WHERE id = :id
+                    """),
+                    {"id": task["id"], "summary": summary[:1000] if summary else None},
+                )
+                return
+
             await db.execute(
                 text("""
                     UPDATE scheduled_tasks
@@ -1666,7 +2516,13 @@ class TaskExecutor:
                 },
             )
 
-    async def _notify_success(self, task: dict, summary: str, execution_id):
+    async def _notify_success(
+        self,
+        task: dict,
+        summary: str,
+        execution_id,
+        completion: bool = False,
+    ):
         try:
             if not settings.notification_orchestrator_enabled:
                 return
@@ -1674,15 +2530,24 @@ class TaskExecutor:
             from app.services.notification_orchestrator import NotificationOrchestrator
 
             orchestrator = NotificationOrchestrator.get_instance()
+            title = task["name"]
+            body = (summary or "Task completed successfully")[:200]
+            notification_type = "task_success"
+
+            if completion:
+                title = f"Task Completed: {task['name']}"
+                body = (summary or "Recurring task marked complete")[:200]
+                notification_type = "task_completed"
+
             await orchestrator.dispatch(
                 user_id=task["user_id"],
-                title=task["name"],
-                body=(summary or "Task completed successfully")[:200],
+                title=title,
+                body=body,
                 event_type="task_success",
                 priority="normal",
                 payload={
                     "extra_payload": {
-                        "notification_type": "task_success",
+                        "notification_type": notification_type,
                         "task_id": str(task["id"]),
                         "task_name": task["name"],
                     }

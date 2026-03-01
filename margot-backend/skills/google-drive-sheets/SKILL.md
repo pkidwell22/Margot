@@ -57,6 +57,11 @@ For the Gate Depot Reports layout, write one optimization task per row using col
 
 ## Workflow
 
+### 0. Preflight (Connection + Target Sanity)
+- Confirm Google Cloud connection is active before any write path.
+- Resolve exact spreadsheet ID first, then enumerate tabs and confirm target tab exists.
+- Fail early with a precise reason if auth/scope/access is missing.
+
 ### 1. Discover Candidate URLs (Firecrawl MCP)
 - Use `web_search` to find high-value URLs for the target site (homepage, key category/service pages, high-intent landing pages, and top blog/resource pages if relevant).
 - Use `web_fetch` to confirm each URL is real, indexable, and worth auditing.
@@ -96,11 +101,14 @@ For the Gate Depot Reports layout, write one optimization task per row using col
 - Use `gcloud_drive_search_files` to find the spreadsheet by exact name and spreadsheet mime type.
 - Select the first exact spreadsheet match and capture `spreadsheet_id`.
 - Build tab-scoped A1 range with proper quoting: `'{{sheet_tab}}'!A2:G6`.
+- Use bounded A1 ranges for reads/writes (avoid unbounded patterns like `A:Z` when large sheets are possible).
 
 ### 4. Update Sheet Rows (API)
 - Use `gcloud_sheets_update_values` with range `'{{sheet_tab}}'!A2:G6` and 5x7 rows.
 - Use `RAW` input mode to preserve numeric values from normalized payload.
 - Immediately call `gcloud_sheets_get_values` on the same range and confirm returned rows match expected values.
+- Ensure all write payloads are 2D arrays (list of rows), including single-row updates.
+- For append-style updates, verify the returned updated range (placement), not just row count.
 
 ### 4.5 Gate Depot Reports Column Mapping
 - Row 1 is headers; start writing at row 2 or first row where `Task name` is empty.
@@ -125,11 +133,24 @@ For the Gate Depot Reports layout, write one optimization task per row using col
 - Do not invent URLs or metrics; only write values returned from Firecrawl/PageSpeed runs.
 - Do not overwrite formula columns unless the user explicitly asks.
 - Keep writes scoped to the selected tab (for this workflow, typically `{{sheet_tab}}`).
+- Sheet/tab names containing spaces must be single-quoted in A1 notation.
+- Prefer batch read/write operations when handling multiple ranges in the same run.
+- Use `RAW` for deterministic numeric ingestion unless prompt explicitly requires `USER_ENTERED` parsing.
+
+## Rate Limits and Retry Policy
+- Assume strict Sheets API quotas and avoid unnecessary read/write loops.
+- Batch operations where possible to reduce request count.
+- On transient quota or timeout failures, retry with short backoff and continue from the persisted temp artifact.
+- Never mark run successful if retry path did not complete full readback verification.
 
 ## Common Failures
 - **No spreadsheet match:** Drive search returned no spreadsheet with the requested name.
 - **Write/read mismatch:** Sheets readback values differ from expected payload.
 - **API permission issue:** Connection lacks required Drive/Sheets scopes.
+
+## Completion Contract
+- Final response must include: spreadsheet name/id, tab, target range(s), analyzed URL count, rows written, verification result, and artifact JSON path.
+- If any required URL is missing analysis or writeback verification, return failure with exact mismatch details.
 
 ## Deterministic Flows (Deprecated)
 Browser-recorded deterministic flows are no longer required for this skill. Use API-only writeback and readback verification.

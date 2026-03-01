@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.workers import task_executor as task_executor_module
 from app.workers.task_executor import TaskExecutor, TaskCancelled
 
 
@@ -866,6 +867,285 @@ class TestSpreadsheetWriteVerification:
         assert execute_mock.await_count == 2
 
     @pytest.mark.asyncio
+    async def test_slice_injects_selected_skill_context(self):
+        executor = TaskExecutor()
+
+        llm = MagicMock()
+        llm.get_completion = AsyncMock(
+            return_value={"content": "done", "tool_calls": None}
+        )
+
+        state = {
+            "messages": [],
+            "next_iteration": 0,
+            "total_tool_calls": 0,
+            "total_iterations": 0,
+            "total_runtime_ms": 0,
+            "checkpoint": {},
+        }
+
+        with (
+            patch("app.services.llm_service.get_llm_service", return_value=llm),
+            patch(
+                "app.services.coordinator_prompts.build_system_prompt",
+                return_value="sys",
+            ),
+            patch(
+                "app.routers.chat.initialize_tools_cache",
+                new=AsyncMock(return_value=[]),
+            ),
+            patch(
+                "app.routers.chat.prepare_skills_for_request",
+                new=AsyncMock(return_value=("## Skills\n<active_skills />", None)),
+            ),
+        ):
+            await executor._run_coordinator_slice(
+                prompt="test",
+                tool_allowlist=None,
+                max_iterations=1,
+                user_id="test-user",
+                state=state,
+            )
+
+        sent_messages = llm.get_completion.call_args.kwargs["messages"]
+        assert any(
+            msg.get("role") == "system" and "## Skills" in str(msg.get("content", ""))
+            for msg in sent_messages
+        )
+
+    @pytest.mark.asyncio
+    async def test_slice_handles_read_skill_with_request_context(self):
+        executor = TaskExecutor()
+
+        read_skill_call = SimpleNamespace(
+            id="tc-read-skill",
+            function=SimpleNamespace(
+                name="read_skill",
+                arguments='{"skill_name": "google-pagespeed"}',
+            ),
+        )
+
+        llm = MagicMock()
+        llm.get_completion = AsyncMock(
+            side_effect=[
+                {"content": "load", "tool_calls": [read_skill_call]},
+                {"content": "done", "tool_calls": None},
+            ]
+        )
+
+        state = {
+            "messages": [],
+            "next_iteration": 0,
+            "total_tool_calls": 0,
+            "total_iterations": 0,
+            "total_runtime_ms": 0,
+            "checkpoint": {},
+        }
+
+        request_context = SimpleNamespace(
+            available_skills=["google-pagespeed"],
+            skills_read=[],
+            partitioned_skills=None,
+            skill_context="",
+        )
+
+        handle_read_skill_mock = AsyncMock(
+            return_value={"success": True, "content": "<loaded_skill />"}
+        )
+        execute_tool_call_mock = AsyncMock(
+            return_value={"success": True, "content": "unexpected"}
+        )
+
+        with (
+            patch("app.services.llm_service.get_llm_service", return_value=llm),
+            patch(
+                "app.services.coordinator_prompts.build_system_prompt",
+                return_value="sys",
+            ),
+            patch(
+                "app.routers.chat.initialize_tools_cache",
+                new=AsyncMock(
+                    return_value=[
+                        {
+                            "type": "function",
+                            "function": {
+                                "name": "read_skill",
+                                "description": "Read a skill",
+                                "parameters": {"type": "object", "properties": {}},
+                            },
+                        }
+                    ]
+                ),
+            ),
+            patch(
+                "app.routers.chat.prepare_skills_for_request",
+                new=AsyncMock(return_value=("", request_context)),
+            ),
+            patch(
+                "app.routers.chat.handle_read_skill",
+                new=handle_read_skill_mock,
+            ),
+            patch(
+                "app.routers.chat.execute_tool_call",
+                new=execute_tool_call_mock,
+            ),
+        ):
+            result = await executor._run_coordinator_slice(
+                prompt="test",
+                tool_allowlist=None,
+                max_iterations=5,
+                user_id="test-user",
+                state=state,
+            )
+
+        handle_read_skill_mock.assert_awaited_once_with(
+            "google-pagespeed", request_context
+        )
+        execute_tool_call_mock.assert_not_awaited()
+        assert result["tool_calls"] == 1
+
+    @pytest.mark.asyncio
+    async def test_slice_tracks_verified_file_write(self):
+        executor = TaskExecutor()
+
+        write_call = SimpleNamespace(
+            id="tc-write",
+            function=SimpleNamespace(
+                name="write_file",
+                arguments=(
+                    '{"path": "/tmp/reflections.md", '
+                    '"mode": "rewrite", '
+                    '"content": "hello"}'
+                ),
+            ),
+        )
+        verify_call = SimpleNamespace(
+            id="tc-read",
+            function=SimpleNamespace(
+                name="read_file",
+                arguments='{"path": "/tmp/reflections.md"}',
+            ),
+        )
+
+        llm = MagicMock()
+        llm.get_completion = AsyncMock(
+            side_effect=[
+                {"content": "write", "tool_calls": [write_call]},
+                {"content": "verify", "tool_calls": [verify_call]},
+                {"content": "done", "tool_calls": None},
+            ]
+        )
+
+        state = {
+            "messages": [],
+            "next_iteration": 0,
+            "total_tool_calls": 0,
+            "total_iterations": 0,
+            "total_runtime_ms": 0,
+            "checkpoint": {},
+        }
+
+        with (
+            patch("app.services.llm_service.get_llm_service", return_value=llm),
+            patch(
+                "app.services.coordinator_prompts.build_system_prompt",
+                return_value="sys",
+            ),
+            patch(
+                "app.routers.chat.initialize_tools_cache",
+                new=AsyncMock(return_value=[]),
+            ),
+            patch(
+                "app.routers.chat.execute_tool_call",
+                new=AsyncMock(return_value={"success": True, "content": "ok"}),
+            ),
+        ):
+            result = await executor._run_coordinator_slice(
+                prompt="test",
+                tool_allowlist=None,
+                max_iterations=5,
+                user_id="test-user",
+                state=state,
+            )
+
+        verification = result["sheet_write_verification"]
+        assert verification["total_file_writes"] == 1
+        assert verification["verified_file_writes"] == 1
+        assert verification["pending_file_paths"] == []
+        assert verification["successful_tool_calls"] == 2
+        assert verification["file_write_mode_by_path"] == {
+            "/tmp/reflections.md": "rewrite"
+        }
+
+    @pytest.mark.asyncio
+    async def test_slice_blocks_destructive_write_mode_for_non_destructive_prompt(self):
+        executor = TaskExecutor()
+
+        write_call = SimpleNamespace(
+            id="tc-write",
+            function=SimpleNamespace(
+                name="write_file",
+                arguments=(
+                    '{"path": "/tmp/reflections.md", '
+                    '"mode": "rewrite", '
+                    '"content": "hello"}'
+                ),
+            ),
+        )
+
+        llm = MagicMock()
+        llm.get_completion = AsyncMock(
+            side_effect=[
+                {"content": "write", "tool_calls": [write_call]},
+                {"content": "done", "tool_calls": None},
+            ]
+        )
+
+        state = {
+            "messages": [],
+            "next_iteration": 0,
+            "total_tool_calls": 0,
+            "total_iterations": 0,
+            "total_runtime_ms": 0,
+            "checkpoint": {},
+        }
+
+        execute_tool_call_mock = AsyncMock(
+            return_value={"success": True, "content": "ok"}
+        )
+
+        with (
+            patch("app.services.llm_service.get_llm_service", return_value=llm),
+            patch(
+                "app.services.coordinator_prompts.build_system_prompt",
+                return_value="sys",
+            ),
+            patch(
+                "app.routers.chat.initialize_tools_cache",
+                new=AsyncMock(return_value=[]),
+            ),
+            patch(
+                "app.routers.chat.execute_tool_call",
+                new=execute_tool_call_mock,
+            ),
+        ):
+            result = await executor._run_coordinator_slice(
+                prompt=(
+                    "REFLECTIONS_FILE: /tmp/reflections.md\n"
+                    "Preserve existing sections and append one chapter"
+                ),
+                tool_allowlist=None,
+                max_iterations=5,
+                user_id="test-user",
+                state=state,
+            )
+
+        verification = result["sheet_write_verification"]
+        assert verification["total_file_writes"] == 0
+        assert verification["successful_tool_calls"] == 0
+        execute_tool_call_mock.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_execute_task_fails_when_url_coverage_is_incomplete(self):
         executor = TaskExecutor()
         task = _make_task(
@@ -1161,6 +1441,440 @@ class TestSpreadsheetWriteVerification:
         executor._update_task_success.assert_not_called()
 
     @pytest.mark.asyncio
+    async def test_execute_task_fails_when_no_successful_tool_calls(self):
+        executor = TaskExecutor()
+        task = _make_task(
+            is_running=True,
+            notify_on_failure=False,
+            notify_on_success=False,
+        )
+        execution_id = uuid.uuid4()
+
+        executor._heartbeat_loop = AsyncMock()
+        executor._run_coordinator_slice = AsyncMock(
+            return_value={
+                "finished": True,
+                "content": "I completed it.",
+                "messages": [],
+                "tool_calls": 2,
+                "iterations": 2,
+                "total_tool_calls": 2,
+                "total_iterations": 2,
+                "sheet_write_verification": {
+                    "successful_tool_calls": 0,
+                },
+            }
+        )
+        executor._record_slice = AsyncMock()
+        executor._complete_execution = AsyncMock()
+        executor._clear_execution_state = AsyncMock()
+        executor._update_task_success = AsyncMock()
+        executor._update_task_failure = AsyncMock()
+        executor._release_task = AsyncMock()
+
+        ctx, session = _mock_db_session()
+        session.execute.side_effect = [
+            _make_result(row={"slice_count": 0}),
+            _make_result(),
+        ]
+
+        with patch("app.workers.task_executor.get_db_session", return_value=ctx):
+            await executor._execute_task(
+                task,
+                manual=True,
+                pre_claimed_execution_id=execution_id,
+            )
+
+        complete_call = executor._complete_execution.call_args
+        assert complete_call.args[1] == "error"
+        assert "without any successful tool execution" in complete_call.kwargs["error"]
+        executor._update_task_failure.assert_called_once()
+        executor._update_task_success.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_execute_task_fails_when_prompt_requires_file_writes_but_none_executed(
+        self,
+    ):
+        executor = TaskExecutor()
+        task = _make_task(
+            is_running=True,
+            notify_on_failure=False,
+            notify_on_success=False,
+            prompt=(
+                "REFLECTIONS_FILE: /tmp/reflections.md\n"
+                "Upsert section in REFLECTIONS_FILE and update frontmatter."
+            ),
+        )
+        execution_id = uuid.uuid4()
+
+        executor._heartbeat_loop = AsyncMock()
+        executor._run_coordinator_slice = AsyncMock(
+            return_value={
+                "finished": True,
+                "content": "done",
+                "messages": [],
+                "tool_calls": 2,
+                "iterations": 2,
+                "total_tool_calls": 2,
+                "total_iterations": 2,
+                "sheet_write_verification": {
+                    "successful_tool_calls": 2,
+                    "total_file_writes": 0,
+                    "verified_file_writes": 0,
+                    "pending_file_paths": [],
+                    "file_read_calls": 1,
+                },
+            }
+        )
+        executor._record_slice = AsyncMock()
+        executor._complete_execution = AsyncMock()
+        executor._clear_execution_state = AsyncMock()
+        executor._update_task_success = AsyncMock()
+        executor._update_task_failure = AsyncMock()
+        executor._release_task = AsyncMock()
+
+        ctx, session = _mock_db_session()
+        session.execute.side_effect = [
+            _make_result(row={"slice_count": 0}),
+            _make_result(),
+        ]
+
+        with patch("app.workers.task_executor.get_db_session", return_value=ctx):
+            await executor._execute_task(
+                task,
+                manual=True,
+                pre_claimed_execution_id=execution_id,
+            )
+
+        complete_call = executor._complete_execution.call_args
+        assert complete_call.args[1] == "error"
+        assert "requires file write operations" in complete_call.kwargs["error"]
+        executor._update_task_failure.assert_called_once()
+        executor._update_task_success.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_execute_task_fails_when_file_writes_unverified(self):
+        executor = TaskExecutor()
+        task = _make_task(
+            is_running=True,
+            notify_on_failure=False,
+            notify_on_success=False,
+            prompt="Write updates to /tmp/reflections.md and verify.",
+        )
+        execution_id = uuid.uuid4()
+
+        executor._heartbeat_loop = AsyncMock()
+        executor._run_coordinator_slice = AsyncMock(
+            return_value={
+                "finished": True,
+                "content": "done",
+                "messages": [],
+                "tool_calls": 1,
+                "iterations": 1,
+                "total_tool_calls": 1,
+                "total_iterations": 1,
+                "sheet_write_verification": {
+                    "successful_tool_calls": 1,
+                    "total_file_writes": 1,
+                    "verified_file_writes": 0,
+                    "pending_file_paths": ["/tmp/reflections.md"],
+                    "file_read_calls": 0,
+                    "written_file_paths": ["/tmp/reflections.md"],
+                },
+            }
+        )
+        executor._record_slice = AsyncMock()
+        executor._complete_execution = AsyncMock()
+        executor._clear_execution_state = AsyncMock()
+        executor._update_task_success = AsyncMock()
+        executor._update_task_failure = AsyncMock()
+        executor._release_task = AsyncMock()
+
+        ctx, session = _mock_db_session()
+        session.execute.side_effect = [
+            _make_result(row={"slice_count": 0}),
+            _make_result(),
+        ]
+
+        with patch("app.workers.task_executor.get_db_session", return_value=ctx):
+            await executor._execute_task(
+                task,
+                manual=True,
+                pre_claimed_execution_id=execution_id,
+            )
+
+        complete_call = executor._complete_execution.call_args
+        assert complete_call.args[1] == "error"
+        assert "without read-back verification" in complete_call.kwargs["error"]
+        executor._update_task_failure.assert_called_once()
+        executor._update_task_success.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_execute_task_fails_when_non_destructive_file_write_truncates_content(
+        self,
+    ):
+        executor = TaskExecutor()
+        task = _make_task(
+            is_running=True,
+            notify_on_failure=False,
+            notify_on_success=False,
+            prompt=(
+                "REFLECTIONS_FILE: /tmp/reflections.md\n"
+                "Preserve all prior sections and append new chapter reflection."
+            ),
+        )
+        execution_id = uuid.uuid4()
+
+        executor._heartbeat_loop = AsyncMock()
+        executor._run_coordinator_slice = AsyncMock(
+            return_value={
+                "finished": True,
+                "content": "RUN_STATUS: IN_PROGRESS\nVERIFIED: true",
+                "messages": [],
+                "tool_calls": 3,
+                "iterations": 3,
+                "total_tool_calls": 3,
+                "total_iterations": 3,
+                "sheet_write_verification": {
+                    "successful_tool_calls": 3,
+                    "total_file_writes": 1,
+                    "verified_file_writes": 1,
+                    "pending_file_paths": [],
+                    "written_file_paths": ["/tmp/reflections.md"],
+                    "file_read_calls": 1,
+                    "file_read_size_by_path": {"/tmp/reflections.md": 12000},
+                    "file_write_size_by_path": {"/tmp/reflections.md": 320},
+                },
+            }
+        )
+        executor._record_slice = AsyncMock()
+        executor._complete_execution = AsyncMock()
+        executor._clear_execution_state = AsyncMock()
+        executor._update_task_success = AsyncMock()
+        executor._update_task_failure = AsyncMock()
+        executor._release_task = AsyncMock()
+
+        ctx, session = _mock_db_session()
+        session.execute.side_effect = [
+            _make_result(row={"slice_count": 0}),
+            _make_result(),
+        ]
+
+        with patch("app.workers.task_executor.get_db_session", return_value=ctx):
+            await executor._execute_task(
+                task,
+                manual=True,
+                pre_claimed_execution_id=execution_id,
+            )
+
+        complete_call = executor._complete_execution.call_args
+        assert complete_call.args[1] == "error"
+        assert "overwritten/truncated existing entries" in complete_call.kwargs["error"]
+        executor._update_task_failure.assert_called_once()
+        executor._update_task_success.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_execute_task_fails_when_non_destructive_file_write_uses_rewrite_mode(
+        self,
+    ):
+        executor = TaskExecutor()
+        task = _make_task(
+            is_running=True,
+            notify_on_failure=False,
+            notify_on_success=False,
+            prompt=(
+                "REFLECTIONS_FILE: /tmp/reflections.md\n"
+                "Preserve all prior sections and append new chapter reflection."
+            ),
+        )
+        execution_id = uuid.uuid4()
+
+        executor._heartbeat_loop = AsyncMock()
+        executor._run_coordinator_slice = AsyncMock(
+            return_value={
+                "finished": True,
+                "content": "RUN_STATUS: IN_PROGRESS\nVERIFIED: true",
+                "messages": [],
+                "tool_calls": 3,
+                "iterations": 3,
+                "total_tool_calls": 3,
+                "total_iterations": 3,
+                "sheet_write_verification": {
+                    "successful_tool_calls": 3,
+                    "total_file_writes": 1,
+                    "verified_file_writes": 1,
+                    "pending_file_paths": [],
+                    "written_file_paths": ["/tmp/reflections.md"],
+                    "file_read_calls": 1,
+                    "file_read_size_by_path": {"/tmp/reflections.md": 12000},
+                    "file_write_size_by_path": {"/tmp/reflections.md": 11500},
+                    "file_write_mode_by_path": {"/tmp/reflections.md": "rewrite"},
+                },
+            }
+        )
+        executor._record_slice = AsyncMock()
+        executor._complete_execution = AsyncMock()
+        executor._clear_execution_state = AsyncMock()
+        executor._update_task_success = AsyncMock()
+        executor._update_task_failure = AsyncMock()
+        executor._release_task = AsyncMock()
+
+        ctx, session = _mock_db_session()
+        session.execute.side_effect = [
+            _make_result(row={"slice_count": 0}),
+            _make_result(),
+        ]
+
+        with patch("app.workers.task_executor.get_db_session", return_value=ctx):
+            await executor._execute_task(
+                task,
+                manual=True,
+                pre_claimed_execution_id=execution_id,
+            )
+
+        complete_call = executor._complete_execution.call_args
+        assert complete_call.args[1] == "error"
+        assert "destructive write mode" in complete_call.kwargs["error"]
+        executor._update_task_failure.assert_called_once()
+        executor._update_task_success.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_execute_task_does_not_flag_append_mode_as_truncation(
+        self,
+    ):
+        executor = TaskExecutor()
+        task = _make_task(
+            is_running=True,
+            notify_on_failure=False,
+            notify_on_success=False,
+            prompt=(
+                "REFLECTIONS_FILE: /tmp/reflections.md\n"
+                "Preserve all prior sections and append new chapter reflection."
+            ),
+        )
+        execution_id = uuid.uuid4()
+
+        executor._heartbeat_loop = AsyncMock()
+        executor._run_coordinator_slice = AsyncMock(
+            return_value={
+                "finished": True,
+                "content": "RUN_STATUS: IN_PROGRESS",
+                "messages": [],
+                "tool_calls": 3,
+                "iterations": 3,
+                "total_tool_calls": 3,
+                "total_iterations": 3,
+                "sheet_write_verification": {
+                    "successful_tool_calls": 3,
+                    "total_file_writes": 1,
+                    "verified_file_writes": 1,
+                    "pending_file_paths": [],
+                    "written_file_paths": ["/tmp/reflections.md"],
+                    "file_read_calls": 1,
+                    "file_read_size_by_path": {"/tmp/reflections.md": 12000},
+                    "file_write_size_by_path": {"/tmp/reflections.md": 320},
+                    "file_write_mode_by_path": {"/tmp/reflections.md": "append"},
+                },
+            }
+        )
+        executor._record_slice = AsyncMock()
+        executor._complete_execution = AsyncMock()
+        executor._clear_execution_state = AsyncMock()
+        executor._update_task_success = AsyncMock()
+        executor._update_task_failure = AsyncMock()
+        executor._release_task = AsyncMock()
+
+        ctx, session = _mock_db_session()
+        session.execute.side_effect = [
+            _make_result(row={"slice_count": 0}),
+            _make_result(),
+        ]
+
+        with patch("app.workers.task_executor.get_db_session", return_value=ctx):
+            await executor._execute_task(
+                task,
+                manual=True,
+                pre_claimed_execution_id=execution_id,
+            )
+
+        complete_call = executor._complete_execution.call_args
+        assert complete_call.args[1] == "ok"
+        executor._update_task_success.assert_called_once()
+        executor._update_task_failure.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_mark_execution_abandoned_updates_running_execution(self):
+        executor = TaskExecutor()
+        execution_id = uuid.uuid4()
+
+        ctx, session = _mock_db_session()
+        with patch("app.workers.task_executor.get_db_session", return_value=ctx):
+            await executor._mark_execution_abandoned(
+                execution_id,
+                "Execution state missing before continuation; marked abandoned",
+            )
+
+        sql_text = str(session.execute.call_args[0][0])
+        params = session.execute.call_args[0][1]
+        assert "SET status = 'error'" in sql_text
+        assert "WHERE id = :id AND status = 'running'" in sql_text
+        assert params["id"] == execution_id
+
+    @pytest.mark.asyncio
+    async def test_execute_task_marks_stale_execution_before_new_run(self):
+        executor = TaskExecutor()
+        stale_execution_id = uuid.uuid4()
+        task = _make_task(
+            is_running=True,
+            current_execution_id=stale_execution_id,
+            notify_on_failure=False,
+            notify_on_success=False,
+        )
+
+        executor._load_execution_state = AsyncMock(return_value=None)
+        executor._mark_execution_abandoned = AsyncMock()
+        executor._heartbeat_loop = AsyncMock()
+        executor._run_coordinator_slice = AsyncMock(
+            return_value={
+                "finished": True,
+                "content": "done",
+                "messages": [],
+                "tool_calls": 1,
+                "iterations": 1,
+                "total_tool_calls": 1,
+                "total_iterations": 1,
+                "sheet_write_verification": {"successful_tool_calls": 1},
+            }
+        )
+        executor._record_slice = AsyncMock()
+        executor._complete_execution = AsyncMock()
+        executor._clear_execution_state = AsyncMock()
+        executor._update_task_success = AsyncMock()
+        executor._update_task_failure = AsyncMock()
+        executor._release_task = AsyncMock()
+
+        ctx, session = _mock_db_session()
+        session.execute.side_effect = [
+            _make_result(row=0),
+            _make_result(),
+            _make_result(),
+            _make_result(row={"slice_count": 0}),
+            _make_result(),
+        ]
+
+        with patch("app.workers.task_executor.get_db_session", return_value=ctx):
+            await executor._execute_task(task)
+
+        executor._mark_execution_abandoned.assert_awaited_once()
+        assert (
+            executor._mark_execution_abandoned.call_args.args[0] == stale_execution_id
+        )
+        complete_call = executor._complete_execution.call_args
+        assert complete_call.args[1] == "ok"
+        executor._update_task_success.assert_called_once()
+        executor._update_task_failure.assert_not_called()
+
+    @pytest.mark.asyncio
     async def test_execute_task_pagespeed_failure_runs_fallback_same_pass(self):
         executor = TaskExecutor()
         task = _make_task(
@@ -1230,6 +1944,375 @@ class TestSpreadsheetWriteVerification:
         )
         executor._update_task_success.assert_called_once()
         executor._update_task_failure.assert_not_called()
+
+    def test_summary_marks_recurring_task_complete(self):
+        executor = TaskExecutor()
+
+        assert (
+            executor._summary_marks_recurring_task_complete(
+                "RUN_STATUS: BOOK_COMPLETE\nVERIFIED: true"
+            )
+            is True
+        )
+        assert (
+            executor._summary_marks_recurring_task_complete("[TASK_COMPLETE]") is True
+        )
+        assert (
+            executor._summary_marks_recurring_task_complete(
+                "Book complete. Great read."
+            )
+            is False
+        )
+
+    def test_extract_self_reported_verification_flag(self):
+        executor = TaskExecutor()
+        assert (
+            executor._extract_self_reported_verification(
+                "RUN_STATUS: IN_PROGRESS\nVERIFIED: true"
+            )
+            is True
+        )
+        assert (
+            executor._extract_self_reported_verification(
+                "RUN_STATUS: IN_PROGRESS\nVERIFIED: false"
+            )
+            is False
+        )
+        assert (
+            executor._extract_self_reported_verification(
+                "**RUN_STATUS:** IN_PROGRESS\n**VERIFIED:** false"
+            )
+            is False
+        )
+        assert executor._extract_self_reported_verification("no status block") is None
+
+    def test_task_requires_non_destructive_updates(self):
+        executor = TaskExecutor()
+        assert (
+            executor._task_requires_non_destructive_updates(
+                "Preserve existing sections and append a new reflection"
+            )
+            is True
+        )
+        assert (
+            executor._task_requires_non_destructive_updates(
+                "Overwrite this file completely each run"
+            )
+            is False
+        )
+
+    def test_build_scheduled_task_runtime_skill_includes_reset_protocol(self):
+        executor = TaskExecutor()
+        prompt = "Return RUN_STATUS and VERIFIED true/false after each run"
+        skill_text = executor._build_scheduled_task_runtime_skill(prompt)
+        assert "RESET protocol" in skill_text
+        assert "RUN_STATUS" in skill_text
+        assert "VERIFIED" in skill_text
+
+    def test_build_scheduled_task_runtime_skill_uses_markdown_file(
+        self, tmp_path, monkeypatch
+    ):
+        skill_file = tmp_path / "scheduled_task_runtime_skill.md"
+        skill_file.write_text(
+            "Custom Runtime Skill\n\n- custom reset", encoding="utf-8"
+        )
+        monkeypatch.setattr(
+            task_executor_module,
+            "SCHEDULED_TASK_RUNTIME_SKILL_FILE",
+            skill_file,
+        )
+
+        executor = TaskExecutor()
+        skill_text = executor._build_scheduled_task_runtime_skill("Do work")
+
+        assert "Custom Runtime Skill" in skill_text
+        assert "custom reset" in skill_text
+
+    @pytest.mark.asyncio
+    async def test_execute_task_marks_recurring_task_completed_from_run_status(self):
+        executor = TaskExecutor()
+        task = _make_task(
+            is_running=True,
+            schedule_mode="daily",
+            notify_on_failure=False,
+            notify_on_success=False,
+        )
+        execution_id = uuid.uuid4()
+
+        executor._heartbeat_loop = AsyncMock()
+        executor._run_coordinator_slice = AsyncMock(
+            return_value={
+                "finished": True,
+                "content": (
+                    "RUN_STATUS: BOOK_COMPLETE\n"
+                    "CHAPTER_WRITTEN: 12\n"
+                    "NEXT_CHAPTER: none\n"
+                    "VERIFIED: true"
+                ),
+                "messages": [],
+                "tool_calls": 2,
+                "iterations": 2,
+                "total_tool_calls": 2,
+                "total_iterations": 2,
+                "sheet_write_verification": {},
+            }
+        )
+        executor._record_slice = AsyncMock()
+        executor._complete_execution = AsyncMock()
+        executor._clear_execution_state = AsyncMock()
+        executor._update_task_success = AsyncMock()
+        executor._notify_success = AsyncMock()
+        executor._update_task_failure = AsyncMock()
+        executor._release_task = AsyncMock()
+
+        ctx, session = _mock_db_session()
+        session.execute.side_effect = [
+            _make_result(row={"slice_count": 0}),
+            _make_result(),
+        ]
+
+        with patch("app.workers.task_executor.get_db_session", return_value=ctx):
+            await executor._execute_task(
+                task,
+                manual=True,
+                pre_claimed_execution_id=execution_id,
+            )
+
+        complete_call = executor._complete_execution.call_args
+        assert complete_call.args[1] == "ok"
+
+        success_call = executor._update_task_success.call_args
+        assert success_call.kwargs.get("mark_completed") is True
+
+        notify_call = executor._notify_success.call_args
+        assert notify_call.kwargs.get("completion") is True
+        executor._update_task_failure.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_execute_task_fails_when_self_reported_verification_false(self):
+        executor = TaskExecutor()
+        executor._is_verification_error_retryable = MagicMock(return_value=False)
+        task = _make_task(
+            is_running=True,
+            notify_on_failure=False,
+            notify_on_success=False,
+            prompt=(
+                "Return status with RUN_STATUS and VERIFIED true/false after "
+                "writing REFLECTIONS_FILE: /tmp/reflections.md"
+            ),
+        )
+        execution_id = uuid.uuid4()
+
+        executor._heartbeat_loop = AsyncMock()
+        executor._run_coordinator_slice = AsyncMock(
+            return_value={
+                "finished": True,
+                "content": (
+                    "RUN_STATUS: IN_PROGRESS\n"
+                    "CHAPTER_WRITTEN: 8\n"
+                    "NEXT_CHAPTER: 9\n"
+                    "VERIFIED: false\n"
+                    "Reason: mismatch"
+                ),
+                "messages": [],
+                "tool_calls": 3,
+                "iterations": 3,
+                "total_tool_calls": 3,
+                "total_iterations": 3,
+                "sheet_write_verification": {
+                    "successful_tool_calls": 3,
+                    "total_file_writes": 1,
+                    "verified_file_writes": 1,
+                    "pending_file_paths": [],
+                    "written_file_paths": ["/tmp/reflections.md"],
+                    "file_read_calls": 1,
+                },
+            }
+        )
+        executor._record_slice = AsyncMock()
+        executor._complete_execution = AsyncMock()
+        executor._clear_execution_state = AsyncMock()
+        executor._update_task_success = AsyncMock()
+        executor._update_task_failure = AsyncMock()
+        executor._release_task = AsyncMock()
+
+        ctx, session = _mock_db_session()
+        session.execute.side_effect = [
+            _make_result(row={"slice_count": 0}),
+            _make_result(),
+        ]
+
+        with patch("app.workers.task_executor.get_db_session", return_value=ctx):
+            await executor._execute_task(
+                task,
+                manual=True,
+                pre_claimed_execution_id=execution_id,
+            )
+
+        complete_call = executor._complete_execution.call_args
+        assert complete_call.args[1] == "error"
+        assert "self-reported verification failure" in complete_call.kwargs["error"]
+        executor._update_task_failure.assert_called_once()
+        executor._update_task_success.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_execute_task_fails_when_prior_false_then_true_without_retry(self):
+        executor = TaskExecutor()
+        executor._is_verification_error_retryable = MagicMock(return_value=False)
+        task = _make_task(
+            is_running=True,
+            notify_on_failure=False,
+            notify_on_success=False,
+            prompt=(
+                "Return status with RUN_STATUS and VERIFIED true/false after "
+                "writing REFLECTIONS_FILE: /tmp/reflections.md"
+            ),
+        )
+        execution_id = uuid.uuid4()
+
+        executor._heartbeat_loop = AsyncMock()
+        executor._run_coordinator_slice = AsyncMock(
+            return_value={
+                "finished": True,
+                "content": (
+                    "RUN_STATUS: IN_PROGRESS\n"
+                    "CHAPTER_WRITTEN: 8\n"
+                    "NEXT_CHAPTER: 9\n"
+                    "VERIFIED: true"
+                ),
+                "messages": [],
+                "tool_calls": 3,
+                "iterations": 3,
+                "total_tool_calls": 3,
+                "total_iterations": 3,
+                "sheet_write_verification": {
+                    "successful_tool_calls": 3,
+                    "total_file_writes": 1,
+                    "verified_file_writes": 1,
+                    "pending_file_paths": [],
+                    "written_file_paths": ["/tmp/reflections.md"],
+                    "file_read_calls": 1,
+                    "self_verified_false_seen": True,
+                },
+            }
+        )
+        executor._record_slice = AsyncMock()
+        executor._complete_execution = AsyncMock()
+        executor._clear_execution_state = AsyncMock()
+        executor._update_task_success = AsyncMock()
+        executor._update_task_failure = AsyncMock()
+        executor._release_task = AsyncMock()
+
+        ctx, session = _mock_db_session()
+        session.execute.side_effect = [
+            _make_result(row={"slice_count": 0}),
+            _make_result(),
+        ]
+
+        with patch("app.workers.task_executor.get_db_session", return_value=ctx):
+            await executor._execute_task(
+                task,
+                manual=True,
+                pre_claimed_execution_id=execution_id,
+            )
+
+        complete_call = executor._complete_execution.call_args
+        assert complete_call.args[1] == "error"
+        assert (
+            "earlier self-reported verification failure"
+            in complete_call.kwargs["error"]
+        )
+        executor._update_task_failure.assert_called_once()
+        executor._update_task_success.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_execute_task_short_preset_queues_one_retry_for_self_verification(
+        self,
+    ):
+        executor = TaskExecutor()
+        task = _make_task(
+            is_running=True,
+            notify_on_failure=False,
+            notify_on_success=False,
+            execution_preset="short",
+            continuation_enabled=False,
+            prompt=(
+                "Write REFLECTIONS_FILE: /tmp/reflections.md and return "
+                "RUN_STATUS and VERIFIED true/false"
+            ),
+        )
+        execution_id = uuid.uuid4()
+
+        executor._heartbeat_loop = AsyncMock()
+        executor._run_coordinator_slice = AsyncMock(
+            return_value={
+                "finished": True,
+                "content": (
+                    "RUN_STATUS: IN_PROGRESS\n"
+                    "CHAPTER_WRITTEN: 8\n"
+                    "NEXT_CHAPTER: 9\n"
+                    "VERIFIED: false"
+                ),
+                "messages": [],
+                "tool_calls": 3,
+                "iterations": 3,
+                "total_tool_calls": 3,
+                "total_iterations": 3,
+                "sheet_write_verification": {
+                    "successful_tool_calls": 3,
+                    "total_file_writes": 1,
+                    "verified_file_writes": 1,
+                    "pending_file_paths": [],
+                    "written_file_paths": ["/tmp/reflections.md"],
+                    "file_read_calls": 1,
+                },
+            }
+        )
+        executor._record_slice = AsyncMock()
+        executor._complete_execution = AsyncMock()
+        executor._clear_execution_state = AsyncMock()
+        executor._update_task_success = AsyncMock()
+        executor._update_task_failure = AsyncMock()
+        executor._release_task = AsyncMock()
+        executor._save_execution_state = AsyncMock()
+
+        ctx, session = _mock_db_session()
+        session.execute.side_effect = [
+            _make_result(row={"slice_count": 0}),
+            _make_result(),
+        ]
+
+        with patch("app.workers.task_executor.get_db_session", return_value=ctx):
+            await executor._execute_task(
+                task,
+                manual=True,
+                pre_claimed_execution_id=execution_id,
+            )
+
+        executor._save_execution_state.assert_awaited_once()
+        executor._complete_execution.assert_not_called()
+        executor._update_task_failure.assert_not_called()
+        executor._update_task_success.assert_not_called()
+        executor._release_task.assert_awaited_once()
+        release_kwargs = executor._release_task.call_args.kwargs
+        assert release_kwargs.get("continuation") is True
+
+    @pytest.mark.asyncio
+    async def test_update_task_success_mark_completed_sets_status_completed(self):
+        executor = TaskExecutor()
+        task = _make_task(schedule_mode="daily")
+
+        ctx, session = _mock_db_session()
+        with patch("app.workers.task_executor.get_db_session", return_value=ctx):
+            await executor._update_task_success(
+                task,
+                "RUN_STATUS: BOOK_COMPLETE",
+                mark_completed=True,
+            )
+
+        sql_text = str(session.execute.call_args[0][0])
+        assert "status = 'completed'" in sql_text
+        assert "next_run_at = NULL" in sql_text
 
 
 # ---------------------------------------------------------------------------

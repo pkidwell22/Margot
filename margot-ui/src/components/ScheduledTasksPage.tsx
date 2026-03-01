@@ -306,6 +306,76 @@ function CreateTaskModal({ onClose, onCreated }: { onClose: () => void; onCreate
   );
 }
 
+function EditPromptModal({
+  task,
+  onClose,
+  onSaved,
+}: {
+  task: ScheduledTask;
+  onClose: () => void;
+  onSaved: (updated: ScheduledTask) => void;
+}) {
+  const [prompt, setPrompt] = useState(task.prompt || '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleSave = async () => {
+    if (!prompt.trim()) {
+      setError('Prompt is required');
+      return;
+    }
+
+    setError('');
+    setSaving(true);
+    try {
+      const updated = await updateScheduledTask(task.id, { prompt: prompt.trim() });
+      onSaved(updated);
+      onClose();
+    } catch (e: any) {
+      setError(e?.message || 'Failed to update prompt');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="st-modal-overlay" onClick={onClose}>
+      <div className="st-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="st-modal-header">
+          <h2>Edit Task Prompt</h2>
+          <button className="st-modal-close" onClick={onClose}>&times;</button>
+        </div>
+
+        <div className="st-modal-body">
+          {error && <div className="st-modal-error">{error}</div>}
+
+          <label className="st-form-label">
+            Task
+            <input type="text" value={task.name} disabled />
+          </label>
+
+          <label className="st-form-label">
+            Prompt <span className="st-required">*</span>
+            <textarea
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              rows={12}
+              placeholder="What should Margot do?"
+            />
+          </label>
+        </div>
+
+        <div className="st-modal-footer">
+          <button className="st-btn-secondary" onClick={onClose}>Cancel</button>
+          <button className="st-btn-primary" onClick={handleSave} disabled={saving}>
+            {saving ? 'Saving...' : 'Save Prompt'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── TaskDetailPanel ──
 
 function TaskDetailPanel({ task, onClose }: { task: ScheduledTask; onClose: () => void }) {
@@ -474,6 +544,8 @@ export function ScheduledTasksPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [selectedTask, setSelectedTask] = useState<ScheduledTask | null>(null);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ScheduledTask | null>(null);
+  const [editPromptTarget, setEditPromptTarget] = useState<ScheduledTask | null>(null);
   const pollRef = useRef<number | undefined>(undefined);
 
   const loadTasks = useCallback(async () => {
@@ -548,16 +620,31 @@ export function ScheduledTasksPage() {
     setMenuOpenId(null);
   };
 
-  const handleDelete = async (task: ScheduledTask) => {
-    if (!confirm(`Delete "${task.name}"? This cannot be undone.`)) return;
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
     try {
-      await deleteScheduledTask(task.id);
-      if (selectedTask?.id === task.id) setSelectedTask(null);
-      loadTasks();
-    } catch (e) {
+      await deleteScheduledTask(deleteTarget.id);
+      if (selectedTask?.id === deleteTarget.id) setSelectedTask(null);
+      setRunInfo(`Deleted "${deleteTarget.name}"`);
+      setTimeout(() => setRunInfo(null), 3000);
+      await loadTasks();
+    } catch (e: any) {
+      const detail = e?.message || 'Unknown error';
       console.error('Delete failed:', e);
+      setRunInfo(`Delete failed: ${detail}`);
+      setTimeout(() => setRunInfo(null), 5000);
+    } finally {
+      setDeleteTarget(null);
     }
     setMenuOpenId(null);
+  };
+
+  const handlePromptSaved = async (updated: ScheduledTask) => {
+    setTasks((prev) => prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)));
+    setSelectedTask((prev) => (prev && prev.id === updated.id ? { ...prev, ...updated } : prev));
+    setRunInfo(`Updated prompt for "${updated.name}"`);
+    setTimeout(() => setRunInfo(null), 3000);
+    await loadTasks();
   };
 
   return (
@@ -687,6 +774,7 @@ export function ScheduledTasksPage() {
                           <button onClick={() => handlePauseResume(task)}>
                             {task.status === 'active' ? 'Pause' : 'Resume'}
                           </button>
+                          <button onClick={() => setEditPromptTarget(task)}>Edit Prompt</button>
                           {isRunning ? (
                             task.cancellation_requested_at ? (
                               <button disabled style={{ color: '#f59e0b', opacity: 0.7, cursor: 'default' }}>
@@ -700,7 +788,7 @@ export function ScheduledTasksPage() {
                           ) : (
                             <button onClick={() => handleRunNow(task)}>Run Now</button>
                           )}
-                          <button className="st-delete-btn" onClick={() => handleDelete(task)}>Delete</button>
+                          <button className="st-delete-btn" onClick={() => setDeleteTarget(task)}>Delete</button>
                         </div>
                       )}
                     </div>
@@ -721,6 +809,42 @@ export function ScheduledTasksPage() {
       {/* Create modal */}
       {showCreateModal && (
         <CreateTaskModal onClose={() => setShowCreateModal(false)} onCreated={loadTasks} />
+      )}
+
+      {deleteTarget && (
+        <div className="st-modal-overlay" onClick={() => setDeleteTarget(null)}>
+          <div className="st-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="st-modal-header">
+              <h2>Delete Scheduled Task</h2>
+              <button className="st-modal-close" onClick={() => setDeleteTarget(null)}>&times;</button>
+            </div>
+            <div className="st-modal-body">
+              <p style={{ color: 'rgba(255,255,255,0.78)', lineHeight: 1.5, margin: '0 0 18px 0' }}>
+                Delete "{deleteTarget.name}"? This cannot be undone.
+              </p>
+              <div className="st-modal-footer" style={{ margin: '0 -20px -12px -20px' }}>
+                <button className="st-btn-secondary" onClick={() => setDeleteTarget(null)}>
+                  Cancel
+                </button>
+                <button
+                  className="st-btn-primary"
+                  onClick={confirmDelete}
+                  style={{ background: '#dc2626', color: '#fff' }}
+                >
+                  Delete Task
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {editPromptTarget && (
+        <EditPromptModal
+          task={editPromptTarget}
+          onClose={() => setEditPromptTarget(null)}
+          onSaved={handlePromptSaved}
+        />
       )}
     </div>
   );
