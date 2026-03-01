@@ -54,10 +54,17 @@ class NotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationC
         didReceiveRemoteNotification userInfo: [AnyHashable: Any],
         fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
     ) {
-        // Send ack via WS if connected (best-effort).
-        // APNs payloads include event_id and notification_id; either may suffice.
         let eventId = userInfo["event_id"] as? String
         let notificationId = userInfo["notification_id"] as? String
+
+        // Mark event as seen so the WS flush won't create a duplicate local notification
+        if let eventId {
+            Task { @MainActor in
+                NotificationManager.shared.markEventSeen(eventId)
+            }
+        }
+
+        // Send ack via WS if connected (best-effort).
         if eventId != nil || notificationId != nil {
             Task { @MainActor in
                 WebSocketManager.shared.sendAck(
@@ -77,6 +84,13 @@ class NotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationC
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        // Mark event as seen to prevent duplicate from WS
+        let userInfo = notification.request.content.userInfo
+        if let eventId = userInfo["event_id"] as? String {
+            Task { @MainActor in
+                NotificationManager.shared.markEventSeen(eventId)
+            }
+        }
         completionHandler([.banner, .sound])
     }
 
@@ -122,6 +136,8 @@ class NotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationC
             let seedMessage = userInfo["seed_message"] as? String
             let notificationType = userInfo["notification_type"] as? String
             let watchId = userInfo["watch_id"] as? String
+            let taskId = userInfo["task_id"] as? String
+            let taskName = userInfo["task_name"] as? String
             var info: [String: Any] = [
                 "notification_id": notificationId ?? "",
                 "conversation_id": conversationId ?? "",
@@ -130,6 +146,8 @@ class NotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationC
             if let seedMessage { info["seed_message"] = seedMessage }
             if let notificationType { info["notification_type"] = notificationType }
             if let watchId { info["watch_id"] = watchId }
+            if let taskId { info["task_id"] = taskId }
+            if let taskName { info["task_name"] = taskName }
             DispatchQueue.main.async {
                 NotificationCenter.default.post(
                     name: .margotNotificationTapped,

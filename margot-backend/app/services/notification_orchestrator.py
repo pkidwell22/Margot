@@ -189,6 +189,11 @@ class NotificationOrchestrator:
                 extra_payload=extra_payload,
             )
 
+        # Mark legacy queue as delivered after successful APNs delivery
+        # so WS reconnect flush doesn't re-send the same notification
+        if apns_sent and legacy_id:
+            await self._update_legacy_delivered(legacy_id)
+
         # Update counters
         _dispatch_counters["total"] += 1
         if not is_new:

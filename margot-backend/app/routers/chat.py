@@ -592,7 +592,11 @@ context_manager = get_context_manager()
 tool_summarizer = get_tool_summarizer(llm_service)
 
 # ReAct loop configuration
-MAX_TOOL_ITERATIONS = 30  # Pattern: N tool calls + 1 text response
+from app.config import settings as _settings
+
+MAX_TOOL_ITERATIONS = (
+    _settings.coordinator_max_tool_iterations
+)  # Pattern: N tool calls + 1 text response
 # Simple: 1-2 tools + response = 2-3 iterations
 # Medium: 3-5 tools + response = 4-6 iterations
 # Complex: 6-10 tools + response = 7-11 iterations
@@ -1635,7 +1639,10 @@ async def execute_tool_call(
         )
         return result
     except Exception as e:
-        result = {"success": False, "content": f"Unexpected error: {type(e).__name__}: {e}"}
+        result = {
+            "success": False,
+            "content": f"Unexpected error: {type(e).__name__}: {e}",
+        }
         logger.exception(f"Unexpected error in execute_tool_call({function_name})")
         return result
     finally:
@@ -2862,6 +2869,7 @@ async def stream_with_tool_calling(
                                     get_trace_id,
                                     update_trace_summarizer_fields,
                                 )
+
                                 _tid = get_trace_id(tool_call["id"])
                                 if _tid:
                                     await update_trace_summarizer_fields(
@@ -3094,14 +3102,20 @@ async def stream_with_tool_calling(
     finally:
         # LOBSTER3-001/007: Flush buffered traces, notify worker, clear correlation
         try:
-            from app.services.learning.trace_emitter import flush_traces, clear_correlation
+            from app.services.learning.trace_emitter import (
+                flush_traces,
+                clear_correlation,
+            )
             from app.services.learning.worker import diagnosis_worker
+
             flushed_ids = await flush_traces()
             for cid in flushed_ids:
                 if cid is not None:
                     diagnosis_worker.notify(cid)
             if conv_id:
-                clear_correlation(UUID(conv_id) if isinstance(conv_id, str) else conv_id)
+                clear_correlation(
+                    UUID(conv_id) if isinstance(conv_id, str) else conv_id
+                )
         except Exception:
             logger.exception("[TRACE] Error in conversation-end trace flush")
 
@@ -3183,11 +3197,13 @@ async def inject_memory_context(
                     ),
                     {
                         "msg_id": user_message_id,
-                        "new_meta": json.dumps({
-                            "consulted_procedure_ids": consulted_ids,
-                            "consulted_at": datetime.now(timezone.utc).isoformat(),
-                            "consulted_schema_version": 1,
-                        }),
+                        "new_meta": json.dumps(
+                            {
+                                "consulted_procedure_ids": consulted_ids,
+                                "consulted_at": datetime.now(timezone.utc).isoformat(),
+                                "consulted_schema_version": 1,
+                            }
+                        ),
                     },
                 )
                 await db.commit()
@@ -4729,11 +4745,11 @@ Write the essay:"""
                 logger.info(f"[MEMORY] Memory disabled, skipping context injection")
 
             # LOBSTER-09: Inject pending watch alerts
-            if settings.heartbeat_coordinator_tools_enabled and user_id:
+            if settings.heartbeat_coordinator_tools_enabled and request.user_id:
                 try:
                     from app.services.pending_alerts import get_pending_alert_context
 
-                    alert_context = await get_pending_alert_context(user_id)
+                    alert_context = await get_pending_alert_context(request.user_id)
                     if alert_context:
                         # Insert before user query (last message) to preserve prompt cache
                         messages.insert(
@@ -4821,89 +4837,6 @@ Write the essay:"""
                     )
             except Exception as e:
                 logger.error(f"[PERSISTENCE] Failed to store recording response: {e}")
-        response_payload = {"content": response_text}
-        if conv_id:
-            response_payload["conversation_id"] = str(conv_id)
-        return response_payload
-
-    # Fast-path: deterministic backend-only PageSpeed -> Sheets workflow.
-    # This bypasses the coordinator/tool ReAct loop entirely unless explicit
-    # [BROWSER CONTROL MODE] is requested.
-    from app.mcp.tools.browser_control import (
-        should_run_pagespeed_sheets_backend_workflow,
-        run_pagespeed_sheets_backend_workflow,
-    )
-
-    if should_run_pagespeed_sheets_backend_workflow(user_message_content):
-
-        async def backend_pagespeed_stream():
-            yield emit_status("analyzing", "Running backend PageSpeed workflow...")
-            workflow_result = await run_pagespeed_sheets_backend_workflow(
-                task=user_message_content,
-                user_id=request.user_id,
-                connection_id=request.connection_id,
-            )
-            response_text = workflow_result.get("content", "") or (
-                "FAIL_AT_STEP 1: backend workflow returned no content. "
-                "Last successful step: none."
-            )
-
-            if memory_manager and conv_id:
-                try:
-                    async with get_db_session() as db:
-                        await memory_manager.add_message(
-                            db,
-                            conv_id,
-                            role="assistant",
-                            content=response_text,
-                        )
-                except Exception as e:
-                    logger.error(
-                        f"[PERSISTENCE] Failed to store backend workflow response: {e}"
-                    )
-
-            yield f"data: {json.dumps({'content': response_text})}\n\n"
-            yield f"data: {json.dumps({'type': 'done'})}\n\n"
-            yield "data: [DONE]\n\n"
-
-        if request.stream:
-            response_headers = {
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",
-            }
-            if conv_id:
-                response_headers["X-Conversation-ID"] = str(conv_id)
-            return StreamingResponse(
-                backend_pagespeed_stream(),
-                media_type="text/event-stream",
-                headers=response_headers,
-            )
-
-        workflow_result = await run_pagespeed_sheets_backend_workflow(
-            task=user_message_content,
-            user_id=request.user_id,
-            connection_id=request.connection_id,
-        )
-        response_text = workflow_result.get("content", "") or (
-            "FAIL_AT_STEP 1: backend workflow returned no content. "
-            "Last successful step: none."
-        )
-
-        if memory_manager and conv_id:
-            try:
-                async with get_db_session() as db:
-                    await memory_manager.add_message(
-                        db,
-                        conv_id,
-                        role="assistant",
-                        content=response_text,
-                    )
-            except Exception as e:
-                logger.error(
-                    f"[PERSISTENCE] Failed to store backend workflow response: {e}"
-                )
-
         response_payload = {"content": response_text}
         if conv_id:
             response_payload["conversation_id"] = str(conv_id)
@@ -5137,14 +5070,20 @@ Write the essay:"""
 
         # LOBSTER3-001/007: Flush traces, notify worker, clear correlation
         try:
-            from app.services.learning.trace_emitter import flush_traces, clear_correlation
+            from app.services.learning.trace_emitter import (
+                flush_traces,
+                clear_correlation,
+            )
             from app.services.learning.worker import diagnosis_worker
+
             flushed_ids = await flush_traces()
             for cid in flushed_ids:
                 if cid is not None:
                     diagnosis_worker.notify(cid)
             if conv_id:
-                clear_correlation(UUID(conv_id) if isinstance(conv_id, str) else conv_id)
+                clear_correlation(
+                    UUID(conv_id) if isinstance(conv_id, str) else conv_id
+                )
         except Exception:
             logger.exception("[TRACE] Error in non-streaming trace flush")
 

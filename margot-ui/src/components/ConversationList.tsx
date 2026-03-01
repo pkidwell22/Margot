@@ -76,6 +76,8 @@ export interface ConversationListProps {
   onToggleAccordion?: (key: string) => void;
   onReorderPinned?: (orderedIds: string[]) => void;
   scrollParent?: HTMLElement | null;
+  navSlot?: React.ReactNode;
+  headerSlot?: React.ReactNode;
 }
 
 export interface ConversationListHandle {
@@ -152,6 +154,73 @@ interface SortablePinnedConversationProps {
   ) => React.ReactNode;
 }
 
+function JumpToMonthDropdown({
+  value,
+  options,
+  hasOptions,
+  disabled,
+  onChange,
+}: {
+  value: string;
+  options: { key: string; label: string; count: number }[];
+  hasOptions: boolean;
+  disabled: boolean;
+  onChange: (e: { target: { value: string } }) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    if (isOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+      return () => document.removeEventListener('mousedown', handleClickOutside);
+    }
+  }, [isOpen]);
+
+  const selectedLabel = options.find((o) => o.key === value);
+
+  return (
+    <div className="jump-month-dropdown" ref={dropdownRef}>
+      <button
+        type="button"
+        className="jump-month-dropdown-toggle"
+        onClick={() => !disabled && setIsOpen(!isOpen)}
+        disabled={disabled}
+      >
+        <span>{selectedLabel ? `${selectedLabel.label} (${selectedLabel.count})` : (hasOptions ? 'Jump to month' : 'No loaded months yet')}</span>
+        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {isOpen && (
+        <div className="jump-month-dropdown-menu">
+          {options.map((option) => (
+            <button
+              key={option.key}
+              type="button"
+              className={`jump-month-dropdown-item ${option.key === value ? 'active' : ''}`}
+              onClick={() => {
+                onChange({ target: { value: option.key } });
+                setIsOpen(false);
+              }}
+            >
+              {option.label} ({option.count})
+            </button>
+          ))}
+          {options.length === 0 && (
+            <div className="jump-month-dropdown-item" style={{ opacity: 0.5 }}>No months loaded</div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SortablePinnedConversation({
   conversation,
   entryFocusIndex,
@@ -215,6 +284,8 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
   onToggleAccordion,
   onReorderPinned,
   scrollParent,
+  navSlot,
+  headerSlot,
 }: ConversationListProps, ref) {
   const listContainerRef = useRef<HTMLDivElement>(null);
   const virtuosoRef = useRef<GroupedVirtuosoHandle | null>(null);
@@ -227,7 +298,6 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
     null
   );
   const [jumpMonthValue, setJumpMonthValue] = useState('');
-  const [targetMonthValue, setTargetMonthValue] = useState('');
   const [pendingJumpMonthKey, setPendingJumpMonthKey] = useState<string | null>(null);
   const [jumpToDateStatus, setJumpToDateStatus] = useState<{
     tone: 'info' | 'warning' | 'error';
@@ -372,9 +442,8 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
         } else if (emptyMessage) {
           rows.push({ type: 'empty', key: `${key}-empty`, message: emptyMessage });
         }
-      } else {
-        rows.push({ type: 'collapsed-placeholder', key: `${key}-collapsed-placeholder` });
       }
+      // Collapsed groups have 0 rows — Virtuoso renders only the group header
 
       groups.push({
         key,
@@ -612,7 +681,7 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
     [focusAndScrollToGroupHeader, groupJumpMetaByKey, onToggleAccordion]
   );
 
-  const handleJumpToMonthChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
+  const handleJumpToMonthChange = (event: { target: { value: string } }) => {
     const targetMonthKey = event.target.value;
     setJumpMonthValue(targetMonthKey);
     setJumpToDateStatus(null);
@@ -633,17 +702,14 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
     setJumpMonthValue('');
   };
 
-  const handleTargetMonthValueChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    setTargetMonthValue(event.target.value);
-    setJumpToDateStatus(null);
-  };
+  const targetMonthInputRef = useRef<HTMLInputElement>(null);
 
   const handleLoadAndJumpToMonth = () => {
     if (pendingJumpMonthKey) {
       return;
     }
 
-    const normalizedMonth = targetMonthValue;
+    const normalizedMonth = targetMonthInputRef.current?.value ?? '';
     if (!normalizedMonth) {
       setJumpToDateStatus({
         tone: 'warning',
@@ -663,7 +729,7 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
     setJumpToDateStatus(null);
 
     if (jumpToGroup(normalizedMonth)) {
-      setTargetMonthValue('');
+      if (targetMonthInputRef.current) targetMonthInputRef.current.value = '';
       setPendingJumpMonthKey(null);
       jumpPaginationAttemptsRef.current = 0;
       return;
@@ -730,7 +796,7 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
       const didJump = jumpToGroup(pendingJumpMonthKey);
 
       setPendingJumpMonthKey(null);
-      setTargetMonthValue('');
+      if (targetMonthInputRef.current) targetMonthInputRef.current.value = '';
       jumpPaginationAttemptsRef.current = 0;
 
       if (!didJump) {
@@ -889,24 +955,36 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
     [onToggleAccordion]
   );
 
+  const activeFocusableEntriesRef = useRef(activeFocusableEntries);
+  activeFocusableEntriesRef.current = activeFocusableEntries;
+
   useEffect(() => {
     if (!currentId) {
       return;
     }
 
-    const selectedEntryIndex = activeFocusableEntries.findIndex(
+    const selectedEntryIndex = activeFocusableEntriesRef.current.findIndex(
       (entry) => entry.type === 'conversation' && entry.conversationId === currentId
     );
 
     if (selectedEntryIndex >= 0) {
       setFocusIndex(selectedEntryIndex);
     }
-  }, [currentId, activeFocusableEntries, setFocusIndex]);
+  }, [currentId, setFocusIndex]);
+
+  // Scroll-to-focus is opt-in: set this ref to true before changing focusIndex
+  // to request a scroll. Prevents unwanted jumps from accordion toggles, re-renders, etc.
+  const scrollOnNextFocusRef = useRef(false);
 
   useEffect(() => {
     if (focusIndex < 0 || focusIndex >= activeFocusableEntries.length) {
       return;
     }
+
+    if (!scrollOnNextFocusRef.current) {
+      return;
+    }
+    scrollOnNextFocusRef.current = false;
 
     const entry = activeFocusableEntries[focusIndex];
 
@@ -964,24 +1042,28 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
 
     if (event.key === 'ArrowDown') {
       event.preventDefault();
+      scrollOnNextFocusRef.current = true;
       moveNext();
       return;
     }
 
     if (event.key === 'ArrowUp') {
       event.preventDefault();
+      scrollOnNextFocusRef.current = true;
       movePrevious();
       return;
     }
 
     if (event.key === 'Home') {
       event.preventDefault();
+      scrollOnNextFocusRef.current = true;
       moveFirst();
       return;
     }
 
     if (event.key === 'End') {
       event.preventDefault();
+      scrollOnNextFocusRef.current = true;
       moveLast();
       return;
     }
@@ -1074,37 +1156,31 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
       onKeyDown={handleListKeyDown}
     >
       {shouldShowJumpControls && (
-        <div className="conversation-jump-to-date">
-          <div className="conversation-jump-to-date-row">
-            <label className="conversation-jump-to-date-label" htmlFor="conversation-jump-to-date-select">
-              Jump to month
-            </label>
-            <select
-              id="conversation-jump-to-date-select"
-              className="conversation-jump-to-date-select"
-              value={jumpMonthValue}
-              onChange={handleJumpToMonthChange}
-              aria-label="Jump to a loaded month"
-              disabled={disableMonthSelectors || !hasLoadedMonthOptions}
-            >
-              <option value="">
-                {hasLoadedMonthOptions ? 'Jump to loaded month...' : 'No loaded months yet'}
-              </option>
-              {loadedMonthJumpOptions.map((option) => (
-                <option key={option.key} value={option.key}>
-                  {option.label} ({option.count})
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="conversation-jump-to-date" onKeyDown={(e) => e.stopPropagation()}>
+          <JumpToMonthDropdown
+            value={jumpMonthValue}
+            options={loadedMonthJumpOptions}
+            hasOptions={hasLoadedMonthOptions}
+            disabled={disableMonthSelectors || !hasLoadedMonthOptions}
+            onChange={handleJumpToMonthChange}
+          />
 
           <div className="conversation-jump-to-date-row">
+            <button
+              type="button"
+              className="conversation-jump-to-date-button"
+              onClick={handleLoadAndJumpToMonth}
+              disabled={isLoadingMore || isJumpPending}
+            >
+              {isJumpPending ? 'Loading...' : 'Load & Jump'}
+            </button>
             <input
+              ref={targetMonthInputRef}
               type="month"
               className="conversation-jump-to-date-input"
-              value={targetMonthValue}
-              onChange={handleTargetMonthValueChange}
+              placeholder="Search"
               onKeyDown={(event) => {
+                event.stopPropagation();
                 if (event.key === 'Enter') {
                   event.preventDefault();
                   handleLoadAndJumpToMonth();
@@ -1113,14 +1189,6 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
               aria-label="Choose a month to load and jump"
               disabled={disableMonthSelectors}
             />
-            <button
-              type="button"
-              className="conversation-jump-to-date-button"
-              onClick={handleLoadAndJumpToMonth}
-              disabled={isLoadingMore || isJumpPending || targetMonthValue.length === 0}
-            >
-              {isJumpPending ? 'Loading...' : 'Load & Jump'}
-            </button>
             {isJumpPending && (
               <button
                 type="button"
@@ -1143,6 +1211,10 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
           )}
         </div>
       )}
+
+      {navSlot}
+
+      {headerSlot}
 
       <DndContext
         sensors={dragSensors}
@@ -1257,7 +1329,7 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
                 return <div className="accordion-empty-state">{row.message}</div>;
               }
 
-              return <div className="accordion-collapsed-placeholder" aria-hidden="true" />;
+              return null;
             }}
             components={{
               ScrollSeekPlaceholder: () => (

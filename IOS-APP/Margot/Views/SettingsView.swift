@@ -16,180 +16,209 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                // Server Configuration
-                Section {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Server URL")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+            ScrollView {
+                VStack(spacing: 0) {
+                    // MARK: - Server Section
+                    SettingsSectionHeader(title: "SERVER")
 
-                        TextField("http://100.109.119.79:8000", text: $serverURL)
-                            .textFieldStyle(.plain)
-                            .autocapitalization(.none)
-                            .autocorrectionDisabled()
-                            .keyboardType(.URL)
-                    }
-                    .listRowBackground(Color.white.opacity(0.05))
+                    SettingsCard {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Server URL")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.35))
 
-                    HStack {
-                        Button(action: {
-                            Haptics.light()
-                            testConnection()
-                        }) {
-                            HStack {
-                                if isTestingConnection {
-                                    ProgressView()
-                                        .scaleEffect(0.8)
-                                        .tint(.white)
-                                } else {
-                                    Image(systemName: "antenna.radiowaves.left.and.right")
+                            TextField("http://100.109.119.79:8000", text: $serverURL)
+                                .textFieldStyle(.plain)
+                                .font(.custom("BricolageGrotesque-Regular", size: 15))
+                                .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
+                                .autocapitalization(.none)
+                                .autocorrectionDisabled()
+                                .keyboardType(.URL)
+                        }
+
+                        SettingsDivider()
+
+                        HStack {
+                            Button(action: {
+                                Haptics.light()
+                                testConnection()
+                            }) {
+                                HStack(spacing: 8) {
+                                    if isTestingConnection {
+                                        ProgressView()
+                                            .scaleEffect(0.7)
+                                            .tint(.white.opacity(0.5))
+                                    }
+                                    Text("Test Connection")
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(.white.opacity(0.5))
                                 }
-                                Text("Test Connection")
+                            }
+                            .disabled(isTestingConnection)
+
+                            Spacer()
+
+                            if let result = connectionTestResult {
+                                switch result {
+                                case .success:
+                                    Circle()
+                                        .fill(Color.white.opacity(0.4))
+                                        .frame(width: 8, height: 8)
+                                case .failure:
+                                    Circle()
+                                        .fill(Color.white.opacity(0.2))
+                                        .frame(width: 8, height: 8)
+                                }
                             }
                         }
-                        .disabled(isTestingConnection)
 
-                        Spacer()
+                        if case .failure(let message) = connectionTestResult {
+                            Text(message)
+                                .font(.system(size: 12))
+                                .foregroundStyle(.white.opacity(0.35))
+                                .padding(.top, 4)
+                        }
+                    }
 
-                        if let result = connectionTestResult {
-                            switch result {
-                            case .success:
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(.green)
-                            case .failure:
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundStyle(.red)
+                    SettingsSectionFooter(text: "Tailscale IP address of your Margot backend. Changes take effect immediately.")
+
+                    // MARK: - AI Features Section
+                    SettingsSectionHeader(title: "AI FEATURES")
+
+                    SettingsCard {
+                        SettingsToggleRow(
+                            title: "Extended Thinking",
+                            subtitle: "Chain-of-thought reasoning",
+                            isOn: Binding(
+                                get: { settings.enableReasoning },
+                                set: { settings.enableReasoning = $0 }
+                            )
+                        )
+
+                        SettingsDivider()
+
+                        SettingsToggleRow(
+                            title: "AI Memory",
+                            subtitle: "Learn from past conversations",
+                            isOn: Binding(
+                                get: { settings.enableMemory },
+                                set: { settings.enableMemory = $0 }
+                            )
+                        )
+
+                        SettingsDivider()
+
+                        SettingsToggleRow(
+                            title: "Light Research",
+                            subtitle: "Enhanced web search",
+                            isOn: Binding(
+                                get: { settings.useLightResearch },
+                                set: { settings.useLightResearch = $0 }
+                            )
+                        )
+                    }
+
+                    SettingsSectionFooter(text: "Changes apply to the next message you send.")
+
+                    // MARK: - Notifications Section
+                    SettingsSectionHeader(title: "NOTIFICATIONS")
+
+                    SettingsCard {
+                        NotificationPermissionRow()
+                    }
+
+                    SettingsSectionFooter(text: "Receive alerts when Margot has updates, even when the app is in the background.")
+
+                    // MARK: - Status Section
+                    SettingsSectionHeader(title: "STATUS")
+
+                    SettingsCard {
+                        ConnectionStatusRow()
+
+                        SettingsDivider()
+
+                        NotificationStreamRow()
+                    }
+
+                    // MARK: - About Section
+                    SettingsSectionHeader(title: "ABOUT")
+
+                    SettingsCard {
+                        SettingsValueRow(title: "Version", value: appVersion)
+
+                        SettingsDivider()
+
+                        UserIdRow(settings: settings)
+
+                        SettingsDivider()
+
+                        NavigationLink(destination: AdvancedSettingsView()) {
+                            HStack {
+                                Text("Advanced Settings")
+                                    .font(.custom("BricolageGrotesque-Medium", size: 15))
+                                    .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.3))
                             }
                         }
                     }
-                    .listRowBackground(Color.white.opacity(0.05))
 
-                    if case .failure(let message) = connectionTestResult {
-                        Text(message)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                            .listRowBackground(Color.white.opacity(0.05))
-                    }
-                } header: {
-                    Text("Server")
-                } footer: {
-                    Text("Tailscale IP address of your Margot backend. Changes take effect immediately.")
-                }
-
-                // AI Features
-                Section {
-                    ToggleRow(
-                        title: "Extended Thinking",
-                        subtitle: "Show chain-of-thought reasoning",
-                        systemImage: "brain.head.profile",
-                        isOn: Binding(
-                            get: { settings.enableReasoning },
-                            set: { settings.enableReasoning = $0 }
-                        )
-                    )
-
-                    ToggleRow(
-                        title: "AI Memory",
-                        subtitle: "Learn preferences from past conversations",
-                        systemImage: "memorychip",
-                        isOn: Binding(
-                            get: { settings.enableMemory },
-                            set: { settings.enableMemory = $0 }
-                        )
-                    )
-
-                    ToggleRow(
-                        title: "Light Research",
-                        subtitle: "Enhanced web search with follow-ups",
-                        systemImage: "magnifyingglass",
-                        isOn: Binding(
-                            get: { settings.useLightResearch },
-                            set: { settings.useLightResearch = $0 }
-                        )
-                    )
-                } header: {
-                    Text("AI Features")
-                } footer: {
-                    Text("These settings affect how Margot processes your messages. Changes apply to the next message you send.")
-                }
-
-                // Notifications
-                Section {
-                    NotificationPermissionRow()
-                } header: {
-                    Text("Notifications")
-                } footer: {
-                    Text("Receive alerts when Margot has updates, even when the app is in the background.")
-                }
-
-                // Connection Status
-                Section {
-                    ConnectionStatusRow()
-                    NotificationStreamRow()
-                } header: {
-                    Text("Status")
-                }
-
-                // About
-                Section {
-                    AboutRow(title: "Version", value: appVersion)
-                    UserIdRow(settings: settings)
-
-                    NavigationLink(destination: AdvancedSettingsView()) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "gearshape.2")
-                                .font(.system(size: 20))
-                                .foregroundStyle(.brandGreen)
-                                .frame(width: 28)
-                            Text("Advanced Settings")
-                                .foregroundStyle(.white)
-                        }
-                    }
-                    .listRowBackground(Color.white.opacity(0.05))
-                } header: {
-                    Text("About")
-                }
-
-                // Reset
-                Section {
+                    // MARK: - Reset
                     Button(action: {
                         Haptics.medium()
                         resetToDefaults()
                     }) {
-                        HStack {
-                            Image(systemName: "arrow.counterclockwise")
-                                .foregroundStyle(Color.orange)
-                            Text("Reset to Defaults")
-                                .foregroundStyle(Color.orange)
-                        }
+                        Text("Reset to Defaults")
+                            .font(.custom("BricolageGrotesque-Medium", size: 15))
+                            .foregroundStyle(.white.opacity(0.5))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Color.white.opacity(0.03))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .strokeBorder(Color.white.opacity(0.06), lineWidth: 1)
+                            )
                     }
-                    .listRowBackground(Color.white.opacity(0.05))
-                } footer: {
-                    Text("Resets server URL and user ID to default values. Use this if OAuth or connections aren't working.")
+                    .padding(.horizontal, 16)
+                    .padding(.top, 24)
+
+                    SettingsSectionFooter(text: "Resets server URL and user ID to default values.")
+
+                    Spacer(minLength: 24)
                 }
             }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
             .background(Constants.UI.backgroundMain)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: { dismiss() }) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") {
                         Haptics.light()
                         dismiss()
                     }
-                    .foregroundStyle(.brandGreen)
+                    .font(.custom("BricolageGrotesque-Medium", size: 16))
+                    .foregroundStyle(.white.opacity(0.5))
                 }
             }
+            .toolbarBackground(Constants.UI.backgroundMain, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
             .onAppear {
                 serverURL = settings.serverBaseURL
             }
             .onChange(of: serverURL) { _, newValue in
-                // Auto-save valid URLs
                 if settings.setServerURL(newValue) {
-                    connectionTestResult = nil // Clear previous result
+                    connectionTestResult = nil
                 }
             }
         }
@@ -233,59 +262,121 @@ struct SettingsView: View {
     }
 }
 
-// MARK: - Supporting Views
+// MARK: - Settings Layout Components
 
-struct ToggleRow: View {
+private struct SettingsSectionHeader: View {
+    let title: String
+
+    var body: some View {
+        HStack {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(0.88)
+                .foregroundStyle(.white.opacity(0.35))
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 24)
+        .padding(.bottom, 8)
+    }
+}
+
+private struct SettingsSectionFooter: View {
+    let text: String
+
+    var body: some View {
+        HStack {
+            Text(text)
+                .font(.system(size: 11))
+                .foregroundStyle(.white.opacity(0.3))
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+    }
+}
+
+private struct SettingsCard<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            content
+        }
+        .padding(16)
+        .background(Color.white.opacity(0.03))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(Color.white.opacity(0.06), lineWidth: 1)
+        )
+        .padding(.horizontal, 16)
+    }
+}
+
+private struct SettingsDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.06))
+            .frame(height: 1)
+            .padding(.vertical, 12)
+    }
+}
+
+private struct SettingsToggleRow: View {
     let title: String
     let subtitle: String
-    let systemImage: String
     @Binding var isOn: Bool
 
     var body: some View {
         Toggle(isOn: $isOn) {
-            HStack(spacing: 12) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 20))
-                    .foregroundStyle(.brandGreen)
-                    .frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.custom("BricolageGrotesque-Medium", size: 15))
+                    .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.body)
-                        .foregroundStyle(.white)
-
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                Text(subtitle)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.35))
             }
         }
         .tint(.brandGreen)
-        .listRowBackground(Color.white.opacity(0.05))
         .onChange(of: isOn) { _, _ in Haptics.light() }
     }
 }
+
+private struct SettingsValueRow: View {
+    let title: String
+    let value: String
+
+    var body: some View {
+        HStack {
+            Text(title)
+                .font(.custom("BricolageGrotesque-Medium", size: 15))
+                .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
+            Spacer()
+            Text(value)
+                .font(.system(size: 13))
+                .foregroundStyle(.white.opacity(0.35))
+        }
+    }
+}
+
+// MARK: - Supporting Views
 
 struct ConnectionStatusRow: View {
     @Environment(AppState.self) private var appState
 
     var body: some View {
         HStack {
-            HStack(spacing: 12) {
-                Image(systemName: statusIcon)
-                    .font(.system(size: 20))
-                    .foregroundStyle(statusColor)
-                    .frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Backend")
+                    .font(.custom("BricolageGrotesque-Medium", size: 15))
+                    .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Backend")
-                        .font(.body)
-                        .foregroundStyle(.white)
-
-                    Text(statusText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                Text(statusText)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.35))
             }
 
             Spacer()
@@ -295,18 +386,10 @@ struct ConnectionStatusRow: View {
                 Task { await appState.connectionMonitor.checkBackend() }
             }) {
                 Image(systemName: "arrow.clockwise")
-                    .foregroundStyle(.brandGreen)
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white.opacity(0.4))
             }
         }
-        .listRowBackground(Color.white.opacity(0.05))
-    }
-
-    private var statusIcon: String {
-        appState.connectionMonitor.isBackendReachable ? "checkmark.circle.fill" : "xmark.circle.fill"
-    }
-
-    private var statusColor: Color {
-        appState.connectionMonitor.isBackendReachable ? .green : .red
     }
 
     private var statusText: String {
@@ -320,46 +403,23 @@ struct ConnectionStatusRow: View {
     }
 }
 
-struct AboutRow: View {
-    let title: String
-    let value: String
-
-    var body: some View {
-        HStack {
-            Text(title).foregroundStyle(.white)
-            Spacer()
-            Text(value).foregroundStyle(.secondary).font(.footnote)
-        }
-        .listRowBackground(Color.white.opacity(0.05))
-    }
-}
-
 struct UserIdRow: View {
     let settings: AppSettings
 
     var body: some View {
-        let isCorrect = settings.userId == AppSettings.primaryUserId
         let displayId = settings.userId.count > 12
             ? String(settings.userId.prefix(8)) + "..."
             : settings.userId
 
-        return HStack {
-            Text("User ID").foregroundStyle(.white)
+        HStack {
+            Text("User ID")
+                .font(.custom("BricolageGrotesque-Medium", size: 15))
+                .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
             Spacer()
-            if isCorrect {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(Color.green)
-                    .font(.caption)
-            } else {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Color.orange)
-                    .font(.caption)
-            }
             Text(displayId)
-                .foregroundStyle(isCorrect ? Color.secondary : Color.orange)
-                .font(.footnote)
+                .font(.system(size: 13))
+                .foregroundStyle(.white.opacity(0.35))
         }
-        .listRowBackground(Color.white.opacity(0.05))
     }
 }
 
@@ -368,21 +428,14 @@ struct NotificationPermissionRow: View {
 
     var body: some View {
         HStack {
-            HStack(spacing: 12) {
-                Image(systemName: "bell.badge")
-                    .font(.system(size: 20))
-                    .foregroundStyle(.brandGreen)
-                    .frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Push Notifications")
+                    .font(.custom("BricolageGrotesque-Medium", size: 15))
+                    .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Push Notifications")
-                        .font(.body)
-                        .foregroundStyle(.white)
-
-                    Text(statusText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                Text(statusText)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.35))
             }
 
             Spacer()
@@ -392,18 +445,17 @@ struct NotificationPermissionRow: View {
                     Haptics.light()
                     notificationManager.openSystemSettings()
                 }
-                .font(.caption)
-                .foregroundStyle(.brandGreen)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white.opacity(0.5))
             } else if notificationManager.authorizationStatus == .notDetermined {
                 Button("Enable") {
                     Haptics.light()
                     Task { await notificationManager.requestAuthorization() }
                 }
-                .font(.caption)
-                .foregroundStyle(.brandGreen)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white.opacity(0.5))
             }
         }
-        .listRowBackground(Color.white.opacity(0.05))
     }
 
     private var statusText: String {
@@ -425,21 +477,14 @@ struct NotificationStreamRow: View {
 
     var body: some View {
         HStack {
-            HStack(spacing: 12) {
-                Image(systemName: statusIcon)
-                    .font(.system(size: 20))
-                    .foregroundStyle(statusColor)
-                    .frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Notification Stream")
+                    .font(.custom("BricolageGrotesque-Medium", size: 15))
+                    .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Notification Stream")
-                        .font(.body)
-                        .foregroundStyle(.white)
-
-                    Text(statusText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                Text(statusText)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.35))
             }
 
             Spacer()
@@ -450,25 +495,10 @@ struct NotificationStreamRow: View {
                     webSocketManager.connect()
                 }) {
                     Image(systemName: "arrow.clockwise")
-                        .foregroundStyle(.brandGreen)
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white.opacity(0.4))
                 }
             }
-        }
-        .listRowBackground(Color.white.opacity(0.05))
-    }
-
-    private var statusIcon: String {
-        webSocketManager.isConnected ? "checkmark.circle.fill" : "xmark.circle.fill"
-    }
-
-    private var statusColor: Color {
-        switch webSocketManager.connectionState {
-        case .connected:
-            return .green
-        case .reconnecting:
-            return .orange
-        default:
-            return .red
         }
     }
 

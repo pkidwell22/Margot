@@ -54,49 +54,45 @@ struct MessageBubble: View {
     private var isUser: Bool { message.isUser }
 
     var body: some View {
-        HStack {
-            if isUser { Spacer(minLength: 40) }
+        VStack(alignment: isUser ? .trailing : .leading, spacing: 8) {
+            // Images FIRST (search results, generated images) - tappable for gallery
+            if shouldRenderMedia && message.hasImages {
+                TappableImageGrid(
+                    images: message.allImages,
+                    selectedIndex: $selectedImageIndex
+                )
+            }
 
-            VStack(alignment: isUser ? .trailing : .leading, spacing: 8) {
-                // Images FIRST (search results, generated images) - tappable for gallery
-                if shouldRenderMedia && message.hasImages {
-                    TappableImageGrid(
-                        images: message.allImages,
-                        selectedIndex: $selectedImageIndex
-                    )
-                }
-
-                // Text content (with Vega-Lite chart support for assistant messages)
-                if !message.content.isEmpty {
-                    if isUser {
-                        // User messages: plain markdown (no chart detection needed)
-                        Markdown(message.content)
-                            .markdownTheme(.margot)
-                            .markdownImageProvider(MargotImageProvider())
-                            .textSelection(.enabled)
-                    } else {
-                        // Assistant messages: support inline charts
-                        MessageContentView(content: message.content)
-                    }
-                }
-
-                // File attachments (if any)
-                if shouldRenderMedia, let files = message.metadata?.files, !files.isEmpty {
-                    FileAttachmentsGrid(files: files)
-                }
-
-                // Video (if any)
-                if shouldRenderMedia, let video = message.metadata?.video {
-                    InlineVideoPlayer(video: video)
+            // Text content (with Vega-Lite chart support for assistant messages)
+            if !message.content.isEmpty {
+                if isUser {
+                    // User messages: plain markdown (no chart detection needed)
+                    Markdown(message.content)
+                        .markdownTheme(.margot)
+                        .markdownImageProvider(MargotImageProvider())
+                        .textSelection(.enabled)
+                } else {
+                    // Assistant messages: support inline charts
+                    MessageContentView(content: message.content)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(bubbleBackground)
-            .clipShape(RoundedRectangle(cornerRadius: bubbleCornerRadius, style: .continuous))
 
-            if !isUser { Spacer(minLength: 40) }
+            // File attachments (if any)
+            if shouldRenderMedia, let files = message.metadata?.files, !files.isEmpty {
+                FileAttachmentsGrid(files: files)
+            }
+
+            // Video (if any)
+            if shouldRenderMedia, let video = message.metadata?.video {
+                InlineVideoPlayer(video: video)
+            }
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(bubbleBackground)
+        .clipShape(RoundedRectangle(cornerRadius: bubbleCornerRadius, style: .continuous))
+        .frame(maxWidth: isUser ? UIScreen.main.bounds.width * 0.85 : .infinity, alignment: isUser ? .trailing : .leading)
+        .frame(maxWidth: .infinity, alignment: isUser ? .trailing : .leading)
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
@@ -138,7 +134,11 @@ struct MessageBubble: View {
 
     @ViewBuilder
     private var bubbleBackground: some View {
-        Color.clear
+        if isUser {
+            Color.white.opacity(0.06)
+        } else {
+            Color.clear
+        }
     }
 }
 
@@ -154,40 +154,30 @@ struct StreamingMessageBubble: View {
     let state: StreamingState
 
     var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 8) {
-                // Status indicator
-                if let status = state.currentStatus {
-                    StatusBadge(status: status)
-                }
-
-                // Search images FIRST (as they arrive) - display at top for visual context
-                if !state.searchImages.isEmpty {
-                    SearchImageGrid(images: state.searchImages)
-                }
-
-                // Generated images (also at top)
-                if !state.images.isEmpty {
-                    ImageGrid(images: state.images)
-                }
-
-                // Streaming content (with Vega-Lite chart support)
-                if !state.content.isEmpty {
-                    MessageContentView(content: state.content)
-                }
-
-                // Typing indicator when no content yet
-                if state.content.isEmpty && state.currentStatus == nil {
-                    TypingIndicator()
-                }
+        VStack(alignment: .leading, spacing: 8) {
+            // Search images FIRST (as they arrive) - display at top for visual context
+            if !state.searchImages.isEmpty {
+                SearchImageGrid(images: state.searchImages)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(Color.clear)
-            .clipShape(RoundedRectangle(cornerRadius: Constants.UI.cornerRadius))
 
-            Spacer(minLength: 40)
+            // Generated images (also at top)
+            if !state.images.isEmpty {
+                ImageGrid(images: state.images)
+            }
+
+            // Streaming content (with Vega-Lite chart support)
+            if !state.content.isEmpty {
+                MessageContentView(content: state.content)
+            }
+
+            // Typing indicator when no content yet
+            if state.content.isEmpty && state.currentStatus == nil {
+                TypingIndicator()
+            }
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
@@ -307,7 +297,7 @@ struct TappableImageGrid: View {
     ]
 
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 8) {
+        LazyVGrid(columns: columns, spacing: 6) {
             ForEach(Array(images.enumerated()), id: \.offset) { index, image in
                 AsyncImage(url: URL(string: image.thumbnailUrl ?? image.url)) { phase in
                     switch phase {
@@ -315,7 +305,7 @@ struct TappableImageGrid: View {
                         img
                             .resizable()
                             .aspectRatio(contentMode: .fill)
-                            .frame(height: 120)
+                            .frame(height: 80)
                             .clipped()
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                             .onTapGesture {
@@ -348,15 +338,15 @@ struct ImageGrid: View {
     ]
 
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 8) {
-            ForEach(Array(images.enumerated()), id: \.offset) { _, image in
+        LazyVGrid(columns: columns, spacing: 6) {
+            ForEach(Array(images.prefix(4).enumerated()), id: \.offset) { _, image in
                 AsyncImage(url: URL(string: image.thumbnailUrl ?? image.url)) { phase in
                     switch phase {
                     case .success(let img):
                         img
                             .resizable()
                             .aspectRatio(contentMode: .fill)
-                            .frame(height: 120)
+                            .frame(height: 80)
                             .clipped()
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                     case .failure:
@@ -406,7 +396,7 @@ struct ImagePlaceholder: View {
     var body: some View {
         RoundedRectangle(cornerRadius: 8)
             .fill(Color.white.opacity(0.1))
-            .frame(height: 120)
+            .frame(height: 80)
             .overlay {
                 if failed {
                     Image(systemName: "photo")

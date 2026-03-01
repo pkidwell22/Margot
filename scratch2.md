@@ -1,12 +1,22 @@
-https://www.upwork.com/nx/proposals/job/~022025355340502473280/apply/
+https://www.upwork.com/jobs/~022025651790703136621?link=new_job&utm_medium=email&utm_source=mailgun&utm_campaign=match%2Fjob_alerts%2Fnew_job&email_uid=2025697457730416640&frkscc=KADfPuuYouqJ
 
-Hi my name is Patrick. The way you've scoped this is exactly how I like to work: one tight loop, off-the-shelf models, predictable behavior over cleverness. I've built stateful interaction systems like this before and can move fast.
-My production AI system (Margot) orchestrates 140+ tools through a ReAct loop pattern — which is structurally the same as what you're describing: observe input → make a best guess → get feedback → adjust → return results. I've also built retrieval systems with pgvector, FAISS, and similarity threshold filtering, so the nearest-neighbor search side is familiar ground.
-For this POC, here's how I'd approach it:
 
-Embedding & retrieval layer: CLIP or DINOv2 for image embeddings (off-the-shelf, no training), backed by FAISS or pgvector for fast nearest-neighbor search. Start simple, swap models if needed — the architecture stays the same either way.
-The guess → confirm → adjust loop: Stateful session that tracks user corrections and re-weights the query embedding accordingly. Corrections shift the search vector, not retrain anything. This keeps iteration fast and behavior predictable.
-Graceful uncertainty handling: Confidence thresholds on similarity scores so the system knows when it's guessing vs. confident. Messy inputs get honest "best guess" framing rather than false precision.
+Hi, good timing on this. I'm looking for exactly this kind of arrangement, ongoing work with a team that ships real systems, not one-off gigs.
 
-I build with Python and FastAPI, so the demo will be clean, runnable, and easy to iterate on together. I'm used to rapid prototyping cycles — my daily workflow is shipping working code, testing against real data, and adjusting.
-Happy to sketch out the architecture in more detail before we start. When works for a quick call?
+My background: I built a production multi-agent AI system (Margot) that orchestrates 140+ tools across Google Cloud APIs (Gmail, Drive, Sheets, Calendar, GA4, GSC), GitHub, Twilio SMS, browser automation, and desktop operations. The backend is Python/FastAPI with PostgreSQL, and the whole system handles what you'd recognize from your client work: webhook ingestion, multi-step workflow chaining, API integrations, LLM-powered routing, OAuth across multiple client accounts, and automated reporting pipelines on schedules.
+
+I've also built n8n workflows and can work across cloud, self-hosted, and Code nodes. The JavaScript/TypeScript side is comfortable since my frontend is React/TypeScript and I write Code node logic the same way I write any integration, clean and documented.
+
+What I'd bring to your team:
+AI/LLM integration depth. This isn't a side skill for me. I've built coordinator agents with tool-use systems, 4-tier routing strategies, and context management that cuts token costs by 80-95%. When your client projects need AI that actually works reliably, I can architect that, not just wire up an OpenAI node.
+Full-stack capability. Python, TypeScript, FastAPI, React, PostgreSQL, REST APIs, webhook handlers, async processing. I can pick up whatever a project needs without waiting on someone else.
+Production mindset. My system runs 1,248 tests with zero failures. I document, I flag issues early, and I write code other people can maintain.
+
+I'm used to working inside a team Slack, communicating proactively, and ramping fast on new client contexts. Happy to start with a scoped project and prove it out. When works to connect?
+
+
+What frameworks have you worked with?
+FastAPI, React, Tauri 2.0, SwiftUI, Express/Node.js, n8n, LangChain (though I prefer lighter abstractions for production work). For AI/LLM tooling: OpenAI API, Anthropic API, OpenRouter for multi-model routing, MCP (Model Context Protocol) servers. Database: PostgreSQL with pgvector, FAISS. Infrastructure: Docker, Cloud Run, Railway, Tailscale. Testing: pytest, automated validation pipelines. I also work with Google Cloud APIs extensively (GA4, GSC, GMC, Gmail, Drive, Sheets, Calendar) and Twilio for SMS integrations.
+
+Describe your recent experience with similar projects:
+I built and maintain Margot, a multi-agent AI assistant that orchestrates 140+ tools through a coordinator agent with LLM-powered routing. The system handles the same type of work your clients need: automated reporting pipelines that run on schedules and populate Google Sheets with actionable results, multi-connection OAuth routing across different client Google accounts, webhook-based SMS handling through Twilio with intent detection, and AI agents that translate natural language into structured API calls. The backend is Python/FastAPI with PostgreSQL, the frontend is React/TypeScript, and the whole system runs in production daily with 1,248 tests passing. I've also built n8n workflows and I'm comfortable with cloud, self-hosted, and Code node development. Through my consultancy (Prolutions), I build automated agentic systems for marketing clients, including PageSpeed Insights audit pipelines and conversational analytics agents, which is structurally the same as what you deliver to your clients.

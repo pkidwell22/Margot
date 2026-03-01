@@ -4,6 +4,7 @@ struct ChatInputBar: View {
     @Binding var text: String
     @Binding var pendingAttachments: [PendingAttachment]
     let isStreaming: Bool
+    var currentStatus: ToolStatus? = nil
     let onSend: () -> Void
     let onStop: () -> Void
     let onFocusChange: (Bool) -> Void
@@ -11,12 +12,11 @@ struct ChatInputBar: View {
     @FocusState private var isFocused: Bool
     @State private var showAttachmentOptions = false
 
-    private let inputCornerRadius: CGFloat = 14
-
     init(
         text: Binding<String>,
         pendingAttachments: Binding<[PendingAttachment]>,
         isStreaming: Bool,
+        currentStatus: ToolStatus? = nil,
         onSend: @escaping () -> Void,
         onStop: @escaping () -> Void,
         onFocusChange: @escaping (Bool) -> Void = { _ in }
@@ -24,6 +24,7 @@ struct ChatInputBar: View {
         self._text = text
         self._pendingAttachments = pendingAttachments
         self.isStreaming = isStreaming
+        self.currentStatus = currentStatus
         self.onSend = onSend
         self.onStop = onStop
         self.onFocusChange = onFocusChange
@@ -41,157 +42,147 @@ struct ChatInputBar: View {
         remainingSlots > 0
     }
 
+    private var statusLabel: String {
+        guard let status = currentStatus else { return "" }
+        switch status.status {
+        case .searching: return "Searching"
+        case .processing: return "Processing"
+        case .thinking: return "Thinking"
+        case .generating: return "Generating"
+        case .running: return "Working"
+        case .completed: return "Done"
+        case .failed: return "Failed"
+        }
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 6) {
             // Attachment preview bar (when attachments pending)
             if !pendingAttachments.isEmpty {
                 AttachmentPreviewBar(attachments: $pendingAttachments)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
-            // Input row
-            HStack(spacing: 12) {
-                attachmentButton
-                textFieldPill
-                sendButton
+            // Input container
+            VStack(spacing: 0) {
+                // SSE status row — inside the container, above the input row
+                if let status = currentStatus {
+                    HStack(spacing: 10) {
+                        SpinningRing()
+                            .frame(width: 16, height: 16)
+
+                        Text(statusLabel)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.9))
+
+                        if let detail = status.detail, !detail.isEmpty {
+                            Text(detail)
+                                .font(.system(size: 12))
+                                .foregroundStyle(.white.opacity(0.45))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+
+                        Spacer()
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.top, 10)
+                    .padding(.bottom, 6)
+                    .transition(.opacity)
+                }
+
+                // Main input row
+                HStack(spacing: 11) {
+                    // Plus button
+                    Button(action: {
+                        Haptics.light()
+                        showAttachmentOptions = true
+                    }) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.white.opacity(isStreaming || !canAddMore ? 0.3 : 0.7))
+                            .frame(width: 40, height: 40)
+                            .background(Color.white.opacity(0.08))
+                            .clipShape(Circle())
+                    }
+                    .disabled(isStreaming || !canAddMore)
+                    .accessibilityLabel("Add attachment")
+                    .accessibilityHint(canAddMore ? "Opens attachment options" : "Attachment limit reached")
+
+                    // Text field
+                    TextField("Message Margot...", text: $text, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .font(.custom("BricolageGrotesque-Regular", size: 16))
+                        .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
+                        .lineLimit(1...6)
+                        .focused($isFocused)
+                        .submitLabel(.send)
+                        .autocorrectionDisabled(true)
+                        .onChange(of: isFocused) { _, focused in
+                            onFocusChange(focused)
+                        }
+                        .onSubmit {
+                            if canSend && !isStreaming {
+                                Haptics.light()
+                                onSend()
+                            }
+                        }
+                        .accessibilityLabel("Message input")
+                        .accessibilityHint("Type your message to Margot")
+
+                    // Send / Stop button
+                    if isStreaming {
+                        Button(action: {
+                            Haptics.light()
+                            onStop()
+                        }) {
+                            Image(systemName: "stop.fill")
+                                .font(.system(size: 14))
+                                .foregroundStyle(.white)
+                                .frame(width: 40, height: 40)
+                                .background(Color.red)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
+                        .accessibilityLabel("Stop generating")
+                    } else {
+                        Button(action: {
+                            Haptics.light()
+                            onSend()
+                        }) {
+                            Text("Send")
+                                .font(.custom("BricolageGrotesque-Medium", size: 15))
+                                .foregroundStyle(.white.opacity(canSend ? Constants.UI.textPrimary : 0.3))
+                                .frame(minWidth: 56, minHeight: 40)
+                                .background(Color.white.opacity(canSend ? 0.08 : 0.0))
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
+                        .disabled(!canSend)
+                        .accessibilityLabel("Send message")
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
             }
+            .background(
+                RoundedRectangle(cornerRadius: Constants.UI.inputCornerRadius, style: .continuous)
+                    .fill(Constants.UI.inputBackground.opacity(Constants.UI.inputBackgroundOpacity))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: Constants.UI.inputCornerRadius, style: .continuous)
+                    .strokeBorder(Color.white.opacity(Constants.UI.borderDefault), lineWidth: 1)
+            )
             .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .padding(.bottom, 20) // Extra padding for home indicator
         }
-        // Transparent background - sits on main #1a1a1a
+        .padding(.top, 8)
+        .padding(.bottom, 16)
         .background(Color.clear)
         .sheet(isPresented: $showAttachmentOptions) {
             AttachmentOptionsSheet(pendingAttachments: $pendingAttachments)
         }
         .animation(.easeInOut(duration: 0.15), value: pendingAttachments.isEmpty)
-    }
-
-    // MARK: - Attachment Button (Dark Glass Circle)
-
-    private var attachmentButton: some View {
-        Button(action: {
-            Haptics.light()
-            showAttachmentOptions = true
-        }) {
-            Image(systemName: "plus")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(Color.white.opacity(canAddMore ? 0.9 : 0.4))
-                .frame(width: 40, height: 40)
-                .background(darkGlassBackground)
-                .clipShape(Circle())
-                .overlay(
-                    Circle()
-                        .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
-                )
-        }
-        .disabled(isStreaming || !canAddMore)
-        .accessibilityLabel("Add attachment")
-        .accessibilityHint(canAddMore ? "Opens attachment options" : "Attachment limit reached")
-    }
-
-    // MARK: - Text Field Pill
-
-    private var textFieldPill: some View {
-        TextField("Message Margot...", text: $text, axis: .vertical)
-            .textFieldStyle(.plain)
-            .font(.system(size: 16))
-            .lineLimit(1...6)
-            .padding(.leading, 16)
-            .padding(.trailing, 12)
-            .padding(.vertical, 12)
-            .background(
-                ZStack {
-                    // Base dark layer
-                    Color(white: 0.12).opacity(0.9)
-                    // Subtle blur overlay
-                    RoundedRectangle(cornerRadius: inputCornerRadius, style: .continuous)
-                        .fill(.ultraThinMaterial.opacity(0.2))
-                }
-            )
-            .clipShape(RoundedRectangle(cornerRadius: inputCornerRadius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: inputCornerRadius, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(0.15),
-                                Color.white.opacity(0.05)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 1
-                    )
-            )
-            .focused($isFocused)
-            .submitLabel(.send)
-            .autocorrectionDisabled(true)
-            .onChange(of: isFocused) { _, focused in
-                onFocusChange(focused)
-            }
-            .onSubmit {
-                if canSend && !isStreaming {
-                    Haptics.light()
-                    onSend()
-                }
-            }
-            .accessibilityLabel("Message input")
-            .accessibilityHint("Type your message to Margot")
-    }
-
-    // MARK: - Send Button (3 States)
-
-    private var sendButton: some View {
-        Button(action: {
-            Haptics.light()
-            if isStreaming {
-                onStop()
-            } else if canSend {
-                onSend()
-            }
-        }) {
-            Image(systemName: isStreaming ? "stop.fill" : "arrow.up")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(sendButtonForeground)
-                .frame(width: 44, height: 44)
-                .background(sendButtonBackground)
-                .clipShape(Circle())
-        }
-        .disabled(!isStreaming && !canSend)
-        .animation(.easeInOut(duration: 0.15), value: isStreaming)
         .animation(.easeInOut(duration: 0.15), value: canSend)
-        .accessibilityLabel(isStreaming ? "Stop generating" : "Send message")
-        .accessibilityHint(isStreaming ? "Double tap to stop Margot's response" : "Double tap to send your message")
-    }
-
-    @ViewBuilder
-    private var sendButtonBackground: some View {
-        if isStreaming {
-            Color.red
-        } else if canSend {
-            Color.brandGreen
-        } else {
-            darkGlassBackground
-        }
-    }
-
-    private var sendButtonForeground: Color {
-        if isStreaming || canSend {
-            return .white
-        }
-        return .white.opacity(0.4)
-    }
-
-    // MARK: - Shared Dark Glass Background
-
-    @ViewBuilder
-    private var darkGlassBackground: some View {
-        ZStack {
-            Color(white: 0.15).opacity(0.8)
-            Circle()
-                .fill(.ultraThinMaterial.opacity(0.3))
-        }
+        .animation(.easeInOut(duration: 0.15), value: isStreaming)
+        .animation(.easeInOut(duration: 0.15), value: currentStatus != nil)
     }
 }
 
@@ -232,6 +223,7 @@ struct ChatInputBar: View {
             text: .constant(""),
             pendingAttachments: .constant([]),
             isStreaming: true,
+            currentStatus: ToolStatus(tool: "thinking", status: .thinking, detail: "Understanding your request...", timestamp: Date()),
             onSend: {},
             onStop: {}
         )

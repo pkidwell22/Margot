@@ -79,7 +79,7 @@ extension Message {
         metadata?.images?.isEmpty == false || metadata?.searchImages?.isEmpty == false
     }
 
-    /// All images associated with this message
+    /// All images associated with this message (capped at 4)
     var allImages: [ImageAttachment] {
         var images: [ImageAttachment] = []
         if let msgImages = metadata?.images {
@@ -90,7 +90,7 @@ extension Message {
                 ImageAttachment(url: $0.url, thumbnailUrl: $0.thumbnailUrl, title: $0.title)
             })
         }
-        return images
+        return Array(images.prefix(4))
     }
 }
 

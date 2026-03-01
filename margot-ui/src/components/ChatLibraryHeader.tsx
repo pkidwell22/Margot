@@ -201,9 +201,6 @@ export const ChatLibraryHeader = forwardRef<ChatLibraryHeaderHandle, ChatLibrary
 
   return (
     <div className="chat-library-header">
-      <span className="chat-library-title">Chat Library</span>
-
-      <div className="chat-library-header-actions">
       <div className="chat-library-menu-container" ref={menuRef}>
         <button
           className={`chat-library-menu-toggle ${isMenuOpen ? 'active' : ''}`}
@@ -573,7 +570,7 @@ export const ChatLibraryHeader = forwardRef<ChatLibraryHeaderHandle, ChatLibrary
           </div>
         )}
       </div>
-      </div>
+      <span className="chat-library-title">Chat Library</span>
 
       {/* Search Bubble - separate from menu */}
       {isSearchOpen && (

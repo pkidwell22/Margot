@@ -497,6 +497,19 @@ export const ChatInput = ({
 
   const isDisabled = disabled || !value.trim();
 
+  const hasStatusIndicators =
+    chatMode === 'coding' ||
+    nanoBananaEnabled ||
+    veoEnabled ||
+    sora2Enabled ||
+    deepResearchEnabled ||
+    deepResearchV2Active ||
+    reasoningEnabled ||
+    controlMode !== 'none' ||
+    attachments.length > 0;
+
+  const showStatusRow = adsEnabled || hasStatusIndicators;
+
   const handleFileSelect = () => {
     fileInputRef.current?.click();
     setMenuOpen(false);
@@ -960,20 +973,8 @@ export const ChatInput = ({
         document.body
       )}
       <div className={`chat-input-wrapper ${isFocused ? 'focused' : ''}`}>
-        <textarea
-          ref={actualRef}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          onKeyDown={handleKeyDown}
-          onFocus={() => setIsFocused(true)}
-          onBlur={() => setIsFocused(false)}
-          disabled={disabled}
-          placeholder={placeholder}
-          className="chat-input-textarea"
-          rows={1}
-        />
-        <div className="chat-input-bottom-row">
-          <div className="chat-input-options-inner">
+        <div className="chat-input-main-row">
+          <div className="chat-input-main-left">
             <button
               ref={buttonRef}
               type="button"
@@ -981,7 +982,7 @@ export const ChatInput = ({
               className={`chat-input-plus-button ${nanoBananaEnabled || veoEnabled || sora2Enabled || chatMode === 'coding' || attachments.length > 0 || controlMode !== 'none' ? 'has-active' : ''}`}
               title="Options"
             >
-              <Plus size={16} />
+              <Plus size={14} />
             </button>
             <button
               ref={brainButtonRef}
@@ -990,8 +991,38 @@ export const ChatInput = ({
               className={`chat-input-brain-button ${reasoningEnabled || deepResearchEnabled || deepResearchV2Active ? 'has-active' : ''}`}
               title="Thinking Options"
             >
-              <Brain size={16} />
+              <Brain size={14} />
             </button>
+          </div>
+
+          <textarea
+            ref={actualRef}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={handleKeyDown}
+            onFocus={() => setIsFocused(true)}
+            onBlur={() => setIsFocused(false)}
+            disabled={disabled}
+            placeholder={placeholder}
+            className="chat-input-textarea"
+            rows={1}
+          />
+
+          <div className="chat-input-actions">
+            <button
+              type="submit"
+              disabled={isDisabled}
+              className="chat-input-send-button"
+              title="Send (Enter)"
+            >
+              Send
+            </button>
+            {voiceButton}
+          </div>
+        </div>
+
+        {showStatusRow && (
+          <div className="chat-input-status-row">
             {adsEnabled && <CorporateAdBanner />}
             {chatMode === 'coding' && (
               <span className="chat-input-active-indicator chat-input-coding-indicator" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
@@ -1082,23 +1113,11 @@ export const ChatInput = ({
               </button>
             )}
           </div>
-          <div className="chat-input-actions">
-            <button
-              type="submit"
-              disabled={isDisabled}
-              className="chat-input-send-button"
-              title="Send (Enter)"
-            >
-              Send
-            </button>
-            {voiceButton}
-          </div>
+        )}
+        <div className="chat-input-hint-outer">
+          <span className="chat-input-hint">Shift+Enter for new line</span>
         </div>
-      </div>
-      <div className="chat-input-hint-outer">
-        <span className="chat-input-hint">Shift+Enter for new line</span>
       </div>
     </form>
   );
 };
-

@@ -9,7 +9,8 @@ import { ChatInput, ControlMode } from './components/ChatInput';
 import { useBrowserConnection } from './hooks/useBrowserConnection';
 import { EmptyState } from './components/EmptyState';
 import { TypingIndicator } from './components/TypingIndicator';
-import { Sidebar } from './components/Sidebar';
+import { Sidebar, SidebarPage } from './components/Sidebar';
+import { ScheduledTasksPage } from './components/ScheduledTasksPage';
 import { ConversationList, ConversationListHandle } from './components/ConversationList';
 import { ChatLibraryHeader, ChatLibraryHeaderHandle } from './components/ChatLibraryHeader';
 import { EditTitleModal } from './components/EditTitleModal';
@@ -202,6 +203,9 @@ function App() {
       return newValue;
     });
   };
+
+  // Page navigation
+  const [currentPage, setCurrentPage] = useState<SidebarPage>('chat');
 
   // Contacts
   const { contacts, addContact, removeContact, updateContact } = useContacts();
@@ -835,24 +839,6 @@ function App() {
         isOpen={sidebarOpen}
         onToggle={handleSidebarToggle}
         onContentElement={setSidebarContentElement}
-        fixedHeader={
-          <ChatLibraryHeader
-            ref={chatLibraryHeaderRef}
-            query={searchQuery}
-            onSearch={setSearchQuery}
-            isSearching={isSearchingConversations}
-            pinnedOnly={pinnedOnly}
-            onPinnedToggle={() => setPinnedOnly(!pinnedOnly)}
-            isSelectMode={isSelectMode}
-            onSelectModeToggle={handleToggleSelectMode}
-            onScheduledTasks={() => alert('Tasks coming soon!')}
-            onContacts={() => setContactsPanelOpen(true)}
-            onSkills={() => setSkillsPanelOpen(true)}
-            onTeachMargotStart={handleTeachMargotStart}
-            adsEnabled={adsEnabled}
-            onAdsToggle={handleAdsToggle}
-          />
-        }
       >
         {isSelectMode && (
           <div className="conversation-select-toolbar" role="status" aria-live="polite">
@@ -916,6 +902,47 @@ function App() {
 
         {/* Conversation List - show search results if searching, otherwise show all */}
         <ConversationList
+          navSlot={
+            <div className="sidebar-nav">
+              <button
+                className={`sidebar-nav-item ${currentPage === 'chat' ? 'active' : ''}`}
+                onClick={() => setCurrentPage('chat')}
+              >
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                  <path d="M2 3h12v8H4l-2 2V3z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span>Chat</span>
+              </button>
+              <button
+                className={`sidebar-nav-item ${currentPage === 'tasks' ? 'active' : ''}`}
+                onClick={() => setCurrentPage('tasks')}
+              >
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                  <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.5" />
+                  <path d="M8 5v3l2 2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span>Scheduled Tasks</span>
+              </button>
+            </div>
+          }
+          headerSlot={
+            <ChatLibraryHeader
+              ref={chatLibraryHeaderRef}
+              query={searchQuery}
+              onSearch={setSearchQuery}
+              isSearching={isSearchingConversations}
+              pinnedOnly={pinnedOnly}
+              onPinnedToggle={() => setPinnedOnly(!pinnedOnly)}
+              isSelectMode={isSelectMode}
+              onSelectModeToggle={handleToggleSelectMode}
+              onScheduledTasks={() => setCurrentPage('tasks')}
+              onContacts={() => setContactsPanelOpen(true)}
+              onSkills={() => setSkillsPanelOpen(true)}
+              onTeachMargotStart={handleTeachMargotStart}
+              adsEnabled={adsEnabled}
+              onAdsToggle={handleAdsToggle}
+            />
+          }
           ref={conversationListRef}
           conversations={sidebarConversations}
           currentId={currentId}
@@ -971,6 +998,10 @@ function App() {
 
       {/* Main App Container */}
       <div className={`flex flex-col h-screen app-container ${sidebarOpen ? 'app-with-sidebar' : 'app-without-sidebar'}`} style={{ fontFamily: 'inherit' }}>
+
+        {currentPage === 'tasks' && <ScheduledTasksPage />}
+
+        {currentPage === 'chat' && <>
         {/* Header - just for new chat button */}
         <div className="chat-header">
           <div className="chat-header-left"></div>
@@ -1070,7 +1101,7 @@ function App() {
       )}
 
       {/* Input Container */}
-      <div className="input-container px-6 py-4">
+      <div className="input-container">
         <ChatInput
           value={inputValue}
           onChange={setInputValue}
@@ -1120,6 +1151,7 @@ function App() {
           browserConnected={browserStatus.connected}
         />
       </div>
+      </>}
       </div>
 
       {/* Modals */}

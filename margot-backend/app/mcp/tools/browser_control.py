@@ -9,10 +9,15 @@ import logging
 import re
 import shlex
 import json
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Optional, Callable, Tuple, Dict, Any, List
 from urllib.parse import urlparse
+
+try:
+    from zoneinfo import ZoneInfo
+except Exception:  # pragma: no cover - stdlib fallback safety
+    ZoneInfo = None
 
 from app.services.browser_v2.agent import BrowserAgentV2
 from app.services.browser_control.agent import BrowserAgent as RalphBrowserAgent
@@ -21,6 +26,7 @@ from app.services.browser_control.failure_taxonomy import (
     classify_v2_failure,
     emit_failure_telemetry,
 )
+
 logger = logging.getLogger(__name__)
 
 TEMPLATE_V2_HEADERS = [
@@ -62,6 +68,8 @@ MONTH_TO_NUM = {
     "november": 11,
     "december": 12,
 }
+
+NUM_TO_MONTH = {value: key.title() for key, value in MONTH_TO_NUM.items()}
 
 # Tool schema for Coordinator
 BROWSER_CONTROL_TOOL = {
@@ -171,52 +179,20 @@ async def handle_browser_control(
     stripped_task = re.sub(
         r"^\[BROWSER CONTROL MODE\]\s*", "", raw_task, flags=re.IGNORECASE
     ).strip()
-    is_pagespeed_sheet_writeback = _is_pagespeed_sheet_writeback_task(raw_task)
-
-    prewrite_result = await _maybe_run_pagespeed_api_writeback(
-        task=raw_task,
-        user_id=user_id,
-        connection_id=connection_id,
-    )
-    if prewrite_result.get("applied") and prewrite_result.get("backend_only_completed"):
-        logger.info(
-            "[BROWSER] Backend-only PageSpeed writeback completed; skipping browser agent"
-        )
-        return {
-            "success": True,
-            "completed": 1,
-            "total": 1,
-            "steps": 0,
-            "mode": "api_only",
-            "result": prewrite_result.get(
-                "result_summary",
-                "PageSpeed API analysis and Sheets API writeback completed.",
-            ),
-            "details": prewrite_result.get("details", []),
-        }
-
-    if is_pagespeed_sheet_writeback and not browser_mode_requested:
-        return {
-            "success": False,
-            "error": "api_writeback_failed_no_browser_fallback",
-            "message": (
-                "Backend PageSpeed->Sheets workflow failed and browser fallback is disabled "
-                "unless '[BROWSER CONTROL MODE]' is explicitly requested."
-            ),
-            "details": prewrite_result.get("details", []),
-        }
 
     start_match = re.match(r"^start recording\b", stripped_task, flags=re.IGNORECASE)
     stop_match = re.match(r"^stop recording$", stripped_task, flags=re.IGNORECASE)
 
     if start_match:
         # Delegate to recording service (backward-compat chat-message path)
-        from app.services.browser_control.recording_service import service_start_recording
+        from app.services.browser_control.recording_service import (
+            service_start_recording,
+        )
 
         flow_name, skill_name, start_url = _parse_start_recording_args(stripped_task)
         return await service_start_recording(
             flow_name=flow_name,
-            skill_name=skill_name,
+            skill_name=str(skill_name or ""),
             target_url=start_url,
         )
 
@@ -280,13 +256,6 @@ async def handle_browser_control(
         context["target_count"] = target_count
     if user_name:
         context["user_name"] = user_name
-    if prewrite_result.get("applied"):
-        context["hybrid_api_writeback"] = True
-        for key in ("google_account_email", "sheet_name", "sheet_tab"):
-            value = prewrite_result.get(key)
-            if value:
-                context[key] = value
-
     task_lower = task.lower()
     is_linkedin_task = "linkedin" in task_lower or "linkedin.com" in task_lower
     is_upwork_task = "upwork.com" in task_lower or (
@@ -399,6 +368,65 @@ def _extract_write_range(task: str) -> str:
     return match.group(1).upper() if match else "A2:G6"
 
 
+def _extract_timezone_name(text: str) -> str:
+    explicit = re.search(
+        r"(?:timezone|time\s*zone)\s*(?:in|is|:)?\s*([A-Za-z]+/[A-Za-z_+-]+)",
+        text or "",
+        flags=re.IGNORECASE,
+    )
+    if explicit:
+        return explicit.group(1).strip()
+
+    generic = re.search(r"\b([A-Za-z]+/[A-Za-z_+-]+)\b", text or "")
+    return generic.group(1).strip() if generic else ""
+
+
+def _current_month_year_for_timezone(timezone_name: str) -> Tuple[int, int]:
+    if timezone_name and ZoneInfo is not None:
+        try:
+            now = datetime.now(ZoneInfo(timezone_name))
+            return now.year, now.month
+        except Exception:
+            logger.warning(
+                "[BROWSER] Invalid timezone '%s' in PageSpeed sheet task; using local date",
+                timezone_name,
+            )
+
+    today = date.today()
+    return today.year, today.month
+
+
+def _format_reporting_tab(year: int, month: int) -> str:
+    month_name = NUM_TO_MONTH.get(month)
+    if not month_name:
+        today = date.today()
+        month_name = NUM_TO_MONTH.get(today.month, "January")
+        year = today.year
+    return f"{month_name} {year}"
+
+
+def _infer_requested_sheet_tab(task: str) -> str:
+    explicit_tab = _extract_task_field(task, r"select\s+tab")
+    task_text = task or ""
+
+    if explicit_tab:
+        if re.search(r"current\s+month", explicit_tab, flags=re.IGNORECASE):
+            tz_name = _extract_timezone_name(f"{explicit_tab}\n{task_text}")
+            target_tz = tz_name or "America/New_York"
+            year, month = _current_month_year_for_timezone(target_tz)
+            return _format_reporting_tab(year, month)
+        return explicit_tab
+
+    if re.search(r"current\s+month", task_text, flags=re.IGNORECASE):
+        tz_name = _extract_timezone_name(task_text)
+        target_tz = tz_name or "America/New_York"
+        year, month = _current_month_year_for_timezone(target_tz)
+        return _format_reporting_tab(year, month)
+
+    year, month = _current_month_year_for_timezone("")
+    return _format_reporting_tab(year, month)
+
+
 def _column_to_index(column: str) -> int:
     total = 0
     for char in (column or "").upper():
@@ -448,7 +476,16 @@ def _is_pagespeed_sheet_writeback_task(task: str) -> bool:
     has_pagespeed = "pagespeed" in task_lower
     has_api = "google api" in task_lower or "pagespeed api" in task_lower
     has_range = bool(re.search(r"a2:[a-z]+\d+", task_lower))
-    has_write_intent = "write" in task_lower and has_range
+    has_write_intent = has_range or any(
+        keyword in task_lower
+        for keyword in (
+            "write",
+            "upsert",
+            "append",
+            "update metrics",
+            "populate columns",
+        )
+    )
     has_sheet_target = (
         "sheet" in task_lower
         or "spreadsheet" in task_lower
@@ -1182,7 +1219,7 @@ async def _maybe_run_pagespeed_api_writeback(
 
     account = _extract_task_field(task, r"choose\s+account") or ""
     sheet_name = _extract_task_field(task, r"open\s+sheet") or "Gate Depot Reports"
-    sheet_tab = _extract_task_field(task, r"select\s+tab") or "February 2026"
+    sheet_tab = _infer_requested_sheet_tab(task)
     cell_range = _extract_write_range(task)
     output_path = (
         _extract_output_json_path(task) or "/tmp/margot_pagespeed_20260207.json"

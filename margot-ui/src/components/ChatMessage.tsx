@@ -402,7 +402,7 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
                       <span style={{
                         fontFamily: "'SF Mono', Monaco, Menlo, 'Courier New', monospace",
                         fontSize: '0.9em',
-                        color: '#22c55e',
+                        color: 'rgba(255, 255, 255, 0.9)',
                         background: 'transparent',
                         padding: '0 2px',
                       }}>
@@ -511,17 +511,18 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
           </div>
         )}
 
-        {/* Message actions (copy button + timestamp) */}
-        <div className="message-actions">
-          {message.content && (
-            <MessageCopyButton content={message.content} />
-          )}
-          {message.timestamp && (
-            <span className="message-timestamp">
-              {formatTimestamp(message.timestamp)}
-            </span>
-          )}
-        </div>
+      </div>
+
+      {/* Message actions (copy button + timestamp) - below the bubble */}
+      <div className={`message-actions ${isUser ? 'message-actions-right' : 'message-actions-left'}`}>
+        {message.content && (
+          <MessageCopyButton content={message.content} />
+        )}
+        {message.timestamp && (
+          <span className="message-timestamp">
+            {formatTimestamp(message.timestamp)}
+          </span>
+        )}
       </div>
 
       {/* Image Lightbox Modal */}

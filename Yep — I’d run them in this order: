@@ -1,9 +1,0 @@
-Yep — I’d run them in this order:
-
-CLEANUP-01 (dead code audit)
-CLEANUP-05 (execution hardening)
-CLEANUP-02 (wire prompt builder)
-CLEANUP-06 (high-confidence dead code phase 2)
-CLEANUP-07 (loose-wire + drift rewiring)
-CLEANUP-04 (heartbeat reconciliation)
-CLEANUP-03 (chat.py decomposition plan, post-LOBSTER only)

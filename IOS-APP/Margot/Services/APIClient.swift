@@ -404,6 +404,235 @@ final class APIClient: ObservableObject {
         return decoded.messages
     }
 
+    // MARK: - Scheduled Tasks
+
+    func fetchScheduledTasks(
+        userId: String? = nil
+    ) async throws -> ScheduledTaskListResponse {
+        let resolvedUserId = userId ?? UserDefaults.standard.string(forKey: "userId") ?? AppSettings.primaryUserId
+
+        var components = URLComponents(
+            url: baseURL.appendingPathComponent(Constants.API.scheduledTasksEndpoint),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [URLQueryItem(name: "user_id", value: resolvedUserId)]
+
+        let (data, response) = try await URLSession.shared.data(from: components.url!)
+        guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
+            throw APIError.httpError((response as? HTTPURLResponse)?.statusCode ?? -1)
+        }
+        return try decoder.decode(ScheduledTaskListResponse.self, from: data)
+    }
+
+    func getScheduledTask(
+        id: String,
+        userId: String? = nil
+    ) async throws -> ScheduledTask {
+        let resolvedUserId = userId ?? UserDefaults.standard.string(forKey: "userId") ?? AppSettings.primaryUserId
+
+        var components = URLComponents(
+            url: baseURL.appendingPathComponent(Constants.API.scheduledTasksEndpoint).appendingPathComponent(id),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [URLQueryItem(name: "user_id", value: resolvedUserId)]
+
+        let (data, response) = try await URLSession.shared.data(from: components.url!)
+        guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
+            throw APIError.httpError((response as? HTTPURLResponse)?.statusCode ?? -1)
+        }
+        return try decoder.decode(ScheduledTask.self, from: data)
+    }
+
+    func createScheduledTask(
+        _ createRequest: CreateTaskRequest,
+        userId: String? = nil
+    ) async throws -> ScheduledTask {
+        let resolvedUserId = userId ?? UserDefaults.standard.string(forKey: "userId") ?? AppSettings.primaryUserId
+
+        var components = URLComponents(
+            url: baseURL.appendingPathComponent(Constants.API.scheduledTasksEndpoint),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [URLQueryItem(name: "user_id", value: resolvedUserId)]
+
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(createRequest)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 201 else {
+            if let detail = parseErrorDetail(from: data) {
+                throw NSError(domain: "APIClient", code: (response as? HTTPURLResponse)?.statusCode ?? -1, userInfo: [NSLocalizedDescriptionKey: detail])
+            }
+            throw APIError.httpError((response as? HTTPURLResponse)?.statusCode ?? -1)
+        }
+        return try decoder.decode(ScheduledTask.self, from: data)
+    }
+
+    func updateScheduledTask(
+        id: String,
+        updates: UpdateTaskRequest,
+        userId: String? = nil
+    ) async throws -> ScheduledTask {
+        let resolvedUserId = userId ?? UserDefaults.standard.string(forKey: "userId") ?? AppSettings.primaryUserId
+
+        var components = URLComponents(
+            url: baseURL.appendingPathComponent(Constants.API.scheduledTasksEndpoint).appendingPathComponent(id),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [URLQueryItem(name: "user_id", value: resolvedUserId)]
+
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "PATCH"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(updates)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
+            if let detail = parseErrorDetail(from: data) {
+                throw NSError(domain: "APIClient", code: (response as? HTTPURLResponse)?.statusCode ?? -1, userInfo: [NSLocalizedDescriptionKey: detail])
+            }
+            throw APIError.httpError((response as? HTTPURLResponse)?.statusCode ?? -1)
+        }
+        return try decoder.decode(ScheduledTask.self, from: data)
+    }
+
+    func deleteScheduledTask(
+        id: String,
+        userId: String? = nil
+    ) async throws {
+        let resolvedUserId = userId ?? UserDefaults.standard.string(forKey: "userId") ?? AppSettings.primaryUserId
+
+        var components = URLComponents(
+            url: baseURL.appendingPathComponent(Constants.API.scheduledTasksEndpoint).appendingPathComponent(id),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [URLQueryItem(name: "user_id", value: resolvedUserId)]
+
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "DELETE"
+
+        let (_, response) = try await URLSession.shared.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 204 else {
+            throw APIError.httpError((response as? HTTPURLResponse)?.statusCode ?? -1)
+        }
+    }
+
+    func pauseScheduledTask(
+        id: String,
+        userId: String? = nil
+    ) async throws -> ScheduledTask {
+        let resolvedUserId = userId ?? UserDefaults.standard.string(forKey: "userId") ?? AppSettings.primaryUserId
+
+        var components = URLComponents(
+            url: baseURL.appendingPathComponent(Constants.API.scheduledTasksEndpoint).appendingPathComponent(id).appendingPathComponent("pause"),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [URLQueryItem(name: "user_id", value: resolvedUserId)]
+
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "POST"
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
+            throw APIError.httpError((response as? HTTPURLResponse)?.statusCode ?? -1)
+        }
+        return try decoder.decode(ScheduledTask.self, from: data)
+    }
+
+    func resumeScheduledTask(
+        id: String,
+        userId: String? = nil
+    ) async throws -> ScheduledTask {
+        let resolvedUserId = userId ?? UserDefaults.standard.string(forKey: "userId") ?? AppSettings.primaryUserId
+
+        var components = URLComponents(
+            url: baseURL.appendingPathComponent(Constants.API.scheduledTasksEndpoint).appendingPathComponent(id).appendingPathComponent("resume"),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [URLQueryItem(name: "user_id", value: resolvedUserId)]
+
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "POST"
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
+            throw APIError.httpError((response as? HTTPURLResponse)?.statusCode ?? -1)
+        }
+        return try decoder.decode(ScheduledTask.self, from: data)
+    }
+
+    struct RunTaskResponse: Codable {
+        let taskId: String
+        let executionId: String?
+        let status: String  // "started" | "already_running"
+        let message: String
+
+        enum CodingKeys: String, CodingKey {
+            case taskId = "task_id"
+            case executionId = "execution_id"
+            case status, message
+        }
+    }
+
+    func runScheduledTask(
+        id: String,
+        userId: String? = nil
+    ) async throws -> RunTaskResponse {
+        let resolvedUserId = userId ?? UserDefaults.standard.string(forKey: "userId") ?? AppSettings.primaryUserId
+
+        var components = URLComponents(
+            url: baseURL.appendingPathComponent(Constants.API.scheduledTasksEndpoint).appendingPathComponent(id).appendingPathComponent("run"),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [URLQueryItem(name: "user_id", value: resolvedUserId)]
+
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "POST"
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode) else {
+            throw APIError.httpError((response as? HTTPURLResponse)?.statusCode ?? -1)
+        }
+        return try decoder.decode(RunTaskResponse.self, from: data)
+    }
+
+    struct StopTaskResponse: Codable {
+        let taskId: String
+        let executionId: String?
+        let status: String  // "stop_requested" | "not_running"
+        let message: String
+
+        enum CodingKeys: String, CodingKey {
+            case taskId = "task_id"
+            case executionId = "execution_id"
+            case status, message
+        }
+    }
+
+    func stopScheduledTask(
+        id: String,
+        userId: String? = nil
+    ) async throws -> StopTaskResponse {
+        let resolvedUserId = userId ?? UserDefaults.standard.string(forKey: "userId") ?? AppSettings.primaryUserId
+
+        var components = URLComponents(
+            url: baseURL.appendingPathComponent(Constants.API.scheduledTasksEndpoint).appendingPathComponent(id).appendingPathComponent("stop"),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [URLQueryItem(name: "user_id", value: resolvedUserId)]
+
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "POST"
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode) else {
+            throw APIError.httpError((response as? HTTPURLResponse)?.statusCode ?? -1)
+        }
+        return try decoder.decode(StopTaskResponse.self, from: data)
+    }
+
     private func parseErrorDetail(from data: Data) -> String? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return nil

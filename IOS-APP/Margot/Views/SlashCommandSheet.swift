@@ -1,165 +1,124 @@
 import SwiftUI
 
-struct SlashCommandSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(AppSettings.self) private var settings
+struct SlashCommand: Identifiable, Equatable {
+    let id: String
+    let command: String
+    let description: String
+    let settingsKeyPath: String
 
-    let onAddFiles: () -> Void
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    CommandRow(
-                        label: "Light Research",
-                        subtitle: "Multi-source web research",
-                        icon: "magnifyingglass",
-                        isOn: settings.useLightResearch
-                    ) {
-                        settings.useLightResearch.toggle()
-                        dismiss()
-                    }
-
-                    CommandRow(
-                        label: "Deep Research",
-                        subtitle: "Comprehensive multi-agent research",
-                        icon: "sparkle.magnifyingglass",
-                        isOn: settings.useDeepResearch
-                    ) {
-                        settings.useDeepResearch.toggle()
-                        dismiss()
-                    }
-
-                    CommandRow(
-                        label: "Extended Thinking",
-                        subtitle: "Show chain-of-thought reasoning",
-                        icon: "brain.head.profile",
-                        isOn: settings.enableReasoning
-                    ) {
-                        settings.enableReasoning.toggle()
-                        dismiss()
-                    }
-                } header: {
-                    Text("Research & Reasoning")
-                }
-
-                Section {
-                    CommandRow(
-                        label: "Coding Agent",
-                        subtitle: "Code generation with Freya",
-                        icon: "chevron.left.forwardslash.chevron.right",
-                        isOn: settings.useFreya
-                    ) {
-                        settings.useFreya.toggle()
-                        dismiss()
-                    }
-
-                    CommandRow(
-                        label: "Image Generation",
-                        subtitle: "Create images with Nano Banana",
-                        icon: "photo.artframe",
-                        isOn: settings.useNanoBanana
-                    ) {
-                        settings.useNanoBanana.toggle()
-                        dismiss()
-                    }
-
-                    CommandRow(
-                        label: "Video Generation",
-                        subtitle: "Create videos with Veo",
-                        icon: "video.fill",
-                        isOn: settings.useVeo
-                    ) {
-                        settings.useVeo.toggle()
-                        dismiss()
-                    }
-                } header: {
-                    Text("Generation")
-                }
-
-                Section {
-                    CommandRow(
-                        label: "Add Files",
-                        subtitle: "Attach photos or documents",
-                        icon: "paperclip",
-                        isOn: false,
-                        showToggle: false
-                    ) {
-                        dismiss()
-                        // Delay to allow sheet to dismiss first
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                            onAddFiles()
-                        }
-                    }
-                } header: {
-                    Text("Actions")
-                }
-            }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(Constants.UI.backgroundMain)
-            .navigationTitle("Commands")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") {
-                        Haptics.light()
-                        dismiss()
-                    }
-                    .foregroundStyle(.brandGreen)
-                }
-            }
-        }
-        .presentationBackground(Constants.UI.backgroundMain)
-        .presentationDetents([.medium])
-        .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
+    func matches(_ filter: String) -> Bool {
+        guard !filter.isEmpty else { return true }
+        let lowered = filter.lowercased()
+        return command.lowercased().contains(lowered)
+            || description.lowercased().contains(lowered)
     }
 }
 
-struct CommandRow: View {
-    let label: String
-    let subtitle: String
-    let icon: String
-    let isOn: Bool
-    var showToggle: Bool = true
-    let action: () -> Void
+let allSlashCommands: [SlashCommand] = [
+    SlashCommand(id: "video", command: "video", description: "Generate a video", settingsKeyPath: "useVeo"),
+    SlashCommand(id: "image", command: "image", description: "Generate an image", settingsKeyPath: "useNanoBanana"),
+    SlashCommand(id: "reason", command: "reason", description: "Enable reasoning", settingsKeyPath: "enableReasoning"),
+    SlashCommand(id: "research", command: "research", description: "Deep web research", settingsKeyPath: "useDeepResearch"),
+    SlashCommand(id: "light", command: "light", description: "Light research", settingsKeyPath: "useLightResearch"),
+    SlashCommand(id: "code", command: "code", description: "Coding agent", settingsKeyPath: "useFreya"),
+    SlashCommand(id: "files", command: "files", description: "Attach files", settingsKeyPath: ""),
+]
+
+struct SlashCommandPopup: View {
+    let filter: String
+    let onSelect: (SlashCommand) -> Void
+    let onDismiss: () -> Void
+
+    @Environment(AppSettings.self) private var settings
+
+    private var filteredCommands: [SlashCommand] {
+        allSlashCommands.filter { $0.matches(filter) }
+    }
+
+    private func isActive(_ command: SlashCommand) -> Bool {
+        switch command.id {
+        case "research": return settings.useDeepResearch
+        case "light": return settings.useLightResearch
+        case "reason": return settings.enableReasoning
+        case "image": return settings.useNanoBanana
+        case "video": return settings.useVeo
+        case "code": return settings.useFreya
+        default: return false
+        }
+    }
 
     var body: some View {
-        Button(action: {
-            Haptics.light()
-            action()
-        }) {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 20))
-                    .foregroundStyle(.brandGreen)
-                    .frame(width: 28)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(label)
-                        .font(.body)
-                        .foregroundStyle(.white)
-
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+        VStack(spacing: 0) {
+            if filteredCommands.isEmpty {
+                HStack {
+                    Text("No matching commands")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white.opacity(Constants.UI.textMuted))
+                    Spacer()
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            } else {
+                ForEach(Array(filteredCommands.enumerated()), id: \.element.id) { index, command in
+                    Button(action: {
+                        Haptics.light()
+                        onSelect(command)
+                    }) {
+                        HStack {
+                            Text(command.description)
+                                .font(.system(size: 14))
+                                .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
 
-                Spacer()
+                            Spacer()
 
-                if showToggle {
-                    Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 22))
-                        .foregroundStyle(isOn ? .brandGreen : .secondary)
+                            if isActive(command) {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.brandGreen)
+                                    .padding(.trailing, 4)
+                            }
+
+                            Text("/\(command.command)")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.white.opacity(Constants.UI.textMuted))
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .background(
+                            index == 0
+                                ? Color.white.opacity(0.08)
+                                : Color.clear
+                        )
+                    }
+
+                    if index < filteredCommands.count - 1 {
+                        Divider()
+                            .background(Color.white.opacity(Constants.UI.borderSubtle))
+                    }
                 }
             }
         }
-        .listRowBackground(Color.white.opacity(0.05))
+        .background(Color(hex: "282828").opacity(0.95))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(Color.white.opacity(Constants.UI.borderProminent), lineWidth: 1)
+        )
     }
 }
 
 #Preview {
-    SlashCommandSheet(onAddFiles: {})
-        .environment(AppSettings())
+    ZStack {
+        Constants.UI.backgroundMain.ignoresSafeArea()
+        VStack {
+            Spacer()
+            SlashCommandPopup(
+                filter: "",
+                onSelect: { _ in },
+                onDismiss: {}
+            )
+            .padding(.horizontal, 16)
+        }
+    }
+    .environment(AppSettings())
 }

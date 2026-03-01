@@ -1,0 +1,76 @@
+<svg width="20" xmlns="http://www.w3.org/2000/svg" height="20" viewBox="0 0 20 20" xmlns:xlink="http://www.w3.org/1999/xlink" fill="none" version="1.1">
+  <g id="shape-21fc42f4-de4e-8038-8007-9ef9d94d153b">
+    <defs>
+      <clipPath id="frame-clip-21fc42f4-de4e-8038-8007-9ef9d94d153b-render-2433" class="frame-clip frame-clip-def">
+        <rect rx="0" ry="0" x="200" y="40" width="20" height="20" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)">
+        </rect>
+      </clipPath>
+    </defs>
+    <g class="frame-container-wrapper">
+      <g class="frame-container-blur">
+        <g class="frame-container-shadows">
+          <g clip-path="url(#frame-clip-21fc42f4-de4e-8038-8007-9ef9d94d153b-render-2433)" fill="none">
+            <g class="fills" id="fills-21fc42f4-de4e-8038-8007-9ef9d94d153b">
+              <rect rx="0" ry="0" x="200" y="40" width="20" height="20" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)" class="frame-background">
+              </rect>
+            </g>
+            <g class="frame-children">
+              <g id="shape-21fc42f4-de4e-8038-8007-9ef9d94e9e02">
+                <g class="fills" id="fills-21fc42f4-de4e-8038-8007-9ef9d94e9e02">
+                  <ellipse cx="210" cy="50" rx="5" ry="5" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)">
+                  </ellipse>
+                </g>
+                <g id="strokes-c376ea9c-0c54-806d-8007-a013b50d12fd-21fc42f4-de4e-8038-8007-9ef9d94e9e02" class="strokes">
+                  <g class="stroke-shape">
+                    <ellipse cx="210" cy="50" rx="5" ry="5" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)" style="fill:none;fill-opacity:none;stroke-width:1.5;stroke:#ffffff;stroke-opacity:0.9">
+                    </ellipse>
+                  </g>
+                </g>
+              </g>
+              <g id="shape-21fc42f4-de4e-8038-8007-9ef9d950ae8b">
+                <g class="fills" id="fills-21fc42f4-de4e-8038-8007-9ef9d950ae8b">
+                  <ellipse cx="210" cy="50" rx="8" ry="8" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)">
+                  </ellipse>
+                </g>
+                <g id="strokes-c376ea9c-0c54-806d-8007-a013b50df35c-21fc42f4-de4e-8038-8007-9ef9d950ae8b" class="strokes">
+                  <g class="stroke-shape">
+                    <ellipse cx="210" cy="50" rx="8" ry="8" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)" style="fill:none;fill-opacity:none;stroke-width:1.5;stroke:#ffffff;stroke-opacity:0.9;stroke-dasharray:11.5,11.5">
+                    </ellipse>
+                  </g>
+                </g>
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>
+<svg width="14" xmlns="http://www.w3.org/2000/svg" height="14" viewBox="0 0 14 14" xmlns:xlink="http://www.w3.org/1999/xlink" fill="none" version="1.1">
+  <g id="shape-21fc42f4-de4e-8038-8007-9ef9d94e9e02">
+    <g class="fills" id="fills-21fc42f4-de4e-8038-8007-9ef9d94e9e02">
+      <ellipse cx="210" cy="50" rx="5" ry="5" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)">
+      </ellipse>
+    </g>
+    <g id="strokes-c376ea9c-0c54-806d-8007-a013b50e8c39-21fc42f4-de4e-8038-8007-9ef9d94e9e02" class="strokes">
+      <g class="stroke-shape">
+        <ellipse cx="210" cy="50" rx="5" ry="5" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)" style="fill:none;fill-opacity:none;stroke-width:1.5;stroke:#ffffff;stroke-opacity:0.9">
+        </ellipse>
+      </g>
+    </g>
+  </g>
+</svg>
+<svg width="20" xmlns="http://www.w3.org/2000/svg" height="20" viewBox="0 0 20 20" xmlns:xlink="http://www.w3.org/1999/xlink" fill="none" version="1.1">
+  <g id="shape-21fc42f4-de4e-8038-8007-9ef9d950ae8b">
+    <g class="fills" id="fills-21fc42f4-de4e-8038-8007-9ef9d950ae8b">
+      <ellipse cx="210" cy="50" rx="8" ry="8" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)">
+      </ellipse>
+    </g>
+    <g id="strokes-c376ea9c-0c54-806d-8007-a013b50f447d-21fc42f4-de4e-8038-8007-9ef9d950ae8b" class="strokes">
+      <g class="stroke-shape">
+        <ellipse cx="210" cy="50" rx="8" ry="8" transform="matrix(1.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000)" style="fill:none;fill-opacity:none;stroke-width:1.5;stroke:#ffffff;stroke-opacity:0.9;stroke-dasharray:11.5,11.5">
+        </ellipse>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -149,16 +149,16 @@ export function ConversationItem({
       <div className="conversation-item-content">
         {/* Title */}
         <div className="conversation-item-title">
-          {conversation.title || 'New Conversation'}
+          {(() => {
+            const title = conversation.title || 'New Conversation';
+            const bcMatch = title.match(/^\[BROWSER CONTROL[^\]]*\]\s*/i);
+            if (bcMatch) {
+              return title.slice(bcMatch[0].length) || 'Browser Control';
+            }
+            return title;
+          })()}
           {isRecording && <span className="conversation-recording-dot" />}
         </div>
-
-        {/* Preview text */}
-        {conversation.preview_text && (
-          <div className="conversation-item-preview">
-            {conversation.preview_text}
-          </div>
-        )}
 
         {/* Metadata row */}
         <div className="conversation-item-meta">
@@ -168,6 +168,13 @@ export function ConversationItem({
           <span className="conversation-item-message-count">
             {conversation.message_count} {conversation.message_count === 1 ? 'message' : 'messages'}
           </span>
+          {/^\[BROWSER CONTROL/i.test(conversation.title || '') && (
+            <svg className="conversation-item-browser-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+              <path d="M2 12h20" />
+            </svg>
+          )}
         </div>
       </div>
 

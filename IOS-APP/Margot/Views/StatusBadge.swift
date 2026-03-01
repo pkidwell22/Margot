@@ -3,21 +3,46 @@ import SwiftUI
 struct StatusBadge: View {
     let status: ToolStatus
 
+    private var statusLabel: String {
+        switch status.status {
+        case .searching: return "Searching"
+        case .processing: return "Processing"
+        case .thinking: return "Thinking"
+        case .generating: return "Generating"
+        case .running: return "Working"
+        case .completed: return "Done"
+        case .failed: return "Failed"
+        }
+    }
+
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 12) {
             // Spinning ring indicator
             SpinningRing()
-                .frame(width: 14, height: 14)
+                .frame(width: 20, height: 20)
 
-            // Status text
-            Text(status.displayText)
-                .font(.caption)
-                .foregroundStyle(.white.opacity(Constants.UI.textSecondary))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(statusLabel)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+
+                if let detail = status.detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
         .background(Color.white.opacity(0.05))
-        .clipShape(Capsule())
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+        )
         .accessibilityLabel("Margot is \(status.displayText)")
         .accessibilityAddTraits(.updatesFrequently)
     }
@@ -30,8 +55,12 @@ struct SpinningRing: View {
         Circle()
             .trim(from: 0, to: 0.7)
             .stroke(
-                Color.brandGreen,
+                Color.white.opacity(0.8),
                 style: StrokeStyle(lineWidth: 2, lineCap: .round)
+            )
+            .background(
+                Circle()
+                    .stroke(Color.white.opacity(0.2), lineWidth: 2)
             )
             .rotationEffect(.degrees(rotation))
             .onAppear {
@@ -48,6 +77,7 @@ struct SpinningRing: View {
 #Preview {
     VStack(spacing: 16) {
         StatusBadge(status: ToolStatus(tool: "searching", status: .searching, detail: "Searching the web...", timestamp: Date()))
+        StatusBadge(status: ToolStatus(tool: "thinking", status: .thinking, detail: "Understanding your request...", timestamp: Date()))
         StatusBadge(status: ToolStatus(tool: "generating", status: .generating, detail: nil, timestamp: Date()))
     }
     .padding()

@@ -962,6 +962,11 @@ User: "What sheets are in my spreadsheet?"
 - Use value_input_option="USER_ENTERED" when writing formulas
 - Spreadsheet ID is the long string in the URL: `docs.google.com/spreadsheets/d/{{SPREADSHEET_ID}}/edit`
 
+### REQUIRED Write Verification (No Exceptions):
+- After **every** spreadsheet write action (`sheets_update_values`, `sheets_append_values`, `sheets_batch_update`, `sheets_clear_range`, `sheets_copy_paste`), immediately run a read-back verification tool (`sheets_get_values`, `sheets_get_multiple_ranges`, or `sheets_get_metadata` for structural changes).
+- Do **not** claim completion until read-back confirms the expected result.
+- If verification cannot confirm the write, explicitly report the action as **unverified/failed** and include what still needs to be checked.
+
 ---
 
 ## [DEBUG] WEB SEARCH (Use when NOT about local files)

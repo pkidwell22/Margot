@@ -37,6 +37,21 @@ agents.md                Full architecture reference (living document)
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
 
+## Recent Updates (2026-02-27)
+
+- **Scheduled task write-verification hardening**: PageSpeed->Sheets scheduled executions now enforce write/read verification and expected-coverage checks (analyzed URLs vs rows written).
+- **Same-pass deterministic recovery**: for PageSpeed->Sheets scheduled workflows, verification/timeout failures trigger deterministic backend fallback in the same execution pass.
+- **Timezone-aware month tab resolution**: prompts like `select tab: current month in America/New_York timezone` now resolve the report tab dynamically by timezone (no hardcoded month tabs).
+- **Chat behavior alignment**: chat no longer auto-routes PageSpeed requests to deterministic backend writeback; standard coordinator/browser routing remains intact.
+
+## Recent Updates (2026-03-01)
+
+- **Scheduled-task skill injection parity**: when Skills V2 is enabled (`enable_skills_v2=true`), scheduled executor injects selected skills context and supports `read_skill` execution in scheduled loops.
+- **Runtime skill prompt is now file-based**: scheduled runtime behavior loads from editable markdown at `margot-backend/prompts/scheduled_task_runtime_skill.md` (with fallback if missing).
+- **Global mutation verification hardening**: scheduled runs now fail if required writes are missing, writes are unverified, or output self-reports `VERIFIED: false`.
+- **Non-destructive default enforcement**: preserve/append/upsert tasks now fail on suspicious truncation/overwrite unless prompt explicitly requests replacement.
+- **Google Cloud workflow guidance improved**: runtime skill now explicitly documents artifact-first mode (`/tmp/...json`) and comprehensive coverage requirements for PageSpeed->Sheets style tasks.
+
 ## Recent Updates (2026-02-22)
 
 - **Teach stop determinism**: stop now focuses the original recording origin before teardown and skips non-http(s) tabs when scanning CDP tabs.
@@ -126,8 +141,8 @@ Context retrieval target: <150ms. Embedding model: OpenAI `text-embedding-3-smal
 | **Browser Control** | — | Playwright MCP, skills framework, Ralph Loop, 6 always-available lite tools |
 | **Freya Coding** | 7 | read/write/search files, execute commands, git tools |
 | **Shell Safety** | — | Pre-execution analysis, destructive op blocking, confirmation gates |
-| **Skill System** | 3 | Generator, validator, executor with hot-registration (max 20 skills) |
-| **Watch System** | 5 | create, list, toggle, delete, acknowledge watches + 7 evaluator types |
+| **Skill System** | 3 | Generator, validator, executor with hot-registration (max 20 skills, feature-flagged) |
+| **Watch System** | 6 | create, list, toggle, delete, acknowledge, resolve watches + 7 evaluator types (feature-flagged) |
 
 Google Cloud uses two OAuth connections: **Mountain Meadow** (productivity — Gmail, Drive, Sheets, Calendar) and **Gate Depot** (marketing — GA4, GSC, GMC).
 
@@ -206,6 +221,14 @@ Common optional integrations:
 - `GITHUB_TOKEN` — GitHub MCP tooling
 - `REPLICATE_API_TOKEN` — legacy image generation
 
+Runtime feature toggles (code defaults):
+
+- `TASK_EXECUTOR_ENABLED=false` — scheduled-task executor disabled unless explicitly enabled
+- `WORKER_MODE=off` — reminder worker disabled unless set to `colocated` or `dedicated`
+- `ENABLE_SKILLS_V2=false` — Skills V2 selection/injection disabled unless enabled
+- `ENABLE_GENERATED_SKILLS=false` — generated-skill tool runtime disabled unless enabled
+- `HEARTBEAT_COORDINATOR_TOOLS_ENABLED=false` — watch-management coordinator tools disabled unless enabled
+
 ## Core API Routes
 
 | Method | Route | Description |
@@ -225,14 +248,24 @@ Common optional integrations:
 | `GET` | `/api/recording/status` | Get active recording session status |
 | `POST` | `/api/light-research/start` | Light Research V2 |
 | `POST` | `/api/deep-research-v2/start` | Deep Research V2 |
-| `POST` | `/api/tts/synthesize` | ElevenLabs text-to-speech |
+| `POST` | `/api/tts/stream` | ElevenLabs text-to-speech streaming |
 | `GET` | `/api/browser/status` | Browser control connection status |
-| `POST` | `/api/devices/register` | iOS device registration (APNs) |
+| `POST` | `/api/devices/register` | Legacy device registration (deprecated) |
+| `POST` | `/api/devices/apns-token` | Register iOS APNs token |
 | `GET` | `/api/skills` | Browser skill definitions |
 | `GET` | `/api/skills/{skill_name}/flows` | List recorded deterministic flows + versions |
 | `POST` | `/api/skills/{skill_name}/flows/{flow_name}/rollback` | Roll back a flow to prior version |
 | `GET` | `/api/generated-skills` | List generated skills (self-extending) |
 | `DELETE` | `/api/generated-skills/{name}` | Delete a generated skill |
+| `GET` | `/api/scheduled-tasks` | List scheduled tasks for a user |
+| `POST` | `/api/scheduled-tasks` | Create a scheduled task |
+| `GET` | `/api/scheduled-tasks/{task_id}` | Get single scheduled task |
+| `PATCH` | `/api/scheduled-tasks/{task_id}` | Update task prompt/schedule/options |
+| `DELETE` | `/api/scheduled-tasks/{task_id}` | Delete scheduled task |
+| `POST` | `/api/scheduled-tasks/{task_id}/pause` | Pause task (and request cancellation if running) |
+| `POST` | `/api/scheduled-tasks/{task_id}/resume` | Resume paused task |
+| `POST` | `/api/scheduled-tasks/{task_id}/run` | Trigger manual run |
+| `POST` | `/api/scheduled-tasks/{task_id}/stop` | Stop current running execution |
 
 ## Additional Documentation
 

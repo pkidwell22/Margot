@@ -1,5 +1,11 @@
 import Foundation
 
+/// Navigation destinations for notification taps.
+enum NotificationNavigationDestination: Equatable {
+    case conversation(id: String)
+    case scheduledTasks(taskId: String?)
+}
+
 /// Handles notification reply actions and tap-to-navigate.
 @MainActor
 @Observable
@@ -8,6 +14,9 @@ final class NotificationReplyHandler {
 
     /// Set when a notification is tapped — observed by ConversationSidebar for navigation.
     var pendingNavigationConversationId: String?
+
+    /// Set when a task notification is tapped — observed for scheduled tasks navigation.
+    var pendingNavigationDestination: NotificationNavigationDestination?
 
     /// LOBSTER-13: Pending seed message for tap-to-conversation (watch alerts).
     private var pendingSeedMessage: String?
@@ -58,12 +67,16 @@ final class NotificationReplyHandler {
             let notificationId = userInfo?["notification_id"] as? String
             let eventId = userInfo?["event_id"] as? String
             let seedMessage = userInfo?["seed_message"] as? String
+            let notificationType = userInfo?["notification_type"] as? String
+            let taskId = userInfo?["task_id"] as? String
             Task { @MainActor in
                 self?.handleTap(
                     conversationId: conversationId,
                     notificationId: notificationId,
                     eventId: eventId,
-                    seedMessage: seedMessage
+                    seedMessage: seedMessage,
+                    notificationType: notificationType,
+                    taskId: taskId
                 )
             }
         }
@@ -137,7 +150,9 @@ final class NotificationReplyHandler {
         conversationId: String?,
         notificationId: String?,
         eventId: String?,
-        seedMessage: String? = nil
+        seedMessage: String? = nil,
+        notificationType: String? = nil,
+        taskId: String? = nil
     ) {
 
         // Clear badge
@@ -146,6 +161,13 @@ final class NotificationReplyHandler {
         // Mark as read via WebSocket (either ID suffices for backend)
         if (notificationId?.isEmpty == false) || eventId != nil {
             WebSocketManager.shared.sendRead(notificationId: notificationId ?? "", eventId: eventId)
+        }
+
+        // Route task notifications to scheduled tasks view
+        if let notificationType,
+           (notificationType == "task_failure" || notificationType == "task_success") {
+            pendingNavigationDestination = .scheduledTasks(taskId: taskId)
+            return
         }
 
         // LOBSTER-13: If seed_message present and no conversation_id, create a new conversation
