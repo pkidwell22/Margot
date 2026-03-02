@@ -124,6 +124,15 @@ struct ConversationSidebar: View {
                 replyHandler.pendingNavigationDestination = nil
             }
         }
+        .onChange(of: replyHandler.pendingAutoSendMessage) { _, message in
+            guard let message else { return }
+            replyHandler.pendingAutoSendMessage = nil
+            // Start a new conversation and auto-send the notification content
+            chatViewModel.newConversation()
+            appState.currentConversationId = nil
+            appState.closeSidebar()
+            chatViewModel.sendMessage(message)
+        }
         .sheet(isPresented: $showScheduledTasks) {
             ScheduledTasksView(highlightTaskId: scheduledTaskHighlightId)
         }

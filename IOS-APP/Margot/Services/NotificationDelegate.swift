@@ -133,6 +133,9 @@ class NotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationC
 
         case UNNotificationDefaultActionIdentifier:
             // User tapped the notification
+            let content = response.notification.request.content
+            let notificationTitle = content.title.isEmpty ? nil : content.title
+            let notificationBody = content.body.isEmpty ? nil : content.body
             let seedMessage = userInfo["seed_message"] as? String
             let notificationType = userInfo["notification_type"] as? String
             let watchId = userInfo["watch_id"] as? String
@@ -148,6 +151,14 @@ class NotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationC
             if let watchId { info["watch_id"] = watchId }
             if let taskId { info["task_id"] = taskId }
             if let taskName { info["task_name"] = taskName }
+            if let notificationTitle { info["notification_title"] = notificationTitle }
+            if let notificationBody { info["notification_body"] = notificationBody }
+
+            // Buffer for cold launch — observer may not be registered yet.
+            // Called synchronously (nonisolated) so the buffer is guaranteed to be
+            // set before startListening() checks it.
+            NotificationReplyHandler.bufferColdLaunchTap(info)
+
             DispatchQueue.main.async {
                 NotificationCenter.default.post(
                     name: .margotNotificationTapped,
