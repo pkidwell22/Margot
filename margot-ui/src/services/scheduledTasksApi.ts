@@ -1,5 +1,7 @@
 import { getUserId } from '../utils/userManager';
-import { API_BASE_URL } from '../config/api';
+import { API_URL } from '../config/api';
+
+const API_BASE_URL = API_URL;
 
 export interface ScheduledTask {
   id: string;

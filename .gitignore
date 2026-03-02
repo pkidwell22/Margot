@@ -91,3 +91,4 @@ margot-backend/browser_traces/browser-trace-*.json
 design-assets.zip
 *.crash
 claude_tickets/IOS-BROWSER/crash-reports/
+.claude/

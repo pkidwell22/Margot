@@ -1,11 +1,6 @@
 /**
  * Research Components
- * Deep Research Dashboard and supporting components
+ * Deep Research V2 components (legacy v1 dashboards removed in IDES-003)
  */
 
-export { DeepResearchDashboard } from './DeepResearchDashboard';
-export { PhaseProgress } from './PhaseProgress';
-export { PerspectiveCard } from './PerspectiveCard';
-export { SourcesFeed } from './SourcesFeed';
-export { FactsList } from './FactsList';
-export { ResearchReport } from './ResearchReport';
+export * from './v2';

@@ -4,9 +4,9 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
-import { API_BASE } from '../config/api';
+import { API_BASE_URL } from '../config/api';
 
-const STATUS_URL = `${API_BASE}/api/browser/status`;
+const STATUS_URL = `${API_BASE_URL}/api/browser/status`;
 const POLL_INTERVAL = 5000; // Poll every 5 seconds
 
 export interface BrowserConnectionStatus {

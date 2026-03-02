@@ -4,7 +4,9 @@
  * Functions for interacting with the skills API endpoints.
  */
 
-import { API_BASE_URL } from '../config/api';
+import { API_URL } from '../config/api';
+
+const API_BASE_URL = API_URL;
 
 export interface SkillSummary {
   name: string;
