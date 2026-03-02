@@ -4,8 +4,8 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
+import { API_BASE } from '../config/api';
 
-const API_BASE = 'http://127.0.0.1:8000';
 const STATUS_URL = `${API_BASE}/api/browser/status`;
 const POLL_INTERVAL = 5000; // Poll every 5 seconds
 

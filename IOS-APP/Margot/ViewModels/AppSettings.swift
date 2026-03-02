@@ -12,8 +12,16 @@ final class AppSettings {
     @AppStorage("serverBaseURL") var serverBaseURL = Constants.API.defaultBaseURL
 
     // MARK: - User Identity
-    // Must match desktop app user ID for shared OAuth connections
-    static let primaryUserId = "c1d707fd-3cee-4ad4-a20d-3ba4eda2258e"
+    // Generated on first launch, persisted in UserDefaults
+    static let primaryUserId: String = {
+        let key = "margot_user_id"
+        if let existing = UserDefaults.standard.string(forKey: key) {
+            return existing
+        }
+        let newId = UUID().uuidString.lowercased()
+        UserDefaults.standard.set(newId, forKey: key)
+        return newId
+    }()
 
     @ObservationIgnored
     @AppStorage("userId") var userId = AppSettings.primaryUserId

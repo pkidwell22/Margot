@@ -2,58 +2,101 @@
 User Configuration for Browser Agent Job Applications.
 
 BROWSER-011a: Stores user context for cover letter generation and job applications.
+
+Profile data is loaded from a JSON config file (USER_PROFILE_PATH env var)
+with individual env var overrides (USER_PROFILE_NAME, etc.).
 """
 
+import json
+import logging
+import os
+from pathlib import Path
 from typing import Dict, Any, List
 
+logger = logging.getLogger(__name__)
 
 # =============================================================================
-# USER PROFILE
+# USER PROFILE LOADING
 # =============================================================================
 
-USER_PROFILE = {
-    # Identity
-    "name": "Patrick Kidwell",
-    "email": "[REDACTED_EMAIL]",
-    "google_account_email": "[REDACTED_EMAIL]",
-    "phone": "[REDACTED_PHONE]",
-    "location": "Bradenton, Florida",
-    # Resume
-    "resume_path": "/Users/user/Desktop/Margot/margot/Final 2026 Resume copy.docx.pdf",
-    "resume_summary": """
-AI/ML Engineer with 6+ months building Margot, a production-grade multi-agent
-AI assistant with 132+ integrated tools. Background in digital marketing
-($353k+ Google Ads managed), analytics (GA4/GSC), and full-stack development
-(Tauri, FastAPI, React, Swift). Strong hands-on experience with prompt engineering,
-LLM optimization, and automation systems.
-""".strip(),
-    # Key achievements (for cover letter generation)
-    "achievements": [
-        "Built Margot: multi-agent AI assistant with 132+ tools, 4-layer memory system",
-        ">95% tool calling accuracy through iterative prompt optimization",
-        "26% accuracy improvement with Mem0-inspired memory architecture",
-        "70-85% token cost reduction via worker compression",
-        "60-70% performance gains from parallel tool execution",
-        "Managed $353k+ in Google Ads with automated reporting pipelines",
-        "84 Google Cloud integrations, 26 GitHub tools, 21 desktop automation tools",
-    ],
-    # Job preferences
-    "work_authorization": "Authorized to work in the US",
-    "years_experience": "3",
-    "education": "Bachelor's",
-    "willing_to_relocate": False,
-    "remote_preference": "Remote or Hybrid",
-    "salary_expectation": None,  # Prefer not to say
-    "start_date": "2 weeks",
-    "target_roles": [
-        "AI Engineer",
-        "Prompt Engineer",
-        "AI Product Specialist",
-        "Automation Engineer",
-        "ML Engineer",
-        "AI Developer",
-    ],
-}
+_PROFILE_FIELDS = [
+    "name", "email", "google_account_email", "phone", "location", "resume_path",
+]
+
+_EMPTY_PROFILE: Dict[str, str] = {field: "" for field in _PROFILE_FIELDS}
+
+
+def _load_user_profile() -> Dict[str, Any]:
+    """Load user profile from JSON file, with env var overrides.
+
+    Resolution order (highest priority first):
+    1. Individual env vars: USER_PROFILE_NAME, USER_PROFILE_EMAIL, etc.
+    2. JSON config file pointed to by USER_PROFILE_PATH env var.
+    3. Empty defaults.
+    """
+    profile: Dict[str, Any] = dict(_EMPTY_PROFILE)
+
+    # Try loading from JSON config file
+    profile_path = os.getenv("USER_PROFILE_PATH", "")
+    if profile_path:
+        resolved = Path(profile_path)
+        if not resolved.is_absolute():
+            # Resolve relative to margot-backend/
+            resolved = Path(__file__).resolve().parents[3] / profile_path
+        try:
+            with open(resolved, "r") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                for key in _PROFILE_FIELDS:
+                    if key in data and data[key]:
+                        profile[key] = data[key]
+                # Copy through any extra keys from the JSON (resume_summary, achievements, etc.)
+                for key, value in data.items():
+                    if key not in profile:
+                        profile[key] = value
+            logger.info(f"[USER_CONFIG] Loaded user profile from {resolved}")
+        except FileNotFoundError:
+            logger.warning(f"[USER_CONFIG] Profile file not found: {resolved}")
+        except (json.JSONDecodeError, OSError) as e:
+            logger.warning(f"[USER_CONFIG] Failed to read profile file {resolved}: {e}")
+    else:
+        logger.warning(
+            "[USER_CONFIG] USER_PROFILE_PATH not set. "
+            "User profile fields will be empty unless set via env vars."
+        )
+
+    # Individual env var overrides (highest priority)
+    env_overrides = {
+        "name": "USER_PROFILE_NAME",
+        "email": "USER_PROFILE_EMAIL",
+        "google_account_email": "USER_PROFILE_GOOGLE_ACCOUNT",
+        "phone": "USER_PROFILE_PHONE",
+        "location": "USER_PROFILE_LOCATION",
+        "resume_path": "USER_PROFILE_RESUME_PATH",
+    }
+    for field, env_var in env_overrides.items():
+        val = os.getenv(env_var, "")
+        if val:
+            profile[field] = val
+
+    return profile
+
+
+# Module-level profile — loaded once at import time
+USER_PROFILE: Dict[str, Any] = _load_user_profile()
+
+# Backfill keys that downstream code expects but may not be in the JSON
+USER_PROFILE.setdefault("resume_path", "")
+USER_PROFILE.setdefault("resume_summary", "")
+USER_PROFILE.setdefault("achievements", [])
+USER_PROFILE.setdefault("work_authorization", "")
+USER_PROFILE.setdefault("years_experience", "")
+USER_PROFILE.setdefault("education", "")
+USER_PROFILE.setdefault("willing_to_relocate", False)
+USER_PROFILE.setdefault("remote_preference", "")
+USER_PROFILE.setdefault("salary_expectation", None)
+USER_PROFILE.setdefault("start_date", "")
+USER_PROFILE.setdefault("target_roles", [])
 
 
 # =============================================================================
@@ -142,13 +185,13 @@ def get_user_context() -> Dict[str, Any]:
         Dict with user profile and achievements
     """
     return {
-        "name": USER_PROFILE["name"],
-        "email": USER_PROFILE["email"],
-        "phone": USER_PROFILE["phone"],
-        "location": USER_PROFILE["location"],
-        "resume_summary": USER_PROFILE["resume_summary"],
-        "achievements": USER_PROFILE["achievements"],
-        "target_role": ", ".join(USER_PROFILE["target_roles"][:3]),
+        "name": USER_PROFILE.get("name", ""),
+        "email": USER_PROFILE.get("email", ""),
+        "phone": USER_PROFILE.get("phone", ""),
+        "location": USER_PROFILE.get("location", ""),
+        "resume_summary": USER_PROFILE.get("resume_summary", ""),
+        "achievements": USER_PROFILE.get("achievements", []),
+        "target_role": ", ".join(USER_PROFILE.get("target_roles", [])[:3]),
     }
 
 
@@ -170,10 +213,10 @@ def get_job_application_defaults() -> Dict[str, Any]:
         Dict with common application field values
     """
     return {
-        "work_authorization": USER_PROFILE["work_authorization"],
-        "years_experience": USER_PROFILE["years_experience"],
-        "education": USER_PROFILE["education"],
-        "willing_to_relocate": USER_PROFILE["willing_to_relocate"],
-        "start_date": USER_PROFILE["start_date"],
-        "salary_expectation": USER_PROFILE["salary_expectation"],
+        "work_authorization": USER_PROFILE.get("work_authorization", ""),
+        "years_experience": USER_PROFILE.get("years_experience", ""),
+        "education": USER_PROFILE.get("education", ""),
+        "willing_to_relocate": USER_PROFILE.get("willing_to_relocate", False),
+        "start_date": USER_PROFILE.get("start_date", ""),
+        "salary_expectation": USER_PROFILE.get("salary_expectation", None),
     }

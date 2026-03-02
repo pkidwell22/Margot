@@ -1,7 +1,6 @@
 import { FileUploadResponse } from '../types';
 import { getUserId } from '../utils/userManager';
-
-const API_BASE_URL = 'http://127.0.0.1:8000/api';
+import { API_BASE_URL } from '../config/api';
 
 // File validation constants
 export const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB

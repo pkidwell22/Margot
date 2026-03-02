@@ -17,10 +17,14 @@ logger = logging.getLogger(__name__)
 # Common resume file extensions
 RESUME_EXTENSIONS = (".pdf", ".docx", ".doc")
 
-# Default resume path (user configured)
-DEFAULT_RESUME_PATH = (
-    "/Users/user/Desktop/Margot/margot/Final 2026 Resume copy.docx.pdf"
-)
+# Default resume path - loaded from user profile config
+def _get_default_resume_path() -> str:
+    """Lazy-load resume path from user_config to avoid circular imports."""
+    from app.services.browser_control.user_config import USER_PROFILE
+    return USER_PROFILE.get("resume_path", "")
+
+
+DEFAULT_RESUME_PATH = _get_default_resume_path()
 
 # MIME type mapping
 MIME_TYPES = {

@@ -26,9 +26,9 @@ DIGEST_RECIPIENT_EMAIL = os.getenv("DIGEST_RECIPIENT_EMAIL", "")
 DIGEST_GMAIL_CONNECTION_NAME = os.getenv(
     "DIGEST_GMAIL_CONNECTION_NAME", "Mountain Meadow Gmail"
 )
-DIGEST_USER_ID = os.getenv(
-    "DIGEST_USER_ID", "c1d707fd-3cee-4ad4-a20d-3ba4eda2258e"
-)
+DIGEST_USER_ID = os.getenv("DIGEST_USER_ID", "system")
+if DIGEST_USER_ID == "system":
+    logger.warning("DIGEST_USER_ID not set, using system default")
 
 
 # ---------------------------------------------------------------------------

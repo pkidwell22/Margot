@@ -11,8 +11,7 @@ import {
   SynthesisResult,
   DeepResearchV2Event,
 } from '../components/research/v2/types';
-
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+import { API_BASE } from '../config/api';
 
 // Initial state
 const initialState: DeepResearchV2State = {

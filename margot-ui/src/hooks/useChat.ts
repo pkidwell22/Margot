@@ -5,8 +5,8 @@ import { getToolMessage } from '../utils/toolMessages';
 import { getUserId } from '../utils/userManager';
 import { fetchConversationMessages } from '../services/conversationsApi';
 import { useConversationStore } from '../store/conversationStore';
+import { API_BASE } from '../config/api';
 
-const API_BASE = 'http://127.0.0.1:8000';
 const API_URL = `${API_BASE}/api/chat/completions`;
 const CODING_API_URL = `${API_BASE}/api/chat/coding`;
 

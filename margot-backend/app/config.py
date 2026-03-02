@@ -26,12 +26,12 @@ class Settings(BaseSettings):
     github_token: str = ""
 
     # Google Cloud Configuration - Marketing (GA4, GSC, GMC) - default path
-    google_client_secret_path: str = "/Users/user/Projects/Margot/margot/margot-backend/secrets/marketing/marketing.json"
+    google_client_secret_path: str = ""  # Set GOOGLE_CLIENT_SECRET_PATH in .env
 
     # Google Cloud Multi-Connection Configuration
     encryption_key: str = ""  # 32-byte Fernet encryption key for storing OAuth tokens
     default_user_id: str = "default-user"  # Default user ID for migration
-    google_client_secret_path_2: str = "/Users/user/Projects/Margot/margot/margot-backend/secrets/productivity.json"  # Productivity (Gmail, Drive, Sheets)
+    google_client_secret_path_2: str = ""  # Set GOOGLE_CLIENT_SECRET_PATH_2 in .env – Productivity (Gmail, Drive, Sheets)
 
     # ElevenLabs TTS Configuration
     elevenlabs_api_key: str = ""
@@ -135,7 +135,7 @@ class Settings(BaseSettings):
     # Coding Agent (Freya) Sandbox Configuration
     # Restricts file system access to specified directories only
     coding_agent_sandbox_enabled: bool = True
-    coding_agent_allowed_paths: list[str] = ["/Users/user/Desktop/Freya"]
+    coding_agent_allowed_paths: list[str] = []  # Set CODING_AGENT_ALLOWED_PATHS in .env (comma-separated)
 
     # Reminder Worker Configuration
     # "off" = no worker, "colocated" = runs inside uvicorn, "dedicated" = external process only
@@ -228,6 +228,14 @@ class Settings(BaseSettings):
             # Allow empty in development, but warn
         return v
 
+    @field_validator("coding_agent_allowed_paths", mode="before")
+    @classmethod
+    def parse_allowed_paths(cls, v):
+        """Accept a comma-separated string from env var or a list."""
+        if isinstance(v, str):
+            return [p.strip() for p in v.split(",") if p.strip()] if v else []
+        return v
+
     @field_validator("default_max_tokens")
     @classmethod
     def validate_max_tokens(cls, v: int) -> int:
@@ -243,3 +251,20 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+# Startup validation: warn about empty secret paths
+if not settings.google_client_secret_path:
+    logging.warning(
+        "[CONFIG] GOOGLE_CLIENT_SECRET_PATH is not set. "
+        "Google Cloud marketing tools (GA4, GSC, GMC) will not work."
+    )
+if not settings.google_client_secret_path_2:
+    logging.warning(
+        "[CONFIG] GOOGLE_CLIENT_SECRET_PATH_2 is not set. "
+        "Google Cloud productivity tools (Gmail, Drive, Sheets) will not work."
+    )
+if not settings.coding_agent_allowed_paths:
+    logging.warning(
+        "[CONFIG] CODING_AGENT_ALLOWED_PATHS is not set. "
+        "Freya coding agent will have no writable directories."
+    )

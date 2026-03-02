@@ -2,18 +2,11 @@ import SwiftUI
 
 enum Constants {
     enum API {
-        /// Default Tailscale IP - can be changed in Settings
+        /// Default backend URL - can be changed in Settings
         ///
-        /// Security Note: HTTP is used for Tailscale connections because:
-        /// - Tailscale provides WireGuard-based encryption at the network layer
-        /// - All traffic between devices is encrypted with Curve25519, ChaCha20, and Poly1305
-        /// - This is equivalent to or better than TLS encryption
-        /// - Using HTTPS would add redundant encryption overhead
-        ///
-        /// ATS exceptions are configured in Info.plist for:
-        /// - 100.109.119.79 (Tailscale backend)
-        /// - localhost (simulator testing)
-        static let defaultBaseURL = "http://100.109.119.79:8000"
+        /// For remote access (e.g. via Tailscale), update this in Settings.
+        /// ATS exceptions are configured in Info.plist for localhost.
+        static let defaultBaseURL = "http://localhost:8000"
         static let chatEndpoint = "/api/chat/completions"
         static let conversationsEndpoint = "/api/conversations"
         static let filesEndpoint = "/api/files"
