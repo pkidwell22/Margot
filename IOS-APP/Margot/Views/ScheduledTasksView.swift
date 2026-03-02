@@ -434,16 +434,20 @@ private struct TaskCard: View {
                 }
             }
 
-            // Chips
-            HStack(spacing: 4) {
-                TaskChip(text: (task.executionPreset ?? "short"), color: presetChipColor(task.executionPreset ?? "short"))
+            // Labels
+            HStack(spacing: 6) {
+                Text((task.executionPreset ?? "short").uppercased())
                 if task.continuationEnabled == true {
-                    TaskChip(text: "continuation", color: Color(hex: "3b82f6"))
+                    Text("|")
+                    Text("CONTINUATION")
                 }
                 if task.runtimeNeedsUpgrade == true {
-                    TaskChip(text: "timeout risk", color: Color(hex: "dc2626"))
+                    Text("|")
+                    Text("TIMEOUT RISK")
                 }
             }
+            .font(.custom("BricolageGrotesque-SemiBold", size: 9))
+            .foregroundStyle(.white)
         }
         .padding(16)
         .background(Color.white.opacity(0.03))
@@ -534,7 +538,7 @@ struct CreateTaskSheet: View {
                         .frame(minHeight: 100)
                 }
 
-                Section(footer: executionPreset == "standard" ? Text("Recommended for most tasks") : nil) {
+                Section {
                     Picker("Preset", selection: $executionPreset) {
                         Text("Short — 2 min, no continuation").tag("short")
                         Text("Standard — 10 min, up to 30 min").tag("standard")
@@ -563,7 +567,8 @@ struct CreateTaskSheet: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") { Task { await createTask() } }
+                    Button(isSubmitting ? "Creating..." : "Create Task") { Task { await createTask() } }
+                        .tint(.white.opacity(0.9))
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || prompt.trimmingCharacters(in: .whitespaces).isEmpty || isSubmitting)
                 }
             }
@@ -1008,34 +1013,6 @@ private struct ExecutionRow: View {
             RoundedRectangle(cornerRadius: 8)
                 .strokeBorder(Color.white.opacity(0.04), lineWidth: 1)
         )
-    }
-}
-
-private struct TaskChip: View {
-    let text: String
-    let color: Color
-
-    var body: some View {
-        Text(text.uppercased())
-            .font(.custom("BricolageGrotesque-SemiBold", size: 9))
-            .foregroundStyle(color)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 2)
-            .background(color.opacity(0.1))
-            .clipShape(RoundedRectangle(cornerRadius: 3))
-            .overlay(
-                RoundedRectangle(cornerRadius: 3)
-                    .strokeBorder(color.opacity(0.3), lineWidth: 1)
-            )
-    }
-}
-
-private func presetChipColor(_ preset: String) -> Color {
-    switch preset {
-    case "standard": return Color(hex: "22c55e")
-    case "long": return Color(hex: "f59e0b")
-    case "extended": return Color(hex: "a855f7")
-    default: return Color(hex: "6b7280") // short, custom
     }
 }
 

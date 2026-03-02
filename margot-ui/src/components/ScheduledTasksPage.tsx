@@ -32,19 +32,11 @@ const SCHEDULE_MODES = [
 ];
 
 const EXECUTION_PRESETS = [
-  { value: 'short', label: 'Short', duration: '~2 min', desc: 'Quick tasks, no continuation', recommended: false, color: '#6b7280' },
-  { value: 'standard', label: 'Standard', duration: '10–30 min', desc: 'Most tasks with auto-continuation', recommended: true, color: '#22c55e' },
-  { value: 'long', label: 'Long', duration: '30 min–2 hr', desc: 'Complex workflows and research', recommended: false, color: '#f59e0b' },
-  { value: 'extended', label: 'Extended', duration: '1–24 hr', desc: 'Maximum limits for long operations', recommended: false, color: '#a855f7' },
+  { value: 'short', label: 'Short', duration: '~2 min', desc: 'Quick tasks, no continuation', color: '#6b7280' },
+  { value: 'standard', label: 'Standard', duration: '10–30 min', desc: 'Most tasks with auto-continuation', color: '#22c55e' },
+  { value: 'long', label: 'Long', duration: '30 min–2 hr', desc: 'Complex workflows and research', color: '#f59e0b' },
+  { value: 'extended', label: 'Extended', duration: '1–24 hr', desc: 'Maximum limits for long operations', color: '#a855f7' },
 ];
-
-const PRESET_CHIP_COLORS: Record<string, string> = {
-  short: '#6b7280',
-  standard: '#22c55e',
-  long: '#f59e0b',
-  extended: '#a855f7',
-  custom: '#6b7280',
-};
 
 const DAYS_OF_WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -244,7 +236,6 @@ function CreateTaskModal({ onClose, onCreated }: { onClose: () => void; onCreate
                   className={`st-preset-card${executionPreset === p.value ? ' st-preset-card-selected' : ''}`}
                   onClick={() => { setExecutionPreset(p.value); setShowAdvanced(false); }}
                 >
-                  {p.recommended && <span className="st-preset-badge">Recommended</span>}
                   <span className="st-preset-card-label">{p.label}</span>
                   <span className="st-preset-card-duration">{p.duration}</span>
                   <span className="st-preset-card-desc">{p.desc}</span>
@@ -742,7 +733,7 @@ export function ScheduledTasksPage() {
                     </span>
                     <span className="st-task-desc">{task.description || ''}</span>
                     <div className="st-row-chips">
-                      <span className="st-chip st-chip-preset" style={{ borderColor: PRESET_CHIP_COLORS[task.execution_preset] || '#6b7280', color: PRESET_CHIP_COLORS[task.execution_preset] || '#6b7280' }}>
+                      <span className="st-chip st-chip-preset">
                         {task.execution_preset}
                       </span>
                       {task.continuation_enabled && (
