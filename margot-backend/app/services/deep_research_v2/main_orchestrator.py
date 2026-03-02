@@ -59,6 +59,7 @@ from app.services.deep_research_v2.worker_service import (
     reset_worker_service,
     WORKER_CONFIG,
 )
+from app.services.research.memory_store import InMemorySessionStore, InMemoryEventBufferStore
 
 logger = logging.getLogger(__name__)
 
@@ -126,11 +127,13 @@ class MainOrchestrator:
         self.angle_orchestrator = AngleOrchestrator()
         self.config = DEEP_RESEARCH_V2_CONFIG
 
-        # State storage (in-memory for now)
-        self.active_research: Dict[str, DeepResearchState] = {}
+        # State storage (backed by pluggable stores; in-memory default)
+        self._session_store: InMemorySessionStore[DeepResearchState] = InMemorySessionStore()
+        self.active_research = self._session_store._data  # direct dict access for sync methods
 
         # Per-session event buffers (for events emitted before SSE connects)
-        self._event_buffers: Dict[str, List[dict]] = {}
+        self._buffer_store: InMemoryEventBufferStore = InMemoryEventBufferStore()
+        self._event_buffers = self._buffer_store._buffers  # direct dict access for sync methods
 
         # Round 2 configuration
         self.round2_config = Round2Config(

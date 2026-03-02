@@ -77,6 +77,9 @@ class Settings(BaseSettings):
     default_temperature: float = 0.3  # Lower = more deterministic tool calling
     default_max_tokens: int = 4096
 
+    # Research state backend ("memory" or future "redis")
+    research_state_backend: str = "memory"
+
     # Runtime registry retention (in-memory maps)
     runtime_registry_max_entries: int = 500
     runtime_registry_ttl_hours: int = 24

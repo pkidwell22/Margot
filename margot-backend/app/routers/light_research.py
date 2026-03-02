@@ -29,12 +29,13 @@ from app.services.light_research.models_v2 import (
 )
 from app.config import settings
 from app.utils.sse_helpers import safe_queue_put
+from app.services.research.memory_store import InMemorySessionStore
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/light-research", tags=["light-research"])
 
-# In-memory storage for active research (in production, use Redis)
-active_research: Dict[str, Dict[str, Any]] = {}
+# Session store (swap to Redis adapter via config in the future)
+_store: InMemorySessionStore[Dict[str, Any]] = InMemorySessionStore()
 
 _TERMINAL_STATES = {
     ResearchPhase.COMPLETE.value,
@@ -54,33 +55,33 @@ def _entry_started_at(entry: Dict[str, Any]) -> datetime:
     return entry.get("started_at") or datetime.utcnow()
 
 
-def prune_expired_entries(now: Optional[datetime] = None) -> int:
+async def prune_expired_entries(now: Optional[datetime] = None) -> int:
     now = now or datetime.utcnow()
     ttl_hours = max(1, settings.runtime_registry_ttl_hours)
     cutoff = now.timestamp() - (ttl_hours * 3600)
 
     expired_ids = []
-    for research_id, entry in active_research.items():
+    for research_id, entry in await _store.items():
         if not _is_terminal_state(entry):
             continue
         if _entry_completed_at(entry).timestamp() < cutoff:
             expired_ids.append(research_id)
 
     for research_id in expired_ids:
-        active_research.pop(research_id, None)
+        await _store.delete(research_id)
 
     return len(expired_ids)
 
 
-def enforce_max_entries(reserve_slots: int = 0) -> int:
+async def enforce_max_entries(reserve_slots: int = 0) -> int:
     max_entries = max(1, settings.runtime_registry_max_entries)
     target_size = max(max_entries - max(0, reserve_slots), 0)
     removed = 0
 
-    while len(active_research) > target_size:
+    while await _store.size() > target_size:
         terminal_entries = [
             (research_id, entry)
-            for research_id, entry in active_research.items()
+            for research_id, entry in await _store.items()
             if _is_terminal_state(entry)
         ]
         if not terminal_entries:
@@ -90,22 +91,22 @@ def enforce_max_entries(reserve_slots: int = 0) -> int:
             terminal_entries,
             key=lambda item: (_entry_completed_at(item[1]), _entry_started_at(item[1])),
         )
-        active_research.pop(oldest_research_id, None)
+        await _store.delete(oldest_research_id)
         removed += 1
 
     return removed
 
 
-def _run_registry_maintenance(context: str, reserve_slots: int = 0) -> None:
-    expired_removed = prune_expired_entries()
-    max_removed = enforce_max_entries(reserve_slots=reserve_slots)
+async def _run_registry_maintenance(context: str, reserve_slots: int = 0) -> None:
+    expired_removed = await prune_expired_entries()
+    max_removed = await enforce_max_entries(reserve_slots=reserve_slots)
     if expired_removed or max_removed:
         logger.info(
             "[LIGHT_RESEARCH_REGISTRY_PRUNE] context=%s expired_removed=%s max_removed=%s size=%s",
             context,
             expired_removed,
             max_removed,
-            len(active_research),
+            await _store.size(),
         )
 
 
@@ -189,15 +190,15 @@ async def start_research(
         f"[LIGHT RESEARCH] Starting research {research_id}: {request.query[:50]}..."
     )
 
-    _run_registry_maintenance(context="start", reserve_slots=1)
-    if len(active_research) >= max(1, settings.runtime_registry_max_entries):
+    await _run_registry_maintenance(context="start", reserve_slots=1)
+    if await _store.size() >= max(1, settings.runtime_registry_max_entries):
         raise HTTPException(
             status_code=503,
             detail="Research capacity reached. Please retry shortly.",
         )
 
     # Initialize research state
-    active_research[research_id] = {
+    await _store.set(research_id, {
         "id": research_id,
         "query": request.query,
         "user_id": request.user_id,
@@ -213,7 +214,7 @@ async def start_research(
         "orchestration_result": None,
         "error": None,
         "event_queue": asyncio.Queue(maxsize=settings.sse_queue_maxsize),
-    }
+    })
 
     # Start research in background
     background_tasks.add_task(
@@ -244,9 +245,9 @@ async def run_research_background(
 
     V2 uses query decomposition into subtopics with parallel research.
     Synthesis is handled internally by the orchestrator.
-    Updates active_research state and pushes events to queue.
+    Updates research state and pushes events to queue.
     """
-    research = active_research.get(research_id)
+    research = await _store.get(research_id)
     if not research:
         return
 
@@ -345,7 +346,7 @@ async def run_research_background(
                 event_queue.put_nowait(None)
             except (asyncio.QueueEmpty, asyncio.QueueFull):
                 pass
-        _run_registry_maintenance(context="background_finally")
+        await _run_registry_maintenance(context="background_finally")
 
 
 @router.get("/{research_id}/stream")
@@ -356,7 +357,7 @@ async def stream_research(research_id: str):
     Subscribe to real-time updates for a research task.
     Events include: progress, source, fact, agent_complete, complete, error
     """
-    research = active_research.get(research_id)
+    research = await _store.get(research_id)
     if not research:
         raise HTTPException(status_code=404, detail="Research not found")
 
@@ -402,9 +403,9 @@ async def stream_research(research_id: str):
 @router.get("/{research_id}/status", response_model=ResearchStatusResponse)
 async def get_research_status(research_id: str) -> ResearchStatusResponse:
     """Get current status of a research task."""
-    _run_registry_maintenance(context="status")
+    await _run_registry_maintenance(context="status")
 
-    research = active_research.get(research_id)
+    research = await _store.get(research_id)
     if not research:
         raise HTTPException(status_code=404, detail="Research not found")
 
@@ -433,7 +434,7 @@ async def get_research_report(research_id: str) -> dict:
     - Key findings
     - Sources and citations
     """
-    research = active_research.get(research_id)
+    research = await _store.get(research_id)
     if not research:
         raise HTTPException(status_code=404, detail="Research not found")
 
@@ -459,7 +460,7 @@ async def get_knowledge_graph(research_id: str) -> dict:
     NOTE: V2 does not generate knowledge graphs. This endpoint is kept for
     API compatibility but returns a 501 Not Implemented status.
     """
-    research = active_research.get(research_id)
+    research = await _store.get(research_id)
     if not research:
         raise HTTPException(status_code=404, detail="Research not found")
 
@@ -477,7 +478,7 @@ async def get_knowledge_graph_mermaid(research_id: str) -> dict:
     NOTE: V2 does not generate knowledge graphs. This endpoint is kept for
     API compatibility but returns a 501 Not Implemented status.
     """
-    research = active_research.get(research_id)
+    research = await _store.get(research_id)
     if not research:
         raise HTTPException(status_code=404, detail="Research not found")
 
@@ -490,12 +491,11 @@ async def get_knowledge_graph_mermaid(research_id: str) -> dict:
 @router.delete("/{research_id}")
 async def cancel_research(research_id: str) -> dict:
     """Cancel or delete a research task."""
-    _run_registry_maintenance(context="cancel_pre")
+    await _run_registry_maintenance(context="cancel_pre")
 
-    if research_id not in active_research:
+    research = await _store.get(research_id)
+    if not research:
         raise HTTPException(status_code=404, detail="Research not found")
-
-    research = active_research[research_id]
 
     # If still running, mark as cancelled
     if research["state"] not in [
@@ -522,9 +522,9 @@ async def cancel_research(research_id: str) -> dict:
             except asyncio.QueueFull:
                 pass
 
-    # Remove from active research
-    del active_research[research_id]
-    _run_registry_maintenance(context="cancel_post")
+    # Remove from store
+    await _store.delete(research_id)
+    await _run_registry_maintenance(context="cancel_post")
 
     return {"status": "deleted", "research_id": research_id}
 
@@ -536,10 +536,11 @@ async def get_research_history(
     offset: int = Query(default=0, ge=0, description="Offset for pagination"),
 ) -> list[ResearchHistoryItem]:
     """Get research history for a user."""
-    _run_registry_maintenance(context="history")
+    await _run_registry_maintenance(context="history")
 
     # Filter by user_id
-    user_research = [r for r in active_research.values() if r.get("user_id") == user_id]
+    all_entries = await _store.items()
+    user_research = [r for _, r in all_entries if r.get("user_id") == user_id]
 
     # Sort by started_at descending
     user_research.sort(key=lambda r: r["started_at"], reverse=True)
@@ -577,6 +578,6 @@ async def health_check() -> dict:
     return {
         "status": "healthy",
         "service": "light-research-v2",
-        "active_research_count": len(active_research),
+        "active_research_count": await _store.size(),
         "timestamp": datetime.utcnow().isoformat(),
     }
