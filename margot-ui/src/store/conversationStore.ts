@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { logger } from '../utils/logger';
 import { Conversation } from '../types';
 import {
   fetchConversations,
@@ -301,9 +302,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
   loadConversations: async (force = false) => {
     // Check cache unless force refresh
     if (!force && get().isCacheValid()) {
-      if (import.meta.env.DEV) {
-        console.log('[ConversationStore] Using cached conversations');
-      }
+      logger.debug('[ConversationStore] Using cached conversations');
       return;
     }
 
@@ -344,16 +343,12 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
         lastSelectedConversationId,
       });
 
-      if (import.meta.env.DEV) {
-        console.log('[ConversationStore] Loaded conversations:', response.conversations.length);
-      }
+      logger.debug('[ConversationStore] Loaded conversations:', response.conversations.length);
     } catch (err) {
       const error = err instanceof Error ? err : new Error('Failed to load conversations');
       set({ error, loading: false, isLoadingMore: false });
 
-      if (import.meta.env.DEV) {
-        console.error('[ConversationStore] Failed to load conversations:', error);
-      }
+      logger.error('[ConversationStore] Failed to load conversations:', error);
     }
   },
 
@@ -392,9 +387,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
 
       if (paginationMode === 'cursor') {
         if (!nextCursor) {
-          if (import.meta.env.DEV) {
-            console.warn('[ConversationStore] Missing cursor while hasMore=true, falling back to offset pagination');
-          }
+          logger.warn('[ConversationStore] Missing cursor while hasMore=true, falling back to offset pagination');
           set({ paginationMode: 'offset' });
           await loadMoreOffset();
           return;
@@ -424,9 +417,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
             throw err;
           }
 
-          if (import.meta.env.DEV) {
-            console.warn('[ConversationStore] Cursor pagination request was rejected, retrying with offset pagination');
-          }
+          logger.warn('[ConversationStore] Cursor pagination request was rejected, retrying with offset pagination');
 
           set({ paginationMode: 'offset', nextCursor: null });
           await loadMoreOffset();
@@ -439,9 +430,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       const error = err instanceof Error ? err : new Error('Failed to load more conversations');
       set({ error, isLoadingMore: false });
 
-      if (import.meta.env.DEV) {
-        console.error('[ConversationStore] Failed to load more conversations:', error);
-      }
+      logger.error('[ConversationStore] Failed to load more conversations:', error);
     }
   },
 
@@ -460,9 +449,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       get().updateConversationLocal(id, updated);
       get().invalidateCache();
 
-      if (import.meta.env.DEV) {
-        console.log('[ConversationStore] Toggled pin:', id, updated.is_pinned);
-      }
+      logger.debug('[ConversationStore] Toggled pin:', id, updated.is_pinned);
     } catch (err) {
       // Rollback on error
       get().updateConversationLocal(id, { is_pinned: conversation.is_pinned });
@@ -470,9 +457,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       const error = err instanceof Error ? err : new Error('Failed to toggle pin');
       set({ error });
 
-      if (import.meta.env.DEV) {
-        console.error('[ConversationStore] Failed to toggle pin:', error);
-      }
+      logger.error('[ConversationStore] Failed to toggle pin:', error);
 
       throw error;
     }
@@ -523,9 +508,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
 
       get().invalidateCache();
 
-      if (import.meta.env.DEV) {
-        console.log('[ConversationStore] Reordered pinned conversations:', result.ordered_ids);
-      }
+      logger.debug('[ConversationStore] Reordered pinned conversations:', result.ordered_ids);
     } catch (err) {
       set({
         conversations: previousConversations,
@@ -534,9 +517,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       const error = err instanceof Error ? err : new Error('Failed to reorder pinned conversations');
       set({ error });
 
-      if (import.meta.env.DEV) {
-        console.error('[ConversationStore] Failed to reorder pinned conversations:', error);
-      }
+      logger.error('[ConversationStore] Failed to reorder pinned conversations:', error);
 
       throw error;
     }
@@ -556,9 +537,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       get().updateConversationLocal(id, updated);
       get().invalidateCache();
 
-      if (import.meta.env.DEV) {
-        console.log('[ConversationStore] Updated title:', id, newTitle);
-      }
+      logger.debug('[ConversationStore] Updated title:', id, newTitle);
     } catch (err) {
       // Rollback on error
       get().updateConversationLocal(id, { title: conversation.title });
@@ -566,9 +545,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       const error = err instanceof Error ? err : new Error('Failed to update title');
       set({ error });
 
-      if (import.meta.env.DEV) {
-        console.error('[ConversationStore] Failed to update title:', error);
-      }
+      logger.error('[ConversationStore] Failed to update title:', error);
 
       throw error;
     }
@@ -584,9 +561,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
     try {
       await apiDeleteConversation(id);
 
-      if (import.meta.env.DEV) {
-        console.log('[ConversationStore] Deleted conversation:', id);
-      }
+      logger.debug('[ConversationStore] Deleted conversation:', id);
     } catch (err) {
       // Rollback on error
       set((state) => ({
@@ -598,9 +573,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       const error = err instanceof Error ? err : new Error('Failed to delete conversation');
       set({ error });
 
-      if (import.meta.env.DEV) {
-        console.error('[ConversationStore] Failed to delete conversation:', error);
-      }
+      logger.error('[ConversationStore] Failed to delete conversation:', error);
 
       throw error;
     }
@@ -618,12 +591,10 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       if (stored) {
         set({ currentId: stored });
 
-        if (import.meta.env.DEV) {
-          console.log('[ConversationStore] Loaded current ID from storage:', stored);
-        }
+        logger.debug('[ConversationStore] Loaded current ID from storage:', stored);
       }
     } catch (err) {
-      console.error('[ConversationStore] Failed to load current ID from storage:', err);
+      logger.error('[ConversationStore] Failed to load current ID from storage:', err);
     }
   },
 
@@ -635,11 +606,9 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
         localStorage.removeItem(STORAGE_KEYS.CURRENT_CONVERSATION_ID);
       }
 
-      if (import.meta.env.DEV) {
-        console.log('[ConversationStore] Saved current ID to storage:', id);
-      }
+      logger.debug('[ConversationStore] Saved current ID to storage:', id);
     } catch (err) {
-      console.error('[ConversationStore] Failed to save current ID to storage:', err);
+      logger.error('[ConversationStore] Failed to save current ID to storage:', err);
     }
   },
 
@@ -664,11 +633,9 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
 
       set({ accordionState: normalized });
 
-      if (import.meta.env.DEV) {
-        console.log('[ConversationStore] Loaded accordion state from storage:', normalized);
-      }
+      logger.debug('[ConversationStore] Loaded accordion state from storage:', normalized);
     } catch (err) {
-      console.error('[ConversationStore] Failed to load accordion state from storage:', err);
+      logger.error('[ConversationStore] Failed to load accordion state from storage:', err);
     }
   },
 
@@ -676,11 +643,9 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
     try {
       localStorage.setItem(STORAGE_KEYS.ACCORDION_STATE, JSON.stringify(accordionState));
 
-      if (import.meta.env.DEV) {
-        console.log('[ConversationStore] Saved accordion state to storage:', accordionState);
-      }
+      logger.debug('[ConversationStore] Saved accordion state to storage:', accordionState);
     } catch (err) {
-      console.error('[ConversationStore] Failed to save accordion state to storage:', err);
+      logger.error('[ConversationStore] Failed to save accordion state to storage:', err);
     }
   },
 }));

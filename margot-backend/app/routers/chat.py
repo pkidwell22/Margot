@@ -56,11 +56,6 @@ from app.mcp.tool_definitions import get_read_skill_tool
 logger = logging.getLogger(__name__)
 
 
-def debug_print(msg: str) -> None:
-    """Print only if verbose debug mode is enabled (reduces I/O in production)."""
-    if settings.debug_verbose:
-        print(msg)
-
 
 def summarize_tool_arguments(arguments: dict) -> str:
     if not isinstance(arguments, dict):
@@ -734,7 +729,7 @@ async def initialize_tools_cache():
     if _TOOLS_CACHE_LOADED:
         return _TOOLS_CACHE
 
-    debug_print("[CACHE] Initializing tool schemas cache...")
+    logger.debug("[CACHE] Initializing tool schemas cache...")
     logger.info("[CACHE] Initializing tool schemas cache...")
     start_time = time.time()
 
@@ -1058,7 +1053,7 @@ async def initialize_tools_cache():
 
     elapsed = time.time() - start_time
     msg = f"[OK] Tool cache initialized: {len(tools)} tools in {elapsed:.2f}s"
-    debug_print(msg)
+    logger.debug(msg)
     logger.info(msg)
 
     return tools
@@ -2400,8 +2395,7 @@ async def stream_with_tool_calling(
         def log_timing(step: str):
             elapsed = time.time() - request_start
             msg = f"[TIMER] [{elapsed:.3f}s] {step}"
-            debug_print(msg)  # Only print if debug_verbose enabled
-            logger.info(msg)
+            logger.debug(msg)
 
         log_timing("Request received")
 
@@ -2424,16 +2418,16 @@ async def stream_with_tool_calling(
         log_timing(f"Tools loaded ({len(tools_to_use)} tools) - CACHED")
 
         # Log which tools are available
-        debug_print(f"\n{'=' * 80}")
-        debug_print(f"[TOOLS] AVAILABLE FOR THIS QUERY:")
-        debug_print(f"{'=' * 80}")
+        logger.debug(f"\n{'=' * 80}")
+        logger.debug(f"[TOOLS] AVAILABLE FOR THIS QUERY:")
+        logger.debug(f"{'=' * 80}")
         if tools_to_use:
             for i, tool in enumerate(tools_to_use, 1):
                 tool_name = tool.get("function", {}).get("name", "Unknown")
-                debug_print(f"   {i}. {tool_name}")
+                logger.debug(f"   {i}. {tool_name}")
         else:
-            debug_print("   [WARNING] NO TOOLS AVAILABLE")
-        debug_print(f"{'=' * 80}\n")
+            logger.debug("   [WARNING] NO TOOLS AVAILABLE")
+        logger.debug(f"{'=' * 80}\n")
 
         logger.info(
             f"[START] Starting ReAct loop | Tools: {len(tools_to_use)} | tool_choice: {tool_choice_param}"
@@ -2445,9 +2439,9 @@ async def stream_with_tool_calling(
         # ReAct loop: Allow multiple rounds of tool calling
         iteration = -1
         for iteration in range(MAX_TOOL_ITERATIONS):
-            debug_print(f"\n{'=' * 80}")
-            debug_print(f"[REACT] ITERATION {iteration + 1}/{MAX_TOOL_ITERATIONS}")
-            debug_print(f"{'=' * 80}")
+            logger.debug(f"\n{'=' * 80}")
+            logger.debug(f"[REACT] ITERATION {iteration + 1}/{MAX_TOOL_ITERATIONS}")
+            logger.debug(f"{'=' * 80}")
             logger.info(f"[REACT] Iteration {iteration + 1}/{MAX_TOOL_ITERATIONS}")
 
             # Track tool calls for this iteration
@@ -2459,19 +2453,19 @@ async def stream_with_tool_calling(
             if iteration == 0:
                 # First iteration: Use meta-router decision
                 current_tool_choice = tool_choice_param
-                debug_print(
+                logger.debug(
                     f"[CONFIG] Using meta-router decision: tool_choice={current_tool_choice}"
                 )
             else:
                 # Subsequent iterations: Let LLM decide
                 current_tool_choice = "auto"
-                debug_print(
+                logger.debug(
                     f"[CONFIG] Letting LLM decide: tool_choice={current_tool_choice}"
                 )
                 # Emit thinking status for subsequent iterations
                 yield emit_status("thinking", "Considering next steps...")
 
-            debug_print(f"[CONFIG] Available tools: {len(tools_to_use)}")
+            logger.debug(f"[CONFIG] Available tools: {len(tools_to_use)}")
             logger.info(
                 f"[REACT] Streaming with tools={len(tools_to_use)}, tool_choice={current_tool_choice}"
             )
@@ -2493,7 +2487,7 @@ async def stream_with_tool_calling(
                     f"{before_stats['total_tokens']} → {after_stats['total_tokens']} tokens "
                     f"({tokens_saved_this_prune} tokens saved)"
                 )
-                debug_print(
+                logger.debug(
                     f"[CONTEXT] Context pruned: {before_stats['message_count']} → {after_stats['message_count']} messages"
                 )
 
@@ -2607,7 +2601,7 @@ async def stream_with_tool_calling(
                 elif delta.content:
                     content_count += 1
                     if content_count == 1:
-                        debug_print(f"\n[RESPONSE] MODEL GENERATING RESPONSE...")
+                        logger.debug(f"\n[RESPONSE] MODEL GENERATING RESPONSE...")
                         # Emit generating status on first content chunk
                         yield emit_status("generating", "Writing response...")
                     if content_count <= 5:
@@ -2620,11 +2614,11 @@ async def stream_with_tool_calling(
 
                 # Check finish reason
                 if finish_reason == "tool_calls":
-                    debug_print(f"\n{'=' * 80}")
-                    debug_print(
+                    logger.debug(f"\n{'=' * 80}")
+                    logger.debug(
                         f"[TOOL_CALL] MODEL REQUESTED {len(tool_call_buffer)} TOOL CALL(S)"
                     )
-                    debug_print(f"{'=' * 80}")
+                    logger.debug(f"{'=' * 80}")
                     logger.info(
                         f"[REACT] Tool calls requested: {len(tool_call_buffer)} tools"
                     )
@@ -2639,18 +2633,18 @@ async def stream_with_tool_calling(
                         function_name = tool_call["function"]["name"]
                         arguments_str = tool_call["function"]["arguments"]
 
-                        debug_print(f"\n[TOOL_CALL] #{index + 1}:")
-                        debug_print(f"   Function: {function_name}")
+                        logger.debug(f"\n[TOOL_CALL] #{index + 1}:")
+                        logger.debug(f"   Function: {function_name}")
                         try:
                             args_dict = json.loads(arguments_str)
-                            debug_print(f"   Arguments:")
+                            logger.debug(f"   Arguments:")
                             for key, value in args_dict.items():
                                 val_str = str(value)
                                 if len(val_str) > 100:
                                     val_str = val_str[:100] + "..."
-                                debug_print(f"      {key}: {val_str}")
+                                logger.debug(f"      {key}: {val_str}")
                         except (json.JSONDecodeError, ValueError):
-                            debug_print(f"   Arguments: {arguments_str[:200]}")
+                            logger.debug(f"   Arguments: {arguments_str[:200]}")
 
                     # Analyze dependencies for parallel execution
                     dependencies = analyze_tool_dependencies(tool_calls_list)
@@ -2674,7 +2668,7 @@ async def stream_with_tool_calling(
                     execution_start = time.time()
 
                     if len(tool_calls_list) > 1 and dependencies["parallel_safe"]:
-                        debug_print(
+                        logger.debug(
                             f"\n[PARALLEL] Executing {len(tool_calls_list)} tools in PARALLEL"
                         )
                         logger.info(
@@ -2696,14 +2690,14 @@ async def stream_with_tool_calling(
                         )
                     else:
                         if len(tool_calls_list) > 1:
-                            debug_print(
+                            logger.debug(
                                 f"\n[SEQUENTIAL] Executing {len(tool_calls_list)} tools SEQUENTIALLY (dependencies detected)"
                             )
                             logger.info(
                                 f"[SEQUENTIAL] Sequential execution due to dependencies"
                             )
                         else:
-                            debug_print(f"\n[SEQUENTIAL] Executing single tool")
+                            logger.debug(f"\n[SEQUENTIAL] Executing single tool")
 
                         # Execute tools sequentially
                         results = []
@@ -2765,7 +2759,7 @@ async def stream_with_tool_calling(
                         if (len(tool_calls_list) > 1 and dependencies["parallel_safe"])
                         else "SEQUENTIAL"
                     )
-                    debug_print(
+                    logger.debug(
                         f"\n[METRICS] {execution_mode} execution completed in {execution_duration:.2f}s"
                     )
                     logger.info(
@@ -2805,9 +2799,9 @@ async def stream_with_tool_calling(
                         )
                         if result_preview:
                             last_tool_result_preview = result_preview
-                        debug_print(f"\n[RESULT] Tool #{index + 1}: {result_preview}")
+                        logger.debug(f"\n[RESULT] Tool #{index + 1}: {result_preview}")
                         if len(result["content"]) > 200:
-                            debug_print(
+                            logger.debug(
                                 f"      ... (truncated, total length: {len(result['content'])} chars)"
                             )
 
@@ -2893,20 +2887,20 @@ async def stream_with_tool_calling(
                     break
 
                 elif finish_reason == "stop":
-                    debug_print(f"\n[COMPLETE] MODEL FINISHED - Providing final answer")
+                    logger.debug(f"\n[COMPLETE] MODEL FINISHED - Providing final answer")
                     logger.info(f"[REACT] LLM finished (no more tools needed)")
                     # LLM is done, will exit ReAct loop below
                     break
                 elif finish_reason == "length":
-                    debug_print(f"\n[WARNING] MODEL HIT TOKEN LIMIT")
+                    logger.debug(f"\n[WARNING] MODEL HIT TOKEN LIMIT")
                     logger.warning(f"[REACT] LLM hit max_tokens limit")
                     break
 
             # Check if we should exit ReAct loop
             if finish_reason == "stop":
-                debug_print(f"\n{'=' * 80}")
-                debug_print(f"[SUCCESS] TASK COMPLETED in {iteration + 1} iteration(s)")
-                debug_print(f"{'=' * 80}\n")
+                logger.debug(f"\n{'=' * 80}")
+                logger.debug(f"[SUCCESS] TASK COMPLETED in {iteration + 1} iteration(s)")
+                logger.debug(f"{'=' * 80}\n")
                 logger.info(
                     f"[REACT] Task completed successfully in {iteration + 1} iterations"
                 )
@@ -2919,11 +2913,11 @@ async def stream_with_tool_calling(
                 break
 
             # More tools needed, continue to next iteration
-            debug_print(f"\n{'=' * 80}")
-            debug_print(
+            logger.debug(f"\n{'=' * 80}")
+            logger.debug(
                 f"[CONTINUE] ITERATION {iteration + 1} COMPLETE - Continuing to iteration {iteration + 2}"
             )
-            debug_print(f"{'=' * 80}\n")
+            logger.debug(f"{'=' * 80}\n")
 
         # Postcondition guardrail: explicit [BROWSER CONTROL MODE] requests must execute browser_control.
         if browser_control_requested and not browser_control_executed:
@@ -2973,7 +2967,7 @@ async def stream_with_tool_calling(
 
         # Check if we hit max iterations
         if iteration + 1 >= MAX_TOOL_ITERATIONS:
-            debug_print(f"\n[WARNING] REACHED MAX ITERATIONS ({MAX_TOOL_ITERATIONS})")
+            logger.debug(f"\n[WARNING] REACHED MAX ITERATIONS ({MAX_TOOL_ITERATIONS})")
             logger.warning(
                 f"[REACT] Reached MAX_TOOL_ITERATIONS ({MAX_TOOL_ITERATIONS})"
             )

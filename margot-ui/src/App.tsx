@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { logger } from './utils/logger';
 import { useChat } from './hooks/useChat';
 import { useConversationStore } from './store/conversationStore';
 import { useConversationSearch } from './hooks/useConversationSearch';
@@ -91,7 +92,7 @@ function App() {
 
   // Chat hook with conversation update callback
   const handleConversationUpdate = useCallback((conversationId: string) => {
-    console.log('[APP] Conversation update:', conversationId);
+    logger.debug('[APP] Conversation update:', conversationId);
     // Refresh conversation list to show new/updated conversation
     loadConversations(true);
     // Set as current conversation
@@ -313,7 +314,7 @@ function App() {
             .filter(f => f.textContent) // Only include those with content
             .map(f => f.textContent as string);
 
-          console.log(`[APP] Nano Banana: ${attachedImageData.length} image(s) attached for editing`);
+          logger.debug(`[APP] Nano Banana: ${attachedImageData.length} image(s) attached for editing`);
         }
       }
 
@@ -333,10 +334,10 @@ function App() {
       // Inject control mode prefix if active (one-shot mode)
       if (controlMode === 'mac') {
         messageContent = `[MAC CONTROL MODE]\n${messageContent}`;
-        console.log('[APP] Injecting MAC CONTROL MODE prefix');
+        logger.debug('[APP] Injecting MAC CONTROL MODE prefix');
       } else if (controlMode === 'browser') {
         messageContent = `[BROWSER CONTROL MODE]\n${messageContent}`;
-        console.log('[APP] Injecting BROWSER CONTROL MODE prefix');
+        logger.debug('[APP] Injecting BROWSER CONTROL MODE prefix');
       }
 
       const useCodingMode = chatMode === 'coding';
@@ -380,7 +381,7 @@ function App() {
   }, []);
 
   const handleNewChat = useCallback(() => {
-    console.log('[NEW_CHAT] Starting new chat...');
+    logger.debug('[NEW_CHAT] Starting new chat...');
 
     // Clear current conversation (no confirmation needed - history is saved)
     newConversation();
@@ -395,7 +396,7 @@ function App() {
       messagesContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     }, 100);
 
-    console.log('[NEW_CHAT] New chat started');
+    logger.debug('[NEW_CHAT] New chat started');
   }, [newConversation, setSelectMode, loadConversations, setCurrentId, clearAttachments]);
 
   const handleSidebarToggle = useCallback(() => {
@@ -403,7 +404,7 @@ function App() {
   }, [setSidebarOpen]);
 
   const handleSelectConversation = useCallback((conversationId: string) => {
-    console.log('[APP] Selecting conversation:', conversationId);
+    logger.debug('[APP] Selecting conversation:', conversationId);
     // Set current conversation
     setCurrentId(conversationId);
     // Load conversation messages
@@ -447,11 +448,11 @@ function App() {
           `Recording already active${result.active_session ? ` (${result.active_session})` : ''}. Use Stop to continue.`
         );
       } else {
-        console.error('[TEACH] Start recording failed:', result.error, result.message);
+        logger.error('[TEACH] Start recording failed:', result.error, result.message);
         showToast('error', result.message || result.error || 'Failed to start Teach recording');
       }
     } catch (err) {
-      console.error('[TEACH] Start recording error:', err);
+      logger.error('[TEACH] Start recording error:', err);
       showToast('error', 'Teach recording start failed; falling back to chat mode');
       // Fallback to chat-message path
       handleNewChat();
@@ -474,7 +475,7 @@ function App() {
         }
         await sendMessage('[BROWSER CONTROL MODE]\nstop recording');
       } else {
-        console.warn('[TEACH] Stop requested without recording conversation in fallback mode');
+        logger.warn('[TEACH] Stop requested without recording conversation in fallback mode');
       }
       setTeachRecording((prev) => ({ ...prev, active: false }));
       return;
@@ -490,7 +491,7 @@ function App() {
         setFlowPreviewOpen(true);
         shouldDeactivate = true;
       } else if (result.success) {
-        console.warn('[TEACH] No steps recorded');
+        logger.warn('[TEACH] No steps recorded');
         const detail = typeof result.raw_event_count === 'number' ? ` (${result.raw_event_count} raw events)` : '';
         showToast('warning', `Recording stopped, but no steps were captured${detail}`);
         shouldDeactivate = true;
@@ -506,11 +507,11 @@ function App() {
           showToast('error', 'Teach recording session was stale and could not be cleared automatically');
         }
       } else {
-        console.error('[TEACH] Stop recording failed:', result.error);
+        logger.error('[TEACH] Stop recording failed:', result.error);
         showToast('error', result.message || result.error || 'Failed to stop Teach recording');
       }
     } catch (err) {
-      console.error('[TEACH] Stop recording error:', err);
+      logger.error('[TEACH] Stop recording error:', err);
       // Fallback to chat-message path
       if (teachRecording.conversationId) {
         if (currentId !== teachRecording.conversationId) {
@@ -560,7 +561,7 @@ function App() {
   }, []);
 
   const handleFlowPreviewSaved = useCallback((flowName: string, version: number) => {
-    console.log(`[TEACH] Flow saved: ${flowName} v${version}`);
+    logger.debug(`[TEACH] Flow saved: ${flowName} v${version}`);
     setFlowPreviewOpen(false);
     setFlowPreviewData(null);
   }, []);
@@ -819,7 +820,7 @@ function App() {
         await appWindow.setTitleBarStyle('overlay');
       } catch (error) {
         // Ignore errors (e.g., on non-macOS platforms)
-        console.log('Could not set title bar style:', error);
+        logger.debug('Could not set title bar style:', error);
       }
     };
     setTitleBarStyle();
