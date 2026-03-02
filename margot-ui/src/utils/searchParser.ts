@@ -1,4 +1,5 @@
 import { SearchResult } from '../types';
+import { logger } from './logger';
 
 /**
  * Parse search results from backend response format.
@@ -21,7 +22,7 @@ export const parseSearchResults = (content: string): SearchResult[] => {
     
     // Validate input
     if (!content || typeof content !== 'string') {
-      console.warn('parseSearchResults: Invalid content input', typeof content);
+      logger.warn('parseSearchResults: Invalid content input', typeof content);
       return results;
     }
     
@@ -42,7 +43,7 @@ export const parseSearchResults = (content: string): SearchResult[] => {
         const snippetMatch = section.match(/Snippet:\s*([\s\S]+?)(?:\n---|\n\n\n|$)/m);
         
         if (titleMatch && urlMatch) {
-          let title = titleMatch[1].trim();
+          const title = titleMatch[1].trim();
           let url = urlMatch[1].trim();
           let snippet = snippetMatch ? snippetMatch[1].trim() : '';
           
@@ -67,16 +68,16 @@ export const parseSearchResults = (content: string): SearchResult[] => {
           }
         }
       } catch (sectionError) {
-        console.error(`Failed to parse search result section ${sectionIndex}:`, sectionError);
-        console.log('Section content:', section.substring(0, 200));
+        logger.error(`Failed to parse search result section ${sectionIndex}:`, sectionError);
+        logger.debug('Section content:', section.substring(0, 200));
         // Continue processing other sections
       }
     });
     
     return results;
   } catch (error) {
-    console.error('Failed to parse search results:', error);
-    console.log('Raw content (first 500 chars):', content?.substring(0, 500));
+    logger.error('Failed to parse search results:', error);
+    logger.debug('Raw content (first 500 chars):', content?.substring(0, 500));
     return []; // Return empty array, don't crash
   }
 };
@@ -92,8 +93,7 @@ export const isSearchResult = (content: string): boolean => {
     return content.includes('Search results for') || 
            (content.includes('Title:') && content.includes('URL:'));
   } catch (error) {
-    console.error('Error checking if content is search result:', error);
+    logger.error('Error checking if content is search result:', error);
     return false;
   }
 };
-

@@ -37,6 +37,14 @@ agents.md                Full architecture reference (living document)
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
 
+## Recent Updates (2026-03-02)
+
+- **Legacy conversation API compatibility restored**: `/api/chat/conversations`, `/api/chat/conversations/{conversation_id}`, and `DELETE /api/chat/conversations/{conversation_id}` are available again for older clients; canonical conversation APIs remain under `/api/conversations`.
+- **Deep Research V2 state-store hardening**: orchestrator/session/buffer lifecycle now uses async store abstractions end-to-end (no direct in-memory dict access in orchestrator internals).
+- **Deep Research synthesis test alignment**: integration test now mocks `stream_completion` to match the current streaming synthesis implementation.
+- **Frontend logging + hygiene sweep complete**: direct `console.*` usage was migrated to `src/utils/logger.ts` across remaining hooks/components/services.
+- **Verification baseline updated**: targeted backend suite passes (`41 passed`), `npm run lint` is clean, and `npm run build` succeeds.
+
 ## Recent Updates (2026-02-27)
 
 - **Scheduled task write-verification hardening**: PageSpeed->Sheets scheduled executions now enforce write/read verification and expected-coverage checks (analyzed URLs vs rows written).
@@ -240,6 +248,9 @@ Runtime feature toggles (code defaults):
 | `POST` | `/api/images/edit` | Nano Banana image editing |
 | `POST` | `/api/images/blend` | Nano Banana image blending |
 | `GET` | `/api/conversations` | Conversation list and history |
+| `GET` | `/api/chat/conversations` | Legacy conversation list compatibility route (deprecated; use `/api/conversations`) |
+| `GET` | `/api/chat/conversations/{conversation_id}` | Legacy conversation detail compatibility route (deprecated; use `/api/conversations/{id}`) |
+| `DELETE` | `/api/chat/conversations/{conversation_id}` | Legacy conversation delete compatibility route (deprecated; use `/api/conversations/{id}`) |
 | `POST` | `/api/files/upload` | File uploads |
 | `POST` | `/api/recording/start` | Start Teach recording session |
 | `POST` | `/api/recording/stop` | Stop recording and build deterministic steps |

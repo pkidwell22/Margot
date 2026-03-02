@@ -1,6 +1,7 @@
 import React, { useEffect, useState, memo, useRef } from 'react';
 import embed, { VisualizationSpec } from 'vega-embed';
 import * as vega from 'vega';
+import { logger } from '../utils/logger';
 
 // Suppress vega warnings globally
 vega.logger(vega.None);
@@ -236,7 +237,7 @@ const VegaChartComponent: React.FC<VegaChartProps> = ({ spec }) => {
       } catch (err) {
         if (isMountedRef.current && spec === currentSpecRef.current) {
           const errorMessage = err instanceof Error ? err.message : 'Failed to render chart';
-          console.error('VegaChart render error:', err);
+          logger.error('VegaChart render error:', err);
           errorCache.set(spec, errorMessage);
           setError(errorMessage);
           setIsLoading(false);

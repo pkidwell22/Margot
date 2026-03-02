@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { logger } from '../utils/logger';
 
 export interface Contact {
   id: string;
@@ -19,7 +20,7 @@ export function useContacts() {
         setContacts(JSON.parse(stored));
       }
     } catch (e) {
-      console.error('Failed to load contacts:', e);
+      logger.error('Failed to load contacts:', e);
     }
   }, []);
 
@@ -29,7 +30,7 @@ export function useContacts() {
     try {
       localStorage.setItem(CONTACTS_STORAGE_KEY, JSON.stringify(newContacts));
     } catch (e) {
-      console.error('Failed to save contacts:', e);
+      logger.error('Failed to save contacts:', e);
     }
   }, []);
 

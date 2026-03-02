@@ -6,6 +6,7 @@ import {
   deleteConversation as apiDeleteConversation,
   exportConversation as apiExportConversation,
 } from '../services/conversationsApi';
+import { logger } from '../utils/logger';
 
 interface UseConversationsOptions {
   onSuccess?: (message: string) => void;
@@ -30,7 +31,7 @@ export function useConversations(
     } catch (err) {
       // Only log errors in development
       if (import.meta.env.DEV) {
-        console.error('Failed to load conversations:', err);
+        logger.error('Failed to load conversations:', err);
       }
       const errorMessage = err instanceof Error ? err.message : 'Failed to load conversations';
       setError(errorMessage);
@@ -76,7 +77,7 @@ export function useConversations(
         );
 
         if (import.meta.env.DEV) {
-          console.error('Failed to toggle pin:', err);
+          logger.error('Failed to toggle pin:', err);
         }
         const errorMessage = err instanceof Error ? err.message : 'Failed to update conversation';
         setError(errorMessage);
@@ -110,7 +111,7 @@ export function useConversations(
         });
 
         if (import.meta.env.DEV) {
-          console.error('Failed to delete conversation:', err);
+          logger.error('Failed to delete conversation:', err);
         }
         const errorMessage = err instanceof Error ? err.message : 'Failed to delete conversation';
         setError(errorMessage);
@@ -147,7 +148,7 @@ export function useConversations(
         );
 
         if (import.meta.env.DEV) {
-          console.error('Failed to update title:', err);
+          logger.error('Failed to update title:', err);
         }
         const errorMessage = err instanceof Error ? err.message : 'Failed to update title';
         setError(errorMessage);
@@ -166,7 +167,7 @@ export function useConversations(
         );
       } catch (err) {
         if (import.meta.env.DEV) {
-          console.error('Failed to export conversation:', err);
+          logger.error('Failed to export conversation:', err);
         }
         const errorMessage = err instanceof Error ? err.message : 'Failed to export conversation';
         setError(errorMessage);

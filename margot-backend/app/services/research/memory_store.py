@@ -57,3 +57,6 @@ class InMemoryEventBufferStore(ResearchEventBufferStore):
 
     async def size(self, session_id: str) -> int:
         return len(self._buffers.get(session_id, []))
+
+    async def list_ids(self) -> List[str]:
+        return list(self._buffers.keys())

@@ -13,6 +13,7 @@ import { open } from '@tauri-apps/plugin-shell';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { Download } from 'lucide-react';
+import { logger } from '../utils/logger';
 
 interface ChatMessageProps {
   message: Message;
@@ -168,7 +169,7 @@ const MessageCopyButton = ({ content }: { content: string }) => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
-      console.error('Failed to copy message:', err);
+      logger.error('Failed to copy message:', err);
     }
   };
 
@@ -203,7 +204,7 @@ const CodeBlockCopyButton = ({ code }: { code: string }) => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
-      console.error('Failed to copy code:', err);
+      logger.error('Failed to copy code:', err);
     }
   };
 
@@ -341,35 +342,35 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
               remarkPlugins={[remarkGfm]}
               rehypePlugins={[rehypeRaw]}
               components={{
-                h1: ({node, ...props}) => <h1 className="markdown-h1" {...props} />,
-                h2: ({node, ...props}) => <h2 className="markdown-h2" {...props} />,
-                h3: ({node, ...props}) => <h3 className="markdown-h3" {...props} />,
-                h4: ({node, ...props}) => <h4 className="markdown-h4" {...props} />,
-                p: ({node, ...props}) => <p className="markdown-p" {...props} />,
-                strong: ({node, ...props}) => <strong className="markdown-bold" {...props} />,
-                em: ({node, ...props}) => <em className="markdown-italic" {...props} />,
-                ul: ({node, ...props}) => <ul className="markdown-ul" {...props} />,
-                ol: ({node, ...props}) => <ol className="markdown-ol" {...props} />,
-                li: ({node, ...props}) => <li className="markdown-li" {...props} />,
-                blockquote: ({node, ...props}) => <blockquote className="markdown-blockquote" {...props} />,
-                hr: ({node, ...props}) => <hr className="markdown-hr" {...props} />,
-                table: ({node, ...props}) => <div className="markdown-table-wrapper"><table className="markdown-table" {...props} /></div>,
-                thead: ({node, ...props}) => <thead className="markdown-thead" {...props} />,
-                tbody: ({node, ...props}) => <tbody className="markdown-tbody" {...props} />,
-                tr: ({node, ...props}) => <tr className="markdown-tr" {...props} />,
-                th: ({node, ...props}) => <th className="markdown-th" {...props} />,
-                td: ({node, ...props}) => <td className="markdown-td" {...props} />,
+                h1: ({node: _node, ...props}) => <h1 className="markdown-h1" {...props} />,
+                h2: ({node: _node, ...props}) => <h2 className="markdown-h2" {...props} />,
+                h3: ({node: _node, ...props}) => <h3 className="markdown-h3" {...props} />,
+                h4: ({node: _node, ...props}) => <h4 className="markdown-h4" {...props} />,
+                p: ({node: _node, ...props}) => <p className="markdown-p" {...props} />,
+                strong: ({node: _node, ...props}) => <strong className="markdown-bold" {...props} />,
+                em: ({node: _node, ...props}) => <em className="markdown-italic" {...props} />,
+                ul: ({node: _node, ...props}) => <ul className="markdown-ul" {...props} />,
+                ol: ({node: _node, ...props}) => <ol className="markdown-ol" {...props} />,
+                li: ({node: _node, ...props}) => <li className="markdown-li" {...props} />,
+                blockquote: ({node: _node, ...props}) => <blockquote className="markdown-blockquote" {...props} />,
+                hr: ({node: _node, ...props}) => <hr className="markdown-hr" {...props} />,
+                table: ({node: _node, ...props}) => <div className="markdown-table-wrapper"><table className="markdown-table" {...props} /></div>,
+                thead: ({node: _node, ...props}) => <thead className="markdown-thead" {...props} />,
+                tbody: ({node: _node, ...props}) => <tbody className="markdown-tbody" {...props} />,
+                tr: ({node: _node, ...props}) => <tr className="markdown-tr" {...props} />,
+                th: ({node: _node, ...props}) => <th className="markdown-th" {...props} />,
+                td: ({node: _node, ...props}) => <td className="markdown-td" {...props} />,
                 img: ({src, alt}) => (
                   <ResearchImage key={src} src={src} alt={alt} onDoubleClick={setEnlargedImage} />
                 ),
-                a: ({node, ...props}) => {
+                a: ({node: _node, ...props}) => {
                   const handleLinkClick = async (e: React.MouseEvent<HTMLAnchorElement>) => {
                     e.preventDefault();
                     if (props.href) {
                       try {
                         await open(props.href);
                       } catch (error) {
-                        console.error('Failed to open URL:', error);
+                        logger.error('Failed to open URL:', error);
                         window.open(props.href, '_blank', 'noopener,noreferrer');
                       }
                     }
@@ -385,7 +386,7 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
                     />
                   );
                 },
-                code: ({node, inline, className, children, ...props}: any) => {
+                code: ({node: _node, inline, className, children, ...props}: any) => {
                   const match = /language-(\w+)/.exec(className || '');
                   const language = match ? match[1] : '';
                   const codeString = String(children).replace(/\n$/, '');
@@ -542,4 +543,3 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
     </div>
   );
 };
-

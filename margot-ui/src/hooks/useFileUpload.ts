@@ -6,6 +6,7 @@ import {
   validateFiles,
   FileValidationError,
 } from '../services/fileUploadApi';
+import { logger } from '../utils/logger';
 
 export interface UseFileUploadOptions {
   conversationId?: string;
@@ -127,7 +128,7 @@ export function useFileUpload(options: UseFileUploadOptions = {}): UseFileUpload
       try {
         await deleteFile(id);
       } catch (error) {
-        console.error('Failed to delete file from server:', error);
+        logger.error('Failed to delete file from server:', error);
         // File already removed from UI, don't add it back
       }
     }
@@ -146,7 +147,7 @@ export function useFileUpload(options: UseFileUploadOptions = {}): UseFileUpload
       try {
         await deleteFile(attachment.id);
       } catch (error) {
-        console.error('Failed to delete file:', error);
+        logger.error('Failed to delete file:', error);
       }
     });
 

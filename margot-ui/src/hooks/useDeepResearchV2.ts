@@ -12,6 +12,7 @@ import {
   DeepResearchV2Event,
 } from '../components/research/v2/types';
 import { API_BASE } from '../config/api';
+import { logger } from '../utils/logger';
 
 // Initial state
 const initialState: DeepResearchV2State = {
@@ -123,7 +124,7 @@ export function useDeepResearchV2() {
       }
 
     } catch (error) {
-      console.error('Error starting research:', error);
+      logger.error('Error starting research:', error);
       setState(prev => ({
         ...prev,
         phase: 'error',
@@ -186,7 +187,7 @@ export function useDeepResearchV2() {
       }
 
     } catch (error) {
-      console.error('Error continuing research:', error);
+      logger.error('Error continuing research:', error);
       setState(prev => ({
         ...prev,
         phase: 'error',
@@ -212,12 +213,12 @@ export function useDeepResearchV2() {
         const data: DeepResearchV2Event = JSON.parse(event.data);
         handleSSEEvent(data);
       } catch (error) {
-        console.error('Error parsing SSE event:', error);
+        logger.error('Error parsing SSE event:', error);
       }
     };
 
     eventSource.onerror = (error) => {
-      console.error('SSE error:', error);
+      logger.error('SSE error:', error);
       eventSource.close();
       eventSourceRef.current = null;
     };
@@ -396,7 +397,7 @@ export function useDeepResearchV2() {
         synthesis: result.synthesis ? mapSynthesis(result) : null,
       }));
     } catch (error) {
-      console.error('Error fetching final report:', error);
+      logger.error('Error fetching final report:', error);
     }
   }, []);
 

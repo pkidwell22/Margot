@@ -4384,7 +4384,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Status Snapshot
 
-**Last Reviewed**: 2026-03-01 (`call-of-the-lobster`)
+**Last Reviewed**: 2026-03-02 (`call-of-the-lobster`)
 
 **Current Baseline**:
 - Coordinator model is `x-ai/grok-4.1-fast` (see `margot-backend/app/config.py`).
@@ -4401,11 +4401,62 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 - Scheduled executor supports selected skill-context injection for scheduled runs (including `read_skill` handling) when Skills V2 is enabled, aligned with chat Skills V2 behavior.
 - Scheduled runtime guidance is now loaded from editable markdown (`margot-backend/prompts/scheduled_task_runtime_skill.md`) instead of hardcoded text.
 - Scheduled mutation guardrails now enforce non-destructive defaults unless prompt explicitly requests replacement; destructive-looking truncation now fails verification.
+- Legacy chat compatibility routes are restored for conversation APIs (`/api/chat/conversations`, `/api/chat/conversations/{conversation_id}`) while canonical APIs remain under `/api/conversations`.
+- Deep Research V2 session/buffer lifecycle now uses store abstractions end-to-end (no orchestrator access to internal in-memory store dicts).
+- Frontend logging now routes through `src/utils/logger.ts` across hooks/components/services, with direct `console.*` usage limited to the logger wrapper itself.
+- Latest targeted verification baseline: backend regression set passes (41 tests), frontend lint is clean, and frontend production build succeeds.
+- Test output now suppresses the known Starlette multipart deprecation warning (`import python_multipart`) via a scoped `pytest.ini` filter for cleaner CI signal.
+- Follow-up queued: upgrade FastAPI/Starlette to a version pair that removes the warning at the dependency source, then re-run the backend unit baseline before removing the filter.
 - Runtime code defaults remain conservative: `worker_mode="off"`, `task_executor_enabled=False`, and `enable_skills_v2=False` (enable via environment for active scheduling/skills behavior).
 
 **Doc Scope Note**:
 - This document now prioritizes current architecture and recent, relevant changelog entries.
 - Highly granular implementation logs from earlier phases were trimmed to reduce drift and redundancy; canonical details remain in git history and ticket docs.
+
+---
+
+## Recent Updates (2026-03-02)
+
+### IDES Follow-Through + Documentation Alignment
+
+**Status**: ✅ **IMPLEMENTED** (branch-local, tests/lint/build passing)
+
+- Restored backward-compatible conversation routes for legacy clients:
+  - `GET /api/chat/conversations`
+  - `GET /api/chat/conversations/{conversation_id}`
+  - `DELETE /api/chat/conversations/{conversation_id}`
+- Preserved legacy response shape parity by including per-item `metadata` in compatibility list responses.
+- Hardened Deep Research V2 store abstraction boundaries:
+  - orchestrator now uses async store-backed accessors for session state and event buffers,
+  - maintenance and router call sites updated to await async accessors,
+  - store interfaces include explicit ID iteration (`list_ids`) instead of direct internal dict access.
+- Completed frontend log hygiene sweep: migrated remaining direct `console.*` calls to shared logger utility and cleaned related lint warnings.
+- Updated Deep Research synthesis integration test to mock streaming (`stream_completion`) to match current synthesis service behavior.
+
+**Files updated (high signal)**:
+- `margot-backend/app/routers/chat.py`
+- `margot-backend/app/routers/deep_research_v2.py`
+- `margot-backend/app/services/deep_research_v2/main_orchestrator.py`
+- `margot-backend/app/services/research/state_store.py`
+- `margot-backend/app/services/research/memory_store.py`
+- `margot-backend/tests/test_chat_integration.py`
+- `margot-backend/tests/test_deep_v2_lifecycle.py`
+- `margot-backend/tests/unit/deep_research_v2/test_main_orchestrator.py`
+- `margot-backend/tests/integration/deep_research_v2/test_orchestrator_flow.py`
+- `margot-ui/src/components/ScheduledTasksPage.tsx`
+- `margot-ui/src/components/ChatMessage.tsx`
+- `margot-ui/src/components/VegaChart.tsx`
+- `margot-ui/src/components/ErrorBoundary.tsx`
+- `margot-ui/src/services/voiceSettings.ts`
+- `margot-ui/src/hooks/useAudioPlayback.ts`
+- `margot-ui/src/hooks/useSpeechRecognition.ts`
+- `margot-ui/src/hooks/useChat.ts`
+- `margot-ui/src/App.tsx`
+
+**Validation**:
+- `./venv/bin/pytest tests/test_chat_integration.py tests/test_deep_v2_lifecycle.py tests/unit/deep_research_v2/test_main_orchestrator.py tests/integration/deep_research_v2/test_orchestrator_flow.py -q` → `41 passed`
+- `npm run lint` (from `margot-ui`) → clean
+- `npm run build` (from `margot-ui`) → success
 
 ---
 

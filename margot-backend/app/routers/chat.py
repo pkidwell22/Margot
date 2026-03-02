@@ -38,7 +38,11 @@ from app.services.skills_manager import get_skills_manager
 from app.mcp.tool_definitions import get_read_skill_tool
 
 # ── Extracted modules (IDES-002B) ──
-from app.routers.chat_streaming import emit_status, stream_sse_response, build_sse_headers
+from app.routers.chat_streaming import (
+    emit_status,
+    stream_sse_response,
+    build_sse_headers,
+)
 from app.routers.chat_tools import (
     summarize_tool_arguments,
     _parse_browser_control_evidence,
@@ -982,7 +986,9 @@ async def stream_with_tool_calling(
                     break
 
                 elif finish_reason == "stop":
-                    logger.debug(f"\n[COMPLETE] MODEL FINISHED - Providing final answer")
+                    logger.debug(
+                        f"\n[COMPLETE] MODEL FINISHED - Providing final answer"
+                    )
                     logger.info(f"[REACT] LLM finished (no more tools needed)")
                     # LLM is done, will exit ReAct loop below
                     break
@@ -994,7 +1000,9 @@ async def stream_with_tool_calling(
             # Check if we should exit ReAct loop
             if finish_reason == "stop":
                 logger.debug(f"\n{'=' * 80}")
-                logger.debug(f"[SUCCESS] TASK COMPLETED in {iteration + 1} iteration(s)")
+                logger.debug(
+                    f"[SUCCESS] TASK COMPLETED in {iteration + 1} iteration(s)"
+                )
                 logger.debug(f"{'=' * 80}\n")
                 logger.info(
                     f"[REACT] Task completed successfully in {iteration + 1} iterations"
@@ -2661,8 +2669,106 @@ Write the essay:"""
 
 
 # === Conversation Management Endpoints ===
-# REMOVED (IDES-002A): list_conversations, get_conversation, delete_conversation
-# Canonical implementations live in app.routers.conversations
+# MOVED (IDES-002A): Canonical implementations now in app.routers.conversations
+# Shims below forward to the new router for backward compatibility.
+
+
+@router.get("/conversations", deprecated=True)
+async def list_conversations_shim(
+    user_id: str,
+    page: int = 1,
+    limit: int = 20,
+    sort: str = "recent",
+    pinned_only: bool = False,
+    cursor: Optional[str] = None,
+):
+    """Deprecated: Use /api/conversations instead."""
+    from app.routers.conversations import (
+        list_conversations,
+        get_conversation_service,
+    )
+    from sqlalchemy import select
+    from app.models.memory import Conversation
+
+    async with get_db_session() as db:
+        response = await list_conversations(
+            user_id=user_id,
+            page=page,
+            limit=limit,
+            sort=sort,
+            pinned_only=pinned_only,
+            cursor=cursor,
+            db=db,
+            service=get_conversation_service(),
+        )
+
+        # Legacy compatibility: old /api/chat/conversations response included
+        # per-conversation `metadata` in list payloads.
+        response_payload = cast(
+            Dict[str, Any],
+            response if isinstance(response, dict) else response.model_dump(),
+        )
+        raw_conversations = cast(List[Any], response_payload.get("conversations", []))
+        conversations_payload = [
+            item.model_dump() if hasattr(item, "model_dump") else item
+            for item in raw_conversations
+        ]
+        total = response_payload.get("total", 0)
+        current_page = response_payload.get("page", page)
+        current_limit = response_payload.get("limit", limit)
+        has_more = response_payload.get("has_more", False)
+        next_cursor = response_payload.get("next_cursor")
+
+        conversation_ids = [item["id"] for item in conversations_payload]
+        metadata_by_id: Dict[str, Dict[str, Any]] = {}
+
+        if conversation_ids:
+            stmt = select(Conversation.id, Conversation.meta).where(
+                Conversation.id.in_(conversation_ids)
+            )
+            result = await db.execute(stmt)
+            metadata_by_id = {
+                str(conv_id): (meta or {}) for conv_id, meta in result.all()
+            }
+
+        for item in conversations_payload:
+            item["metadata"] = metadata_by_id.get(str(item["id"]), {})
+
+        return {
+            "conversations": conversations_payload,
+            "total": total,
+            "page": current_page,
+            "limit": current_limit,
+            "has_more": has_more,
+            "next_cursor": next_cursor,
+        }
+
+
+@router.get("/conversations/{conversation_id}", deprecated=True)
+async def get_conversation_shim(conversation_id: str, user_id: str):
+    """Deprecated: Use /api/conversations/{conversation_id} instead."""
+    from app.routers.conversations import get_conversation, get_conversation_service
+
+    async with get_db_session() as db:
+        return await get_conversation(
+            conversation_id=uuid.UUID(conversation_id),
+            user_id=user_id,
+            db=db,
+            service=get_conversation_service(),
+        )
+
+
+@router.delete("/conversations/{conversation_id}", deprecated=True)
+async def delete_conversation_shim(conversation_id: str, user_id: str):
+    """Deprecated: Use /api/conversations/{conversation_id} instead."""
+    from app.routers.conversations import delete_conversation
+
+    async with get_db_session() as db:
+        return await delete_conversation(
+            conversation_id=uuid.UUID(conversation_id),
+            user_id=user_id,
+            db=db,
+        )
 
 
 # === Memory Management Endpoints ===
@@ -2674,6 +2780,7 @@ Write the essay:"""
 async def get_memory_stats_shim(user_id: str):
     """Deprecated: Use /api/memory/stats instead."""
     from app.routers.memory import get_memory_stats
+
     return await get_memory_stats(user_id=user_id)
 
 
@@ -2683,6 +2790,7 @@ async def get_semantic_memories_shim(
 ):
     """Deprecated: Use /api/memory/semantic instead."""
     from app.routers.memory import get_semantic_memories
+
     return await get_semantic_memories(user_id=user_id, category=category, limit=limit)
 
 
@@ -2690,6 +2798,7 @@ async def get_semantic_memories_shim(
 async def delete_semantic_memory_shim(memory_id: str, user_id: str):
     """Deprecated: Use /api/memory/semantic/{memory_id} instead."""
     from app.routers.memory import delete_semantic_memory
+
     return await delete_semantic_memory(memory_id=memory_id, user_id=user_id)
 
 

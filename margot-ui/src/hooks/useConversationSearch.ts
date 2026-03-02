@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Conversation } from '../types';
 import { searchConversations } from '../services/conversationsApi';
 import { useDebounce } from './useDebounce';
+import { logger } from '../utils/logger';
 
 /**
  * Hook for searching conversations with debouncing
@@ -32,7 +33,7 @@ export function useConversationSearch() {
       } catch (err) {
         // Only log errors in development
         if (import.meta.env.DEV) {
-          console.error('Search failed:', err);
+          logger.error('Search failed:', err);
         }
         setError(err instanceof Error ? err.message : 'Search failed');
         setResults([]);

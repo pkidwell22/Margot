@@ -37,7 +37,7 @@ export function DeleteConfirmModal({
     setIsDeleting(true);
     try {
       await onConfirm();
-    } catch (error) {
+    } catch {
       // Error handling done by parent
     } finally {
       setIsDeleting(false);

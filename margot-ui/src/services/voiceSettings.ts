@@ -28,9 +28,9 @@ const STORAGE_KEY = 'margot_voice_settings';
 export const saveVoiceSettings = (settings: VoiceSettings): void => {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-    console.log('[Settings] Voice settings saved:', settings);
+    logger.info('[Settings] Voice settings saved:', settings);
   } catch (error) {
-    console.error('[Settings] Failed to save voice settings:', error);
+    logger.error('[Settings] Failed to save voice settings:', error);
   }
 };
 
@@ -43,14 +43,14 @@ export const loadVoiceSettings = (): VoiceSettings => {
 
     if (stored) {
       const parsed = JSON.parse(stored) as VoiceSettings;
-      console.log('[Settings] Voice settings loaded:', parsed);
+      logger.info('[Settings] Voice settings loaded:', parsed);
       return parsed;
     }
   } catch (error) {
-    console.error('[Settings] Failed to load voice settings:', error);
+    logger.error('[Settings] Failed to load voice settings:', error);
   }
 
-  console.log('[Settings] Using default voice settings');
+  logger.info('[Settings] Using default voice settings');
   return DEFAULT_VOICE_SETTINGS;
 };
 
@@ -72,5 +72,6 @@ export const updateVoiceSetting = <K extends keyof VoiceSettings>(
  */
 export const resetVoiceSettings = (): void => {
   saveVoiceSettings(DEFAULT_VOICE_SETTINGS);
-  console.log('[Settings] Voice settings reset to defaults');
+  logger.info('[Settings] Voice settings reset to defaults');
 };
+import { logger } from '../utils/logger';

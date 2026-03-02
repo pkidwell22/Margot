@@ -14,6 +14,7 @@ import {
   type TaskExecution,
   type CreateTaskRequest,
 } from '../services/scheduledTasksApi';
+import { logger } from '../utils/logger';
 
 const STATUS_COLORS: Record<string, string> = {
   active: 'var(--accent-green, #22c55e)',
@@ -409,7 +410,7 @@ function TaskDetailPanel({ task, onClose }: { task: ScheduledTask; onClose: () =
       const refreshed = await getScheduledTask(task.id);
       setDetail(refreshed);
     } catch (e) {
-      console.error('Upgrade failed:', e);
+      logger.error('Upgrade failed:', e);
     } finally {
       setUpgrading(false);
     }
@@ -425,7 +426,7 @@ function TaskDetailPanel({ task, onClose }: { task: ScheduledTask; onClose: () =
       const refreshed = await getScheduledTask(task.id);
       setDetail(refreshed);
     } catch (e) {
-      console.error('Upgrade+resume failed:', e);
+      logger.error('Upgrade+resume failed:', e);
     } finally {
       setUpgrading(false);
     }
@@ -554,7 +555,7 @@ export function ScheduledTasksPage() {
       setTasks(data.tasks);
       setCounts(data.counts);
     } catch (e) {
-      console.error('Failed to load tasks:', e);
+      logger.error('Failed to load tasks:', e);
     } finally {
       setLoading(false);
     }
@@ -585,7 +586,7 @@ export function ScheduledTasksPage() {
       }
       loadTasks();
     } catch (e) {
-      console.error('Pause/resume failed:', e);
+      logger.error('Pause/resume failed:', e);
     }
     setMenuOpenId(null);
   };
@@ -601,7 +602,7 @@ export function ScheduledTasksPage() {
       }
       loadTasks();
     } catch (e) {
-      console.error('Run now failed:', e);
+      logger.error('Run now failed:', e);
     }
     setMenuOpenId(null);
   };
@@ -615,7 +616,7 @@ export function ScheduledTasksPage() {
       setTimeout(() => setRunInfo(null), 4000);
       loadTasks();
     } catch (e) {
-      console.error('Stop run failed:', e);
+      logger.error('Stop run failed:', e);
     }
     setMenuOpenId(null);
   };
@@ -630,7 +631,7 @@ export function ScheduledTasksPage() {
       await loadTasks();
     } catch (e: any) {
       const detail = e?.message || 'Unknown error';
-      console.error('Delete failed:', e);
+      logger.error('Delete failed:', e);
       setRunInfo(`Delete failed: ${detail}`);
       setTimeout(() => setRunInfo(null), 5000);
     } finally {

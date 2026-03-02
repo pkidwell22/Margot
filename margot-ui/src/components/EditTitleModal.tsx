@@ -63,7 +63,7 @@ export function EditTitleModal({ isOpen, currentTitle, onSave, onClose }: EditTi
     try {
       await onSave(trimmedTitle);
       onClose();
-    } catch (error) {
+    } catch {
       // Error handling done by parent
     } finally {
       setIsSaving(false);

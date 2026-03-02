@@ -28,6 +28,7 @@ from app.services.deep_research_v2.models import (
 # FIXTURES
 # =============================================================================
 
+
 @pytest.fixture
 def orchestrator():
     """Create a fresh MainOrchestrator instance."""
@@ -97,12 +98,14 @@ def clarification_angles():
 # INITIALIZATION TESTS
 # =============================================================================
 
-def test_orchestrator_initialization(orchestrator):
+
+@pytest.mark.asyncio
+async def test_orchestrator_initialization(orchestrator):
     """Test MainOrchestrator initializes correctly."""
     assert orchestrator.llm is not None
     assert orchestrator.angle_orchestrator is not None
     assert orchestrator.config is not None
-    assert len(orchestrator.active_research) == 0
+    assert await orchestrator._session_store.size() == 0
     assert orchestrator.round2_config.enabled is True
 
 
@@ -116,14 +119,17 @@ def test_orchestrator_with_emit_event(mock_emit_event):
 # START RESEARCH TESTS
 # =============================================================================
 
+
 @pytest.mark.asyncio
-async def test_start_research_returns_qualifying_questions(orchestrator, clarification_angles):
+async def test_start_research_returns_qualifying_questions(
+    orchestrator, clarification_angles
+):
     """Test that ambiguous queries return qualifying questions."""
     with patch.object(
         orchestrator.angle_orchestrator,
-        'process_query',
+        "process_query",
         new_callable=AsyncMock,
-        return_value=clarification_angles
+        return_value=clarification_angles,
     ):
         result = await orchestrator.start_research(
             query="research AI",
@@ -137,8 +143,8 @@ async def test_start_research_returns_qualifying_questions(orchestrator, clarifi
         assert result.research_id is not None
 
         # State should be created
-        assert result.research_id in orchestrator.active_research
-        state = orchestrator.active_research[result.research_id]
+        state = await orchestrator.get_state(result.research_id)
+        assert state is not None
         assert state.current_phase == ResearchPhase.QUALIFYING
 
 
@@ -147,9 +153,9 @@ async def test_start_research_with_clear_query(orchestrator, sample_angles):
     """Test that clear queries start research immediately."""
     with patch.object(
         orchestrator.angle_orchestrator,
-        'process_query',
+        "process_query",
         new_callable=AsyncMock,
-        return_value=sample_angles
+        return_value=sample_angles,
     ):
         result = await orchestrator.start_research(
             query="What caused the 2008 financial crisis?",
@@ -163,7 +169,8 @@ async def test_start_research_with_clear_query(orchestrator, sample_angles):
         assert result.reasoning is not None
 
         # State should be created with angles
-        state = orchestrator.active_research[result.research_id]
+        state = await orchestrator.get_state(result.research_id)
+        assert state is not None
         assert state.angles is not None
         assert len(state.angles.angles) == 4
 
@@ -173,9 +180,9 @@ async def test_start_research_skip_clarification(orchestrator, sample_angles):
     """Test skip_clarification flag works."""
     with patch.object(
         orchestrator.angle_orchestrator,
-        'process_query',
+        "process_query",
         new_callable=AsyncMock,
-        return_value=sample_angles
+        return_value=sample_angles,
     ) as mock_process:
         await orchestrator.start_research(
             query="research AI",
@@ -186,22 +193,25 @@ async def test_start_research_skip_clarification(orchestrator, sample_angles):
         # Should have been called with skip_clarification=True
         mock_process.assert_called_once()
         call_kwargs = mock_process.call_args[1]
-        assert call_kwargs.get('skip_clarification') is True
+        assert call_kwargs.get("skip_clarification") is True
 
 
 # =============================================================================
 # CONTINUE RESEARCH TESTS
 # =============================================================================
 
+
 @pytest.mark.asyncio
-async def test_continue_research_after_qualifying(orchestrator, clarification_angles, sample_angles):
+async def test_continue_research_after_qualifying(
+    orchestrator, clarification_angles, sample_angles
+):
     """Test continuing research after answering questions."""
     # First, start with qualifying questions
     with patch.object(
         orchestrator.angle_orchestrator,
-        'process_query',
+        "process_query",
         new_callable=AsyncMock,
-        return_value=clarification_angles
+        return_value=clarification_angles,
     ):
         start_result = await orchestrator.start_research(
             query="research AI",
@@ -213,9 +223,9 @@ async def test_continue_research_after_qualifying(orchestrator, clarification_an
     # Now continue with user response
     with patch.object(
         orchestrator.angle_orchestrator,
-        'process_query',
+        "process_query",
         new_callable=AsyncMock,
-        return_value=sample_angles
+        return_value=sample_angles,
     ):
         continue_result = await orchestrator.continue_research(
             research_id=start_result.research_id,
@@ -244,9 +254,9 @@ async def test_continue_research_wrong_phase(orchestrator, sample_angles):
     """Test continuing research in wrong phase fails."""
     with patch.object(
         orchestrator.angle_orchestrator,
-        'process_query',
+        "process_query",
         new_callable=AsyncMock,
-        return_value=sample_angles
+        return_value=sample_angles,
     ):
         start_result = await orchestrator.start_research(
             query="What is climate change?",
@@ -267,29 +277,31 @@ async def test_continue_research_wrong_phase(orchestrator, sample_angles):
 # STATE MANAGEMENT TESTS
 # =============================================================================
 
+
 @pytest.mark.asyncio
 async def test_get_state(orchestrator, sample_angles):
     """Test getting research state."""
     with patch.object(
         orchestrator.angle_orchestrator,
-        'process_query',
+        "process_query",
         new_callable=AsyncMock,
-        return_value=sample_angles
+        return_value=sample_angles,
     ):
         result = await orchestrator.start_research(
             query="test query",
             user_id="test_user",
         )
 
-    state = orchestrator.get_state(result.research_id)
+    state = await orchestrator.get_state(result.research_id)
     assert state is not None
     assert state.research_id == result.research_id
     assert state.original_query == "test query"
 
 
-def test_get_state_not_found(orchestrator):
+@pytest.mark.asyncio
+async def test_get_state_not_found(orchestrator):
     """Test getting state for nonexistent research."""
-    state = orchestrator.get_state("nonexistent-id")
+    state = await orchestrator.get_state("nonexistent-id")
     assert state is None
 
 
@@ -298,16 +310,16 @@ async def test_get_state_snapshot(orchestrator, sample_angles):
     """Test getting state snapshot."""
     with patch.object(
         orchestrator.angle_orchestrator,
-        'process_query',
+        "process_query",
         new_callable=AsyncMock,
-        return_value=sample_angles
+        return_value=sample_angles,
     ):
         result = await orchestrator.start_research(
             query="test query",
             user_id="test_user",
         )
 
-    snapshot = orchestrator.get_state_snapshot(result.research_id)
+    snapshot = await orchestrator.get_state_snapshot(result.research_id)
     assert isinstance(snapshot, ResearchStateSnapshot)
     assert snapshot.research_id == result.research_id
     assert snapshot.progress_percent >= 0
@@ -316,6 +328,7 @@ async def test_get_state_snapshot(orchestrator, sample_angles):
 # =============================================================================
 # PROGRESS CALCULATION TESTS
 # =============================================================================
+
 
 def test_calculate_progress(orchestrator):
     """Test progress calculation for different phases."""
@@ -347,6 +360,7 @@ def test_calculate_progress(orchestrator):
 # =============================================================================
 # SYNTHESIS PARSING TESTS
 # =============================================================================
+
 
 def test_synthesis_parsing_via_service():
     """Test parsing synthesis output via SynthesisService."""
@@ -395,6 +409,7 @@ More evidence.
 # MESSAGE FORMATTING TESTS
 # =============================================================================
 
+
 def test_format_angles_message(orchestrator, sample_angles):
     """Test formatting angles for display."""
     message = orchestrator._format_angles_message(sample_angles.angles)
@@ -415,24 +430,25 @@ def test_format_angles_message_empty(orchestrator):
 # CLEANUP TESTS
 # =============================================================================
 
+
 @pytest.mark.asyncio
 async def test_cleanup_old_sessions(orchestrator, sample_angles):
     """Test cleanup of old sessions."""
     with patch.object(
         orchestrator.angle_orchestrator,
-        'process_query',
+        "process_query",
         new_callable=AsyncMock,
-        return_value=sample_angles
+        return_value=sample_angles,
     ):
         await orchestrator.start_research(
             query="test",
             user_id="user",
         )
 
-    assert len(orchestrator.active_research) == 1
+    assert await orchestrator._session_store.size() == 1
 
     # Cleanup with 0 hours should remove all
-    orchestrator.cleanup_old_sessions(max_age_hours=0)
+    await orchestrator.cleanup_old_sessions(max_age_hours=0)
 
     # Should still have sessions (they're not old enough for 0-hour threshold
     # since they were just created)
@@ -443,9 +459,11 @@ async def test_cleanup_old_sessions(orchestrator, sample_angles):
 # CONVENIENCE FUNCTION TESTS
 # =============================================================================
 
+
 def test_get_main_orchestrator_singleton():
     """Test singleton behavior of get_main_orchestrator."""
     import app.services.deep_research_v2.main_orchestrator as mod
+
     mod._orchestrator = None  # Reset
 
     orch1 = get_main_orchestrator()
@@ -460,16 +478,17 @@ def test_get_main_orchestrator_singleton():
 async def test_start_deep_research_convenience():
     """Test start_deep_research convenience function."""
     import app.services.deep_research_v2.main_orchestrator as mod
+
     mod._orchestrator = None  # Reset
 
     with patch.object(
         MainOrchestrator,
-        'start_research',
+        "start_research",
         new_callable=AsyncMock,
         return_value=ResearchStartResult(
             research_id="test-123",
             status="started",
-        )
+        ),
     ):
         result = await start_deep_research(
             query="test query",
@@ -486,6 +505,7 @@ async def test_start_deep_research_convenience():
 # EVENT EMISSION TESTS
 # =============================================================================
 
+
 @pytest.mark.asyncio
 async def test_emit_event_called(mock_emit_event, sample_angles):
     """Test that events are emitted during research."""
@@ -493,9 +513,9 @@ async def test_emit_event_called(mock_emit_event, sample_angles):
 
     with patch.object(
         orchestrator.angle_orchestrator,
-        'process_query',
+        "process_query",
         new_callable=AsyncMock,
-        return_value=sample_angles
+        return_value=sample_angles,
     ):
         await orchestrator.start_research(
             query="test query",

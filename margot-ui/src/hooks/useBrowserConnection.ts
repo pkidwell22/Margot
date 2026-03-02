@@ -5,6 +5,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { API_BASE_URL } from '../config/api';
+import { logger } from '../utils/logger';
 
 const STATUS_URL = `${API_BASE_URL}/api/browser/status`;
 const POLL_INTERVAL = 5000; // Poll every 5 seconds
@@ -48,7 +49,7 @@ export function useBrowserConnection(enabled: boolean = true): UseBrowserConnect
       const data = await response.json();
       setStatus(data);
     } catch (err) {
-      console.error('[useBrowserConnection] Failed to check status:', err);
+      logger.error('[useBrowserConnection] Failed to check status:', err);
       setError(err instanceof Error ? err.message : 'Failed to check connection');
       setStatus({ connected: false });
     } finally {

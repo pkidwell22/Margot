@@ -266,7 +266,7 @@ function App() {
         const window = getCurrentWindow();
         const isFullscreen = await window.isFullscreen();
         document.body.classList.toggle('is-fullscreen', isFullscreen);
-      } catch (e) {
+      } catch {
         // Fallback for non-Tauri environments
       }
     };
@@ -618,7 +618,7 @@ function App() {
       try {
         await editTitle(selectedConversationId, newTitle);
         showToast('success', 'Title updated');
-      } catch (err) {
+      } catch {
         // Error toast already shown by useEffect
       }
     }
@@ -635,7 +635,7 @@ function App() {
         await deleteConversation(selectedConversationId);
         showToast('success', 'Conversation deleted');
         setDeleteModalOpen(false);
-      } catch (err) {
+      } catch {
         // Error toast already shown by useEffect
       }
     }
@@ -650,7 +650,7 @@ function App() {
     try {
       await togglePin(conversationId);
       showToast('success', wasPinned ? 'Conversation unpinned' : 'Conversation pinned');
-    } catch (err) {
+    } catch {
       // Error toast already shown by useEffect
     }
   }, [togglePin, conversations, showToast]);
@@ -688,7 +688,7 @@ function App() {
       // For now, export as JSON by default. Could add a menu for format selection.
       await apiExportConversation(conversationId, 'json');
       showToast('success', 'Conversation exported as JSON');
-    } catch (err) {
+    } catch {
       showToast('error', 'Failed to export conversation');
     }
   }, [showToast]);

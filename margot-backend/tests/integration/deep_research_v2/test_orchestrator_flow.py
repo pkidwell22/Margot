@@ -112,6 +112,7 @@ def create_mock_report(agent_id: int, title: str) -> ResearchReport:
 # FIXTURES
 # =============================================================================
 
+
 @pytest.fixture
 def mock_emit_event():
     """Create a mock event emitter that collects events."""
@@ -135,6 +136,7 @@ def orchestrator_with_mocks(mock_emit_event):
 # INTEGRATION TESTS - START FLOW
 # =============================================================================
 
+
 class TestOrchestratorStartFlow:
     """Test the start research flow."""
 
@@ -143,9 +145,9 @@ class TestOrchestratorStartFlow:
         """Clear query should start research immediately."""
         with patch.object(
             orchestrator_with_mocks.angle_orchestrator,
-            'process_query',
+            "process_query",
             new_callable=AsyncMock,
-            return_value=MOCK_ANGLES
+            return_value=MOCK_ANGLES,
         ):
             result = await orchestrator_with_mocks.start_research(
                 query="What caused the 2008 financial crisis?",
@@ -157,7 +159,7 @@ class TestOrchestratorStartFlow:
             assert result.research_id is not None
 
             # Verify state was created
-            state = orchestrator_with_mocks.get_state(result.research_id)
+            state = await orchestrator_with_mocks.get_state(result.research_id)
             assert state is not None
             assert state.original_query == "What caused the 2008 financial crisis?"
 
@@ -166,9 +168,9 @@ class TestOrchestratorStartFlow:
         """Ambiguous query should return clarification questions."""
         with patch.object(
             orchestrator_with_mocks.angle_orchestrator,
-            'process_query',
+            "process_query",
             new_callable=AsyncMock,
-            return_value=MOCK_CLARIFICATION
+            return_value=MOCK_CLARIFICATION,
         ):
             result = await orchestrator_with_mocks.start_research(
                 query="tell me about AI",
@@ -180,7 +182,7 @@ class TestOrchestratorStartFlow:
             assert len(result.questions) == 2
 
             # State should be in qualifying phase
-            state = orchestrator_with_mocks.get_state(result.research_id)
+            state = await orchestrator_with_mocks.get_state(result.research_id)
             assert state.current_phase == ResearchPhase.QUALIFYING
 
 
@@ -193,9 +195,9 @@ class TestOrchestratorContinueFlow:
         # Start with ambiguous query
         with patch.object(
             orchestrator_with_mocks.angle_orchestrator,
-            'process_query',
+            "process_query",
             new_callable=AsyncMock,
-            return_value=MOCK_CLARIFICATION
+            return_value=MOCK_CLARIFICATION,
         ):
             start_result = await orchestrator_with_mocks.start_research(
                 query="tell me about AI",
@@ -205,9 +207,9 @@ class TestOrchestratorContinueFlow:
         # Now continue with user response
         with patch.object(
             orchestrator_with_mocks.angle_orchestrator,
-            'process_query',
+            "process_query",
             new_callable=AsyncMock,
-            return_value=MOCK_ANGLES
+            return_value=MOCK_ANGLES,
         ):
             continue_result = await orchestrator_with_mocks.continue_research(
                 research_id=start_result.research_id,
@@ -228,9 +230,9 @@ class TestEventEmission:
 
         with patch.object(
             orchestrator.angle_orchestrator,
-            'process_query',
+            "process_query",
             new_callable=AsyncMock,
-            return_value=MOCK_ANGLES
+            return_value=MOCK_ANGLES,
         ):
             await orchestrator.start_research(
                 query="Test query",
@@ -254,16 +256,16 @@ class TestStateManagement:
         """Should return proper state snapshot."""
         with patch.object(
             orchestrator_with_mocks.angle_orchestrator,
-            'process_query',
+            "process_query",
             new_callable=AsyncMock,
-            return_value=MOCK_ANGLES
+            return_value=MOCK_ANGLES,
         ):
             result = await orchestrator_with_mocks.start_research(
                 query="Test query",
                 user_id="test_user",
             )
 
-        snapshot = orchestrator_with_mocks.get_state_snapshot(result.research_id)
+        snapshot = await orchestrator_with_mocks.get_state_snapshot(result.research_id)
 
         assert snapshot is not None
         assert snapshot.research_id == result.research_id
@@ -274,9 +276,9 @@ class TestStateManagement:
         """Should handle multiple concurrent research sessions."""
         with patch.object(
             orchestrator_with_mocks.angle_orchestrator,
-            'process_query',
+            "process_query",
             new_callable=AsyncMock,
-            return_value=MOCK_ANGLES
+            return_value=MOCK_ANGLES,
         ):
             result1 = await orchestrator_with_mocks.start_research(
                 query="Query 1",
@@ -288,12 +290,13 @@ class TestStateManagement:
             )
 
         assert result1.research_id != result2.research_id
-        assert len(orchestrator_with_mocks.active_research) == 2
+        assert await orchestrator_with_mocks._session_store.size() == 2
 
 
 # =============================================================================
 # INTEGRATION TESTS - SYNTHESIS SERVICE
 # =============================================================================
+
 
 class TestSynthesisServiceIntegration:
     """Test synthesis service integration."""
@@ -312,9 +315,9 @@ class TestSynthesisServiceIntegration:
         analysis = service._analyze_cross_report(reports)
 
         # CrossReportAnalysis model has these attributes
-        assert hasattr(analysis, 'consensus_candidates')
-        assert hasattr(analysis, 'conflicts')
-        assert hasattr(analysis, 'total_claims')
+        assert hasattr(analysis, "consensus_candidates")
+        assert hasattr(analysis, "conflicts")
+        assert hasattr(analysis, "total_claims")
 
     @pytest.mark.asyncio
     async def test_synthesis_generation_mocked(self):
@@ -339,16 +342,18 @@ All researchers found supporting evidence.
 
         service = SynthesisService()
 
+        async def _mock_stream_completion(*args, **kwargs):
+            del args, kwargs
+            yield mock_llm_response
+
         with patch.object(
             service.llm,
-            'get_completion',
-            new_callable=AsyncMock,
-            return_value={"content": mock_llm_response}
+            "stream_completion",
+            side_effect=_mock_stream_completion,
         ):
             angles = MOCK_ANGLES.angles
             reports = [
-                create_mock_report(i + 1, angle.title)
-                for i, angle in enumerate(angles)
+                create_mock_report(i + 1, angle.title) for i, angle in enumerate(angles)
             ]
 
             result = await service.generate_synthesis(

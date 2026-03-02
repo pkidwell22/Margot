@@ -289,7 +289,7 @@ export const useChat = (options?: UseChatOptions) => {
 
     setIsStreaming(true);
     let assistantMessage = '';
-    let reasoningBlocks: string[] = [];  // Track reasoning blocks for coding mode
+    const reasoningBlocks: string[] = [];  // Track reasoning blocks for coding mode
     let chunkCount = 0;
     let lineCount = 0;
     let activeConversationId = conversationId;  // Track conversation ID for this request

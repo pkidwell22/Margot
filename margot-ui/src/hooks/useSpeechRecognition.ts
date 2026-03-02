@@ -3,6 +3,7 @@
  * Provides continuous listening with interim results
  */
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { logger } from '../utils/logger';
 
 interface UseSpeechRecognition {
   isListening: boolean;
@@ -91,7 +92,7 @@ export const useSpeechRecognition = (): UseSpeechRecognition => {
 
       // Handle errors
       recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
-        console.error('[STT] Recognition error:', event.error);
+        logger.error('[STT] Recognition error:', event.error);
 
         switch (event.error) {
           case 'no-speech':
@@ -115,13 +116,13 @@ export const useSpeechRecognition = (): UseSpeechRecognition => {
 
       // Handle end
       recognition.onend = () => {
-        console.log('[STT] Recognition ended');
+        logger.info('[STT] Recognition ended');
         setIsListening(false);
       };
 
       // Handle start
       recognition.onstart = () => {
-        console.log('[STT] Recognition started');
+        logger.info('[STT] Recognition started');
         setIsListening(true);
         setError(null);
       };
@@ -129,7 +130,7 @@ export const useSpeechRecognition = (): UseSpeechRecognition => {
       recognitionRef.current = recognition;
     } else {
       setIsSupported(false);
-      console.warn('[STT] SpeechRecognition not supported in this browser');
+      logger.warn('[STT] SpeechRecognition not supported in this browser');
     }
 
     // Cleanup
@@ -137,7 +138,7 @@ export const useSpeechRecognition = (): UseSpeechRecognition => {
       if (recognitionRef.current) {
         try {
           recognitionRef.current.stop();
-        } catch (e) {
+        } catch {
           // Ignore if already stopped
         }
       }
@@ -153,7 +154,7 @@ export const useSpeechRecognition = (): UseSpeechRecognition => {
     // Request microphone permission through getUserMedia
     // This triggers the browser/webview permission dialog
     try {
-      console.log('[STT] Requesting microphone permission...');
+      logger.info('[STT] Requesting microphone permission...');
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
@@ -164,12 +165,12 @@ export const useSpeechRecognition = (): UseSpeechRecognition => {
 
       // Stop the stream immediately - we just needed permission
       stream.getTracks().forEach(track => track.stop());
-      console.log('[STT] Microphone permission granted');
+      logger.info('[STT] Microphone permission granted');
 
       // Small delay to ensure permission is fully granted
       await new Promise(resolve => setTimeout(resolve, 100));
     } catch (permError: any) {
-      console.error('[STT] Microphone permission error:', permError);
+      logger.error('[STT] Microphone permission error:', permError);
 
       if (permError.name === 'NotAllowedError') {
         setError('Microphone access denied. Click "Allow" when prompted, or check System Preferences > Privacy & Security > Microphone.');
@@ -187,9 +188,9 @@ export const useSpeechRecognition = (): UseSpeechRecognition => {
 
       // Start recognition
       recognitionRef.current.start();
-      console.log('[STT] Starting speech recognition...');
+      logger.info('[STT] Starting speech recognition...');
     } catch (e: any) {
-      console.error('[STT] Failed to start recognition:', e);
+      logger.error('[STT] Failed to start recognition:', e);
       if (e.name === 'InvalidStateError') {
         // Already running, try stopping and restarting
         try {
@@ -197,7 +198,7 @@ export const useSpeechRecognition = (): UseSpeechRecognition => {
           setTimeout(() => {
             recognitionRef.current?.start();
           }, 100);
-        } catch (restartError) {
+        } catch {
           setError('Failed to start speech recognition');
         }
       } else {
@@ -211,9 +212,9 @@ export const useSpeechRecognition = (): UseSpeechRecognition => {
 
     try {
       recognitionRef.current.stop();
-      console.log('[STT] Stopping speech recognition...');
+      logger.info('[STT] Stopping speech recognition...');
     } catch (e) {
-      console.error('[STT] Failed to stop recognition:', e);
+      logger.error('[STT] Failed to stop recognition:', e);
     }
   }, []);
 

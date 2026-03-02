@@ -31,22 +31,30 @@ router = APIRouter(prefix="/api/deep-research-v2", tags=["deep-research-v2"])
 # REQUEST/RESPONSE MODELS
 # =============================================================================
 
+
 class StartResearchRequest(BaseModel):
     """Request to start deep research."""
+
     query: str = Field(..., min_length=5, description="Research query")
     user_id: str = Field(..., description="User ID")
-    skip_clarification: bool = Field(default=False, description="Skip qualifying questions")
+    skip_clarification: bool = Field(
+        default=False, description="Skip qualifying questions"
+    )
 
 
 class ContinueResearchRequest(BaseModel):
     """Request to continue research after answering questions."""
+
     research_id: str = Field(..., description="Research session ID")
-    user_response: str = Field(..., description="User's response to clarifying questions")
+    user_response: str = Field(
+        ..., description="User's response to clarifying questions"
+    )
 
 
 # =============================================================================
 # API ENDPOINTS
 # =============================================================================
+
 
 @router.post("/start")
 async def start_research(request: StartResearchRequest):
@@ -57,7 +65,9 @@ async def start_research(request: StartResearchRequest):
     - status="qualifying" with clarification questions
     - status="started" with research angles and research_id
     """
-    logger.info(f"[DEEP_RESEARCH_V2] Starting research for user {request.user_id}: {request.query[:50]}...")
+    logger.info(
+        f"[DEEP_RESEARCH_V2] Starting research for user {request.user_id}: {request.query[:50]}..."
+    )
 
     try:
         result = await start_deep_research(
@@ -81,7 +91,9 @@ async def start_research(request: StartResearchRequest):
                     "assigned_agent": a.assigned_agent,
                 }
                 for a in result.angles
-            ] if result.angles else [],
+            ]
+            if result.angles
+            else [],
             "reasoning": result.reasoning,
         }
 
@@ -121,7 +133,9 @@ async def continue_research(request: ContinueResearchRequest):
                     "assigned_agent": a.assigned_agent,
                 }
                 for a in result.angles
-            ] if result.angles else [],
+            ]
+            if result.angles
+            else [],
         }
 
     except HTTPException:
@@ -153,7 +167,7 @@ async def stream_research(research_id: str):
     - deep_v2_error: Error occurred
     """
     orchestrator = get_main_orchestrator()
-    state = orchestrator.get_state(research_id)
+    state = await orchestrator.get_state(research_id)
 
     if not state:
         raise HTTPException(status_code=404, detail="Research session not found")
@@ -161,12 +175,12 @@ async def stream_research(research_id: str):
     async def event_generator():
         """Generate SSE events from the orchestrator's event queue."""
         # Send initial state
-        snapshot = orchestrator.get_state_snapshot(research_id)
+        snapshot = await orchestrator.get_state_snapshot(research_id)
         if snapshot:
             yield f"data: {json.dumps({'type': 'deep_v2_state', **snapshot.model_dump()})}\n\n"
 
         # Drain any buffered events that occurred before SSE connected
-        buffered_events = orchestrator.drain_event_buffer(research_id)
+        buffered_events = await orchestrator.drain_event_buffer(research_id)
         for event in buffered_events:
             yield f"data: {json.dumps(event)}\n\n"
             # Check if research is already complete
@@ -216,7 +230,7 @@ async def stream_research(research_id: str):
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
-        }
+        },
     )
 
 
@@ -224,7 +238,7 @@ async def stream_research(research_id: str):
 async def get_status(research_id: str):
     """Get current status of a research session."""
     orchestrator = get_main_orchestrator()
-    snapshot = orchestrator.get_state_snapshot(research_id)
+    snapshot = await orchestrator.get_state_snapshot(research_id)
 
     if not snapshot:
         raise HTTPException(status_code=404, detail="Research session not found")
@@ -236,7 +250,7 @@ async def get_status(research_id: str):
 async def get_report(research_id: str):
     """Get the final research report."""
     orchestrator = get_main_orchestrator()
-    state = orchestrator.get_state(research_id)
+    state = await orchestrator.get_state(research_id)
 
     if not state:
         raise HTTPException(status_code=404, detail="Research session not found")
@@ -256,32 +270,38 @@ async def get_report(research_id: str):
         # Merge ResearchReport fields if available
         if progress.report:
             report = progress.report
-            agent_data.update({
-                "agent_model": report.agent_model,
-                "title": report.title,
-                "executive_summary": report.executive_summary,
-                "key_questions": report.key_questions,
-                "findings": [f.model_dump() for f in report.findings],
-                "contradictions": report.contradictions,
-                "information_gaps": report.information_gaps,
-                "novel_insights": report.novel_insights,
-                "sources": [s.model_dump() for s in report.sources],
-                "cross_references": [cr.model_dump() for cr in report.cross_references],
-                "word_count": report.word_count,
-                "searches_performed": report.searches_performed,
-                "criticism_search_completed": report.criticism_search_completed,
-                "execution_time_seconds": report.execution_time_seconds,
-                "raw_report": report.raw_report,
-                "round_2_additions": report.round_2_additions,
-            })
+            agent_data.update(
+                {
+                    "agent_model": report.agent_model,
+                    "title": report.title,
+                    "executive_summary": report.executive_summary,
+                    "key_questions": report.key_questions,
+                    "findings": [f.model_dump() for f in report.findings],
+                    "contradictions": report.contradictions,
+                    "information_gaps": report.information_gaps,
+                    "novel_insights": report.novel_insights,
+                    "sources": [s.model_dump() for s in report.sources],
+                    "cross_references": [
+                        cr.model_dump() for cr in report.cross_references
+                    ],
+                    "word_count": report.word_count,
+                    "searches_performed": report.searches_performed,
+                    "criticism_search_completed": report.criticism_search_completed,
+                    "execution_time_seconds": report.execution_time_seconds,
+                    "raw_report": report.raw_report,
+                    "round_2_additions": report.round_2_additions,
+                }
+            )
         else:
             # Fallback to progress tracking data
-            agent_data.update({
-                "searches_performed": progress.searches_completed,
-                "sources": [],
-                "findings": [],
-                "word_count": progress.report_word_count,
-            })
+            agent_data.update(
+                {
+                    "searches_performed": progress.searches_completed,
+                    "sources": [],
+                    "findings": [],
+                    "word_count": progress.report_word_count,
+                }
+            )
 
         agents[agent_id] = agent_data
 

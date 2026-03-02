@@ -178,7 +178,8 @@ async def lifespan(app: FastAPI):
         skills_manager = get_skills_manager()
         all_names = list(skills_manager.skills.keys())
         browser_skills = [
-            n for n, m in skills_manager.skills.items()
+            n
+            for n, m in skills_manager.skills.items()
             if m.agent_types and "browser" in m.agent_types
         ]
         msg = (
@@ -227,23 +228,31 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.error(f"[WORKER] Failed to start reminder worker: {e}")
     elif settings.worker_mode == "dedicated":
-        logger.info("[WORKER] Worker mode=dedicated; use: python -m app.workers.reminder_worker")
+        logger.info(
+            "[WORKER] Worker mode=dedicated; use: python -m app.workers.reminder_worker"
+        )
     elif settings.worker_mode != "off":
-        logger.warning(f"[WORKER] Unknown worker_mode={settings.worker_mode!r}, expected off|colocated|dedicated")
+        logger.warning(
+            f"[WORKER] Unknown worker_mode={settings.worker_mode!r}, expected off|colocated|dedicated"
+        )
 
     # Start periodic maintenance if enabled (Ticket 06)
     maintenance_task = None
     if settings.enable_periodic_maintenance:
+
         async def _periodic_maintenance():
             """Run registry maintenance on a timer."""
             while True:
                 await asyncio.sleep(settings.periodic_maintenance_interval_seconds)
                 try:
-                    from app.services.deep_research_v2.main_orchestrator import get_main_orchestrator
+                    from app.services.deep_research_v2.main_orchestrator import (
+                        get_main_orchestrator,
+                    )
+
                     orchestrator = get_main_orchestrator()
-                    orchestrator._run_maintenance("periodic")
-                    light_research._run_registry_maintenance("periodic")
-                    specialized_research._run_registry_maintenance("periodic")
+                    await orchestrator._run_maintenance("periodic")
+                    await light_research._run_registry_maintenance("periodic")
+                    await specialized_research._run_registry_maintenance("periodic")
                     logger.info("[MAINTENANCE] Periodic cleanup completed")
                 except Exception as e:
                     logger.warning(f"[MAINTENANCE] Periodic cleanup error: {e}")
@@ -257,6 +266,7 @@ async def lifespan(app: FastAPI):
     # LOBSTER3-001: Start trace emitter periodic flush
     try:
         from app.services.learning.trace_emitter import start_periodic_flush
+
         await start_periodic_flush()
         logger.info("[TRACE] Periodic flush task started")
     except Exception as e:
@@ -266,6 +276,7 @@ async def lifespan(app: FastAPI):
     try:
         from app.services.learning.worker import diagnosis_worker
         from app.services.learning.digest import digest_scheduler
+
         await diagnosis_worker.start()
         await digest_scheduler.start()
         logger.info("[LEARNING] DiagnosisWorker and DigestScheduler started")
@@ -327,6 +338,7 @@ async def lifespan(app: FastAPI):
     # LOBSTER3-001: Stop trace emitter periodic flush and drain buffer
     try:
         from app.services.learning.trace_emitter import stop_periodic_flush
+
         await stop_periodic_flush()
         logger.info("[TRACE] Periodic flush stopped and buffer drained")
     except Exception as e:
@@ -357,6 +369,7 @@ async def lifespan(app: FastAPI):
     if settings.apns_enabled:
         try:
             from app.services.apns_service import ApnsService
+
             await ApnsService.get_instance().close()
         except Exception as e:
             logger.warning(f"[APNS] Cleanup error: {e}")

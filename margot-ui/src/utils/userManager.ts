@@ -3,6 +3,8 @@
  * Handles persistent user identification for memory system
  */
 
+import { logger } from './logger';
+
 const USER_ID_KEY = 'margot_user_id';
 
 /**
@@ -31,13 +33,13 @@ export function getUserId(): string {
     if (!userId) {
       userId = generateUUID();
       localStorage.setItem(USER_ID_KEY, userId);
-      console.log('[UserManager] Generated new user ID:', userId);
+      logger.info('[UserManager] Generated new user ID:', userId);
     }
 
     return userId;
   } catch (error) {
     // Fallback if localStorage is not available
-    console.error('[UserManager] localStorage not available:', error);
+    logger.error('[UserManager] localStorage not available:', error);
     return generateUUID();
   }
 }
@@ -55,8 +57,8 @@ export function generateConversationId(): string {
 export function clearUserId(): void {
   try {
     localStorage.removeItem(USER_ID_KEY);
-    console.log('[UserManager] User ID cleared');
+    logger.info('[UserManager] User ID cleared');
   } catch (error) {
-    console.error('[UserManager] Failed to clear user ID:', error);
+    logger.error('[UserManager] Failed to clear user ID:', error);
   }
 }
