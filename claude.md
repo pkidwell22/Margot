@@ -483,7 +483,7 @@ GOOGLE_CLIENT_SECRET=   # OAuth
 
 ## iOS App
 
-**Location**: `IOS-MARGOT-APP/Margot/`
+**Location**: `IOS-APP/Margot/`
 
 Native SwiftUI app for iOS 17+ with:
 - Glass UI design (`.ultraThinMaterial` frosted effects)
@@ -517,7 +517,7 @@ Models/         - Message, Conversation
 | Light Research | `margot-backend/services/light_research_service.py` |
 | Freya Harness | `margot-backend/services/freya_harness.py` |
 | Frontend | `margot-ui/src/` |
-| iOS App | `IOS-MARGOT-APP/Margot/` |
+| iOS App | `IOS-APP/Margot/` |
 | Prompts | `margot-backend/prompts/` |
 
 ---
