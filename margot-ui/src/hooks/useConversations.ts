@@ -38,8 +38,7 @@ export function useConversations(
     } finally {
       setLoading(false);
     }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
+  }, []);
   // Load conversations on mount
   useEffect(() => {
     loadConversations();
@@ -84,8 +83,7 @@ export function useConversations(
         options?.onError?.(errorMessage);
       }
     },
-    [conversations] // eslint-disable-line react-hooks/exhaustive-deps
-  );
+    [conversations]  );
 
   // Delete conversation with optimistic update
   const deleteConversation = useCallback(
@@ -119,8 +117,7 @@ export function useConversations(
         options?.onError?.(errorMessage);
       }
     },
-    [conversations] // eslint-disable-line react-hooks/exhaustive-deps
-  );
+    [conversations]  );
 
   // Edit conversation title with optimistic update
   const editTitle = useCallback(
@@ -157,8 +154,7 @@ export function useConversations(
         options?.onError?.(errorMessage);
       }
     },
-    [conversations] // eslint-disable-line react-hooks/exhaustive-deps
-  );
+    [conversations]  );
 
   // Export conversation
   const exportConversation = useCallback(
@@ -177,8 +173,7 @@ export function useConversations(
         options?.onError?.(errorMessage);
       }
     },
-    [] // eslint-disable-line react-hooks/exhaustive-deps
-  );
+    []  );
 
   // Refresh conversations (e.g., after creating new conversation)
   const refresh = useCallback(() => {
