@@ -16,6 +16,7 @@ from app.routers import (
     auth,
     tts,
     conversations,
+    memory,
     admin,
     google_cloud_connections,
     uploads,
@@ -463,6 +464,7 @@ app.include_router(
 )  # Multi-connection management
 app.include_router(tts.router, prefix="/api", tags=["tts"])
 app.include_router(conversations.router, prefix="/api", tags=["conversations"])
+app.include_router(memory.router, prefix="/api", tags=["memory"])
 app.include_router(admin.router, prefix="/api", tags=["admin"])
 app.include_router(uploads.router, prefix="/api", tags=["files"])
 app.include_router(images.router, tags=["images"])  # Nano Banana image generation

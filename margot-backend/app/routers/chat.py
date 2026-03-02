@@ -5089,296 +5089,36 @@ Write the essay:"""
 
 
 # === Conversation Management Endpoints ===
-
-
-@router.get("/conversations")
-async def list_conversations(user_id: str, limit: int = 50):
-    """
-    List user's conversations.
-
-    Args:
-        user_id: User ID
-        limit: Maximum number of conversations to return
-
-    Returns:
-        List of conversation summaries
-    """
-    try:
-        memory_manager = MemoryManager(user_id=user_id)
-
-        async with get_db_session() as db:
-            # Get user's conversations from database
-            from sqlalchemy import select, desc
-            from app.models.memory import Conversation
-
-            stmt = (
-                select(Conversation)
-                .where(Conversation.user_id == user_id)
-                .order_by(desc(Conversation.created_at))
-                .limit(limit)
-            )
-
-            result = await db.execute(stmt)
-            conversations = result.scalars().all()
-
-            # Format response
-            conversation_items = []
-            for conv in conversations:
-                created_at = cast(Optional[datetime], getattr(conv, "created_at", None))
-                updated_at = cast(Optional[datetime], getattr(conv, "updated_at", None))
-                conversation_items.append(
-                    {
-                        "id": str(conv.id),
-                        "title": conv.title,
-                        "created_at": created_at.isoformat()
-                        if created_at is not None
-                        else None,
-                        "updated_at": updated_at.isoformat()
-                        if updated_at is not None
-                        else None,
-                        "metadata": conv.meta,
-                    }
-                )
-
-            return {
-                "conversations": conversation_items,
-                "total": len(conversations),
-            }
-
-    except Exception as e:
-        logger.error(f"Error listing conversations: {e}")
-        return {"error": str(e), "conversations": [], "total": 0}
-
-
-@router.get("/conversations/{conversation_id}")
-async def get_conversation(conversation_id: str, user_id: str):
-    """
-    Get conversation details and messages.
-
-    Args:
-        conversation_id: Conversation ID
-        user_id: User ID
-
-    Returns:
-        Conversation details with messages
-    """
-    try:
-        memory_manager = MemoryManager(user_id=user_id)
-
-        async with get_db_session() as db:
-            # Get conversation summary
-            from sqlalchemy import select
-            from app.models.memory import Conversation
-
-            stmt = select(Conversation).where(
-                Conversation.id == uuid.UUID(conversation_id),
-                Conversation.user_id == user_id,
-            )
-            result = await db.execute(stmt)
-            conversation = result.scalar_one_or_none()
-
-            if not conversation:
-                return {"error": "Conversation not found"}
-
-            # Get messages
-            messages = await memory_manager.short_term.get_recent_messages(
-                db, conversation_id, limit=100
-            )
-
-            created_at = cast(
-                Optional[datetime], getattr(conversation, "created_at", None)
-            )
-            updated_at = cast(
-                Optional[datetime], getattr(conversation, "updated_at", None)
-            )
-
-            return {
-                "conversation": {
-                    "id": str(conversation.id),
-                    "title": conversation.title,
-                    "created_at": created_at.isoformat()
-                    if created_at is not None
-                    else None,
-                    "updated_at": updated_at.isoformat()
-                    if updated_at is not None
-                    else None,
-                    "metadata": conversation.meta,
-                },
-                "messages": messages,
-                "message_count": len(messages),
-            }
-
-    except Exception as e:
-        logger.error(f"Error getting conversation: {e}")
-        return {"error": str(e)}
-
-
-@router.delete("/conversations/{conversation_id}")
-async def delete_conversation(conversation_id: str, user_id: str):
-    """
-    Delete a conversation.
-
-    Args:
-        conversation_id: Conversation ID
-        user_id: User ID
-
-    Returns:
-        Deletion status
-    """
-    try:
-        async with get_db_session() as db:
-            from sqlalchemy import delete
-            from app.models.memory import Conversation, Message
-
-            # Delete messages first (foreign key constraint)
-            stmt = delete(Message).where(
-                Message.conversation_id == uuid.UUID(conversation_id)
-            )
-            await db.execute(stmt)
-
-            # Delete conversation
-            stmt = delete(Conversation).where(
-                Conversation.id == uuid.UUID(conversation_id),
-                Conversation.user_id == user_id,
-            )
-            result = await db.execute(stmt)
-            await db.commit()
-
-            deleted = result.rowcount > 0
-
-            return {"deleted": deleted, "conversation_id": conversation_id}
-
-    except Exception as e:
-        logger.error(f"Error deleting conversation: {e}")
-        return {"error": str(e), "deleted": False}
+# REMOVED (IDES-002A): list_conversations, get_conversation, delete_conversation
+# Canonical implementations live in app.routers.conversations
 
 
 # === Memory Management Endpoints ===
+# MOVED (IDES-002A): Canonical implementations now in app.routers.memory
+# Shims below forward to the new router for backward compatibility.
 
 
-@router.get("/memory/stats")
-async def get_memory_stats(user_id: str):
-    """
-    Get memory statistics for user.
-
-    Args:
-        user_id: User ID
-
-    Returns:
-        Memory statistics
-    """
-    try:
-        memory_manager = MemoryManager(user_id=user_id)
-
-        async with get_db_session() as db:
-            stats = await memory_manager.get_memory_stats(db)
-            return stats
-
-    except Exception as e:
-        logger.error(f"Error getting memory stats: {e}")
-        return {"error": str(e)}
+@router.get("/memory/stats", deprecated=True)
+async def get_memory_stats_shim(user_id: str):
+    """Deprecated: Use /api/memory/stats instead."""
+    from app.routers.memory import get_memory_stats
+    return await get_memory_stats(user_id=user_id)
 
 
-@router.get("/memory/semantic")
-async def get_semantic_memories(
+@router.get("/memory/semantic", deprecated=True)
+async def get_semantic_memories_shim(
     user_id: str, category: Optional[str] = None, limit: int = 50
 ):
-    """
-    Get user's semantic memories.
-
-    Args:
-        user_id: User ID
-        category: Optional category filter
-        limit: Maximum number of memories to return
-
-    Returns:
-        List of semantic memories
-    """
-    try:
-        memory_manager = MemoryManager(user_id=user_id)
-
-        async with get_db_session() as db:
-            from sqlalchemy import select, desc
-            from app.models.memory import SemanticMemory as SemanticMemoryModel
-            from app.services.memory.types import MemoryCategory
-
-            stmt = (
-                select(SemanticMemoryModel)
-                .where(SemanticMemoryModel.user_id == user_id)
-                .order_by(desc(SemanticMemoryModel.created_at))
-                .limit(limit)
-            )
-
-            # Add category filter if specified
-            if category:
-                try:
-                    cat_enum = MemoryCategory[category.upper()]
-                    stmt = stmt.where(SemanticMemoryModel.category == cat_enum)
-                except KeyError:
-                    return {"error": f"Invalid category: {category}"}
-
-            result = await db.execute(stmt)
-            memories = result.scalars().all()
-
-            memory_items = []
-            for mem in memories:
-                created_at = cast(Optional[datetime], getattr(mem, "created_at", None))
-                memory_items.append(
-                    {
-                        "id": str(mem.id),
-                        "content": mem.content,
-                        "category": mem.category.value
-                        if hasattr(mem.category, "value")
-                        else str(mem.category),
-                        "confidence": mem.confidence,
-                        "created_at": created_at.isoformat()
-                        if created_at is not None
-                        else None,
-                        "metadata": mem.meta,
-                    }
-                )
-
-            return {
-                "memories": memory_items,
-                "total": len(memories),
-            }
-
-    except Exception as e:
-        logger.error(f"Error getting semantic memories: {e}")
-        return {"error": str(e), "memories": [], "total": 0}
+    """Deprecated: Use /api/memory/semantic instead."""
+    from app.routers.memory import get_semantic_memories
+    return await get_semantic_memories(user_id=user_id, category=category, limit=limit)
 
 
-@router.delete("/memory/semantic/{memory_id}")
-async def delete_semantic_memory(memory_id: str, user_id: str):
-    """
-    Delete a specific semantic memory.
-
-    Args:
-        memory_id: Memory ID
-        user_id: User ID
-
-    Returns:
-        Deletion status
-    """
-    try:
-        async with get_db_session() as db:
-            from sqlalchemy import delete
-            from app.models.memory import SemanticMemory as SemanticMemoryModel
-
-            stmt = delete(SemanticMemoryModel).where(
-                SemanticMemoryModel.id == uuid.UUID(memory_id),
-                SemanticMemoryModel.user_id == user_id,
-            )
-            result = await db.execute(stmt)
-            await db.commit()
-
-            deleted = result.rowcount > 0
-
-            return {"deleted": deleted, "memory_id": memory_id}
-
-    except Exception as e:
-        logger.error(f"Error deleting semantic memory: {e}")
-        return {"error": str(e), "deleted": False}
+@router.delete("/memory/semantic/{memory_id}", deprecated=True)
+async def delete_semantic_memory_shim(memory_id: str, user_id: str):
+    """Deprecated: Use /api/memory/semantic/{memory_id} instead."""
+    from app.routers.memory import delete_semantic_memory
+    return await delete_semantic_memory(memory_id=memory_id, user_id=user_id)
 
 
 # =============================================================================
