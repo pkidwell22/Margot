@@ -86,6 +86,16 @@ EMAIL_CHAT_REFERENCE_PHRASES = (
     "see above in chat",
 )
 
+_NEWSLETTER_SYNONYM_KEYWORDS = re.compile(
+    r"\b(?:roundup|round-up|news\s+summary|top\s+stories)\b",
+    re.IGNORECASE,
+)
+
+_DELIVERY_INTENT_KEYWORDS = re.compile(
+    r"\b(?:email|draft|recipient|mailto)\b|\bsend(?:\s+an?\s+)?email\b",
+    re.IGNORECASE,
+)
+
 # Tool outputs that should be persisted to /tmp when payloads are large.
 # Values represent minimum character length before artifact writeback.
 LARGE_RESULT_ARTIFACT_THRESHOLDS = {
@@ -2344,6 +2354,24 @@ class TaskExecutor:
         if not isinstance(result_content, str):
             return False
 
+        parsed_payload = self._extract_embedded_json(result_content)
+        if isinstance(parsed_payload, dict):
+            success_value = parsed_payload.get("success")
+            if success_value is False:
+                return True
+
+            status_value = parsed_payload.get("status")
+            if isinstance(status_value, str) and status_value.lower() in {
+                "error",
+                "failed",
+                "failure",
+            }:
+                return True
+
+            if any(key in parsed_payload for key in ("error", "exception")):
+                if success_value is not True:
+                    return True
+
         lowered = result_content.strip().lower()
         if not lowered:
             return False
@@ -2351,10 +2379,13 @@ class TaskExecutor:
         if lowered.startswith("tool error:"):
             return True
 
-        if re.match(r"^(error|failed|failure)\b", lowered):
+        if re.match(r"^(error|failure)\s*[:\-]\s*", lowered):
             return True
 
-        if lowered.startswith('{"success": false'):
+        if re.match(r"^failed\s+(to|with|because|while|due)\b", lowered):
+            return True
+
+        if re.match(r'^\{\s*"success"\s*:\s*false\b', lowered):
             return True
 
         known_failure_markers = (
@@ -2425,24 +2456,27 @@ class TaskExecutor:
         if "draft" in lowered and "send" not in lowered:
             return False
 
-        send_markers = (
-            "send an update to",
-            "send update to",
-            "send email to",
-            "send to",
-            "send it to",
-            "email this to",
-            "email that to",
-            "email it to",
-            "email to",
-            "email the report to",
-            "email the briefing to",
-        )
-        has_send_intent = any(marker in lowered for marker in send_markers)
-        if not has_send_intent:
+        email_matches = list(EMAIL_ADDRESS_PATTERN.finditer(prompt))
+        if not email_matches:
             return False
 
-        return bool(EMAIL_ADDRESS_PATTERN.search(prompt))
+        send_context_patterns = (
+            r"\bsend(?:\s+an?\s+)?email\s+to\b",
+            r"\bsend\s+(?:it|this|that)\s+to\b",
+            r"\bsend(?:\s+(?:an?|the|this|that))?\s+(?:update|report|briefing|summary|digest|newsletter|roundup|news\s+summary|top\s+stories|message|results?)\s+to\b",
+            r"\bemail(?:\s+(?:this|that|it|the\s+(?:report|briefing|summary|update|digest|newsletter|roundup|news\s+summary|top\s+stories|message)))?\s+to\b",
+            r"\b(?:to|recipient|recipient_email|email_to)\s*[:=]\s*$",
+        )
+
+        for match in email_matches:
+            context_start = max(0, match.start() - 180)
+            before_context = lowered[context_start : match.start()]
+            if any(
+                re.search(pattern, before_context) for pattern in send_context_patterns
+            ):
+                return True
+
+        return False
 
     def _extract_expected_write_file_paths(self, prompt: Optional[str]) -> set[str]:
         """Extract expected output file paths from prompt labels."""
@@ -2747,6 +2781,16 @@ class TaskExecutor:
 
         if EMAIL_ADDRESS_PATTERN.search(combined_text):
             tags.extend(["email", "gmail"])
+
+        # Only auto-tag newsletter synonyms when there's also delivery intent
+        # (email/send/draft/recipient context). Without this guard, prompts like
+        # "top stories to Sheets" would over-inject newsletter rules.
+        has_delivery_intent = bool(
+            _DELIVERY_INTENT_KEYWORDS.search(combined_text)
+            or self._task_requires_email_send(combined_text)
+        )
+        if has_delivery_intent and _NEWSLETTER_SYNONYM_KEYWORDS.search(combined_text):
+            tags.append("newsletter")
 
         normalized: list[str] = []
         seen: set[str] = set()

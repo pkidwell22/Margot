@@ -78,6 +78,16 @@ def test_task_requires_email_send_false_for_draft_only() -> None:
     assert executor._task_requires_email_send(prompt) is False
 
 
+def test_task_requires_email_send_false_for_non_email_send_target() -> None:
+    executor = TaskExecutor()
+
+    prompt = (
+        "After compiling the metrics, send to Google Sheets and include "
+        "analyst@example.com as the escalation contact."
+    )
+    assert executor._task_requires_email_send(prompt) is False
+
+
 def test_email_body_placeholder_detection() -> None:
     executor = TaskExecutor()
 
@@ -205,3 +215,64 @@ def test_result_content_indicates_tool_failure_for_error_text() -> None:
     assert not executor._result_content_indicates_tool_failure(
         "SEARCH COMPLETED SUCCESSFULLY"
     )
+
+
+def test_derive_automatic_task_tags_newsletter_synonyms_with_delivery() -> None:
+    executor = TaskExecutor()
+
+    for phrase in [
+        "Send a roundup to analyst@example.com",
+        "Email the news summary to the team",
+        "Draft a top stories digest and send it",
+    ]:
+        tags = executor._derive_automatic_task_tags(prompt=phrase)
+        assert "newsletter" in tags, f"Expected 'newsletter' tag for: {phrase}"
+
+
+def test_derive_automatic_task_tags_newsletter_synonyms_without_delivery() -> None:
+    executor = TaskExecutor()
+
+    for phrase in [
+        "Save top stories to Google Sheets",
+        "Compile a roundup and store in Drive",
+        "Write a news summary to the database",
+        "Save top stories to Google Sheets and include analyst@example.com as escalation contact.",
+        "Compile roundup into Drive folder; contact analyst@example.com if blocked.",
+    ]:
+        tags = executor._derive_automatic_task_tags(prompt=phrase)
+        assert "newsletter" not in tags, f"Unexpected 'newsletter' tag for: {phrase}"
+
+
+def test_derive_automatic_task_tags_no_false_positives_for_synonyms() -> None:
+    executor = TaskExecutor()
+
+    for phrase in [
+        "Summarize website traffic trends",
+        "Get the latest news from CNN",
+        "Find stories about AI progress",
+        "Send the analytics report to analyst@example.com",
+    ]:
+        tags = executor._derive_automatic_task_tags(prompt=phrase)
+        assert "newsletter" not in tags, f"Unexpected 'newsletter' tag for: {phrase}"
+
+
+def test_derive_automatic_task_tags_known_tags_not_duplicated() -> None:
+    executor = TaskExecutor()
+
+    for phrase in [
+        "Send the daily briefing to analyst@example.com",
+        "Email the digest to analyst@example.com",
+    ]:
+        tags = executor._derive_automatic_task_tags(prompt=phrase)
+        assert "email" in tags
+        assert "gmail" in tags
+        assert "newsletter" not in tags, (
+            f"'briefing'/'digest' should match via skill selector, not auto-tag: {phrase}"
+        )
+
+
+def test_result_content_indicates_tool_failure_ignores_metric_prefixes() -> None:
+    executor = TaskExecutor()
+
+    assert not executor._result_content_indicates_tool_failure("Error count: 5")
+    assert not executor._result_content_indicates_tool_failure("Failed requests: 127")
