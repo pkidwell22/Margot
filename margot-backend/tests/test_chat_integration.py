@@ -9,6 +9,9 @@ from app.database import get_db_session
 from app.models.memory import Conversation, SemanticMemory as SemanticMemoryModel
 
 
+CANONICAL_USER_ID = "c1d707fd-3cee-4ad4-a20d-3ba4eda2258e"
+
+
 @pytest.fixture
 async def client():
     async with httpx.AsyncClient(
@@ -107,6 +110,36 @@ async def test_semantic_memories_endpoint(client):
 
     assert "memories" in data or "error" in data
     print("✓ Semantic memories endpoint is functional")
+
+
+@pytest.mark.asyncio
+async def test_resolve_user_id_returns_canonical_for_non_canonical_candidate(client):
+    """Resolve endpoint should force canonical user_id for cross-device sync."""
+    response = await client.get(
+        "/api/conversations/resolve-user-id",
+        params={"candidate_user_id": f"random_{uuid4().hex}"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["user_id"] == CANONICAL_USER_ID
+    assert payload["source"] == "canonical_lock"
+    assert payload["has_activity"] is True
+
+
+@pytest.mark.asyncio
+async def test_resolve_user_id_keeps_canonical_candidate_source(client):
+    """Resolve endpoint should preserve candidate source when candidate is canonical."""
+    response = await client.get(
+        "/api/conversations/resolve-user-id",
+        params={"candidate_user_id": CANONICAL_USER_ID},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["user_id"] == CANONICAL_USER_ID
+    assert payload["source"] == "candidate"
+    assert payload["has_activity"] is True
 
 
 @pytest.mark.asyncio

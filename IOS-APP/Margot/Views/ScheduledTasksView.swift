@@ -87,6 +87,7 @@ struct TaskExecution: Identifiable, Codable {
     let toolCalls: Int
     let iterations: Int
     let durationMs: Int?
+    let runDiagnostics: RunDiagnostics?
     // V2 fields
     let sliceCount: Int?
     let continuationCount: Int?
@@ -99,11 +100,38 @@ struct TaskExecution: Identifiable, Codable {
         case taskId = "task_id"
         case toolCalls = "tool_calls"
         case durationMs = "duration_ms"
+        case runDiagnostics = "run_diagnostics"
         case sliceCount = "slice_count"
         case continuationCount = "continuation_count"
         case maxRuntimeReached = "max_runtime_reached"
         case startedAt = "started_at"
         case completedAt = "completed_at"
+    }
+}
+
+struct RunDiagnostics: Codable {
+    let executionId: String?
+    let status: String?
+    let durationMs: Int?
+    let toolCalls: Int?
+    let iterations: Int?
+    let taskTags: [String]?
+    let autoDerivedTags: [String]?
+    let injectedSkills: [String]?
+    let availableSkills: [String]?
+    let skillContextChars: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case executionId = "execution_id"
+        case status
+        case durationMs = "duration_ms"
+        case toolCalls = "tool_calls"
+        case iterations
+        case taskTags = "task_tags"
+        case autoDerivedTags = "auto_derived_tags"
+        case injectedSkills = "injected_skills"
+        case availableSkills = "available_skills"
+        case skillContextChars = "skill_context_chars"
     }
 }
 
@@ -133,9 +161,10 @@ struct CreateTaskRequest: Codable {
     var executionPreset: String = "standard"
     var notifyOnFailure: Bool = true
     var notifyOnSuccess: Bool = false
+    var tags: [String]?
 
     enum CodingKeys: String, CodingKey {
-        case name, description, prompt
+        case name, description, prompt, tags
         case scheduleMode = "schedule_mode"
         case dueAt = "due_at"
         case timeOfDay = "time_of_day"
@@ -150,9 +179,11 @@ struct CreateTaskRequest: Codable {
 
 struct UpdateTaskRequest: Codable {
     var executionPreset: String?
+    var tags: [String]?
 
     enum CodingKeys: String, CodingKey {
         case executionPreset = "execution_preset"
+        case tags
     }
 }
 
@@ -477,11 +508,20 @@ struct CreateTaskSheet: View {
     @State private var executionPreset = "standard"
     @State private var notifyOnFailure = true
     @State private var notifyOnSuccess = false
+    @State private var tagsInput = ""
     @State private var isSubmitting = false
     @State private var errorMessage: String?
 
+    private typealias PresetOption = (value: String, label: String, duration: String, desc: String)
+
     private let scheduleModes = ["once", "daily", "weekly", "monthly", "interval"]
     private let dayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    private let presetOptions: [PresetOption] = [
+        ("short", "Short", "~2 min", "Quick tasks, no continuation"),
+        ("standard", "Standard", "10-30 min", "Most tasks with auto-continuation"),
+        ("long", "Long", "30 min-2 hr", "Complex workflows and research"),
+        ("extended", "Extended", "1-24 hr", "Maximum limits for long operations"),
+    ]
 
     var body: some View {
         NavigationStack {
@@ -538,14 +578,12 @@ struct CreateTaskSheet: View {
                         .frame(minHeight: 100)
                 }
 
-                Section {
-                    Picker("Preset", selection: $executionPreset) {
-                        Text("Short — 2 min, no continuation").tag("short")
-                        Text("Standard — 10 min, up to 30 min").tag("standard")
-                        Text("Long — 30 min, up to 2 hr").tag("long")
-                        Text("Extended — 1 hr, up to 24 hr").tag("extended")
-                    }
+                Section("Tags (optional)") {
+                    TextField("newsletter, firecrawl", text: $tagsInput)
+                        .autocapitalization(.none)
                 }
+
+                executionPresetSection
 
                 Section("Notifications") {
                     Toggle("Notify on failure", isOn: $notifyOnFailure)
@@ -575,6 +613,56 @@ struct CreateTaskSheet: View {
         }
     }
 
+    @ViewBuilder
+    private var executionPresetSection: some View {
+        Section("Execution Preset") {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(presetOptions, id: \.value) { preset in
+                        presetCard(for: preset)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func presetCard(for preset: PresetOption) -> some View {
+        let isSelected = executionPreset == preset.value
+
+        Button {
+            executionPreset = preset.value
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(preset.label)
+                    .font(.custom("BricolageGrotesque-SemiBold", size: 14))
+                Text(preset.duration)
+                    .font(.custom("BricolageGrotesque-Regular", size: 11))
+                    .foregroundStyle(.white.opacity(0.75))
+                Text(preset.desc)
+                    .font(.custom("BricolageGrotesque-Regular", size: 11))
+                    .foregroundStyle(.white.opacity(0.65))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .foregroundStyle(.white)
+            .frame(minWidth: 150, maxWidth: 150, minHeight: 92, alignment: .topLeading)
+            .padding(10)
+            .background(Color.white.opacity(0.04))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(
+                        isSelected ? Color.white : Color.white.opacity(0.12),
+                        lineWidth: isSelected ? 1.2 : 1
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
     private func createTask() async {
         isSubmitting = true
         errorMessage = nil
@@ -592,6 +680,15 @@ struct CreateTaskSheet: View {
             notifyOnFailure: notifyOnFailure,
             notifyOnSuccess: notifyOnSuccess
         )
+
+        let normalizedTags = Set(
+            tagsInput.split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+                .filter { !$0.isEmpty }
+        )
+        if !normalizedTags.isEmpty {
+            request.tags = Array(normalizedTags).sorted()
+        }
 
         switch scheduleMode {
         case "once":
@@ -941,6 +1038,21 @@ private struct ActionButton: View {
 private struct ExecutionRow: View {
     let execution: TaskExecution
 
+    private func normalizedList(_ values: [String]?) -> [String] {
+        guard let values else { return [] }
+        var seen = Set<String>()
+        var result: [String] = []
+        for value in values {
+            let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !normalized.isEmpty else { continue }
+            let key = normalized.lowercased()
+            guard !seen.contains(key) else { continue }
+            seen.insert(key)
+            result.append(normalized)
+        }
+        return result
+    }
+
     private var statusColor: Color {
         switch execution.status {
         case "ok": return Color(hex: "22c55e")
@@ -950,7 +1062,90 @@ private struct ExecutionRow: View {
         }
     }
 
+    @ViewBuilder
+    private func diagnosticsSection(
+        diagnosticsPresent: Bool,
+        executionId: String,
+        status: String,
+        durationMs: Int?,
+        autoTags: [String],
+        injectedSkills: [String]
+    ) -> some View {
+        if diagnosticsPresent {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Run Diagnostics")
+                    .font(.custom("BricolageGrotesque-SemiBold", size: 11))
+                    .foregroundStyle(Color(hex: "d5ffe4"))
+
+                HStack {
+                    Text("Execution ID")
+                        .foregroundStyle(.white.opacity(0.55))
+                    Spacer()
+                    Text(executionId)
+                        .foregroundStyle(.white.opacity(0.82))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+
+                HStack {
+                    Text("Status")
+                        .foregroundStyle(.white.opacity(0.55))
+                    Spacer()
+                    Text(status)
+                        .foregroundStyle(.white.opacity(0.82))
+                }
+
+                HStack {
+                    Text("Duration")
+                        .foregroundStyle(.white.opacity(0.55))
+                    Spacer()
+                    Text(durationMs.map(formatDuration) ?? "—")
+                        .foregroundStyle(.white.opacity(0.82))
+                }
+
+                if !autoTags.isEmpty {
+                    HStack(alignment: .top) {
+                        Text("Auto Tags")
+                            .foregroundStyle(.white.opacity(0.55))
+                        Spacer()
+                        Text(autoTags.joined(separator: ", "))
+                            .foregroundStyle(.white.opacity(0.82))
+                            .multilineTextAlignment(.trailing)
+                    }
+                }
+
+                if !injectedSkills.isEmpty {
+                    HStack(alignment: .top) {
+                        Text("Injected Skills")
+                            .foregroundStyle(.white.opacity(0.55))
+                        Spacer()
+                        Text(injectedSkills.joined(separator: ", "))
+                            .foregroundStyle(.white.opacity(0.82))
+                            .multilineTextAlignment(.trailing)
+                    }
+                }
+            }
+            .font(.custom("BricolageGrotesque-Regular", size: 11))
+            .padding(8)
+            .background(Color(hex: "22c55e").opacity(0.08))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(Color(hex: "22c55e").opacity(0.18), lineWidth: 1)
+            )
+            .padding(.top, 2)
+        }
+    }
+
     var body: some View {
+        let diagnostics = execution.runDiagnostics
+        let diagnosticsPresent = diagnostics != nil
+        let autoTags = normalizedList(diagnostics?.autoDerivedTags)
+        let injectedSkills = normalizedList(diagnostics?.injectedSkills)
+        let diagnosticsExecutionId = diagnostics?.executionId ?? execution.id
+        let diagnosticsStatus = (diagnostics?.status ?? execution.status).uppercased()
+        let diagnosticsDurationMs = diagnostics?.durationMs ?? execution.durationMs
+
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(execution.status.uppercased())
@@ -1005,6 +1200,15 @@ private struct ExecutionRow: View {
                 .font(.custom("BricolageGrotesque-Regular", size: 11))
                 .foregroundStyle(.white.opacity(0.25))
             }
+
+            diagnosticsSection(
+                diagnosticsPresent: diagnosticsPresent,
+                executionId: diagnosticsExecutionId,
+                status: diagnosticsStatus,
+                durationMs: diagnosticsDurationMs,
+                autoTags: autoTags,
+                injectedSkills: injectedSkills
+            )
         }
         .padding(12)
         .background(Color.white.opacity(0.02))

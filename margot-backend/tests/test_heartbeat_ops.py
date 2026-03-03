@@ -94,10 +94,13 @@ def _patch_coordinator_deps(
     mock_llm.get_completion = AsyncMock(side_effect=llm_responses)
 
     patches = {
-        "settings": patch(_P_SETTINGS, **{
-            "heartbeat_user_id": "test-user",
-            "enable_skills_v2": enable_skills,
-        }),
+        "settings": patch(
+            _P_SETTINGS,
+            **{
+                "heartbeat_user_id": "test-user",
+                "enable_skills_v2": enable_skills,
+            },
+        ),
         "llm": patch(_P_LLM, return_value=mock_llm),
         "tools_cache": patch(_P_TOOLS_CACHE, tools_cache),
         "init_cache": patch(_P_INIT_CACHE, new_callable=AsyncMock),
@@ -106,11 +109,13 @@ def _patch_coordinator_deps(
 
     if enable_skills:
         from app.routers.chat import ChatRequestContext
+
         mock_prepare = AsyncMock(return_value=("", ChatRequestContext()))
         patches["prepare_skills"] = patch(_P_PREPARE, mock_prepare)
         patches["handle_read"] = patch(_P_HANDLE_READ, new_callable=AsyncMock)
         patches["get_read_tool"] = patch(
-            _P_GET_READ_TOOL, return_value=_make_tool_def("read_skill"),
+            _P_GET_READ_TOOL,
+            return_value=_make_tool_def("read_skill"),
         )
 
     return patches, mock_llm
@@ -210,7 +215,10 @@ class TestEvaluateAlerts:
             "stale_running_count": 0,
         }
         alerts = evaluate_alerts(health)
-        assert any(a["severity"] == "critical" and a["condition"] == "consecutive_failures" for a in alerts)
+        assert any(
+            a["severity"] == "critical" and a["condition"] == "consecutive_failures"
+            for a in alerts
+        )
 
     def test_no_success_24h(self):
         health = {
@@ -325,14 +333,26 @@ class TestDryRunExecution:
         svc = HeartbeatService()
         svc._boot_time = datetime(2020, 1, 1, tzinfo=ET)
 
-        with patches["settings"], patches["llm"], patches["tools_cache"], \
-             patches["init_cache"], patches["execute_tool"], \
-             patch.object(svc, "_claim_slot", new_callable=AsyncMock) as mock_claim, \
-             patch.object(svc, "_is_active_conversation", new_callable=AsyncMock, return_value=False):
-            result = await svc.execute_dry_run({
-                "simulate_time_et": "2026-02-15T12:00:00-05:00",
-                "slot": "12:00",
-            })
+        with (
+            patches["settings"],
+            patches["llm"],
+            patches["tools_cache"],
+            patches["init_cache"],
+            patches["execute_tool"],
+            patch.object(svc, "_claim_slot", new_callable=AsyncMock) as mock_claim,
+            patch.object(
+                svc,
+                "_is_active_conversation",
+                new_callable=AsyncMock,
+                return_value=False,
+            ),
+        ):
+            result = await svc.execute_dry_run(
+                {
+                    "simulate_time_et": "2026-02-15T12:00:00-05:00",
+                    "slot": "12:00",
+                }
+            )
 
         mock_claim.assert_not_called()
         assert result["dry_run"] is True
@@ -344,13 +364,27 @@ class TestDryRunExecution:
         svc = HeartbeatService()
         svc._boot_time = datetime(2020, 1, 1, tzinfo=ET)
 
-        with patches["settings"], patches["llm"], patches["tools_cache"], \
-             patches["init_cache"], patches["execute_tool"], \
-             patch.object(svc, "_finalize_slot", new_callable=AsyncMock) as mock_finalize, \
-             patch.object(svc, "_is_active_conversation", new_callable=AsyncMock, return_value=False):
-            result = await svc.execute_dry_run({
-                "simulate_time_et": "2026-02-15T12:00:00-05:00",
-            })
+        with (
+            patches["settings"],
+            patches["llm"],
+            patches["tools_cache"],
+            patches["init_cache"],
+            patches["execute_tool"],
+            patch.object(
+                svc, "_finalize_slot", new_callable=AsyncMock
+            ) as mock_finalize,
+            patch.object(
+                svc,
+                "_is_active_conversation",
+                new_callable=AsyncMock,
+                return_value=False,
+            ),
+        ):
+            result = await svc.execute_dry_run(
+                {
+                    "simulate_time_et": "2026-02-15T12:00:00-05:00",
+                }
+            )
 
         mock_finalize.assert_not_called()
         assert result["dry_run"] is True
@@ -362,13 +396,25 @@ class TestDryRunExecution:
         svc = HeartbeatService()
         svc._boot_time = datetime(2020, 1, 1, tzinfo=ET)
 
-        with patches["settings"], patches["llm"], patches["tools_cache"], \
-             patches["init_cache"], patches["execute_tool"], \
-             patch.object(svc, "_is_active_conversation", new_callable=AsyncMock, return_value=False), \
-             patch("app.services.heartbeat_service.get_db_session") as mock_db:
-            result = await svc.execute_dry_run({
-                "simulate_time_et": "2026-02-15T12:00:00-05:00",
-            })
+        with (
+            patches["settings"],
+            patches["llm"],
+            patches["tools_cache"],
+            patches["init_cache"],
+            patches["execute_tool"],
+            patch.object(
+                svc,
+                "_is_active_conversation",
+                new_callable=AsyncMock,
+                return_value=False,
+            ),
+            patch("app.services.heartbeat_service.get_db_session") as mock_db,
+        ):
+            result = await svc.execute_dry_run(
+                {
+                    "simulate_time_et": "2026-02-15T12:00:00-05:00",
+                }
+            )
 
         # get_db_session is only called from _is_active_conversation (patched above)
         # and NOT from _run_coordinator itself
@@ -394,20 +440,35 @@ class TestDryRunExecution:
         svc = HeartbeatService()
         svc._boot_time = datetime(2020, 1, 1, tzinfo=ET)
 
-        with patches["settings"], patches["llm"], patches["tools_cache"], \
-             patches["init_cache"], patches["execute_tool"] as mock_exec, \
-             patch.object(svc, "_is_active_conversation", new_callable=AsyncMock, return_value=False):
-            result = await svc.execute_dry_run({
-                "simulate_time_et": "2026-02-15T12:00:00-05:00",
-                "allow_notifications": False,
-            })
+        with (
+            patches["settings"],
+            patches["llm"],
+            patches["tools_cache"],
+            patches["init_cache"],
+            patches["execute_tool"] as mock_exec,
+            patch.object(
+                svc,
+                "_is_active_conversation",
+                new_callable=AsyncMock,
+                return_value=False,
+            ),
+        ):
+            result = await svc.execute_dry_run(
+                {
+                    "simulate_time_et": "2026-02-15T12:00:00-05:00",
+                    "allow_notifications": False,
+                }
+            )
 
         # execute_tool_call should NOT have been called for send_notification
         mock_exec.assert_not_awaited()
         assert result["notifications_blocked"] == 1
         assert result["notifications_sent"] == 0
         # Tool log should show blocked notification
-        assert any(t["name"] == "send_notification" and t["blocked"] for t in result["tools_executed"])
+        assert any(
+            t["name"] == "send_notification" and t["blocked"]
+            for t in result["tools_executed"]
+        )
 
     @pytest.mark.asyncio
     async def test_dry_run_sends_notifications_when_allowed(self):
@@ -428,14 +489,26 @@ class TestDryRunExecution:
         svc = HeartbeatService()
         svc._boot_time = datetime(2020, 1, 1, tzinfo=ET)
 
-        with patches["settings"], patches["llm"], patches["tools_cache"], \
-             patches["init_cache"], patches["execute_tool"] as mock_exec, \
-             patch.object(svc, "_is_active_conversation", new_callable=AsyncMock, return_value=False):
+        with (
+            patches["settings"],
+            patches["llm"],
+            patches["tools_cache"],
+            patches["init_cache"],
+            patches["execute_tool"] as mock_exec,
+            patch.object(
+                svc,
+                "_is_active_conversation",
+                new_callable=AsyncMock,
+                return_value=False,
+            ),
+        ):
             mock_exec.return_value = {"success": True, "content": "Notification sent"}
-            result = await svc.execute_dry_run({
-                "simulate_time_et": "2026-02-15T12:00:00-05:00",
-                "allow_notifications": True,
-            })
+            result = await svc.execute_dry_run(
+                {
+                    "simulate_time_et": "2026-02-15T12:00:00-05:00",
+                    "allow_notifications": True,
+                }
+            )
 
         mock_exec.assert_awaited_once()
         assert result["notifications_blocked"] == 0
@@ -451,13 +524,28 @@ class TestDryRunExecution:
         metrics = HeartbeatMetrics()
         before_executed = metrics.executed_total
 
-        with patches["settings"], patches["llm"], patches["tools_cache"], \
-             patches["init_cache"], patches["execute_tool"], \
-             patch.object(svc, "_is_active_conversation", new_callable=AsyncMock, return_value=False), \
-             patch("app.services.heartbeat_service.get_heartbeat_metrics", return_value=metrics):
-            result = await svc.execute_dry_run({
-                "simulate_time_et": "2026-02-15T12:00:00-05:00",
-            })
+        with (
+            patches["settings"],
+            patches["llm"],
+            patches["tools_cache"],
+            patches["init_cache"],
+            patches["execute_tool"],
+            patch.object(
+                svc,
+                "_is_active_conversation",
+                new_callable=AsyncMock,
+                return_value=False,
+            ),
+            patch(
+                "app.services.heartbeat_service.get_heartbeat_metrics",
+                return_value=metrics,
+            ),
+        ):
+            result = await svc.execute_dry_run(
+                {
+                    "simulate_time_et": "2026-02-15T12:00:00-05:00",
+                }
+            )
 
         assert metrics.executed_total == before_executed
         assert result["dry_run"] is True
@@ -469,13 +557,25 @@ class TestDryRunExecution:
         svc = HeartbeatService()
         svc._boot_time = datetime(2020, 1, 1, tzinfo=ET)
 
-        with patches["settings"], patches["llm"], patches["tools_cache"], \
-             patches["init_cache"], patches["execute_tool"], \
-             patch.object(svc, "_is_active_conversation", new_callable=AsyncMock, return_value=False):
-            result = await svc.execute_dry_run({
-                "simulate_time_et": "2026-02-15T12:00:00-05:00",
-                "watch_ids": ["uuid-1", "uuid-2"],
-            })
+        with (
+            patches["settings"],
+            patches["llm"],
+            patches["tools_cache"],
+            patches["init_cache"],
+            patches["execute_tool"],
+            patch.object(
+                svc,
+                "_is_active_conversation",
+                new_callable=AsyncMock,
+                return_value=False,
+            ),
+        ):
+            result = await svc.execute_dry_run(
+                {
+                    "simulate_time_et": "2026-02-15T12:00:00-05:00",
+                    "watch_ids": ["uuid-1", "uuid-2"],
+                }
+            )
 
         assert result["watch_ids"] == ["uuid-1", "uuid-2"]
 
@@ -502,13 +602,25 @@ class TestDryRunExecution:
         svc = HeartbeatService()
         svc._boot_time = datetime(2020, 1, 1, tzinfo=ET)
 
-        with patches["settings"], patches["llm"], patches["tools_cache"], \
-             patches["init_cache"], patches["execute_tool"] as mock_exec, \
-             patch.object(svc, "_is_active_conversation", new_callable=AsyncMock, return_value=False):
+        with (
+            patches["settings"],
+            patches["llm"],
+            patches["tools_cache"],
+            patches["init_cache"],
+            patches["execute_tool"] as mock_exec,
+            patch.object(
+                svc,
+                "_is_active_conversation",
+                new_callable=AsyncMock,
+                return_value=False,
+            ),
+        ):
             mock_exec.return_value = {"success": True, "content": "ok"}
-            result = await svc.execute_dry_run({
-                "simulate_time_et": "2026-02-15T12:00:00-05:00",
-            })
+            result = await svc.execute_dry_run(
+                {
+                    "simulate_time_et": "2026-02-15T12:00:00-05:00",
+                }
+            )
 
         tools = result["tools_executed"]
         assert len(tools) == 2
@@ -524,13 +636,25 @@ class TestDryRunExecution:
         svc = HeartbeatService()
         svc._boot_time = datetime(2020, 1, 1, tzinfo=ET)
 
-        with patches["settings"], patches["llm"], patches["tools_cache"], \
-             patches["init_cache"], patches["execute_tool"], \
-             patch.object(svc, "_is_active_conversation", new_callable=AsyncMock, return_value=False):
-            result = await svc.execute_dry_run({
-                "simulate_time_et": "2026-02-15T09:00:00-05:00",
-                "slot": "09:00",
-            })
+        with (
+            patches["settings"],
+            patches["llm"],
+            patches["tools_cache"],
+            patches["init_cache"],
+            patches["execute_tool"],
+            patch.object(
+                svc,
+                "_is_active_conversation",
+                new_callable=AsyncMock,
+                return_value=False,
+            ),
+        ):
+            result = await svc.execute_dry_run(
+                {
+                    "simulate_time_et": "2026-02-15T09:00:00-05:00",
+                    "slot": "09:00",
+                }
+            )
 
         assert "2026-02-15" in result["simulated_time"]
         assert result["slot"] == "09:00"
@@ -542,9 +666,19 @@ class TestDryRunExecution:
         svc = HeartbeatService()
         svc._boot_time = datetime(2020, 1, 1, tzinfo=ET)
 
-        with patches["settings"], patches["llm"], patches["tools_cache"], \
-             patches["init_cache"], patches["execute_tool"], \
-             patch.object(svc, "_is_active_conversation", new_callable=AsyncMock, return_value=False):
+        with (
+            patches["settings"],
+            patches["llm"],
+            patches["tools_cache"],
+            patches["init_cache"],
+            patches["execute_tool"],
+            patch.object(
+                svc,
+                "_is_active_conversation",
+                new_callable=AsyncMock,
+                return_value=False,
+            ),
+        ):
             result = await svc.execute_dry_run({})
 
         assert result["simulated_time"] is not None
@@ -564,9 +698,11 @@ class TestDryRunParity:
         svc._boot_time = datetime(2020, 1, 1, tzinfo=ET)
 
         # 03:00 ET is in quiet hours (00:00–09:00)
-        result = await svc.execute_dry_run({
-            "simulate_time_et": "2026-02-15T03:00:00-05:00",
-        })
+        result = await svc.execute_dry_run(
+            {
+                "simulate_time_et": "2026-02-15T03:00:00-05:00",
+            }
+        )
 
         assert result["skipped"] is True
         assert result["skip_reason"] == "Quiet hours"
@@ -579,10 +715,14 @@ class TestDryRunParity:
         svc = HeartbeatService()
         svc._boot_time = datetime(2020, 1, 1, tzinfo=ET)
 
-        with patch.object(svc, "_is_active_conversation", new_callable=AsyncMock, return_value=True):
-            result = await svc.execute_dry_run({
-                "simulate_time_et": "2026-02-15T12:00:00-05:00",
-            })
+        with patch.object(
+            svc, "_is_active_conversation", new_callable=AsyncMock, return_value=True
+        ):
+            result = await svc.execute_dry_run(
+                {
+                    "simulate_time_et": "2026-02-15T12:00:00-05:00",
+                }
+            )
 
         assert result["skipped"] is True
         assert result["skip_reason"] == "Active conversation"
@@ -594,12 +734,24 @@ class TestDryRunParity:
         svc = HeartbeatService()
         svc._boot_time = datetime(2020, 1, 1, tzinfo=ET)
 
-        with patches["settings"], patches["llm"], patches["tools_cache"], \
-             patches["init_cache"], patches["execute_tool"], \
-             patch.object(svc, "_is_active_conversation", new_callable=AsyncMock, return_value=False):
-            result = await svc.execute_dry_run({
-                "simulate_time_et": "2026-02-15T12:00:00-05:00",
-            })
+        with (
+            patches["settings"],
+            patches["llm"],
+            patches["tools_cache"],
+            patches["init_cache"],
+            patches["execute_tool"],
+            patch.object(
+                svc,
+                "_is_active_conversation",
+                new_callable=AsyncMock,
+                return_value=False,
+            ),
+        ):
+            result = await svc.execute_dry_run(
+                {
+                    "simulate_time_et": "2026-02-15T12:00:00-05:00",
+                }
+            )
 
         # Coordinator was called (LLM was invoked)
         mock_llm.get_completion.assert_awaited_once()
@@ -610,11 +762,36 @@ class TestDryRunParity:
     async def test_dry_run_invalid_time(self):
         """Invalid simulate_time_et returns error result."""
         svc = HeartbeatService()
-        result = await svc.execute_dry_run({
-            "simulate_time_et": "not-a-datetime",
-        })
+        result = await svc.execute_dry_run(
+            {
+                "simulate_time_et": "not-a-datetime",
+            }
+        )
         assert result["status"] == "error"
         assert "Invalid simulate_time_et" in result["error"]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Schedule tolerance tests
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+class TestScheduleTolerance:
+    def test_does_not_trigger_before_slot_time(self):
+        now = datetime(2026, 2, 15, 8, 55, tzinfo=ET)
+        assert HeartbeatService._is_within_tolerance(now, "09:00") is False
+
+    def test_triggers_at_slot_time(self):
+        now = datetime(2026, 2, 15, 9, 0, tzinfo=ET)
+        assert HeartbeatService._is_within_tolerance(now, "09:00") is True
+
+    def test_triggers_within_post_slot_tolerance(self):
+        now = datetime(2026, 2, 15, 9, 4, tzinfo=ET)
+        assert HeartbeatService._is_within_tolerance(now, "09:00") is True
+
+    def test_does_not_trigger_after_tolerance_window(self):
+        now = datetime(2026, 2, 15, 9, 6, tzinfo=ET)
+        assert HeartbeatService._is_within_tolerance(now, "09:00") is False
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -657,11 +834,23 @@ class TestProductionSafetyGate:
         svc = HeartbeatService()
         svc._boot_time = datetime(2020, 1, 1, tzinfo=ET)
 
-        with patch(_P_ADMIN_SETTINGS, mock_settings), \
-             patch("app.services.heartbeat_service.get_heartbeat_service", return_value=svc), \
-             patches["settings"], patches["llm"], patches["tools_cache"], \
-             patches["init_cache"], patches["execute_tool"], \
-             patch.object(svc, "_is_active_conversation", new_callable=AsyncMock, return_value=False):
+        with (
+            patch(_P_ADMIN_SETTINGS, mock_settings),
+            patch(
+                "app.services.heartbeat_service.get_heartbeat_service", return_value=svc
+            ),
+            patches["settings"],
+            patches["llm"],
+            patches["tools_cache"],
+            patches["init_cache"],
+            patches["execute_tool"],
+            patch.object(
+                svc,
+                "_is_active_conversation",
+                new_callable=AsyncMock,
+                return_value=False,
+            ),
+        ):
             result = await heartbeat_dry_run(body)
 
         assert result["dry_run"] is True
@@ -684,11 +873,23 @@ class TestProductionSafetyGate:
         svc = HeartbeatService()
         svc._boot_time = datetime(2020, 1, 1, tzinfo=ET)
 
-        with patch(_P_ADMIN_SETTINGS, mock_settings), \
-             patch("app.services.heartbeat_service.get_heartbeat_service", return_value=svc), \
-             patches["settings"], patches["llm"], patches["tools_cache"], \
-             patches["init_cache"], patches["execute_tool"], \
-             patch.object(svc, "_is_active_conversation", new_callable=AsyncMock, return_value=False):
+        with (
+            patch(_P_ADMIN_SETTINGS, mock_settings),
+            patch(
+                "app.services.heartbeat_service.get_heartbeat_service", return_value=svc
+            ),
+            patches["settings"],
+            patches["llm"],
+            patches["tools_cache"],
+            patches["init_cache"],
+            patches["execute_tool"],
+            patch.object(
+                svc,
+                "_is_active_conversation",
+                new_callable=AsyncMock,
+                return_value=False,
+            ),
+        ):
             result = await heartbeat_dry_run(body)
 
         assert result["dry_run"] is True
@@ -706,8 +907,13 @@ class TestRunCoordinatorReturnShape:
         patches, _ = _patch_coordinator_deps()
         svc = HeartbeatService()
 
-        with patches["settings"], patches["llm"], patches["tools_cache"], \
-             patches["init_cache"], patches["execute_tool"]:
+        with (
+            patches["settings"],
+            patches["llm"],
+            patches["tools_cache"],
+            patches["init_cache"],
+            patches["execute_tool"],
+        ):
             result = await svc._run_coordinator(
                 "Check email", datetime(2026, 2, 15, 12, 0, tzinfo=ET)
             )
@@ -737,8 +943,13 @@ class TestRunCoordinatorReturnShape:
         )
         svc = HeartbeatService()
 
-        with patches["settings"], patches["llm"], patches["tools_cache"], \
-             patches["init_cache"], patches["execute_tool"] as mock_exec:
+        with (
+            patches["settings"],
+            patches["llm"],
+            patches["tools_cache"],
+            patches["init_cache"],
+            patches["execute_tool"] as mock_exec,
+        ):
             text, tc, nc, tool_log = await svc._run_coordinator(
                 "Check email",
                 datetime(2026, 2, 15, 12, 0, tzinfo=ET),
@@ -765,8 +976,13 @@ class TestRunCoordinatorReturnShape:
         )
         svc = HeartbeatService()
 
-        with patches["settings"], patches["llm"], patches["tools_cache"], \
-             patches["init_cache"], patches["execute_tool"] as mock_exec:
+        with (
+            patches["settings"],
+            patches["llm"],
+            patches["tools_cache"],
+            patches["init_cache"],
+            patches["execute_tool"] as mock_exec,
+        ):
             mock_exec.return_value = {"success": True, "content": "results"}
             text, tc, nc, tool_log = await svc._run_coordinator(
                 "Check web", datetime(2026, 2, 15, 12, 0, tzinfo=ET)
@@ -791,12 +1007,24 @@ class TestGoNoGo:
         svc = HeartbeatService()
         svc._boot_time = datetime(2020, 1, 1, tzinfo=ET)
 
-        with patches["settings"], patches["llm"], patches["tools_cache"], \
-             patches["init_cache"], patches["execute_tool"], \
-             patch.object(svc, "_is_active_conversation", new_callable=AsyncMock, return_value=False):
-            result = await svc.execute_dry_run({
-                "simulate_time_et": "2026-02-15T12:00:00-05:00",
-            })
+        with (
+            patches["settings"],
+            patches["llm"],
+            patches["tools_cache"],
+            patches["init_cache"],
+            patches["execute_tool"],
+            patch.object(
+                svc,
+                "_is_active_conversation",
+                new_callable=AsyncMock,
+                return_value=False,
+            ),
+        ):
+            result = await svc.execute_dry_run(
+                {
+                    "simulate_time_et": "2026-02-15T12:00:00-05:00",
+                }
+            )
 
         assert result["skipped"] is False
         assert result["status"] == "ok"
@@ -809,15 +1037,29 @@ class TestGoNoGo:
         svc = HeartbeatService()
         svc._boot_time = datetime(2020, 1, 1, tzinfo=ET)
 
-        with patches["settings"], patches["llm"], patches["tools_cache"], \
-             patches["init_cache"], patches["execute_tool"], \
-             patch.object(svc, "_claim_slot", new_callable=AsyncMock) as mock_claim, \
-             patch.object(svc, "_finalize_slot", new_callable=AsyncMock) as mock_finalize, \
-             patch.object(svc, "_run_watches", new_callable=AsyncMock) as mock_watches, \
-             patch.object(svc, "_is_active_conversation", new_callable=AsyncMock, return_value=False):
-            result = await svc.execute_dry_run({
-                "simulate_time_et": "2026-02-15T12:00:00-05:00",
-            })
+        with (
+            patches["settings"],
+            patches["llm"],
+            patches["tools_cache"],
+            patches["init_cache"],
+            patches["execute_tool"],
+            patch.object(svc, "_claim_slot", new_callable=AsyncMock) as mock_claim,
+            patch.object(
+                svc, "_finalize_slot", new_callable=AsyncMock
+            ) as mock_finalize,
+            patch.object(svc, "_run_watches", new_callable=AsyncMock) as mock_watches,
+            patch.object(
+                svc,
+                "_is_active_conversation",
+                new_callable=AsyncMock,
+                return_value=False,
+            ),
+        ):
+            result = await svc.execute_dry_run(
+                {
+                    "simulate_time_et": "2026-02-15T12:00:00-05:00",
+                }
+            )
 
         mock_claim.assert_not_called()
         mock_finalize.assert_not_called()

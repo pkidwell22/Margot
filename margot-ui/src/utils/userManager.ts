@@ -6,6 +6,7 @@
 import { logger } from './logger';
 
 const USER_ID_KEY = 'margot_user_id';
+const CANONICAL_USER_ID = 'c1d707fd-3cee-4ad4-a20d-3ba4eda2258e';
 
 /**
  * Generate a simple UUID v4
@@ -30,17 +31,17 @@ export function getUserId(): string {
   try {
     let userId = localStorage.getItem(USER_ID_KEY);
 
-    if (!userId) {
-      userId = generateUUID();
+    if (!userId || userId !== CANONICAL_USER_ID) {
+      userId = CANONICAL_USER_ID;
       localStorage.setItem(USER_ID_KEY, userId);
-      logger.info('[UserManager] Generated new user ID:', userId);
+      logger.info('[UserManager] Locked canonical user ID:', userId);
     }
 
     return userId;
   } catch (error) {
     // Fallback if localStorage is not available
     logger.error('[UserManager] localStorage not available:', error);
-    return generateUUID();
+    return CANONICAL_USER_ID;
   }
 }
 

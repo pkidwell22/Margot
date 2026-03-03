@@ -560,6 +560,48 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
   color: rgba(255, 255, 255, 0.3);
 }
 
+.st-exec-diagnostics {
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(34, 197, 94, 0.18);
+  background: rgba(34, 197, 94, 0.06);
+}
+
+.st-exec-diagnostics-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(224, 255, 235, 0.9);
+  letter-spacing: 0.35px;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+
+.st-exec-diagnostics-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+  line-height: 1.4;
+  margin-bottom: 4px;
+}
+
+.st-exec-diagnostics-row:last-child {
+  margin-bottom: 0;
+}
+
+.st-exec-diagnostics-label {
+  color: rgba(220, 255, 232, 0.62);
+  flex-shrink: 0;
+}
+
+.st-exec-diagnostics-value {
+  color: rgba(233, 255, 241, 0.9);
+  text-align: right;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* Modal */
 .st-modal-overlay {
   position: fixed;

@@ -26,8 +26,8 @@ logger = logging.getLogger(__name__)
 # ─────────────────────────────────────────────────────────────────────────────
 
 HEARTBEAT_SCHEDULE = ["09:00", "12:00", "17:00", "21:00"]
-QUIET_START = 0   # midnight
-QUIET_END = 9     # 9 AM ET
+QUIET_START = 0  # midnight
+QUIET_END = 9  # 9 AM ET
 ACTIVE_CONVERSATION_MINUTES = 10
 BOOT_GRACE_MINUTES = 2
 SCHEDULE_TOLERANCE_MINUTES = 5
@@ -45,7 +45,6 @@ HEARTBEAT_ALLOWED_TOOLS = {
     "gcloud_search_console_query",
     "github_list_pull_requests",
     "send_notification",
-    "list_watches",
 }
 
 
@@ -97,7 +96,9 @@ class HeartbeatMetrics:
             "watch_trigger_total": self.watch_trigger_total,
             "notification_sent_total": self.notification_sent_total,
             "avg_duration_ms": int(statistics.mean(durations)) if durations else 0,
-            "p95_duration_ms": int(statistics.quantiles(durations, n=20)[-1]) if len(durations) >= 2 else (durations[0] if durations else 0),
+            "p95_duration_ms": int(statistics.quantiles(durations, n=20)[-1])
+            if len(durations) >= 2
+            else (durations[0] if durations else 0),
         }
 
 
@@ -109,6 +110,7 @@ def get_heartbeat_metrics() -> HeartbeatMetrics:
     if _heartbeat_metrics is None:
         _heartbeat_metrics = HeartbeatMetrics()
     return _heartbeat_metrics
+
 
 HEARTBEAT_SYSTEM_PROMPT = (
     "You are Margot's heartbeat service running a scheduled background check. "
@@ -166,9 +168,7 @@ def _sanitize_log_text(text: Optional[str], max_len: int = 1000) -> Optional[str
     text = _EMAIL_RE.sub("[redacted-email]", text)
     text = _PHONE_RE.sub("[redacted-phone]", text)
     text = _INTL_PHONE_RE.sub("[redacted-phone]", text)
-    text = _CALENDAR_TITLE_RE.sub(
-        lambda m: f'"{m.group(1)}": "[redacted]"', text
-    )
+    text = _CALENDAR_TITLE_RE.sub(lambda m: f'"{m.group(1)}": "[redacted]"', text)
     text = _LONG_TOKEN_RE.sub("[truncated]", text)
     return text[:max_len]
 
@@ -242,14 +242,19 @@ class HeartbeatService:
     def _is_within_tolerance(now: datetime, scheduled_time: str) -> bool:
         hour, minute = map(int, scheduled_time.split(":"))
         scheduled_dt = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        delta = abs((now - scheduled_dt).total_seconds())
+
+        # Only allow triggering on/after the slot time.
+        # Using absolute delta causes pre-slot claims (e.g. 08:55 claiming 09:00)
+        # which then get finalized as skipped_quiet and prevent the real 09:00 run.
+        if now < scheduled_dt:
+            return False
+
+        delta = (now - scheduled_dt).total_seconds()
         return delta <= SCHEDULE_TOLERANCE_MINUTES * 60
 
     # ── claim-first execution pipeline ──────────────────────────────────
 
-    async def _execute_heartbeat(
-        self, date_et, scheduled_time: str, now: datetime
-    ):
+    async def _execute_heartbeat(self, date_et, scheduled_time: str, now: datetime):
         """Claim slot first, then run skip checks and coordinator."""
         start_ts = time.monotonic()
         correlation_id = str(uuid.uuid4())
@@ -261,7 +266,10 @@ class HeartbeatService:
 
         logger.info(
             "[HEARTBEAT] Claimed slot %s/%s (id=%s, corr=%s)",
-            date_et, scheduled_time, slot_id, correlation_id[:8],
+            date_et,
+            scheduled_time,
+            slot_id,
+            correlation_id[:8],
         )
 
         # 2. Skip checks (finalize claimed row with skip status)
@@ -274,7 +282,10 @@ class HeartbeatService:
             )
             return
 
-        if self._boot_time and (now - self._boot_time).total_seconds() < BOOT_GRACE_MINUTES * 60:
+        if (
+            self._boot_time
+            and (now - self._boot_time).total_seconds() < BOOT_GRACE_MINUTES * 60
+        ):
             await self._finalize_slot(
                 slot_id, "skipped_boot", start_ts, skip_reason="Boot grace period"
             )
@@ -307,14 +318,18 @@ class HeartbeatService:
             )
         except asyncio.TimeoutError:
             await self._finalize_slot(
-                slot_id, "timeout", start_ts,
+                slot_id,
+                "timeout",
+                start_ts,
                 error_message="Coordinator timed out",
                 checklist_hash=checklist_hash,
             )
             return
         except Exception as e:
             await self._finalize_slot(
-                slot_id, "error", start_ts,
+                slot_id,
+                "error",
+                start_ts,
                 error_message=str(e),
                 checklist_hash=checklist_hash,
             )
@@ -324,7 +339,9 @@ class HeartbeatService:
         status = "ok" if response_text.strip() == "HEARTBEAT_OK" else "notified"
 
         await self._finalize_slot(
-            slot_id, status, start_ts,
+            slot_id,
+            status,
+            start_ts,
             response_summary=response_text,
             notifications_sent=notif_count,
             tool_calls_made=tool_count,
@@ -332,12 +349,19 @@ class HeartbeatService:
         )
         logger.info(
             "[HEARTBEAT] Completed %s/%s → %s (tools=%d, notifs=%d, %dms)",
-            date_et, scheduled_time, status, tool_count, notif_count,
+            date_et,
+            scheduled_time,
+            status,
+            tool_count,
+            notif_count,
             int((time.monotonic() - start_ts) * 1000),
         )
 
-        # 7. Run watches (after coordinator, fire-and-forget errors)
-        await self._run_watches(date_et, scheduled_time)
+        # 7. Optional watch layer (disabled by default)
+        # Heartbeat's primary contract is checklist-only execution from HEARTBEAT.md.
+        # Watches are an opt-in extension behind heartbeat_interval_watches_enabled.
+        if settings.heartbeat_interval_watches_enabled:
+            await self._run_watches(date_et, scheduled_time)
 
     # ── DB helpers ──────────────────────────────────────────────────────
 
@@ -368,7 +392,9 @@ class HeartbeatService:
     async def _mark_started(self, slot_id: str):
         async with get_db_session() as db:
             await db.execute(
-                text("UPDATE heartbeat_log SET started_at = NOW() WHERE id = CAST(:id AS uuid)"),
+                text(
+                    "UPDATE heartbeat_log SET started_at = NOW() WHERE id = CAST(:id AS uuid)"
+                ),
                 {"id": slot_id},
             )
 
@@ -413,7 +439,12 @@ class HeartbeatService:
                     "duration_ms": duration_ms,
                 },
             )
-        logger.info("[HEARTBEAT] Finalized slot %s → %s (%dms)", slot_id[:8], status, duration_ms)
+        logger.info(
+            "[HEARTBEAT] Finalized slot %s → %s (%dms)",
+            slot_id[:8],
+            status,
+            duration_ms,
+        )
 
         # Record metrics
         get_heartbeat_metrics().record(
@@ -442,7 +473,8 @@ class HeartbeatService:
             if rows:
                 logger.warning(
                     "[HEARTBEAT] Swept %d stale claims: %s",
-                    len(rows), [r[0][:8] for r in rows],
+                    len(rows),
+                    [r[0][:8] for r in rows],
                 )
 
     # ── active conversation check ───────────────────────────────────────
@@ -472,7 +504,9 @@ class HeartbeatService:
         try:
             return HEARTBEAT_CHECKLIST_FILE.read_text(encoding="utf-8")
         except FileNotFoundError:
-            logger.error("[HEARTBEAT] HEARTBEAT.md not found at %s", HEARTBEAT_CHECKLIST_FILE)
+            logger.error(
+                "[HEARTBEAT] HEARTBEAT.md not found at %s", HEARTBEAT_CHECKLIST_FILE
+            )
             return None
 
     # ── coordinator ReAct loop ──────────────────────────────────────────
@@ -506,6 +540,7 @@ class HeartbeatService:
             logger.warning("[HEARTBEAT] Tool cache empty, attempting initialization")
             await initialize_tools_cache()
             from app.routers.chat import _TOOLS_CACHE as refreshed_cache
+
             tools_cache = refreshed_cache
             if not tools_cache:
                 raise RuntimeError("Tool cache unavailable")
@@ -527,16 +562,28 @@ class HeartbeatService:
         if settings.enable_skills_v2:
             try:
                 skill_context, request_context = await prepare_skills_for_request(
-                    task=task_text, user_id=user_id,
+                    task=task_text,
+                    user_id=user_id,
                 )
-                inject_count = len(request_context.partitioned_skills.inject) if request_context.partitioned_skills else 0
-                avail_count = len(request_context.partitioned_skills.available) if request_context.partitioned_skills else 0
+                inject_count = (
+                    len(request_context.partitioned_skills.inject)
+                    if request_context.partitioned_skills
+                    else 0
+                )
+                avail_count = (
+                    len(request_context.partitioned_skills.available)
+                    if request_context.partitioned_skills
+                    else 0
+                )
                 logger.info(
                     "[HEARTBEAT][SKILLS] prepared inject=%d available=%d",
-                    inject_count, avail_count,
+                    inject_count,
+                    avail_count,
                 )
             except Exception:
-                logger.exception("[HEARTBEAT][SKILLS] preparation failed, continuing without skills")
+                logger.exception(
+                    "[HEARTBEAT][SKILLS] preparation failed, continuing without skills"
+                )
                 skill_context = ""
                 request_context = ChatRequestContext()
 
@@ -547,7 +594,10 @@ class HeartbeatService:
             effective_allowed.add("read_skill")
 
             # Narrow from injected skills' allowed_tools (intersection)
-            if request_context.partitioned_skills and request_context.partitioned_skills.inject:
+            if (
+                request_context.partitioned_skills
+                and request_context.partitioned_skills.inject
+            ):
                 inject_tool_hints: set = set()
                 for skill in request_context.partitioned_skills.inject:
                     if skill.allowed_tools:
@@ -555,11 +605,14 @@ class HeartbeatService:
                 if inject_tool_hints:
                     # Intersect but always keep infrastructure tools
                     infrastructure = {"read_skill", "send_notification"}
-                    effective_allowed = (effective_allowed & inject_tool_hints) | infrastructure
+                    effective_allowed = (
+                        effective_allowed & inject_tool_hints
+                    ) | infrastructure
 
         # Filter tools cache to effective allowlist
         filtered_tools = [
-            t for t in tools_cache
+            t
+            for t in tools_cache
             if t.get("function", {}).get("name") in effective_allowed
         ]
 
@@ -604,14 +657,16 @@ class HeartbeatService:
             assistant_msg = {"role": "assistant", "content": content, "tool_calls": []}
             for tc in tool_calls:
                 tc_id, tc_name, tc_args_json = _extract_tool_call_fields(tc)
-                assistant_msg["tool_calls"].append({
-                    "id": tc_id,
-                    "type": "function",
-                    "function": {
-                        "name": tc_name,
-                        "arguments": tc_args_json,
-                    },
-                })
+                assistant_msg["tool_calls"].append(
+                    {
+                        "id": tc_id,
+                        "type": "function",
+                        "function": {
+                            "name": tc_name,
+                            "arguments": tc_args_json,
+                        },
+                    }
+                )
             messages.append(assistant_msg)
 
             # Execute each tool call
@@ -624,29 +679,37 @@ class HeartbeatService:
 
                 # Allowlist enforcement
                 if fn_name not in effective_allowed:
-                    tool_result_content = json.dumps({
-                        "success": False,
-                        "content": f"Tool '{fn_name}' is not allowed in heartbeat context.",
-                    })
-                    messages.append({
-                        "role": "tool",
-                        "tool_call_id": tc_id,
-                        "content": tool_result_content,
-                    })
+                    tool_result_content = json.dumps(
+                        {
+                            "success": False,
+                            "content": f"Tool '{fn_name}' is not allowed in heartbeat context.",
+                        }
+                    )
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tc_id,
+                            "content": tool_result_content,
+                        }
+                    )
                     continue
 
                 # Notification blocking (dry-run mode)
                 if fn_name == "send_notification" and block_notifications:
-                    tool_result_content = json.dumps({
-                        "success": True,
-                        "content": "[DRY-RUN] Notification suppressed — would have sent",
-                        "dry_run": True,
-                    })
-                    messages.append({
-                        "role": "tool",
-                        "tool_call_id": tc_id,
-                        "content": tool_result_content,
-                    })
+                    tool_result_content = json.dumps(
+                        {
+                            "success": True,
+                            "content": "[DRY-RUN] Notification suppressed — would have sent",
+                            "dry_run": True,
+                        }
+                    )
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tc_id,
+                            "content": tool_result_content,
+                        }
+                    )
                     notif_count += 1
                     tool_log.append({"name": fn_name, "success": True, "blocked": True})
                     continue
@@ -654,33 +717,51 @@ class HeartbeatService:
                 # Notification cap
                 if fn_name == "send_notification":
                     if notif_count >= MAX_NOTIFICATIONS_PER_HEARTBEAT:
-                        tool_result_content = json.dumps({
-                            "success": False,
-                            "content": f"Notification cap reached ({MAX_NOTIFICATIONS_PER_HEARTBEAT}). No more notifications allowed this heartbeat.",
-                        })
-                        messages.append({
-                            "role": "tool",
-                            "tool_call_id": tc_id,
-                            "content": tool_result_content,
-                        })
+                        tool_result_content = json.dumps(
+                            {
+                                "success": False,
+                                "content": f"Notification cap reached ({MAX_NOTIFICATIONS_PER_HEARTBEAT}). No more notifications allowed this heartbeat.",
+                            }
+                        )
+                        messages.append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": tc_id,
+                                "content": tool_result_content,
+                            }
+                        )
                         continue
 
                 # ── read_skill interception ───────────────────────────
                 if fn_name == "read_skill":
                     skill_name = args.get("skill_name") or args.get("name", "")
                     try:
-                        tool_result = await handle_read_skill(skill_name, request_context)
+                        tool_result = await handle_read_skill(
+                            skill_name, request_context
+                        )
                         tool_count += 1
-                        tool_log.append({"name": fn_name, "success": tool_result.get("success", False), "blocked": False})
+                        tool_log.append(
+                            {
+                                "name": fn_name,
+                                "success": tool_result.get("success", False),
+                                "blocked": False,
+                            }
+                        )
                         if tool_result.get("success"):
-                            logger.info("[HEARTBEAT][SKILLS] read_skill loaded=%s", skill_name)
+                            logger.info(
+                                "[HEARTBEAT][SKILLS] read_skill loaded=%s", skill_name
+                            )
                         else:
-                            logger.info("[HEARTBEAT][SKILLS] read_skill denied=%s", skill_name)
+                            logger.info(
+                                "[HEARTBEAT][SKILLS] read_skill denied=%s", skill_name
+                            )
                     except Exception as e:
                         logger.error("[HEARTBEAT][SKILLS] read_skill failed: %s", e)
                         tool_result = {"success": False, "content": f"Error: {e}"}
                         tool_count += 1
-                        tool_log.append({"name": fn_name, "success": False, "blocked": False})
+                        tool_log.append(
+                            {"name": fn_name, "success": False, "blocked": False}
+                        )
                 else:
                     # ── Standard tool execution ──────────────────────
                     try:
@@ -692,26 +773,42 @@ class HeartbeatService:
                             source="heartbeat",
                         )
                         tool_count += 1
-                        success = tool_result.get("success", False) if isinstance(tool_result, dict) else True
-                        tool_log.append({"name": fn_name, "success": success, "blocked": False})
-                        if fn_name == "send_notification" and tool_result.get("success"):
+                        success = (
+                            tool_result.get("success", False)
+                            if isinstance(tool_result, dict)
+                            else True
+                        )
+                        tool_log.append(
+                            {"name": fn_name, "success": success, "blocked": False}
+                        )
+                        if fn_name == "send_notification" and tool_result.get(
+                            "success"
+                        ):
                             notif_count += 1
                     except Exception as e:
                         logger.error("[HEARTBEAT] Tool %s failed: %s", fn_name, e)
                         tool_result = {"success": False, "content": f"Error: {e}"}
                         tool_count += 1
-                        tool_log.append({"name": fn_name, "success": False, "blocked": False})
+                        tool_log.append(
+                            {"name": fn_name, "success": False, "blocked": False}
+                        )
 
-                messages.append({
-                    "role": "tool",
-                    "tool_call_id": tc_id,
-                    "content": json.dumps(tool_result) if isinstance(tool_result, dict) else str(tool_result),
-                })
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tc_id,
+                        "content": json.dumps(tool_result)
+                        if isinstance(tool_result, dict)
+                        else str(tool_result),
+                    }
+                )
 
             last_content = content
         else:
             # Hit MAX_HEARTBEAT_ITERATIONS
-            logger.warning("[HEARTBEAT] Hit max iterations (%d)", MAX_HEARTBEAT_ITERATIONS)
+            logger.warning(
+                "[HEARTBEAT] Hit max iterations (%d)", MAX_HEARTBEAT_ITERATIONS
+            )
 
         return (last_content, tool_count, notif_count, tool_log)
 
@@ -769,7 +866,10 @@ class HeartbeatService:
                 "error": None,
             }
 
-        if self._boot_time and (now - self._boot_time).total_seconds() < BOOT_GRACE_MINUTES * 60:
+        if (
+            self._boot_time
+            and (now - self._boot_time).total_seconds() < BOOT_GRACE_MINUTES * 60
+        ):
             return {
                 "dry_run": True,
                 "simulated_time": now.isoformat(),
@@ -889,7 +989,9 @@ class HeartbeatService:
             if summary["evaluated"] > 0:
                 logger.info(
                     "[HEARTBEAT] Watches: %d evaluated, %d triggered, %d errors",
-                    summary["evaluated"], summary["triggered"], summary["errors"],
+                    summary["evaluated"],
+                    summary["triggered"],
+                    summary["errors"],
                 )
                 if summary["triggered"] > 0:
                     get_heartbeat_metrics().watch_trigger_total += summary["triggered"]

@@ -68,11 +68,6 @@ struct MargotApp: App {
             }
 
         case .background:
-            // Only cancel stream if past initialization phase
-            if !chatViewModel.isStreamInitializing {
-                chatViewModel.cancelStream()
-            }
-
             // Schedule background refresh for notifications
             NotificationDelegate.scheduleBackgroundRefresh()
 

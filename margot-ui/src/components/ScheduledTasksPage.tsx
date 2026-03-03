@@ -78,6 +78,22 @@ function formatDuration(ms: number | null): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
+function normalizeDiagnosticList(values: string[] | undefined): string[] {
+  if (!Array.isArray(values)) return [];
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const value of values) {
+    if (typeof value !== 'string') continue;
+    const normalized = value.trim();
+    if (!normalized) continue;
+    const key = normalized.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(normalized);
+  }
+  return result;
+}
+
 // ── CreateTaskModal ──
 
 function CreateTaskModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
@@ -90,6 +106,7 @@ function CreateTaskModal({ onClose, onCreated }: { onClose: () => void; onCreate
   const [intervalMinutes, setIntervalMinutes] = useState(60);
   const [dueAt, setDueAt] = useState('');
   const [prompt, setPrompt] = useState('');
+  const [tagsInput, setTagsInput] = useState('');
   const [executionPreset, setExecutionPreset] = useState('standard');
   const [notifyOnFailure, setNotifyOnFailure] = useState(true);
   const [notifyOnSuccess, setNotifyOnSuccess] = useState(false);
@@ -118,6 +135,18 @@ function CreateTaskModal({ onClose, onCreated }: { onClose: () => void; onCreate
       notify_on_success: notifyOnSuccess,
       execution_preset: executionPreset,
     };
+
+    const normalizedTags = Array.from(
+      new Set(
+        tagsInput
+          .split(',')
+          .map((tag) => tag.trim().toLowerCase())
+          .filter(Boolean)
+      )
+    );
+    if (normalizedTags.length > 0) {
+      req.tags = normalizedTags;
+    }
 
     if (executionPreset === 'custom') {
       req.timeout_seconds = customTimeout;
@@ -226,6 +255,16 @@ function CreateTaskModal({ onClose, onCreated }: { onClose: () => void; onCreate
             />
           </label>
 
+          <label className="st-form-label">
+            Tags (optional)
+            <input
+              type="text"
+              value={tagsInput}
+              onChange={(e) => setTagsInput(e.target.value)}
+              placeholder="newsletter, firecrawl"
+            />
+          </label>
+
           <div className="st-form-label">
             Execution Preset
             <div className="st-preset-cards">
@@ -308,6 +347,7 @@ function EditPromptModal({
   onSaved: (updated: ScheduledTask) => void;
 }) {
   const [prompt, setPrompt] = useState(task.prompt || '');
+  const [tagsInput, setTagsInput] = useState((task.tags || []).join(', '));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -320,7 +360,19 @@ function EditPromptModal({
     setError('');
     setSaving(true);
     try {
-      const updated = await updateScheduledTask(task.id, { prompt: prompt.trim() });
+      const normalizedTags = Array.from(
+        new Set(
+          tagsInput
+            .split(',')
+            .map((tag) => tag.trim().toLowerCase())
+            .filter(Boolean)
+        )
+      );
+
+      const updated = await updateScheduledTask(task.id, {
+        prompt: prompt.trim(),
+        tags: normalizedTags,
+      });
       onSaved(updated);
       onClose();
     } catch (e: any) {
@@ -353,6 +405,16 @@ function EditPromptModal({
               onChange={(e) => setPrompt(e.target.value)}
               rows={12}
               placeholder="What should Margot do?"
+            />
+          </label>
+
+          <label className="st-form-label">
+            Tags (comma-separated)
+            <input
+              type="text"
+              value={tagsInput}
+              onChange={(e) => setTagsInput(e.target.value)}
+              placeholder="newsletter, firecrawl"
             />
           </label>
         </div>
@@ -453,6 +515,12 @@ function TaskDetailPanel({ task, onClose }: { task: ScheduledTask; onClose: () =
           <span className="st-detail-label">Runs</span>
           <span>{task.run_count} ({task.error_count} errors)</span>
         </div>
+        {Array.isArray(task.tags) && task.tags.length > 0 && (
+          <div className="st-detail-row">
+            <span className="st-detail-label">Tags</span>
+            <span>{task.tags.join(', ')}</span>
+          </div>
+        )}
         {effective.last_error && (
           <div className="st-detail-row st-detail-error">
             <span className="st-detail-label">Last Error</span>
@@ -497,6 +565,21 @@ function TaskDetailPanel({ task, onClose }: { task: ScheduledTask; onClose: () =
           <div className="st-exec-list">
             {executions.map((exec: TaskExecution) => (
               <div key={exec.id} className="st-exec-item">
+                {(() => {
+                  const diagnostics = exec.run_diagnostics;
+                  const executionId = diagnostics?.execution_id || exec.id;
+                  const diagnosticStatus = diagnostics?.status || exec.status;
+                  const diagnosticDuration = diagnostics?.duration_ms ?? exec.duration_ms;
+                  const injectedSkills = normalizeDiagnosticList(diagnostics?.injected_skills);
+                  const autoTags = normalizeDiagnosticList(diagnostics?.auto_derived_tags);
+                  const hasDiagnostics = Boolean(
+                    diagnostics
+                    || injectedSkills.length > 0
+                    || autoTags.length > 0
+                  );
+
+                  return (
+                    <>
                 <div className="st-exec-header">
                   <span
                     className="st-exec-status"
@@ -517,6 +600,39 @@ function TaskDetailPanel({ task, onClose }: { task: ScheduledTask; onClose: () =
                   {exec.slice_count > 1 && <span>{exec.slice_count} slices</span>}
                   {exec.max_runtime_reached && <span style={{ color: '#f59e0b' }}>max runtime</span>}
                 </div>
+
+                {hasDiagnostics && (
+                  <div className="st-exec-diagnostics">
+                    <div className="st-exec-diagnostics-title">Run Diagnostics</div>
+                    <div className="st-exec-diagnostics-row">
+                      <span className="st-exec-diagnostics-label">Execution ID</span>
+                      <code className="st-exec-diagnostics-value" title={executionId}>{executionId}</code>
+                    </div>
+                    <div className="st-exec-diagnostics-row">
+                      <span className="st-exec-diagnostics-label">Status</span>
+                      <span className="st-exec-diagnostics-value">{diagnosticStatus.toUpperCase()}</span>
+                    </div>
+                    <div className="st-exec-diagnostics-row">
+                      <span className="st-exec-diagnostics-label">Duration</span>
+                      <span className="st-exec-diagnostics-value">{formatDuration(diagnosticDuration)}</span>
+                    </div>
+                    {autoTags.length > 0 && (
+                      <div className="st-exec-diagnostics-row">
+                        <span className="st-exec-diagnostics-label">Auto Tags</span>
+                        <span className="st-exec-diagnostics-value">{autoTags.join(', ')}</span>
+                      </div>
+                    )}
+                    {injectedSkills.length > 0 && (
+                      <div className="st-exec-diagnostics-row">
+                        <span className="st-exec-diagnostics-label">Injected Skills</span>
+                        <span className="st-exec-diagnostics-value">{injectedSkills.join(', ')}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+                    </>
+                  );
+                })()}
               </div>
             ))}
           </div>
@@ -559,9 +675,15 @@ export function ScheduledTasksPage() {
   }, [loadTasks]);
 
   const filtered = tasks.filter(
-    (t) =>
-      t.name.toLowerCase().includes(search.toLowerCase()) ||
-      (t.description || '').toLowerCase().includes(search.toLowerCase())
+    (t) => {
+      const query = search.toLowerCase();
+      const tagText = Array.isArray(t.tags) ? t.tags.join(' ').toLowerCase() : '';
+      return (
+        t.name.toLowerCase().includes(query) ||
+        (t.description || '').toLowerCase().includes(query) ||
+        tagText.includes(query)
+      );
+    }
   );
 
   const handlePauseResume = async (task: ScheduledTask) => {
@@ -742,6 +864,9 @@ export function ScheduledTasksPage() {
                       {task.runtime_needs_upgrade && (
                         <span className="st-chip st-chip-risk">timeout risk</span>
                       )}
+                      {Array.isArray(task.tags) && task.tags.slice(0, 2).map((tag) => (
+                        <span key={`${task.id}-tag-${tag}`} className="st-chip">{tag}</span>
+                      ))}
                     </div>
                   </div>
                   <span className="st-col st-col-schedule">{task.schedule_display}</span>

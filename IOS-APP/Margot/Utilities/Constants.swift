@@ -2,11 +2,12 @@ import SwiftUI
 
 enum Constants {
     enum API {
-        /// Default backend URL - can be changed in Settings
+        /// Default Tailscale backend URL - can be changed in Settings
         ///
-        /// For remote access (e.g. via Tailscale), update this in Settings.
-        /// ATS exceptions are configured in Info.plist for localhost.
-        static let defaultBaseURL = "http://localhost:8000"
+        /// ATS exceptions are configured in Info.plist for:
+        /// - 100.109.119.79 (Tailscale backend)
+        /// - localhost (simulator/local testing)
+        static let defaultBaseURL = "http://100.109.119.79:8000"
         static let chatEndpoint = "/api/chat/completions"
         static let conversationsEndpoint = "/api/conversations"
         static let filesEndpoint = "/api/files"

@@ -12,19 +12,25 @@ final class AppSettings {
     @AppStorage("serverBaseURL") var serverBaseURL = Constants.API.defaultBaseURL
 
     // MARK: - User Identity
-    // Generated on first launch, persisted in UserDefaults
-    static let primaryUserId: String = {
-        let key = "margot_user_id"
-        if let existing = UserDefaults.standard.string(forKey: key) {
-            return existing
-        }
-        let newId = UUID().uuidString.lowercased()
-        UserDefaults.standard.set(newId, forKey: key)
-        return newId
-    }()
+    static let canonicalUserId = "c1d707fd-3cee-4ad4-a20d-3ba4eda2258e"
+    static let primaryUserId = canonicalUserId
 
     @ObservationIgnored
     @AppStorage("userId") var userId = AppSettings.primaryUserId
+
+    init() {
+        normalizeUserIdentity()
+    }
+
+    private func normalizeUserIdentity() {
+        if userId != Self.canonicalUserId {
+            userId = Self.canonicalUserId
+        }
+
+        if UserDefaults.standard.string(forKey: "margot_user_id") != Self.canonicalUserId {
+            UserDefaults.standard.set(Self.canonicalUserId, forKey: "margot_user_id")
+        }
+    }
 
     // MARK: - Feature Toggles
 

@@ -23,11 +23,31 @@ from app.models.conversation import (
 
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
+CANONICAL_USER_ID = "c1d707fd-3cee-4ad4-a20d-3ba4eda2258e"
 
 
 def get_conversation_service() -> ConversationService:
     """Dependency for ConversationService."""
     return ConversationService()
+
+
+@router.get("/resolve-user-id")
+async def resolve_user_id(
+    candidate_user_id: Optional[str] = Query(
+        None,
+        description="Preferred user_id from client; server enforces canonical user_id for cross-client sync",
+    ),
+):
+    """Return the canonical user_id used for cross-device conversation/task sync."""
+
+    candidate = (candidate_user_id or "").strip()
+    source = "candidate" if candidate == CANONICAL_USER_ID else "canonical_lock"
+
+    return {
+        "user_id": CANONICAL_USER_ID,
+        "source": source,
+        "has_activity": True,
+    }
 
 
 @router.post("/{conversation_id}/generate-title")
@@ -231,7 +251,9 @@ async def get_conversation_messages(
 async def export_conversation(
     conversation_id: uuid.UUID,
     user_id: str = Query(..., description="User ID for authorization"),
-    format: str = Query("json", pattern="^(json|markdown)$", description="Export format"),
+    format: str = Query(
+        "json", pattern="^(json|markdown)$", description="Export format"
+    ),
     db: AsyncSession = Depends(get_db),
     service: ConversationService = Depends(get_conversation_service),
 ):

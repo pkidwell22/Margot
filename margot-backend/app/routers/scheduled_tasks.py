@@ -55,6 +55,7 @@ class CreateTaskRequest(BaseModel):
     notify_on_failure: bool = True
     notify_on_success: bool = False
     metadata: Optional[dict] = None
+    tags: Optional[list[str]] = None
     # V2 fields
     execution_preset: str = "standard"
     continuation_enabled: Optional[bool] = None  # None = derive from preset
@@ -79,6 +80,7 @@ class UpdateTaskRequest(BaseModel):
     notify_on_failure: Optional[bool] = None
     notify_on_success: Optional[bool] = None
     metadata: Optional[dict] = None
+    tags: Optional[list[str]] = None
     # V2 fields
     execution_preset: Optional[str] = None
     continuation_enabled: Optional[bool] = None
@@ -277,6 +279,70 @@ def _serialize_json(val) -> str:
     return json.dumps(val)
 
 
+def _normalize_tags(tags: Optional[list[str] | str]) -> list[str]:
+    """Normalize task tags to unique lowercase strings."""
+    if tags is None:
+        return []
+
+    if isinstance(tags, str):
+        tags = [tags]
+    if not isinstance(tags, list):
+        return []
+
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for tag in tags:
+        if not isinstance(tag, str):
+            continue
+        clean = tag.strip().lower()
+        if not clean or clean in seen:
+            continue
+        normalized.append(clean)
+        seen.add(clean)
+
+    return normalized
+
+
+def _merge_metadata_tags(
+    metadata: Optional[dict],
+    tags: Optional[list[str] | str],
+    *,
+    tags_provided: bool,
+) -> dict:
+    """Merge normalized tags into metadata, removing tags when explicitly empty."""
+    merged = dict(metadata) if isinstance(metadata, dict) else {}
+    if not tags_provided:
+        return merged
+
+    normalized_tags = _normalize_tags(tags)
+    if normalized_tags:
+        merged["tags"] = normalized_tags
+    else:
+        merged.pop("tags", None)
+    return merged
+
+
+def _extract_tags_from_metadata(metadata: Optional[dict]) -> list[str]:
+    """Extract normalized tags from task metadata for API responses."""
+    if not isinstance(metadata, dict):
+        return []
+    return _normalize_tags(metadata.get("tags"))
+
+
+def _normalize_execution_run_diagnostics(value: object) -> dict:
+    """Normalize task execution diagnostics payload from DB row."""
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            return {}
+    return {}
+
+
 def _task_response(row: dict) -> dict:
     """Format a DB row into an API response dict."""
     current_eid = row.get("current_execution_id")
@@ -292,6 +358,7 @@ def _task_response(row: dict) -> dict:
         # stop indicators so UI does not get stuck in "Stopping...".
         cancellation_requested_at = None
 
+    metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
     return {
         "id": str(row["id"]),
         "name": row["name"],
@@ -325,7 +392,8 @@ def _task_response(row: dict) -> dict:
         "consecutive_errors": row.get("consecutive_errors", 0),
         "notify_on_failure": row.get("notify_on_failure", True),
         "notify_on_success": row.get("notify_on_success", False),
-        "metadata": row.get("metadata", {}),
+        "metadata": metadata,
+        "tags": _extract_tags_from_metadata(metadata),
         # V2 fields
         "execution_preset": row.get("execution_preset", "short"),
         "runtime_needs_upgrade": check_runtime_needs_upgrade(row),
@@ -346,6 +414,7 @@ def _task_response(row: dict) -> dict:
 
 
 def _execution_response(row: dict) -> dict:
+    run_diagnostics = _normalize_execution_run_diagnostics(row.get("run_diagnostics"))
     return {
         "id": str(row["id"]),
         "task_id": str(row["task_id"]),
@@ -361,6 +430,7 @@ def _execution_response(row: dict) -> dict:
         "slice_count": row.get("slice_count", 0),
         "continuation_count": row.get("continuation_count", 0),
         "max_runtime_reached": row.get("max_runtime_reached", False),
+        "run_diagnostics": run_diagnostics,
         "started_at": row.get("started_at").isoformat()
         if row.get("started_at")
         else None,
@@ -504,6 +574,11 @@ async def create_task(
 
         task_id = uuid4()
         task_dict = body.model_dump()
+        merged_metadata = _merge_metadata_tags(
+            body.metadata,
+            body.tags,
+            tags_provided=body.tags is not None,
+        )
         task_dict["id"] = task_id
         task_dict["user_id"] = user_id
         task_dict["run_count"] = 0
@@ -554,7 +629,7 @@ async def create_task(
                 "timeout_seconds": effective_timeout,
                 "notify_on_failure": body.notify_on_failure,
                 "notify_on_success": body.notify_on_success,
-                "metadata": _serialize_json(body.metadata),
+                "metadata": _serialize_json(merged_metadata),
                 "execution_preset": body.execution_preset,
                 "continuation_enabled": continuation_enabled,
                 "max_total_runtime_seconds": max_total_runtime,
@@ -649,6 +724,9 @@ async def update_task(
     if not updates:
         raise HTTPException(status_code=422, detail="No fields to update")
 
+    tags_provided = "tags" in updates
+    tags_update = updates.pop("tags", None) if tags_provided else None
+
     if (
         "schedule_mode" in updates
         and updates["schedule_mode"] not in VALID_SCHEDULE_MODES
@@ -668,6 +746,14 @@ async def update_task(
             raise HTTPException(status_code=404, detail="Task not found")
 
         task_dict = dict(row)
+
+        if tags_provided:
+            metadata_source = updates.get("metadata", task_dict.get("metadata"))
+            updates["metadata"] = _merge_metadata_tags(
+                metadata_source,
+                tags_update,
+                tags_provided=True,
+            )
 
         # Build SET clause dynamically
         set_parts = ["updated_at = NOW()"]

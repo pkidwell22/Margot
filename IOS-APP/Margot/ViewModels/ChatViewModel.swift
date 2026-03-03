@@ -317,16 +317,9 @@ final class ChatViewModel {
     }
 
     private func handleSSEEvent(_ event: SSEEvent) {
-        // End background task protection once backend has acknowledged the request
-        // (any meaningful event means the conversation was created on backend)
-        if streamingState?.isInitializing == true {
-            switch event {
-            case .content, .status, .searchImages, .images, .video, .done, .error:
-                endBackgroundTaskIfNeeded()
-            default:
-                break
-            }
-        }
+        // Keep background task active for the full stream lifecycle.
+        // This allows in-flight requests to continue when the app moves to background,
+        // until iOS background execution time expires or the stream completes.
 
         switch event {
         case .content(let text):

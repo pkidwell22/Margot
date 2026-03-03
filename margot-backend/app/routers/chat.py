@@ -111,6 +111,7 @@ class ChatRequestContext:
 async def prepare_skills_for_request(
     task: str,
     user_id: Optional[str] = None,
+    task_tags: Optional[list[str]] = None,
 ) -> tuple[str, ChatRequestContext]:
     """
     Prepare skills for a chat request using Skills V2 partitioning.
@@ -118,6 +119,7 @@ async def prepare_skills_for_request(
     Args:
         task: The user's current query/task
         user_id: Optional user ID for logging
+        task_tags: Optional task tags that should influence skill selection
 
     Returns:
         Tuple of (skill_context string, ChatRequestContext)
@@ -126,11 +128,28 @@ async def prepare_skills_for_request(
         logger.info("[SKILLS_V2] Skipping skill preparation (disabled)")
         return "", ChatRequestContext()
 
+    normalized_tags: list[str] = []
+    if task_tags:
+        seen_tags: set[str] = set()
+        for tag in task_tags:
+            if not isinstance(tag, str):
+                continue
+            normalized = tag.strip().lower()
+            if not normalized or normalized in seen_tags:
+                continue
+            normalized_tags.append(normalized)
+            seen_tags.add(normalized)
+
+    selection_task = task
+    if normalized_tags:
+        selection_task = f"{task}\n\nTask tags: {', '.join(normalized_tags)}"
+
     task_preview = (task[:120] + "...") if len(task) > 120 else task
     logger.info(
-        "[SKILLS_V2] Preparing skills | user_id=%s | task_len=%d | task_preview=%r",
+        "[SKILLS_V2] Preparing skills | user_id=%s | task_len=%d | tags=%s | task_preview=%r",
         user_id,
-        len(task),
+        len(selection_task),
+        normalized_tags,
         task_preview,
     )
 
@@ -151,7 +170,7 @@ async def prepare_skills_for_request(
 
         # Score and partition skills via shared helper
         partitioned = execute_partitioned_selection(
-            task=task,
+            task=selection_task,
             url=None,
             agent_type=AgentType.COORDINATOR,
             budget_tokens=settings.skill_inject_budget_tokens,
