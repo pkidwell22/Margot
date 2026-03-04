@@ -12,6 +12,10 @@ triggers:
   - traffic report
   - show traffic
   - website traffic
+  - product sales
+  - top products
+  - best selling products
+  - items purchased
   - page views
   - bounce rate
   - revenue
@@ -52,6 +56,8 @@ If the user doesn't specify which property, ask for clarification or use Gate De
 | `screenPageViews` | Total page views |
 | `engagementRate` | Engaged sessions percentage |
 | `conversions` | Total conversion events |
+| `itemRevenue` | Revenue attributed to individual products |
+| `itemsPurchased` | Quantity of products purchased |
 
 ## Common Dimensions
 
@@ -61,6 +67,10 @@ If the user doesn't specify which property, ask for clarification or use Gate De
 - `sessionDefaultChannelGroup` - Traffic source (Organic, Direct, Referral, etc.)
 - `pagePath` - Individual page performance
 - `landingPage` - Entry pages
+- `itemName` - Product-level sales detail
+- `itemId` - SKU/product ID detail
+- `itemCategory` - Product category performance
+- `yearMonth` - Monthly product/revenue rollups
 
 ## Date Ranges
 
@@ -76,3 +86,23 @@ If the user doesn't specify which property, ask for clarification or use Gate De
 3. **Show trends**: Compare to previous period when useful
 4. **Highlight key insights**: Call out notable changes or patterns
 5. **Keep it concise**: Summarize key metrics, don't overwhelm with data
+
+## Enhanced Conversions + Product-Level Reporting
+
+If the user asks about product sales, top sellers, or monthly product revenue,
+default to ecommerce-level GA4 analysis (not only sitewide traffic metrics).
+
+### Query Pattern for Monthly Product Sales
+
+- Use dimensions: `yearMonth`, `itemName`
+- Use metrics: `itemRevenue`, `itemsPurchased`
+- Use a monthly range by default (last 3-12 months based on user request)
+
+### Response Expectations
+
+1. Show product-level rows by month
+2. Include monthly totals (revenue + quantity)
+3. Call out top products and notable month-over-month movement
+4. If item-level metrics are empty, explicitly state ecommerce item events may
+   not be present for that period and recommend verifying GA4 purchase/item
+   tagging
