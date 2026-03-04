@@ -64,7 +64,7 @@ class GoogleOAuthService:
             "https://www.googleapis.com/auth/calendar",
             "https://www.googleapis.com/auth/userinfo.email",
             "https://www.googleapis.com/auth/userinfo.profile",
-        ]
+        ],
     }
 
     def __init__(self, client_secret_path: str):
@@ -72,7 +72,7 @@ class GoogleOAuthService:
         self.client_secret_path = Path(client_secret_path)
 
         # Load client secret
-        with open(self.client_secret_path, 'r') as f:
+        with open(self.client_secret_path, "r") as f:
             client_config = json.load(f)
             self.client_id = client_config["installed"]["client_id"]
             self.client_secret = client_config["installed"]["client_secret"]
@@ -82,7 +82,10 @@ class GoogleOAuthService:
         self._oauth_runner: Optional[web.AppRunner] = None
         self._oauth_code: Optional[str] = None
         self._oauth_state: Optional[str] = None
-        self._state_metadata: Optional[Dict] = None  # Store user_id, connection_name, etc.
+        self._state_metadata: Optional[Dict] = (
+            None  # Store user_id, connection_name, etc.
+        )
+        self._flow_cancelled: bool = False
 
     async def initiate_oauth_flow(
         self,
@@ -91,7 +94,8 @@ class GoogleOAuthService:
         connection_name: str,
         connection_type: str = "custom",
         scopes: Optional[List[str]] = None,
-        description: Optional[str] = None
+        description: Optional[str] = None,
+        replace_existing_email: bool = False,
     ) -> Dict[str, str]:
         """
         Start OAuth flow for a new connection.
@@ -103,15 +107,16 @@ class GoogleOAuthService:
             connection_type: Type of connection (marketing, productivity, custom)
             scopes: Optional custom scopes (uses defaults if None)
             description: Optional connection description
+            replace_existing_email: Whether to purge existing records for the
+                same Google email before creating a new connection
 
         Returns:
             Dict with authorization_url and state_token
         """
         try:
             # Clear any stale OAuth state from previous attempts
-            self._oauth_code = None
-            self._oauth_state = None
-            self._state_metadata = None
+            await self._clear_oauth_state(stop_server=True)
+            self._flow_cancelled = False
 
             # Find available port and start server
             port = await self._start_oauth_server()
@@ -125,8 +130,9 @@ class GoogleOAuthService:
                 "connection_name": connection_name,
                 "connection_type": connection_type,
                 "description": description,
+                "replace_existing_email": replace_existing_email,
                 "db": db,  # Store for callback handler
-                "port": port  # Store actual port for token exchange
+                "port": port,  # Store actual port for token exchange
             }
 
             # Use default scopes if not provided
@@ -146,13 +152,12 @@ class GoogleOAuthService:
 
             authorization_url = f"{self.AUTH_URI}?{urlencode(params)}"
 
-            logger.info(f"OAuth flow initiated for user {user_id}, connection '{connection_name}'")
+            logger.info(
+                f"OAuth flow initiated for user {user_id}, connection '{connection_name}'"
+            )
             logger.info(f"Listening on {redirect_uri}")
 
-            return {
-                "authorization_url": authorization_url,
-                "state_token": state_token
-            }
+            return {"authorization_url": authorization_url, "state_token": state_token}
 
         except Exception as e:
             logger.error(f"Failed to initiate OAuth flow: {e}")
@@ -172,25 +177,33 @@ class GoogleOAuthService:
         try:
             # Wait for callback
             for _ in range(timeout):
+                if self._flow_cancelled:
+                    logger.info("OAuth flow cancelled before callback completion")
+                    await self._clear_oauth_state(stop_server=True)
+                    return None
+
                 if self._oauth_code:
                     break
                 await asyncio.sleep(1)
             else:
                 logger.error("OAuth timeout - no callback received")
-                await self._stop_oauth_server()
+                await self._clear_oauth_state(stop_server=True)
                 return None
 
             # Stop server
             await self._stop_oauth_server()
 
-            if not self._oauth_code or not self._state_metadata:
+            if self._flow_cancelled or not self._oauth_code or not self._state_metadata:
                 logger.error("Invalid OAuth state")
+                await self._clear_oauth_state(stop_server=False)
                 return None
 
             # Exchange code for tokens
             port = self._state_metadata.get("port", 8080)
             redirect_uri = f"http://localhost:{port}/callback"
-            tokens = await self._exchange_code_for_tokens(self._oauth_code, redirect_uri)
+            tokens = await self._exchange_code_for_tokens(
+                self._oauth_code, redirect_uri
+            )
 
             if not tokens:
                 return None
@@ -202,12 +215,29 @@ class GoogleOAuthService:
             connection_manager = get_connection_manager()
             db = self._state_metadata["db"]
 
+            if self._state_metadata.get("replace_existing_email"):
+                user_email = user_info.get("email")
+                if user_email:
+                    existing_any_status = await connection_manager.list_connections(
+                        db, self._state_metadata["user_id"], active_only=False
+                    )
+                    email_conflicts = [
+                        conn
+                        for conn in existing_any_status
+                        if conn.get("google_email") == user_email
+                    ]
+                    for conflict in email_conflicts:
+                        await connection_manager.purge_connection(
+                            db,
+                            conflict["id"],
+                            self._state_metadata["user_id"],
+                        )
+
             # Get scopes from token response or use defaults
             granted_scopes = tokens.get("scope", "").split()
             if not granted_scopes:
                 granted_scopes = self.SCOPE_SETS.get(
-                    self._state_metadata["connection_type"],
-                    self.SCOPE_SETS["custom"]
+                    self._state_metadata["connection_type"], self.SCOPE_SETS["custom"]
                 )
 
             # Check if this is the first connection for this user
@@ -226,26 +256,44 @@ class GoogleOAuthService:
                 connection_type=self._state_metadata["connection_type"],
                 description=self._state_metadata.get("description"),
                 google_user_id=user_info.get("sub"),
-                set_as_default=is_first_connection
+                set_as_default=is_first_connection,
             )
 
             # Clear OAuth state
-            self._oauth_code = None
-            self._oauth_state = None
-            self._state_metadata = None
+            await self._clear_oauth_state(stop_server=False)
 
             logger.info(f"Connection created successfully: {connection['id']}")
             return connection
 
         except Exception as e:
             logger.error(f"OAuth callback handling failed: {e}")
-            await self._stop_oauth_server()
+            await self._clear_oauth_state(stop_server=True)
             return None
+
+    async def cancel_active_flow(self) -> bool:
+        """Cancel any in-progress OAuth flow and clear internal state."""
+        had_active_flow = bool(
+            self._oauth_runner or self._oauth_state or self._state_metadata
+        )
+        self._flow_cancelled = True
+        await self._clear_oauth_state(stop_server=True)
+        if had_active_flow:
+            logger.info("Cancelled active OAuth flow")
+        return had_active_flow
+
+    async def _clear_oauth_state(self, stop_server: bool) -> None:
+        """Clear internal OAuth state, optionally stopping callback server."""
+        if stop_server:
+            await self._stop_oauth_server()
+
+        self._oauth_code = None
+        self._oauth_state = None
+        self._state_metadata = None
 
     async def _start_oauth_server(self) -> int:
         """Start temporary HTTP server for OAuth callback"""
         app = web.Application()
-        app.router.add_get('/callback', self._handle_oauth_callback)
+        app.router.add_get("/callback", self._handle_oauth_callback)
 
         # Find available port starting from 8080
         port = 8080
@@ -253,7 +301,7 @@ class GoogleOAuthService:
             try:
                 runner = web.AppRunner(app)
                 await runner.setup()
-                site = web.TCPSite(runner, 'localhost', port)
+                site = web.TCPSite(runner, "localhost", port)
                 await site.start()
 
                 self._oauth_server = app
@@ -279,12 +327,13 @@ class GoogleOAuthService:
     async def _handle_oauth_callback(self, request: web.Request) -> web.Response:
         """Handle OAuth callback from Google"""
         # Extract code and state from query params
-        code = request.query.get('code')
-        state = request.query.get('state')
-        error = request.query.get('error')
+        code = request.query.get("code")
+        state = request.query.get("state")
+        error = request.query.get("error")
 
         if error:
             logger.error(f"OAuth error: {error}")
+            self._flow_cancelled = True
             return web.Response(
                 text=f"""
                 <html>
@@ -296,7 +345,7 @@ class GoogleOAuthService:
                     </body>
                 </html>
                 """,
-                content_type='text/html'
+                content_type="text/html",
             )
 
         # Validate state
@@ -313,7 +362,7 @@ class GoogleOAuthService:
                     </body>
                 </html>
                 """,
-                content_type='text/html'
+                content_type="text/html",
             )
 
         # Store code for token exchange
@@ -334,13 +383,11 @@ class GoogleOAuthService:
                 </body>
             </html>
             """,
-            content_type='text/html'
+            content_type="text/html",
         )
 
     async def _exchange_code_for_tokens(
-        self,
-        code: str,
-        redirect_uri: str
+        self, code: str, redirect_uri: str
     ) -> Optional[Dict]:
         """Exchange authorization code for access and refresh tokens"""
         async with ClientSession() as session:
@@ -380,9 +427,7 @@ class GoogleOAuthService:
 
     @staticmethod
     async def refresh_access_token(
-        client_id: str,
-        client_secret: str,
-        refresh_token: str
+        client_id: str, client_secret: str, refresh_token: str
     ) -> Optional[str]:
         """
         Refresh access token using refresh token.
@@ -427,6 +472,7 @@ def get_oauth_service(client_secret_path: Optional[str] = None) -> GoogleOAuthSe
 
     if client_secret_path is None:
         from app.config import settings
+
         client_secret_path = settings.google_client_secret_path
 
     if client_secret_path not in _oauth_services:

@@ -12,6 +12,7 @@ import { EmptyState } from './components/EmptyState';
 import { TypingIndicator } from './components/TypingIndicator';
 import { Sidebar, SidebarPage } from './components/Sidebar';
 import { ScheduledTasksPage } from './components/ScheduledTasksPage';
+import { ConfigurationPage } from './components/ConfigurationPage';
 import { ConversationList, ConversationListHandle } from './components/ConversationList';
 import { ChatLibraryHeader, ChatLibraryHeaderHandle } from './components/ChatLibraryHeader';
 import { EditTitleModal } from './components/EditTitleModal';
@@ -924,6 +925,16 @@ function App() {
                 </svg>
                 <span>Scheduled Tasks</span>
               </button>
+              <button
+                className={`sidebar-nav-item ${currentPage === 'configuration' ? 'active' : ''}`}
+                onClick={() => setCurrentPage('configuration')}
+              >
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                  <path d="M8 2.5L9.2 3.2L10.6 3L11.2 4.3L12.6 5L12.4 6.4L13.1 7.6L12.4 8.8L12.6 10.2L11.2 10.9L10.6 12.2L9.2 12L8 12.7L6.8 12L5.4 12.2L4.8 10.9L3.4 10.2L3.6 8.8L2.9 7.6L3.6 6.4L3.4 5L4.8 4.3L5.4 3L6.8 3.2L8 2.5Z" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+                  <circle cx="8" cy="7.6" r="2.1" stroke="currentColor" strokeWidth="1.2" />
+                </svg>
+                <span>Configuration</span>
+              </button>
             </div>
           }
           headerSlot={
@@ -1001,6 +1012,8 @@ function App() {
       <div className={`flex flex-col h-screen app-container ${sidebarOpen ? 'app-with-sidebar' : 'app-without-sidebar'}`} style={{ fontFamily: 'inherit' }}>
 
         {currentPage === 'tasks' && <ScheduledTasksPage />}
+
+        {currentPage === 'configuration' && <ConfigurationPage />}
 
         {currentPage === 'chat' && <>
         {/* Header - just for new chat button */}

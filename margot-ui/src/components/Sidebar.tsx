@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { MargotLogo } from './MargotLogo';
 
-export type SidebarPage = 'chat' | 'tasks';
+export type SidebarPage = 'chat' | 'tasks' | 'configuration';
 
 export interface SidebarProps {
   isOpen: boolean;
