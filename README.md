@@ -48,7 +48,7 @@ agents.md                Full architecture reference (living document)
 ## Recent Updates (2026-03-04)
 
 - **Google Cloud runtime clarified**: repository default path is backend-local Google tool execution (`margot-backend/app/mcp/google_cloud_client.py` -> `margot-backend/app/mcp/google_cloud_mcp_server.py`) with server-side OAuth; no remote Cloud Run MCP endpoint is required by code.
-- **Cloud Run decommission planning added**: migration tickets documented under `Ide-of-March-sprint/death-of-cloud-run/` (`DCR-001` to `DCR-005`) for runtime abstraction, direct-mode rollout, and controlled Cloud Run decommissioning.
+- **Cloud Run decommission planning added**: migration tickets documented under `Ide-of-March-sprint/death-of-cloud-run/` (`DCR-001` to `DCR-006`) for runtime abstraction, credential/fallback hardening, full tool-family migration, and controlled Cloud Run decommissioning.
 
 ## Recent Updates (2026-02-27)
 

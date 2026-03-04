@@ -44,7 +44,7 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 - Current repository runtime for Google tools is backend-local: `margot-backend/app/mcp/google_cloud_client.py` launches `margot-backend/app/mcp/google_cloud_mcp_server.py` as a local subprocess.
 - Tool execution itself already calls Google APIs directly with server-side OAuth credentials from the multi-connection store (`app/services/google_cloud/connection_manager.py`).
 - A dedicated Cloud Run MCP service is not required by this code path; any external deployment of that pattern is considered legacy/optional.
-- Migration planning to remove Cloud Run dependency assumptions and move toward in-process direct runtime is tracked in `Ide-of-March-sprint/death-of-cloud-run/` (`DCR-001` through `DCR-005`).
+- Migration planning to remove Cloud Run dependency assumptions and move toward in-process direct runtime is tracked in `Ide-of-March-sprint/death-of-cloud-run/` (`DCR-001` through `DCR-006`).
 
 ---
 

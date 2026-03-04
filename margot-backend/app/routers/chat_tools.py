@@ -452,35 +452,27 @@ async def initialize_tools_cache():
 
     # Always load Google Cloud tools (if authenticated)
     try:
-        from app.mcp.google_cloud_client import get_google_cloud_client
+        from app.services.google_cloud.runtime_selector import get_google_runtime
 
-        gcloud_client = await get_google_cloud_client()
-        all_gcloud_tools = gcloud_client.get_tools_for_llm()
+        runtime = get_google_runtime()
+        all_gcloud_tools = await runtime.list_tools_for_llm()
 
-        # BANNED TOOLS - Filter these out to prevent issues
-        BANNED_TOOLS = [
-            # Validation tools that cause loops
-            "gcloud_find_ga4_property",
-            "gcloud_list_ga4_properties",
-            "gcloud_get_account_summaries",
-            # Confusing/redundant tools
-            "gcloud_run_report",  # Use gcloud_run_ga4_report instead (simpler)
-            "gcloud_run_realtime_report",  # Rarely needed, confusing
-            # Debug tools that waste calls
+        # Additional banned tools not in tool_definitions.py BANNED_TOOLS
+        EXTRA_BANNED = {
             "get_recent_tool_calls",  # Debug only, not for normal queries
             "get_usage_stats",  # Debug only
-        ]
+        }
 
-        # Filter out banned tools
-        filtered_tools = []
-        for tool in all_gcloud_tools:
-            tool_name = tool["function"]["name"]
-            if tool_name not in BANNED_TOOLS:
-                filtered_tools.append(tool)
+        filtered_tools = [
+            t
+            for t in all_gcloud_tools
+            if t["function"]["name"] not in EXTRA_BANNED
+        ]
 
         tools.extend(filtered_tools)
         logger.info(
-            f"   - Loaded: {len(filtered_tools)}/{len(all_gcloud_tools)} Google Cloud tools (banned {len(BANNED_TOOLS)} tools)"
+            f"   - Loaded: {len(filtered_tools)}/{len(all_gcloud_tools)} Google Cloud tools "
+            f"(runtime={settings.google_tool_runtime_mode})"
         )
 
     except RuntimeError as e:
@@ -1523,28 +1515,29 @@ RESULTS:
 
     # Route to Google Cloud
     elif function_name.startswith("gcloud_"):
-        # Inject connection context into arguments
         enhanced_arguments = arguments.copy()
-        if user_id:
-            enhanced_arguments["user_id"] = user_id
-        if connection_id:
-            enhanced_arguments["connection_id"] = connection_id
-            logger.info(
-                f"Google Cloud tool call: {function_name} using connection {connection_id}"
-            )
-        else:
-            logger.info(
-                f"Google Cloud tool call: {function_name} using default connection for user {user_id}"
-            )
-
+        logger.info(
+            "Google Cloud tool call: %s (runtime=%s, connection=%s)",
+            function_name,
+            settings.google_tool_runtime_mode,
+            connection_id or "default",
+        )
         logger.debug(f"Arguments: {enhanced_arguments}")
 
         try:
-            from app.mcp.google_cloud_client import get_google_cloud_client
+            from app.services.google_cloud.runtime_selector import (
+                execute_with_fallback,
+                get_google_runtime,
+            )
 
-            gcloud_client = await get_google_cloud_client()
-
-            result = await gcloud_client.call_tool(function_name, enhanced_arguments)
+            runtime = get_google_runtime()
+            result = await execute_with_fallback(
+                runtime,
+                tool_name=function_name,
+                arguments=enhanced_arguments,
+                user_id=user_id or "",
+                connection_id=connection_id,
+            )
 
             tool_output = result.get("content", json.dumps(result))
 

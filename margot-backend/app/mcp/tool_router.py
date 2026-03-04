@@ -163,22 +163,19 @@ async def _execute_google_cloud_tool(
     user_id: str,
     connection_id: Optional[str]
 ) -> Any:
-    """Execute Google Cloud tools via MCP client"""
-    from app.mcp.google_cloud_client import get_google_cloud_client
+    """Execute Google Cloud tools via runtime abstraction."""
+    from app.services.google_cloud.runtime_selector import (
+        execute_with_fallback,
+        get_google_runtime,
+    )
 
-    # Get initialized client singleton
-    client = await get_google_cloud_client()
-
-    # Add user_id and connection_id to arguments for auto-connection selection
-    tool_args = {**arguments}
-    if user_id:
-        tool_args["user_id"] = user_id
-    if connection_id:
-        tool_args["connection_id"] = connection_id
-
-    return await client.call_tool(
+    runtime = get_google_runtime()
+    return await execute_with_fallback(
+        runtime,
         tool_name=tool_name,
-        arguments=tool_args,
+        arguments=arguments,
+        user_id=user_id or "",
+        connection_id=connection_id,
     )
 
 

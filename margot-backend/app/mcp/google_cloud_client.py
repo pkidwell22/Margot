@@ -74,20 +74,50 @@ TOOL_CONNECTION_MAPPING = {
     "pagespeed_run_analysis": "productivity",
     "pagespeed_compare_mobile_desktop": "productivity",
 
-    # GA4 tools → marketing connection
+    # GA4 Account & Property tools → marketing connection
+    "get_account_summaries": "marketing",
+    "get_property_details": "marketing",
+    "find_ga4_property": "marketing",
+    "list_ga4_properties": "marketing",
+
+    # GA4 Data Streams → marketing connection
+    "list_data_streams": "marketing",
+    "get_data_stream": "marketing",
+
+    # GA4 Google Ads → marketing connection
+    "list_google_ads_links": "marketing",
+    "find_google_ads_link": "marketing",
+
+    # GA4 Custom Dimensions & Metrics → marketing connection
+    "get_custom_dimensions_and_metrics": "marketing",
+    "list_custom_dimensions": "marketing",
+    "list_custom_metrics": "marketing",
+    "get_custom_dimension": "marketing",
+    "get_custom_metric": "marketing",
+
+    # GA4 Conversions & Key Events → marketing connection
+    "list_conversion_events": "marketing",
+    "get_conversion_event": "marketing",
+    "list_key_events": "marketing",
+    "get_key_event": "marketing",
+
+    # GA4 Measurement Protocol → marketing connection
+    "list_measurement_protocol_secrets": "marketing",
+    "get_measurement_protocol_secret": "marketing",
+
+    # GA4 Reporting → marketing connection
     "run_report": "marketing",
     "run_ga4_report": "marketing",
     "run_realtime_report": "marketing",
-    "find_ga4_property": "marketing",
-    "list_ga4_properties": "marketing",
     "get_ga4_top_pages": "marketing",
 
     # GSC tools → marketing connection
     "query_gsc_analytics": "marketing",
     "gsc_search_analytics_query": "marketing",
     "gsc_sitemaps_list": "marketing",
-    "gsc_sites_list": "marketing",
+    "list_gsc_sites": "marketing",
     "get_gsc_top_queries": "marketing",
+    "find_gsc_site": "marketing",
 
     # GMC tools → marketing connection
     "gmc_products_list": "marketing",
@@ -95,6 +125,10 @@ TOOL_CONNECTION_MAPPING = {
     "gmc_accounts_list": "marketing",
     "gmc_accounts_get": "marketing",
     "gmc_accounts_issues_list": "marketing",
+    "find_gmc_account": "marketing",
+
+    # Helper → marketing connection
+    "summary": "marketing",
 }
 
 

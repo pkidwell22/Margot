@@ -199,6 +199,14 @@ class Settings(BaseSettings):
     skill_coordinator_low_threshold: int = 60
     skill_inject_budget_tokens: int = 3000  # Token budget for auto-injected skills
 
+    # DCR: Google Tool Runtime Configuration
+    google_tool_runtime_mode: str = "subprocess"  # subprocess | direct | shadow
+    google_tool_fallback_enabled: bool = True  # per-tool fallback from direct to subprocess
+    google_tool_direct_allowlist: str = ""  # comma-separated tools allowed in direct mode (empty = all)
+    google_tool_subprocess_forced: str = ""  # comma-separated tools always forced to subprocess
+    google_tool_canary_enabled: bool = False  # enable canary rollout (percentage-based direct mode)
+    google_tool_canary_percentage: int = 0  # 0-100, percentage of requests using direct mode
+
     # LOBSTER2 Configuration (locked defaults per implementation contract)
     enable_unified_skill_runtime: bool = False
     enable_browser_self_healing: bool = False
@@ -229,6 +237,16 @@ class Settings(BaseSettings):
                 f"Set {field_name.upper()} in .env file for full functionality."
             )
             # Allow empty in development, but warn
+        return v
+
+    @field_validator("google_tool_runtime_mode")
+    @classmethod
+    def validate_runtime_mode(cls, v: str) -> str:
+        valid = {"subprocess", "direct", "shadow"}
+        if v not in valid:
+            raise ValueError(
+                f"google_tool_runtime_mode must be one of {valid}, got '{v}'"
+            )
         return v
 
     @field_validator("coding_agent_allowed_paths", mode="before")

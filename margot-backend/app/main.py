@@ -131,31 +131,26 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"[MCP] GitHub MCP failed: {e}")
 
-    # Initialize Google Cloud MCP
+    # Initialize Google Tool Runtime
     try:
-        from app.mcp.google_cloud_client import get_google_cloud_client
-        from app.services.google_oauth import get_oauth_service
+        from app.services.google_cloud.runtime_selector import get_google_runtime
 
-        oauth_service = get_oauth_service()
-
-        if oauth_service.is_authenticated():
-            gcloud_client = await asyncio.wait_for(
-                get_google_cloud_client(), timeout=MCP_INIT_TIMEOUT
-            )
-            logger.info(
-                f"[MCP] Google Cloud initialized ({len(gcloud_client.available_tools)} tools)"
-            )
-        else:
-            logger.info(
-                "[MCP] Google Cloud not authenticated - run POST /api/auth/google/start"
-            )
+        runtime = get_google_runtime()
+        gcloud_tools = await asyncio.wait_for(
+            runtime.list_tools_for_llm(), timeout=MCP_INIT_TIMEOUT
+        )
+        logger.info(
+            "[RUNTIME] Google tools initialized: mode=%s, tools=%d",
+            settings.google_tool_runtime_mode,
+            len(gcloud_tools),
+        )
     except asyncio.TimeoutError:
         logger.warning(
-            f"[MCP] Google Cloud initialization timed out after {MCP_INIT_TIMEOUT}s - will initialize on first use"
+            f"[RUNTIME] Google tools init timed out after {MCP_INIT_TIMEOUT}s - will initialize on first use"
         )
     except Exception as e:
-        logger.warning(f"[MCP] Google Cloud initialization failed: {e}")
-        logger.info("[MCP] Google Cloud will be available after OAuth authentication")
+        logger.warning(f"[RUNTIME] Google tools init failed: {e}")
+        logger.info("[RUNTIME] Google tools will be available after OAuth authentication")
 
     # Initialize tool schemas cache (PERFORMANCE OPTIMIZATION)
     logger.info("[CACHE] Initializing tool schemas cache...")
