@@ -102,7 +102,7 @@ struct ChatInputBar: View {
                             .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(.white.opacity(isStreaming || !canAddMore ? 0.3 : 0.7))
                             .frame(width: 40, height: 40)
-                            .background(Color.white.opacity(0.08))
+                            .background(Color(hex: "252525"))
                             .clipShape(Circle())
                     }
                     .disabled(isStreaming || !canAddMore)
@@ -153,7 +153,7 @@ struct ChatInputBar: View {
                                 .font(.custom("BricolageGrotesque-Medium", size: 15))
                                 .foregroundStyle(.white.opacity(canSend ? Constants.UI.textPrimary : 0.3))
                                 .frame(minWidth: 56, minHeight: 40)
-                                .background(Color.white.opacity(canSend ? 0.08 : 0.0))
+                                .background(canSend ? Color(hex: "262626") : Color(hex: "1f1f1f"))
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
                         }
                         .disabled(!canSend)
@@ -165,11 +165,11 @@ struct ChatInputBar: View {
             }
             .background(
                 RoundedRectangle(cornerRadius: Constants.UI.inputCornerRadius, style: .continuous)
-                    .fill(Constants.UI.inputBackground.opacity(Constants.UI.inputBackgroundOpacity))
+                    .fill(Constants.UI.inputBackground)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: Constants.UI.inputCornerRadius, style: .continuous)
-                    .strokeBorder(Color.white.opacity(Constants.UI.borderDefault), lineWidth: 1)
+                    .strokeBorder(Color(hex: "343434"), lineWidth: 1)
             )
             .padding(.horizontal, 16)
         }

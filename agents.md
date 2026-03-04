@@ -4393,7 +4393,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Status Snapshot
 
-**Last Reviewed**: 2026-03-02 (`call-of-the-lobster`)
+**Last Reviewed**: 2026-03-04 (`Ides-of-March`)
 
 **Current Baseline**:
 - Coordinator model is `x-ai/grok-4.1-fast` (see `margot-backend/app/config.py`).
@@ -4413,6 +4413,9 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 - Legacy chat compatibility routes are restored for conversation APIs (`/api/chat/conversations`, `/api/chat/conversations/{conversation_id}`) while canonical APIs remain under `/api/conversations`.
 - Deep Research V2 session/buffer lifecycle now uses store abstractions end-to-end (no orchestrator access to internal in-memory store dicts).
 - Frontend logging now routes through `src/utils/logger.ts` across hooks/components/services, with direct `console.*` usage limited to the logger wrapper itself.
+- Desktop Configuration now includes section pinning/selection UX, per-section draft save/clear behavior, and slot-driven Gmail reconnect controls.
+- Google Cloud OAuth reconnect flow is slot-aware and hardened (`work` -> marketing, `personal` -> productivity) with stale-flow cancellation and stale-connection purge.
+- iOS chat input + attachment surfaces now use solid-color styling (no translucency), and the Add Files sheet layout/typography was redesigned to match desktop aesthetic.
 - Latest targeted verification baseline: backend regression set passes (41 tests), frontend lint is clean, and frontend production build succeeds.
 - Test output now suppresses the known Starlette multipart deprecation warning (`import python_multipart`) via a scoped `pytest.ini` filter for cleaner CI signal.
 - Follow-up queued: upgrade FastAPI/Starlette to a version pair that removes the warning at the dependency source, then re-run the backend unit baseline before removing the filter.
@@ -4421,6 +4424,47 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 **Doc Scope Note**:
 - This document now prioritizes current architecture and recent, relevant changelog entries.
 - Highly granular implementation logs from earlier phases were trimmed to reduce drift and redundancy; canonical details remain in git history and ticket docs.
+
+---
+
+## Recent Updates (2026-03-04)
+
+### Configuration + OAuth Reconnect + iOS Input/Attachment Refresh
+
+**Status**: ✅ **IMPLEMENTED** (desktop/backend integrated, simulator build validated)
+
+- Added desktop Configuration workspace upgrades:
+  - single-section selection UX with pinned section persistence,
+  - per-section editable values with draft detection,
+  - Save/Clear controls shown only when edits exist.
+- Hardened Google OAuth reconnect flows for Gmail connection buttons:
+  - slot-aware reconnect/cancel routes with correct request body embedding,
+  - stale-flow cancellation + lock protection + stale-connection purge,
+  - explicit slot mapping: `work` -> marketing OAuth/client path, `personal` -> productivity OAuth/client path,
+  - replace-existing-email handling for clean re-linking.
+- Updated desktop chat attachment UX to render attached-file chips above the input bar (instead of an aggregated "N Files Added" indicator).
+- Updated iOS chat input and attachment UI to align with site aesthetic:
+  - removed translucency from input/attachment surfaces (solid dark fills),
+  - redesigned Add Files sheet layout/typography/actions,
+  - tuned Add Files title sizing for visual balance.
+
+**Files updated (high signal)**:
+- `margot-ui/src/components/ConfigurationPage.tsx`
+- `margot-ui/src/services/googleCloudConnectionsApi.ts`
+- `margot-ui/src/components/ChatInput.tsx`
+- `margot-ui/src/styles/design-revamp.css`
+- `margot-backend/app/routers/google_cloud_connections.py`
+- `margot-backend/app/services/google_cloud/oauth_service.py`
+- `margot-backend/app/services/google_cloud/connection_manager.py`
+- `IOS-APP/Margot/Views/ChatInputBar.swift`
+- `IOS-APP/Margot/Views/AttachmentPreviewBar.swift`
+- `IOS-APP/Margot/Views/ChatView.swift`
+
+**Validation**:
+- Slot reconnect verified end-to-end:
+  - marketing path (`work`) validated via GA4 account summaries tool call,
+  - productivity path (`personal`) validated via Gmail labels tool call.
+- `xcodebuild -scheme Margot -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build` → build succeeded.
 
 ---
 

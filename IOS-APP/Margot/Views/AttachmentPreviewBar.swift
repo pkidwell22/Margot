@@ -14,9 +14,8 @@ struct AttachmentPreviewBar: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .padding(.vertical, 2)
         }
-        .background(.ultraThinMaterial)
     }
 
     private func removeAttachment(_ attachment: PendingAttachment) {
@@ -39,42 +38,47 @@ struct AttachmentChip: View {
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .frame(width: 36, height: 36)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             } else {
                 Image(systemName: attachment.iconName)
-                    .font(.system(size: 18))
-                    .foregroundStyle(.brandGreen)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.72))
                     .frame(width: 36, height: 36)
-                    .background(Color.brandGreen.opacity(0.15))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .background(Color(hex: "252525"))
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
 
             // File info
             VStack(alignment: .leading, spacing: 2) {
                 Text(attachment.filename)
-                    .font(.caption)
-                    .fontWeight(.medium)
-                    .foregroundStyle(.white)
+                    .font(.custom("BricolageGrotesque-Medium", size: 12))
+                    .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
                     .lineLimit(1)
+                    .truncationMode(.tail)
 
                 Text(attachment.formattedSize)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.custom("BricolageGrotesque-Regular", size: 11))
+                    .foregroundStyle(.white.opacity(Constants.UI.textMuted))
             }
-            .frame(maxWidth: 100, alignment: .leading)
+            .frame(maxWidth: 122, alignment: .leading)
 
             // Remove button
             Button(action: onRemove) {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 18))
-                    .foregroundStyle(.white.opacity(0.6))
+                Text("x")
+                    .font(.custom("BricolageGrotesque-Medium", size: 13))
+                    .foregroundStyle(.white.opacity(Constants.UI.textMuted))
+                    .padding(.horizontal, 2)
             }
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(Color.white.opacity(0.1))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .background(Color(hex: "1f1f1f"))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color(hex: "303030"), lineWidth: 1)
+        )
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(attachment.filename), \(attachment.formattedSize)")
         .accessibilityHint("Double tap to remove")

@@ -604,88 +604,84 @@ struct AttachmentOptionsSheet: View {
         remainingSlots > 0
     }
 
+    private var subtitleText: String {
+        canAddMore
+            ? "Choose what you want to attach"
+            : "Attachment limit reached (\(Constants.Attachments.maxTotalAttachments) max)"
+    }
+
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    Button(action: {
-                        showPhotoPicker = true
-                    }) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "photo.on.rectangle")
-                                .font(.system(size: 20))
-                                .foregroundStyle(canAddMore ? .brandGreen : .gray)
-                                .frame(width: 28)
+        VStack(spacing: 0) {
+            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                .fill(Color.white.opacity(0.22))
+                .frame(width: 42, height: 5)
+                .padding(.top, 10)
+                .padding(.bottom, 14)
 
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Photo Library")
-                                    .font(.body)
-                                    .foregroundStyle(canAddMore ? .white : .gray)
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Add Files")
+                        .font(.custom("BricolageGrotesque-SemiBold", size: 26))
+                        .foregroundStyle(.white.opacity(0.92))
 
-                                Text("Choose photos or videos")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            Spacer()
-
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 14))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .disabled(!canAddMore)
-                    .listRowBackground(Color.white.opacity(0.05))
-
-                    Button(action: {
-                        showDocumentPicker = true
-                    }) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "doc")
-                                .font(.system(size: 20))
-                                .foregroundStyle(canAddMore ? .brandGreen : .gray)
-                                .frame(width: 28)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Choose File")
-                                    .font(.body)
-                                    .foregroundStyle(canAddMore ? .white : .gray)
-
-                                Text("Documents, PDFs, and more")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            Spacer()
-
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 14))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .disabled(!canAddMore)
-                    .listRowBackground(Color.white.opacity(0.05))
-                } header: {
-                    Text(canAddMore ? "Add Attachment" : "Attachment Limit Reached (\(Constants.Attachments.maxTotalAttachments) max)")
+                    Text(subtitleText)
+                        .font(.custom("BricolageGrotesque-Regular", size: 12))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .lineLimit(2)
                 }
-            }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(Constants.UI.backgroundMain)
-            .navigationTitle("Add Files")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") {
-                        Haptics.light()
-                        dismiss()
-                    }
-                    .fontWeight(.semibold)
-                    .foregroundStyle(.brandGreen)
+
+                Spacer(minLength: 8)
+
+                Button("Done") {
+                    Haptics.light()
+                    dismiss()
                 }
+                .font(.custom("BricolageGrotesque-Medium", size: 13))
+                .foregroundStyle(.white.opacity(0.9))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                .background(Color(hex: "252525"))
+                .clipShape(Capsule())
+                .overlay(
+                    Capsule().strokeBorder(Color(hex: "373737"), lineWidth: 1)
+                )
             }
-            .toolbarBackground(.hidden, for: .navigationBar)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 14)
+
+            VStack(spacing: 0) {
+                AttachmentOptionRow(
+                    iconName: "photo.on.rectangle",
+                    title: "Photo Library",
+                    subtitle: "Choose photos or videos",
+                    enabled: canAddMore,
+                    action: { showPhotoPicker = true }
+                )
+
+                Rectangle()
+                    .fill(Color.white.opacity(0.08))
+                    .frame(height: 1)
+                    .padding(.leading, 56)
+
+                AttachmentOptionRow(
+                    iconName: "doc",
+                    title: "Choose File",
+                    subtitle: "Documents, PDFs, and more",
+                    enabled: canAddMore,
+                    action: { showDocumentPicker = true }
+                )
+            }
+            .background(Color(hex: "1f1f1f"))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color(hex: "303030"), lineWidth: 1)
+            )
+            .padding(.horizontal, 20)
+
+            Spacer(minLength: 0)
         }
+        .background(Color(hex: "151515"))
         .presentationBackground(Constants.UI.backgroundMain)
         .photosPicker(
             isPresented: $showPhotoPicker,
@@ -719,8 +715,8 @@ struct AttachmentOptionsSheet: View {
         } message: {
             Text(alertMessage)
         }
-        .presentationDetents([.medium])
-        .presentationDragIndicator(.visible)
+        .presentationDetents([.height(300)])
+        .presentationDragIndicator(.hidden)
         .preferredColorScheme(.dark)
     }
 
@@ -773,6 +769,49 @@ struct AttachmentOptionsSheet: View {
         case .failure(let error):
             print("[AttachmentOptionsSheet] File import failed: \(error)")
         }
+    }
+}
+
+struct AttachmentOptionRow: View {
+    let iconName: String
+    let title: String
+    let subtitle: String
+    let enabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: {
+            Haptics.light()
+            action()
+        }) {
+            HStack(spacing: 12) {
+                Image(systemName: iconName)
+                    .font(.system(size: 20, weight: .regular))
+                    .foregroundStyle(.white.opacity(enabled ? 0.72 : 0.28))
+                    .frame(width: 28)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.custom("BricolageGrotesque-Medium", size: 16))
+                        .foregroundStyle(.white.opacity(enabled ? 0.9 : 0.4))
+
+                    Text(subtitle)
+                        .font(.custom("BricolageGrotesque-Regular", size: 12))
+                        .foregroundStyle(.white.opacity(enabled ? 0.46 : 0.28))
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white.opacity(enabled ? 0.36 : 0.2))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
     }
 }
 

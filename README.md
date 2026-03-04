@@ -37,6 +37,14 @@ agents.md                Full architecture reference (living document)
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
 
+## Recent Updates (2026-03-04)
+
+- **Google Cloud runtime clarified**: repository default path is backend-local Google tool execution (`margot-backend/app/mcp/google_cloud_client.py` -> `margot-backend/app/mcp/google_cloud_mcp_server.py`) with server-side OAuth; no remote Cloud Run MCP endpoint is required by code.
+- **Cloud Run decommission planning added**: migration tickets documented under `Ide-of-March-sprint/death-of-cloud-run/` (`DCR-001` to `DCR-006`) for runtime abstraction, credential/fallback hardening, full tool-family migration, and controlled Cloud Run decommissioning.
+- **Configuration workspace + Gmail reconnect controls shipped**: desktop Configuration now has section pinning/selection, per-section draft save/clear behavior, and slot-driven Gmail reconnect actions.
+- **OAuth reconnect hardening completed**: slot-aware reconnect/cancel flow is live (`work` -> marketing OAuth path, `personal` -> productivity OAuth path) with stale-flow cancellation, stale-connection purge, and replace-existing-email handling.
+- **iOS attachment surface redesign completed**: chat input/attachment UI now uses solid-color styling (no translucency), and the Add Files sheet was redesigned to match the desktop/site visual language.
+
 ## Recent Updates (2026-03-02)
 
 - **Legacy conversation API compatibility restored**: `/api/chat/conversations`, `/api/chat/conversations/{conversation_id}`, and `DELETE /api/chat/conversations/{conversation_id}` are available again for older clients; canonical conversation APIs remain under `/api/conversations`.
@@ -45,18 +53,6 @@ agents.md                Full architecture reference (living document)
 - **Frontend logging + hygiene sweep complete**: direct `console.*` usage was migrated to `src/utils/logger.ts` across remaining hooks/components/services.
 - **Verification baseline updated**: targeted backend suite passes (`41 passed`), `npm run lint` is clean, and `npm run build` succeeds.
 
-## Recent Updates (2026-03-04)
-
-- **Google Cloud runtime clarified**: repository default path is backend-local Google tool execution (`margot-backend/app/mcp/google_cloud_client.py` -> `margot-backend/app/mcp/google_cloud_mcp_server.py`) with server-side OAuth; no remote Cloud Run MCP endpoint is required by code.
-- **Cloud Run decommission planning added**: migration tickets documented under `Ide-of-March-sprint/death-of-cloud-run/` (`DCR-001` to `DCR-006`) for runtime abstraction, credential/fallback hardening, full tool-family migration, and controlled Cloud Run decommissioning.
-
-## Recent Updates (2026-02-27)
-
-- **Scheduled task write-verification hardening**: PageSpeed->Sheets scheduled executions now enforce write/read verification and expected-coverage checks (analyzed URLs vs rows written).
-- **Same-pass deterministic recovery**: for PageSpeed->Sheets scheduled workflows, verification/timeout failures trigger deterministic backend fallback in the same execution pass.
-- **Timezone-aware month tab resolution**: prompts like `select tab: current month in America/New_York timezone` now resolve the report tab dynamically by timezone (no hardcoded month tabs).
-- **Chat behavior alignment**: chat no longer auto-routes PageSpeed requests to deterministic backend writeback; standard coordinator/browser routing remains intact.
-
 ## Recent Updates (2026-03-01)
 
 - **Scheduled-task skill injection parity**: when Skills V2 is enabled (`enable_skills_v2=true`), scheduled executor injects selected skills context and supports `read_skill` execution in scheduled loops.
@@ -64,6 +60,13 @@ agents.md                Full architecture reference (living document)
 - **Global mutation verification hardening**: scheduled runs now fail if required writes are missing, writes are unverified, or output self-reports `VERIFIED: false`.
 - **Non-destructive default enforcement**: preserve/append/upsert tasks now fail on suspicious truncation/overwrite unless prompt explicitly requests replacement.
 - **Google Cloud workflow guidance improved**: runtime skill now explicitly documents artifact-first mode (`/tmp/...json`) and comprehensive coverage requirements for PageSpeed->Sheets style tasks.
+
+## Recent Updates (2026-02-27)
+
+- **Scheduled task write-verification hardening**: PageSpeed->Sheets scheduled executions now enforce write/read verification and expected-coverage checks (analyzed URLs vs rows written).
+- **Same-pass deterministic recovery**: for PageSpeed->Sheets scheduled workflows, verification/timeout failures trigger deterministic backend fallback in the same execution pass.
+- **Timezone-aware month tab resolution**: prompts like `select tab: current month in America/New_York timezone` now resolve the report tab dynamically by timezone (no hardcoded month tabs).
+- **Chat behavior alignment**: chat no longer auto-routes PageSpeed requests to deterministic backend writeback; standard coordinator/browser routing remains intact.
 
 ## Recent Updates (2026-02-22)
 
@@ -258,6 +261,9 @@ Runtime feature toggles (code defaults):
 | `GET` | `/api/chat/conversations` | Legacy conversation list compatibility route (deprecated; use `/api/conversations`) |
 | `GET` | `/api/chat/conversations/{conversation_id}` | Legacy conversation detail compatibility route (deprecated; use `/api/conversations/{id}`) |
 | `DELETE` | `/api/chat/conversations/{conversation_id}` | Legacy conversation delete compatibility route (deprecated; use `/api/conversations/{id}`) |
+| `POST` | `/api/google-cloud/connections/oauth/reconnect-productivity` | Slot-aware Gmail reconnect (`slot=work|personal`; routes to marketing/productivity OAuth paths) |
+| `POST` | `/api/google-cloud/connections/oauth/cancel-slot` | Cancel active reconnect flow for a specific slot (`work` or `personal`) |
+| `POST` | `/api/google-cloud/connections/oauth/cancel` | Cancel currently active OAuth flow (global fallback) |
 | `POST` | `/api/files/upload` | File uploads |
 | `POST` | `/api/recording/start` | Start Teach recording session |
 | `POST` | `/api/recording/stop` | Stop recording and build deterministic steps |

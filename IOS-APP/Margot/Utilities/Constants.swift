@@ -40,7 +40,7 @@ enum Constants {
 
         // Input bar
         static let inputBackground = Color(hex: "1e1e1e")
-        static let inputBackgroundOpacity: Double = 0.72
+        static let inputBackgroundOpacity: Double = 0.34
         static let inputCornerRadius: CGFloat = 12
 
         // Glass effect

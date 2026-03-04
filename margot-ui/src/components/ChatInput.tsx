@@ -98,16 +98,12 @@ export const ChatInput = ({
   const [isFocused, setIsFocused] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [brainMenuOpen, setBrainMenuOpen] = useState(false);
-  const [filesMenuOpen, setFilesMenuOpen] = useState(false);
   const [menuPosition, setMenuPosition] = useState<{ left: number; bottom: number } | null>(null);
   const [brainMenuPosition, setBrainMenuPosition] = useState<{ left: number; bottom: number } | null>(null);
-  const [filesMenuPosition, setFilesMenuPosition] = useState<{ left: number; bottom: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const brainMenuRef = useRef<HTMLDivElement>(null);
   const brainButtonRef = useRef<HTMLButtonElement>(null);
-  const filesMenuRef = useRef<HTMLDivElement>(null);
-  const filesButtonRef = useRef<HTMLButtonElement>(null);
 
   // Slash command menu state
   const [slashMenuOpen, setSlashMenuOpen] = useState(false);
@@ -155,22 +151,6 @@ export const ChatInput = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [brainMenuOpen]);
 
-  // Close files menu when clicking outside
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as Node;
-      const clickedMenu = filesMenuRef.current?.contains(target);
-      const clickedButton = filesButtonRef.current?.contains(target);
-      if (!clickedMenu && !clickedButton) {
-        setFilesMenuOpen(false);
-      }
-    };
-    if (filesMenuOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [filesMenuOpen]);
-
   // Calculate menu position when it opens
   useEffect(() => {
     if (menuOpen && buttonRef.current) {
@@ -192,17 +172,6 @@ export const ChatInput = ({
       });
     }
   }, [brainMenuOpen]);
-
-  // Calculate files menu position when it opens
-  useEffect(() => {
-    if (filesMenuOpen && filesButtonRef.current) {
-      const rect = filesButtonRef.current.getBoundingClientRect();
-      setFilesMenuPosition({
-        left: rect.left,
-        bottom: window.innerHeight - rect.top + 8
-      });
-    }
-  }, [filesMenuOpen]);
 
   // Build slash commands array
   const slashCommands: SlashCommand[] = [
@@ -505,8 +474,7 @@ export const ChatInput = ({
     deepResearchEnabled ||
     deepResearchV2Active ||
     reasoningEnabled ||
-    controlMode !== 'none' ||
-    attachments.length > 0;
+    controlMode !== 'none';
 
   const showStatusRow = adsEnabled || hasStatusIndicators;
 
@@ -534,42 +502,6 @@ export const ChatInput = ({
         style={{ display: 'none' }}
         multiple
       />
-      {/* Files menu rendered via portal so backdrop-filter works */}
-      {filesMenuOpen && attachments.length > 1 && filesMenuPosition && createPortal(
-        <div
-          className="chat-input-files-menu"
-          ref={filesMenuRef}
-          style={{
-            position: 'fixed',
-            left: filesMenuPosition.left,
-            bottom: filesMenuPosition.bottom
-          }}
-        >
-          {attachments.map((file) => (
-            <div
-              key={file.id}
-              className={`chat-input-files-menu-item ${file.status === 'uploading' ? 'uploading' : ''}`}
-            >
-              <span className="chat-input-files-menu-name" title={file.filename}>
-                {truncateFilename(file.filename, 24)} ({formatFileSize(file.fileSizeBytes)})
-                {file.status === 'uploading' && '...'}
-                {file.status === 'error' && ' !'}
-              </span>
-              {onRemoveAttachment && file.status !== 'uploading' && (
-                <button
-                  type="button"
-                  className="chat-input-files-menu-remove"
-                  onClick={() => onRemoveAttachment(file.id)}
-                  aria-label="Remove file"
-                >
-                  x
-                </button>
-              )}
-            </div>
-          ))}
-        </div>,
-        document.body
-      )}
       {menuOpen && menuPosition && createPortal(
         <div
           className="chat-input-menu"
@@ -973,6 +905,43 @@ export const ChatInput = ({
         document.body
       )}
       <div className={`chat-input-wrapper ${isFocused ? 'focused' : ''}`}>
+        {attachments.length > 0 && (
+          <div className="chat-input-attachments-preview" aria-label="Attached files">
+            {attachments.map((file) => {
+              const isUploading = file.status === 'uploading';
+              const isError = file.status === 'error';
+
+              return (
+                <div
+                  key={file.id}
+                  className={`chat-input-attachment-chip ${isUploading ? 'uploading' : ''} ${isError ? 'error' : ''}`}
+                  title={file.filename}
+                >
+                  <Paperclip size={13} className="chat-input-attachment-icon" />
+                  <div className="chat-input-attachment-content">
+                    <span className="chat-input-attachment-name">{truncateFilename(file.filename, 34)}</span>
+                    <span className={`chat-input-attachment-meta ${isError ? 'error' : ''}`}>
+                      {formatFileSize(file.fileSizeBytes)}
+                      {isUploading && ' • Uploading...'}
+                      {isError && ' • Upload failed'}
+                    </span>
+                  </div>
+                  {onRemoveAttachment && !isUploading && (
+                    <button
+                      type="button"
+                      className="chat-input-attachment-remove"
+                      onClick={() => onRemoveAttachment(file.id)}
+                      aria-label={`Remove ${file.filename}`}
+                    >
+                      x
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         <div className="chat-input-main-row">
           <div className="chat-input-main-left">
             <button
@@ -1081,36 +1050,6 @@ export const ChatInput = ({
                   <span style={{ fontSize: '10px', opacity: 0.7, color: '#ff9500' }}>(offline)</span>
                 )}
               </span>
-            )}
-            {attachments.length === 1 && (
-              <span
-                className={`chat-input-active-indicator chat-input-file-indicator ${attachments[0].status === 'uploading' ? 'uploading' : ''}`}
-                title={attachments[0].filename}
-              >
-                {truncateFilename(attachments[0].filename)} ({formatFileSize(attachments[0].fileSizeBytes)})
-                {attachments[0].status === 'uploading' && '...'}
-                {attachments[0].status === 'error' && ' !'}
-                {onRemoveAttachment && attachments[0].status !== 'uploading' && (
-                  <button
-                    type="button"
-                    className="chat-input-file-remove"
-                    onClick={() => onRemoveAttachment(attachments[0].id)}
-                    aria-label="Remove file"
-                  >
-                    x
-                  </button>
-                )}
-              </span>
-            )}
-            {attachments.length > 1 && (
-              <button
-                ref={filesButtonRef}
-                type="button"
-                className="chat-input-active-indicator chat-input-files-button"
-                onClick={() => setFilesMenuOpen(!filesMenuOpen)}
-              >
-                {attachments.length} Files Added
-              </button>
             )}
           </div>
         )}

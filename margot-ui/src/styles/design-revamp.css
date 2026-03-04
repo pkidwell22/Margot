@@ -1061,6 +1061,82 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
   min-height: 0;
 }
 
+.chat-input-attachments-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.chat-input-attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: min(100%, 360px);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 7px 10px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.chat-input-attachment-chip.uploading {
+  opacity: 0.72;
+}
+
+.chat-input-attachment-chip.error {
+  border-color: rgba(248, 113, 113, 0.35);
+  background: rgba(248, 113, 113, 0.08);
+}
+
+.chat-input-attachment-icon {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.chat-input-attachment-content {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.chat-input-attachment-name {
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-input-attachment-meta {
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--text-muted);
+}
+
+.chat-input-attachment-meta.error {
+  color: rgba(248, 113, 113, 0.95);
+}
+
+.chat-input-attachment-remove {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.15s ease;
+}
+
+.chat-input-attachment-remove:hover {
+  color: var(--text-primary);
+}
+
 .chat-input-plus-button,
 .chat-input-brain-button {
   width: 40px;
@@ -2056,7 +2132,7 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
 }
 
 .cp-email-status-success {
-  color: rgba(34, 197, 94, 0.95);
+  color: #fff;
 }
 
 .cp-email-status-error {

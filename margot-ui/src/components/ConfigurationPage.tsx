@@ -221,7 +221,23 @@ export function ConfigurationPage() {
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeSectionId, setActiveSectionId] = useState<string>(sections[0]?.id ?? 'email-connections');
-  const [pinnedSectionIds, setPinnedSectionIds] = useState<string[]>([]);
+  const [pinnedSectionIds, setPinnedSectionIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(PINNED_SECTIONS_STORAGE_KEY);
+      if (!raw) {
+        return [];
+      }
+
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) {
+        return [];
+      }
+
+      return Array.from(new Set(parsed.filter((id): id is string => typeof id === 'string')));
+    } catch {
+      return [];
+    }
+  });
   const [sectionDraftValues, setSectionDraftValues] = useState<Record<string, string>>({});
   const [savedSectionValues, setSavedSectionValues] = useState<Record<string, string>>({});
   const [emailConnectionState, setEmailConnectionState] = useState<Record<GmailSlot, EmailConnectionUiState>>(
@@ -363,25 +379,14 @@ export function ConfigurationPage() {
   };
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(PINNED_SECTIONS_STORAGE_KEY);
-      if (!raw) {
-        return;
+    const validIds = new Set(sections.map((section) => section.id));
+    setPinnedSectionIds((prev) => {
+      const normalized = Array.from(new Set(prev.filter((id) => validIds.has(id))));
+      if (normalized.length === prev.length && normalized.every((id, index) => id === prev[index])) {
+        return prev;
       }
-
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) {
-        return;
-      }
-
-      const validIds = new Set(sections.map((section) => section.id));
-      const normalized = Array.from(
-        new Set(parsed.filter((id): id is string => typeof id === 'string' && validIds.has(id)))
-      );
-      setPinnedSectionIds(normalized);
-    } catch {
-      // Ignore localStorage parse errors and keep defaults.
-    }
+      return normalized;
+    });
   }, [sections]);
 
   useEffect(() => {
