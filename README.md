@@ -45,6 +45,11 @@ agents.md                Full architecture reference (living document)
 - **Frontend logging + hygiene sweep complete**: direct `console.*` usage was migrated to `src/utils/logger.ts` across remaining hooks/components/services.
 - **Verification baseline updated**: targeted backend suite passes (`41 passed`), `npm run lint` is clean, and `npm run build` succeeds.
 
+## Recent Updates (2026-03-04)
+
+- **Google Cloud runtime clarified**: repository default path is backend-local Google tool execution (`margot-backend/app/mcp/google_cloud_client.py` -> `margot-backend/app/mcp/google_cloud_mcp_server.py`) with server-side OAuth; no remote Cloud Run MCP endpoint is required by code.
+- **Cloud Run decommission planning added**: migration tickets documented under `Ide-of-March-sprint/death-of-cloud-run/` (`DCR-001` to `DCR-005`) for runtime abstraction, direct-mode rollout, and controlled Cloud Run decommissioning.
+
 ## Recent Updates (2026-02-27)
 
 - **Scheduled task write-verification hardening**: PageSpeed->Sheets scheduled executions now enforce write/read verification and expected-coverage checks (analyzed URLs vs rows written).
@@ -153,6 +158,8 @@ Context retrieval target: <150ms. Embedding model: OpenAI `text-embedding-3-smal
 | **Watch System** | 6 | create, list, toggle, delete, acknowledge, resolve watches + 7 evaluator types (feature-flagged) |
 
 Google Cloud uses two OAuth connections: **Mountain Meadow** (productivity — Gmail, Drive, Sheets, Calendar) and **Gate Depot** (marketing — GA4, GSC, GMC).
+
+Google tool transport currently uses a local backend subprocess wrapper (not a required external Cloud Run MCP service), with a planned migration toward in-process direct runtime documented in `Ide-of-March-sprint/death-of-cloud-run/`.
 
 ## Research Tiers
 
