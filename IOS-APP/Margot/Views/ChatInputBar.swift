@@ -45,6 +45,7 @@ struct ChatInputBar: View {
     private var statusLabel: String {
         guard let status = currentStatus else { return "" }
         switch status.status {
+        case .starting: return "Starting"
         case .searching: return "Searching"
         case .processing: return "Processing"
         case .thinking: return "Thinking"

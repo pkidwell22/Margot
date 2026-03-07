@@ -15,6 +15,8 @@ import logging
 import os
 from typing import Dict, List, Any, Optional
 
+from app.mcp.redact import redact_tool_args
+
 logger = logging.getLogger(__name__)
 
 # CDP configuration
@@ -249,7 +251,7 @@ class PlaywrightMCPClient:
 
         # Playwright MCP tools are already named with browser_ prefix
         # e.g., browser_navigate, browser_click, browser_snapshot
-        logger.info(f"Calling Playwright tool: {tool_name} with args: {arguments}")
+        logger.info(f"Calling Playwright tool: {tool_name} with args: {redact_tool_args(arguments)}")
 
         # Use lock to serialize MCP requests (stdio can't handle concurrent access)
         async with self._request_lock:

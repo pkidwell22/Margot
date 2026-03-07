@@ -37,6 +37,14 @@ agents.md                Full architecture reference (living document)
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
 
+## Recent Updates (2026-03-06)
+
+- **Heartbeat/watch feature retired**: the legacy heartbeat/watch subsystem has been removed from backend runtime, admin endpoints, coordinator tool injection, config UI, and tests; scheduled tasks are now the canonical path for proactive automation.
+- **Compatibility preserved during removal**: deprecated `HEARTBEAT_*` config fields remain as backend no-op compatibility settings so older local `.env` files do not break startup.
+- **Executor lease heartbeat remains internal-only**: the scheduled-task worker still uses its own lease heartbeat for stale-run recovery and cooperative cancellation; only the user-facing heartbeat/watch subsystem was removed.
+- **Scheduled email formatting hardened**: scheduled Gmail sends now normalize escaped newline-heavy bodies, coerce markdown-dominant hybrid HTML/markdown content down the markdown formatting path, and generate UTF-8 multipart email output with plain-text fallback for HTML.
+- **Desktop configuration cleaned up**: the retired Heartbeat + Watches config section was removed, `ADMIN_API_KEY` was retained under Server settings, and config rows were visually simplified into solid lighter-gray blocks.
+
 ## Recent Updates (2026-03-04)
 
 - **Google Cloud runtime clarified**: repository default path is backend-local Google tool execution (`margot-backend/app/mcp/google_cloud_client.py` -> `margot-backend/app/mcp/google_cloud_mcp_server.py`) with server-side OAuth; no remote Cloud Run MCP endpoint is required by code.
@@ -159,6 +167,8 @@ Context retrieval target: <150ms. Embedding model: OpenAI `text-embedding-3-smal
 | **Shell Safety** | — | Pre-execution analysis, destructive op blocking, confirmation gates |
 | **Skill System** | 3 | Generator, validator, executor with hot-registration (max 20 skills, feature-flagged) |
 | **Scheduled Tasks** | 9 API routes | create, run, pause, resume, stop, inspect, and manage automated workflows |
+
+Scheduled tasks are the only supported proactive automation surface in the current product/runtime. The legacy heartbeat/watch subsystem has been retired.
 
 Google Cloud uses two OAuth connections: **Mountain Meadow** (productivity — Gmail, Drive, Sheets, Calendar) and **Gate Depot** (marketing — GA4, GSC, GMC).
 

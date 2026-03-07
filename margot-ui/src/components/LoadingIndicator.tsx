@@ -7,6 +7,7 @@ interface LoadingIndicatorProps {
 
 // Status configurations with labels only (no emojis)
 const STATUS_CONFIGS: Record<string, { label: string }> = {
+  starting: { label: 'Starting' },
   analyzing: { label: 'Analyzing' },
   tool_call: { label: 'Working' },
   processing: { label: 'Processing' },

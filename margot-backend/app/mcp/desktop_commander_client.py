@@ -8,6 +8,8 @@ import asyncio
 import json
 import logging
 from typing import Dict, Any, List, Optional
+
+from app.mcp.redact import redact_tool_args
 import subprocess
 
 logger = logging.getLogger(__name__)
@@ -162,7 +164,7 @@ class DesktopCommanderClient:
         if not self._initialized:
             await self.initialize()
 
-        logger.info(f"Calling Desktop Commander tool: {tool_name} with args: {arguments}")
+        logger.info(f"Calling Desktop Commander tool: {tool_name} with args: {redact_tool_args(arguments)}")
 
         try:
             # Use lock to serialize MCP requests (stdio can't handle concurrent access)

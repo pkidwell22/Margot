@@ -14,6 +14,13 @@ export interface OutboundMessage {
   content: string;
 }
 
+/** Reference to an uploaded file to be resolved server-side. */
+export interface AttachmentRef {
+  id: string;
+  filename: string;
+  mimeType?: string;
+}
+
 export interface StreamRequestOptions {
   messages: OutboundMessage[];
   userId: string;
@@ -26,6 +33,7 @@ export interface StreamRequestOptions {
   useSora2?: boolean;
   useCodingMode?: boolean;
   attachedImageData?: string[];
+  attachmentRefs?: AttachmentRef[];
 }
 
 /**
@@ -51,6 +59,7 @@ export function buildRequestBody(opts: StreamRequestOptions): Record<string, unk
     useSora2 = false,
     useCodingMode = false,
     attachedImageData,
+    attachmentRefs,
   } = opts;
 
   const trimmedContent = messages[messages.length - 1]?.content ?? '';
@@ -63,8 +72,22 @@ export function buildRequestBody(opts: StreamRequestOptions): Record<string, unk
     };
   }
 
+  // Build outbound messages, attaching refs to the last user message
+  const outboundMessages = messages.map((m, i) => {
+    const msg: Record<string, unknown> = { role: m.role, content: m.content };
+    if (i === messages.length - 1 && attachmentRefs && attachmentRefs.length > 0) {
+      msg.attachment_ids = attachmentRefs.map(r => r.id);
+      msg.attachments = attachmentRefs.map(r => ({
+        id: r.id,
+        filename: r.filename,
+        mime_type: r.mimeType,
+      }));
+    }
+    return msg;
+  });
+
   const body: Record<string, unknown> = {
-    messages: messages.map(m => ({ role: m.role, content: m.content })),
+    messages: outboundMessages,
     stream: true,
     user_id: userId,
     enable_memory: true,

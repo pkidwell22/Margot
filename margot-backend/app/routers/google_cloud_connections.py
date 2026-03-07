@@ -14,7 +14,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.services.google_cloud.connection_manager import get_connection_manager
-from app.services.google_cloud.oauth_service import get_oauth_service
+from app.services.google_cloud.oauth_service import (
+    get_oauth_service,
+    GoogleOAuthService,
+)
+from app.services.google_cloud.constants import (
+    EMAIL_SLOT_OAUTH_CONFIG,
+    normalize_email_oauth_slot,
+    resolve_client_secret_path as _resolve_client_secret_path,
+)
 from app.models.google_cloud import (
     GoogleCloudConnection,
     ConnectionUpdate,
@@ -25,45 +33,6 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/google-cloud", tags=["google-cloud"])
-
-_oauth_flow_locks: dict[str, asyncio.Lock] = {}
-
-EMAIL_SLOT_OAUTH_CONFIG = {
-    "work": {
-        "connection_name": "Margot Work Gmail",
-        "connection_type": "marketing",
-        "description": "Work Gmail connection",
-        "use_secondary_client": False,
-    },
-    "personal": {
-        "connection_name": "Margot Personal Gmail",
-        "connection_type": "productivity",
-        "description": "Personal Gmail connection",
-        "use_secondary_client": True,
-    },
-}
-
-
-def _resolve_client_secret_path(
-    connection_type: str, use_secondary_client: bool = False
-) -> str:
-    """Resolve OAuth client secret path for a given connection type."""
-    # productivity → Mountain Meadow Systems client
-    # marketing/custom → default client unless secondary explicitly requested
-    if connection_type == "productivity" and settings.google_client_secret_path_2:
-        return settings.google_client_secret_path_2
-    if use_secondary_client and settings.google_client_secret_path_2:
-        return settings.google_client_secret_path_2
-    return settings.google_client_secret_path
-
-
-def _get_oauth_flow_lock(client_secret_path: str) -> asyncio.Lock:
-    """Get per-client-secret lock to prevent overlapping OAuth flows."""
-    lock = _oauth_flow_locks.get(client_secret_path)
-    if lock is None:
-        lock = asyncio.Lock()
-        _oauth_flow_locks[client_secret_path] = lock
-    return lock
 
 
 @router.get("/connections", response_model=ConnectionListResponse)
@@ -163,7 +132,7 @@ async def start_oauth_flow(
 
         # Get OAuth service for this client
         oauth_service = get_oauth_service(client_secret_path)
-        flow_lock = _get_oauth_flow_lock(client_secret_path)
+        flow_lock = GoogleOAuthService.get_flow_lock(client_secret_path)
 
         async with flow_lock:
             # Clear stale server/state from previous cancelled attempts before starting.
@@ -247,7 +216,7 @@ async def cancel_oauth_slot_flow(
     slot: str = Body(..., embed=True, description="Slot name: work or personal"),
 ):
     """Cancel in-progress OAuth flow for a specific email slot."""
-    normalized_slot = slot.strip().lower()
+    normalized_slot = normalize_email_oauth_slot(slot)
     slot_config = EMAIL_SLOT_OAUTH_CONFIG.get(normalized_slot)
     if not slot_config:
         raise HTTPException(
@@ -290,7 +259,7 @@ async def reconnect_productivity_oauth(
     Reconnect an email slot by purging stale slot connection and launching
     a fresh OAuth browser consent flow.
     """
-    normalized_slot = slot.strip().lower()
+    normalized_slot = normalize_email_oauth_slot(slot)
     slot_config = EMAIL_SLOT_OAUTH_CONFIG.get(normalized_slot)
     if not slot_config:
         raise HTTPException(
@@ -308,7 +277,7 @@ async def reconnect_productivity_oauth(
             connection_type, use_secondary_client=use_secondary_client
         )
         oauth_service = get_oauth_service(client_secret_path)
-        flow_lock = _get_oauth_flow_lock(client_secret_path)
+        flow_lock = GoogleOAuthService.get_flow_lock(client_secret_path)
 
         async with flow_lock:
             # Ensure stale in-progress flow does not block this reconnect.

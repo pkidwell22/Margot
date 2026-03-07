@@ -135,24 +135,11 @@ export function useFileUpload(options: UseFileUploadOptions = {}): UseFileUpload
   }, [attachments]);
 
   /**
-   * Clear all attachments
+   * Clear all attachments (files rely on server-side 24h TTL for cleanup)
    */
   const clearAttachments = useCallback(() => {
-    // Delete all uploaded files from server
-    const uploadedFiles = attachments.filter(
-      a => a.status === 'ready' && !a.id.startsWith('uploading-')
-    );
-
-    uploadedFiles.forEach(async (attachment) => {
-      try {
-        await deleteFile(attachment.id);
-      } catch (error) {
-        logger.error('Failed to delete file:', error);
-      }
-    });
-
     setAttachments([]);
-  }, [attachments]);
+  }, []);
 
   /**
    * Get ready attachments for including in a message

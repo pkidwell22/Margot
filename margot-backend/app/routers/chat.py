@@ -422,11 +422,21 @@ async def _background_title_update(conversation_id: str):
         logger.exception(f"[TITLE] Background title generation failed: {e}")
 
 
+class MessageAttachment(BaseModel):
+    """Attachment reference sent alongside a message."""
+
+    id: str
+    filename: str
+    mime_type: Optional[str] = None
+
+
 class Message(BaseModel):
     """Chat message model."""
 
     role: str
     content: str
+    attachment_ids: Optional[List[str]] = None
+    attachments: Optional[List[MessageAttachment]] = None
 
 
 class ChatRequest(BaseModel):
@@ -480,6 +490,46 @@ class ChatRequest(BaseModel):
     sora_size: Optional[str] = "1920x1080"  # Best quality: 1920x1080 (1080p)
     sora_seconds: int = 10  # Video length in seconds
     sora_use_pro: bool = False  # Use sora-2 (faster, ~$3/video vs $5 for pro)
+
+
+def resolve_attachment_content(
+    attachment_ids: List[str],
+    user_id: Optional[str] = None,
+) -> str:
+    """Look up uploaded file IDs and return formatted content blocks.
+
+    Returns a clearly delimited attachment-context block that keeps attachment
+    metadata distinct from extracted file content while preserving prompt-side
+    compatibility with the existing coordinator flow.
+    """
+    from app.routers.uploads import _file_storage
+
+    parts: list[str] = []
+    for file_id in attachment_ids:
+        entry = _file_storage.get(file_id)
+        if not entry:
+            logger.warning(f"[ATTACHMENT] File {file_id} not found in upload registry")
+            continue
+        if user_id and entry.get("user_id") != user_id:
+            logger.warning(f"[ATTACHMENT] File {file_id} belongs to another user")
+            continue
+        resp = entry.get("response", {})
+        filename = resp.get("original_filename") or resp.get("filename", "unknown")
+        mime_type = resp.get("mime_type") or entry.get("mime_type") or "unknown"
+        text_content = (
+            entry.get("text_content")
+            or resp.get("text_content")
+            or resp.get("preview_text")
+            or "[Unable to extract content]"
+        )
+        parts.append(
+            f"\n\n---\n"
+            f"**Attached File: {filename}**\n"
+            f"MIME Type: {mime_type}\n"
+            f"Attachment content:\n```\n{text_content}\n```"
+        )
+
+    return "".join(parts)
 
 
 async def stream_with_tool_calling(
@@ -2270,8 +2320,25 @@ Write the essay:"""
         )
 
     # ROUTE 5: Standard Grok 4.1 Chat (existing flow)
+    t_route5_start = time.time()
     # Convert Pydantic models to dicts
     messages = [msg.model_dump() for msg in request.messages]
+
+    # Resolve attachment references (new-style: attachment_ids on last message)
+    last_msg = request.messages[-1] if request.messages else None
+    if last_msg and last_msg.attachment_ids:
+        attachment_text = resolve_attachment_content(
+            last_msg.attachment_ids, user_id=request.user_id
+        )
+        if attachment_text and messages:
+            messages[-1]["content"] += attachment_text
+            logger.info(
+                f"[ATTACHMENT] Resolved {len(last_msg.attachment_ids)} attachment(s) for message"
+            )
+    # Strip attachment metadata from downstream dicts (backend only needs content)
+    for msg in messages:
+        msg.pop("attachment_ids", None)
+        msg.pop("attachments", None)
 
     # Persistence and memory integration
     # - Persistence (conversation/message storage) happens when user_id is provided
@@ -2285,20 +2352,27 @@ Write the essay:"""
     # Skills V2: Prepare skills context for this request
     skill_context = ""
     request_context = ChatRequestContext()
+    t_start = time.time()
     if settings.enable_skills_v2 and user_message_content:
         skill_context, request_context = await prepare_skills_for_request(
             task=user_message_content,
             user_id=request.user_id,
         )
+    logger.info(f"[TIMING] skills_prep: {(time.time() - t_start) * 1000:.1f}ms")
 
     user_msg_id = None  # LOBSTER3-002: captured for consulted_procedure_ids persistence
     if request.user_id:
         try:
             # Initialize memory manager for user (handles persistence)
+            t_start = time.time()
             memory_manager = MemoryManager(user_id=request.user_id)
+            logger.info(
+                f"[TIMING] memory_manager_init: {(time.time() - t_start) * 1000:.1f}ms"
+            )
             logger.info(f"[PERSISTENCE] Initialized for user {request.user_id}")
 
             # Get or create conversation (ALWAYS persist when user_id provided)
+            t_start = time.time()
             async with get_db_session() as db:
                 if request.conversation_id:
                     # Use client-provided conversation ID
@@ -2329,15 +2403,23 @@ Write the essay:"""
                         else user_message_content,
                     )
                     logger.info(f"[PERSISTENCE] Created new conversation {conv_id}")
+                logger.info(
+                    f"[TIMING] conversation_create_get: {(time.time() - t_start) * 1000:.1f}ms"
+                )
 
                 # Store user message (ALWAYS persist when user_id provided)
+                t_start = time.time()
                 user_msg_id = await memory_manager.add_message(
                     db, conv_id, role="user", content=user_message_content
+                )
+                logger.info(
+                    f"[TIMING] user_message_store: {(time.time() - t_start) * 1000:.1f}ms"
                 )
                 logger.info(f"[PERSISTENCE] Stored user message {user_msg_id}")
 
             # Only inject memory context if memory is enabled
             if request.enable_memory:
+                t_start = time.time()
                 messages = await inject_memory_context(
                     memory_manager,
                     conv_id,
@@ -2345,6 +2427,9 @@ Write the essay:"""
                     messages,
                     skill_context=skill_context,
                     user_message_id=user_msg_id,
+                )
+                logger.info(
+                    f"[TIMING] memory_context_inject: {(time.time() - t_start) * 1000:.1f}ms"
                 )
                 logger.info(f"[MEMORY] Injected memory context")
             else:
@@ -2480,6 +2565,9 @@ Write the essay:"""
         if conv_id:
             logger.info(f"[PERSISTENCE] Adding X-Conversation-ID header: {conv_id}")
 
+        logger.info(
+            f"[TIMING] total_pre_stream: {(time.time() - t_route5_start) * 1000:.1f}ms"
+        )
         # Use tool-enabled streaming
         response = StreamingResponse(
             stream_with_tool_calling(

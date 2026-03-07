@@ -243,10 +243,10 @@ class Settings(BaseSettings):
     def validate_api_keys(cls, v: str, info: ValidationInfo) -> str:
         """Validate that API keys are present and warn if missing."""
         if not v or v.strip() == "":
-            field_name = info.field_name
+            field_name = str(info.field_name or "unknown_field")
             logging.warning(
                 f"[WARNING]  {field_name} is not set! "
-                f"Set {field_name.upper()} in .env file for full functionality."
+                f"Set {field_name} in .env file for full functionality."
             )
             # Allow empty in development, but warn
         return v

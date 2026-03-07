@@ -4393,7 +4393,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 
 ## Status Snapshot
 
-**Last Reviewed**: 2026-03-04 (`Ides-of-March`)
+**Last Reviewed**: 2026-03-06 (`Ides-of-March`)
 
 **Current Baseline**:
 - Coordinator model is `x-ai/grok-4.1-fast` (see `margot-backend/app/config.py`).
@@ -4410,6 +4410,10 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 - Scheduled executor supports selected skill-context injection for scheduled runs (including `read_skill` handling) when Skills V2 is enabled, aligned with chat Skills V2 behavior.
 - Scheduled runtime guidance is now loaded from editable markdown (`margot-backend/prompts/scheduled_task_runtime_skill.md`) instead of hardcoded text.
 - Scheduled mutation guardrails now enforce non-destructive defaults unless prompt explicitly requests replacement; destructive-looking truncation now fails verification.
+- Scheduled tasks are now the canonical proactive automation path; the legacy heartbeat/watch subsystem was retired from backend runtime, admin APIs, coordinator injection, desktop configuration, and tests on 2026-03-06.
+- Deprecated `HEARTBEAT_*` settings remain in `margot-backend/app/config.py` as no-op compatibility fields so older local `.env` files still load cleanly.
+- Scheduled Gmail delivery is hardened against escaped-newline payloads and markdown/HTML hybrid bodies; MIME generation now uses UTF-8 and includes plain-text fallback for HTML sends.
+- Desktop Configuration removed the retired Heartbeat + Watches section, kept `ADMIN_API_KEY` under Server settings, and simplified config rows into solid lighter-gray blocks.
 - Legacy chat compatibility routes are restored for conversation APIs (`/api/chat/conversations`, `/api/chat/conversations/{conversation_id}`) while canonical APIs remain under `/api/conversations`.
 - Deep Research V2 session/buffer lifecycle now uses store abstractions end-to-end (no orchestrator access to internal in-memory store dicts).
 - Frontend logging now routes through `src/utils/logger.ts` across hooks/components/services, with direct `console.*` usage limited to the logger wrapper itself.
@@ -4417,6 +4421,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 - Google Cloud OAuth reconnect flow is slot-aware and hardened (`work` -> marketing, `personal` -> productivity) with stale-flow cancellation and stale-connection purge.
 - iOS chat input + attachment surfaces now use solid-color styling (no translucency), and the Add Files sheet layout/typography was redesigned to match desktop aesthetic.
 - Latest targeted verification baseline: backend regression set passes (41 tests), frontend lint is clean, and frontend production build succeeds.
+- Latest 2026-03-06 validation: `tests/unit/test_task_executor_tags.py`, `tests/test_gmail_tools.py`, `tests/test_email_formatter.py`, and `tests/test_cancellation.py tests/unit/test_task_executor_tags.py tests/test_chat_integration.py -q` all pass; `npm run build` succeeds in `margot-ui`.
 - Test output now suppresses the known Starlette multipart deprecation warning (`import python_multipart`) via a scoped `pytest.ini` filter for cleaner CI signal.
 - Follow-up queued: upgrade FastAPI/Starlette to a version pair that removes the warning at the dependency source, then re-run the backend unit baseline before removing the filter.
 - Runtime code defaults remain conservative: `worker_mode="off"`, `task_executor_enabled=False`, and `enable_skills_v2=False` (enable via environment for active scheduling/skills behavior).
@@ -4424,6 +4429,50 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 **Doc Scope Note**:
 - This document now prioritizes current architecture and recent, relevant changelog entries.
 - Highly granular implementation logs from earlier phases were trimmed to reduce drift and redundancy; canonical details remain in git history and ticket docs.
+
+---
+
+## Recent Updates (2026-03-06)
+
+### Scheduled Email Hardening + Heartbeat Retirement
+
+**Status**: ✅ **IMPLEMENTED** (code merged/pushed on `Ides-of-March`, doc refresh in progress)
+
+- Retired the legacy heartbeat/watch subsystem across active product surfaces:
+  - removed backend runtime startup/shutdown wiring,
+  - removed admin endpoints and coordinator/chat-tools integration,
+  - removed desktop Configuration "Heartbeat + Watches" UI,
+  - deleted related services, prompts, and test coverage.
+- Kept backward-compatible no-op `HEARTBEAT_*` settings in `margot-backend/app/config.py` so older local `.env` files do not fail Pydantic settings validation.
+- Hardened scheduled Gmail delivery formatting:
+  - normalize escaped control sequences before formatting,
+  - route markdown-dominant hybrid bodies through the markdown formatter instead of permissive HTML handling,
+  - generate UTF-8 MIME output with plain-text fallback for HTML messages.
+- Clarified architecture direction: scheduled tasks are now the canonical proactive automation path; the executor's lease heartbeat remains as an internal worker mechanism for stale recovery/cancellation and is not the retired user-facing heartbeat feature.
+- Cleaned up desktop Configuration styling while removing the retired surface:
+  - `ADMIN_API_KEY` remains under Server settings,
+  - config rows now render as simpler solid lighter-gray blocks.
+
+**Files updated (high signal)**:
+- `margot-backend/app/config.py`
+- `margot-backend/app/main.py`
+- `margot-backend/app/routers/admin.py`
+- `margot-backend/app/routers/chat.py`
+- `margot-backend/app/routers/chat_tools.py`
+- `margot-backend/app/workers/task_executor.py`
+- `margot-backend/app/mcp/tools/gmail_tools.py`
+- `margot-backend/app/mcp/google_cloud_mcp_server.py`
+- `margot-backend/tests/unit/test_task_executor_tags.py`
+- `margot-backend/tests/test_gmail_tools.py`
+- `margot-ui/src/components/ConfigurationPage.tsx`
+- `margot-ui/src/styles/design-revamp.css`
+
+**Validation**:
+- `./venv/bin/python -m pytest tests/unit/test_task_executor_tags.py -v`
+- `./venv/bin/python -m pytest tests/test_gmail_tools.py -v`
+- `./venv/bin/python -m pytest tests/test_email_formatter.py -v`
+- `./venv/bin/python -m pytest tests/test_cancellation.py tests/unit/test_task_executor_tags.py tests/test_chat_integration.py -q` → `82 passed`
+- `npm run build` (from `margot-ui`) → success
 
 ---
 
@@ -4699,7 +4748,9 @@ html_email = format_email_html(markdown_content)
 
 **Purpose**: Automated task scheduling and execution with LLM-powered coordinator workflows
 
-**Status**: **FULLY IMPLEMENTED** (2026-03-01) — Executor V2 with continuations and cooperative cancellation
+**Status**: **FULLY IMPLEMENTED** (2026-03-06 current baseline) — Executor V2 with continuations, cooperative cancellation, and canonical proactive automation routing
+
+Scheduled tasks are now the only supported proactive automation surface. The retired heartbeat/watch subsystem should not be treated as an active runtime path. The lease heartbeat below refers only to the executor's internal lock-renewal mechanism.
 
 **Architecture**:
 ```

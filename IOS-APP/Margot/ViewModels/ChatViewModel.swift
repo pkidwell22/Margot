@@ -137,6 +137,9 @@ final class ChatViewModel {
             conversationId = UUID().uuidString
         }
 
+        streamingState = makeOptimisticStreamingState(hasAttachments: !attachments.isEmpty)
+        errorMessage = nil
+
         // Start the send task
         streamTask = Task {
             await performSendMessage(trimmed, attachments: attachments)
@@ -211,6 +214,8 @@ final class ChatViewModel {
                     guard !Task.isCancelled else {
                         isUploading = false
                         uploadProgress = nil
+                        streamingState = nil
+                        endBackgroundTaskIfNeeded()
                         return
                     }
 
@@ -223,12 +228,16 @@ final class ChatViewModel {
                 // Intentional cancellation - silent exit
                 isUploading = false
                 uploadProgress = nil
+                streamingState = nil
+                endBackgroundTaskIfNeeded()
                 return
             } catch {
                 // Actual error - show message
                 isUploading = false
                 uploadProgress = nil
+                streamingState = nil
                 errorMessage = "Upload failed: \(error.localizedDescription)"
+                endBackgroundTaskIfNeeded()
                 Haptics.error()
                 return
             }
@@ -251,10 +260,6 @@ final class ChatViewModel {
             createdAt: Date()
         )
         messages.append(userMessage)
-
-        // Initialize streaming state
-        streamingState = StreamingState()
-        errorMessage = nil
 
         // Build request with CURRENT settings (read dynamically)
         // Only the last message gets attachment IDs
@@ -314,6 +319,33 @@ final class ChatViewModel {
         }
 
         streamingState = nil
+    }
+
+    private func makeOptimisticStreamingState(hasAttachments: Bool) -> StreamingState {
+        var state = StreamingState()
+
+        if isUploading || hasAttachments {
+            state.setLocalPending(detail: "Preparing attachments...")
+        } else if settings?.useFreya == true {
+            state.setLocalPending(detail: "Starting Freya...")
+        } else if settings?.useDeepResearch == true {
+            state.setLocalPending(detail: "Starting deep research...")
+        } else if settings?.useLightResearch == true {
+            state.setLocalPending(detail: "Starting research...")
+        } else if settings?.useNanoBanana == true {
+            state.setLocalPending(detail: "Starting image generation...")
+        } else if settings?.useVeo == true {
+            state.setLocalPending(detail: "Starting video generation...")
+        } else {
+            state.currentStatus = ToolStatus(
+                tool: "working",
+                status: .running,
+                detail: nil,
+                timestamp: Date()
+            )
+        }
+
+        return state
     }
 
     private func handleSSEEvent(_ event: SSEEvent) {

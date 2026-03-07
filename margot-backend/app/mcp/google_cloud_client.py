@@ -11,6 +11,8 @@ import sys
 from typing import Dict, List, Optional
 from pathlib import Path
 
+from app.mcp.redact import redact_tool_args
+
 logger = logging.getLogger(__name__)
 
 # Tool-to-connection-type mapping
@@ -324,7 +326,7 @@ class GoogleCloudMCPClient:
         await self._auto_select_connection(tool_name, arguments)
 
         logger.info(f"Calling Google Cloud tool: {tool_name}")
-        logger.info(f"Arguments: {json.dumps(arguments, indent=2)}")
+        logger.info(f"Arguments: {json.dumps(redact_tool_args(arguments), indent=2)}")
 
         # Use lock to serialize MCP requests (stdio can't handle concurrent access)
         async with self._request_lock:

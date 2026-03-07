@@ -15,8 +15,25 @@ struct StreamingState: Equatable, Sendable {
     /// Used for background task protection - don't cancel stream during initialization
     var isInitializing: Bool = true
 
+    mutating func setLocalPending(detail: String) {
+        currentStatus = ToolStatus(
+            tool: "starting",
+            status: .starting,
+            detail: detail,
+            timestamp: Date()
+        )
+    }
+
     mutating func appendContent(_ text: String) {
         isInitializing = false  // Backend is responding
+        if currentStatus?.status == .starting {
+            currentStatus = ToolStatus(
+                tool: "generating",
+                status: .generating,
+                detail: "Writing response...",
+                timestamp: Date()
+            )
+        }
         content += text
     }
 
@@ -28,6 +45,7 @@ struct StreamingState: Equatable, Sendable {
         case "processing": statusType = .processing
         case "thinking": statusType = .thinking
         case "generating": statusType = .generating
+        case "starting": statusType = .starting
         default: statusType = .running
         }
 

@@ -319,18 +319,18 @@ function App() {
         }
       }
 
-      // Build message content with file context (for non-image files or when not using Nano Banana)
-      let messageContent = inputValue;
+      // Build attachment references for server-side resolution (non-image files when not in Nano Banana mode)
+      let attachmentRefs: Array<{ id: string; filename: string; mimeType: string }> | undefined;
       if (fileAttachments.length > 0 && !nanoBananaEnabled) {
-        // Standard file attachment: add text content as context
-        const fileContext = fileAttachments
-          .map((f) => {
-            const content = f.textContent || f.previewText || '[Unable to extract content]';
-            return `\n\n---\n**Attached File: ${f.filename}**\n\`\`\`\n${content}\n\`\`\``;
-          })
-          .join('');
-        messageContent = inputValue + fileContext;
+        attachmentRefs = fileAttachments.map((f) => ({
+          id: f.id,
+          filename: f.filename,
+          mimeType: f.mimeType,
+        }));
+        logger.debug(`[APP] Built ${attachmentRefs.length} attachment ref(s) for server-side resolution`);
       }
+
+      let messageContent = inputValue;
 
       // Inject control mode prefix if active (one-shot mode)
       if (controlMode === 'mac') {
@@ -342,7 +342,7 @@ function App() {
       }
 
       const useCodingMode = chatMode === 'coding';
-      sendMessage(messageContent, reasoningEnabled, nanoBananaEnabled, attachedImageData, useCodingMode, deepResearchEnabled, veoEnabled, deepResearchV2Enabled, sora2Enabled);
+      sendMessage(messageContent, reasoningEnabled, nanoBananaEnabled, attachedImageData, useCodingMode, deepResearchEnabled, veoEnabled, deepResearchV2Enabled, sora2Enabled, attachmentRefs);
       setInputValue('');
 
       // Clear attachments after sending

@@ -1,3 +1,5 @@
+> **ARCHIVED** — Heartbeat subsystem retired in v2.0 (2025-12). Kept for historical reference.
+
 # Heartbeat Service Runbook
 
 Operator procedures for the Margot heartbeat service. All SQL targets the `margot` PostgreSQL database.

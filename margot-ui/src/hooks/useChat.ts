@@ -35,6 +35,41 @@ export interface StatusInfo {
   detail: string;
 }
 
+function getOptimisticStatusInfo(options: {
+  useCodingMode: boolean;
+  useDeepResearch: boolean;
+  useDeepResearchV2: boolean;
+  useNanoBanana: boolean;
+  useVeo: boolean;
+  useSora2: boolean;
+}): StatusInfo {
+  if (options.useCodingMode) {
+    return { status: 'starting', detail: 'Starting Freya...' };
+  }
+
+  if (options.useDeepResearchV2) {
+    return { status: 'starting', detail: 'Starting deep research...' };
+  }
+
+  if (options.useDeepResearch) {
+    return { status: 'starting', detail: 'Starting research...' };
+  }
+
+  if (options.useNanoBanana) {
+    return { status: 'starting', detail: 'Starting image generation...' };
+  }
+
+  if (options.useVeo) {
+    return { status: 'starting', detail: 'Starting video generation...' };
+  }
+
+  if (options.useSora2) {
+    return { status: 'starting', detail: 'Starting video generation...' };
+  }
+
+  return { status: 'tool_call', detail: '' };
+}
+
 // V2 Light Research types
 export type ResearchPhase = 'planning' | 'researching' | 'synthesizing' | 'complete' | 'failed';
 
@@ -253,7 +288,8 @@ export const useChat = (options?: UseChatOptions) => {
     useDeepResearch: boolean = false,  // Route to Light Research orchestrator (Part 2)
     useVeo: boolean = false,  // Route to Veo 3.1 video generation
     useDeepResearchV2: boolean = false,  // Route to Deep Research V2 orchestrator (Part 3)
-    useSora2: boolean = false  // Route to Sora 2 video generation
+    useSora2: boolean = false,  // Route to Sora 2 video generation
+    attachmentRefs?: Array<{ id: string; filename: string; mimeType: string }>  // File references for server-side resolution
   ) => {
     logger.debug('[STREAM] ========== sendMessage called ==========');
     logger.debug('[STREAM] Content:', content);
@@ -265,6 +301,7 @@ export const useChat = (options?: UseChatOptions) => {
     logger.debug('[STREAM] useVeo:', useVeo);
     logger.debug('[STREAM] useSora2:', useSora2);
     logger.debug('[STREAM] attachedImageData:', attachedImageData?.length || 0, 'images');
+    logger.debug('[STREAM] attachmentRefs:', attachmentRefs?.length || 0, 'refs');
 
     if (!content.trim() || isStreaming) {
       logger.debug('[STREAM] Message rejected:', { reason: !content.trim() ? 'empty' : 'already streaming' });
@@ -272,6 +309,8 @@ export const useChat = (options?: UseChatOptions) => {
     }
 
     const trimmedContent = content.trim();
+    const t_send_start = performance.now();
+    logger.debug('[TIMING] sendMessage start', { t: t_send_start });
     logger.debug('[STREAM] Starting stream for message:', trimmedContent.substring(0, 50) + '...');
 
     // Add user message
@@ -288,6 +327,16 @@ export const useChat = (options?: UseChatOptions) => {
     logger.debug('[STREAM] Using endpoint:', endpoint);
 
     setIsStreaming(true);
+    setStatusInfo(
+      getOptimisticStatusInfo({
+        useCodingMode,
+        useDeepResearch,
+        useDeepResearchV2,
+        useNanoBanana,
+        useVeo,
+        useSora2,
+      })
+    );
     let assistantMessage = '';
     const reasoningBlocks: string[] = [];  // Track reasoning blocks for coding mode
     let chunkCount = 0;
@@ -366,6 +415,7 @@ export const useChat = (options?: UseChatOptions) => {
         useSora2,
         useCodingMode,
         attachedImageData,
+        attachmentRefs,
       });
       logger.debug('[STREAM] Reasoning enabled:', enableReasoning);
       logger.debug('[STREAM] Nano Banana enabled:', useNanoBanana);
@@ -374,8 +424,10 @@ export const useChat = (options?: UseChatOptions) => {
       logger.debug('[STREAM] Coding mode enabled:', useCodingMode);
       logger.debug('[STREAM] Attached images:', attachedImageData?.length || 0);
 
+      logger.debug('[TIMING] before openStreamConnection', { elapsed_ms: performance.now() - t_send_start });
       const response = await openStreamConnection(endpoint, requestBody);
 
+      logger.debug('[TIMING] headers received', { elapsed_ms: performance.now() - t_send_start });
       logger.debug('[STREAM] Response status:', response.status, response.statusText);
       logger.debug('[STREAM] Response headers:', response.headers);
       logger.debug('[STREAM] Response body type:', typeof response.body);
@@ -414,6 +466,8 @@ export const useChat = (options?: UseChatOptions) => {
 
       let streamDone = false;
       let buffer = ''; // Buffer for incomplete lines across chunks
+      let t_first_sse_logged = false;
+      let t_first_content_logged = false;
 
       try {
         while (true) {
@@ -454,6 +508,10 @@ export const useChat = (options?: UseChatOptions) => {
             {
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               const parsed = lineResult.data as any;
+              if (!t_first_sse_logged) {
+                logger.debug('[TIMING] first SSE event parsed', { elapsed_ms: performance.now() - t_send_start });
+                t_first_sse_logged = true;
+              }
               logger.debug(`[STREAM] Line #${lineCount} - parsed JSON:`, JSON.stringify(parsed).substring(0, 200));
 
                 // Handle new status event format (type: "status")
@@ -995,6 +1053,10 @@ export const useChat = (options?: UseChatOptions) => {
 
                 // Handle content event (including from image generation completion message)
                 if (parsed.type === 'content') {
+                  if (!t_first_content_logged) {
+                    logger.debug('[TIMING] first content chunk received', { elapsed_ms: performance.now() - t_send_start });
+                    t_first_content_logged = true;
+                  }
                   logger.debug(`[STREAM] [CONTENT] Received content:`, (parsed.content as string)?.substring(0, 100));
                   setToolStatus(null);
                   setStatusInfo(null);
@@ -1064,6 +1126,10 @@ export const useChat = (options?: UseChatOptions) => {
                 // Handle content (the actual response - legacy format)
                 const content = (parsed.content as string) || choices?.[0]?.delta?.content;
                 if (content) {
+                  if (!t_first_content_logged) {
+                    logger.debug('[TIMING] first content chunk received', { elapsed_ms: performance.now() - t_send_start });
+                    t_first_content_logged = true;
+                  }
                   logger.debug(`[STREAM] Content received (${content.length} chars):`, content.substring(0, 100));
                   setToolStatus(null);
                   setStatusInfo(null);
