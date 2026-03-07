@@ -89,7 +89,7 @@ agents.md                Full architecture reference (living document)
 
 **Model**: xAI Grok 4.1 Fast (`x-ai/grok-4.1-fast`) via OpenRouter
 
-Primary orchestrator with a 2,000,000-token context window. Runs a ReAct loop (Reason → Act → Observe → Repeat) for up to 30 iterations, routing queries to 140+ tools with parallel execution where safe. Uses a 4-tier tool selection strategy: purpose-built tools (including Desktop Commander file tools) → shell fallback → browser navigation → direct answer. Shell safety guardrails block destructive operations and gate risky commands behind user confirmation. Independent tools run concurrently via `asyncio.gather()` for 30-50% faster multi-tool workflows. Can autonomously generate, validate, and hot-register new Python tools via the skill system. Manages background watches for proactive monitoring with pending alert injection.
+Primary orchestrator with a 2,000,000-token context window. Runs a ReAct loop (Reason → Act → Observe → Repeat) for up to 30 iterations, routing queries to 140+ tools with parallel execution where safe. Uses a 4-tier tool selection strategy: purpose-built tools (including Desktop Commander file tools) → shell fallback → browser navigation → direct answer. Shell safety guardrails block destructive operations and gate risky commands behind user confirmation. Independent tools run concurrently via `asyncio.gather()` for 30-50% faster multi-tool workflows. Can autonomously generate, validate, and hot-register new Python tools via the skill system.
 
 ### Freya — Coding Subagent
 
@@ -158,7 +158,7 @@ Context retrieval target: <150ms. Embedding model: OpenAI `text-embedding-3-smal
 | **Freya Coding** | 7 | read/write/search files, execute commands, git tools |
 | **Shell Safety** | — | Pre-execution analysis, destructive op blocking, confirmation gates |
 | **Skill System** | 3 | Generator, validator, executor with hot-registration (max 20 skills, feature-flagged) |
-| **Watch System** | 6 | create, list, toggle, delete, acknowledge, resolve watches + 7 evaluator types (feature-flagged) |
+| **Scheduled Tasks** | 9 API routes | create, run, pause, resume, stop, inspect, and manage automated workflows |
 
 Google Cloud uses two OAuth connections: **Mountain Meadow** (productivity — Gmail, Drive, Sheets, Calendar) and **Gate Depot** (marketing — GA4, GSC, GMC).
 
@@ -245,7 +245,6 @@ Runtime feature toggles (code defaults):
 - `WORKER_MODE=off` — reminder worker disabled unless set to `colocated` or `dedicated`
 - `ENABLE_SKILLS_V2=false` — Skills V2 selection/injection disabled unless enabled
 - `ENABLE_GENERATED_SKILLS=false` — generated-skill tool runtime disabled unless enabled
-- `HEARTBEAT_COORDINATOR_TOOLS_ENABLED=false` — watch-management coordinator tools disabled unless enabled
 
 ## Core API Routes
 

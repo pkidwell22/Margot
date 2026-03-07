@@ -138,7 +138,9 @@ class Settings(BaseSettings):
     # Coding Agent (Freya) Sandbox Configuration
     # Restricts file system access to specified directories only
     coding_agent_sandbox_enabled: bool = True
-    coding_agent_allowed_paths: list[str] = []  # Set CODING_AGENT_ALLOWED_PATHS in .env (comma-separated)
+    coding_agent_allowed_paths: list[
+        str
+    ] = []  # Set CODING_AGENT_ALLOWED_PATHS in .env (comma-separated)
 
     # Reminder Worker Configuration
     # "off" = no worker, "colocated" = runs inside uvicorn, "dedicated" = external process only
@@ -173,15 +175,13 @@ class Settings(BaseSettings):
     notification_orchestrator_enabled: bool = False
     dual_send_critical_enabled: bool = False
 
-    # Heartbeat Service
+    # Deprecated heartbeat/watch flags retained as no-op env compatibility.
     heartbeat_enabled: bool = False
-    heartbeat_user_id: str = "c1d707fd-3cee-4ad4-a20d-3ba4eda2258e"
-    admin_api_key: str = ""
-
-    # Interval/Cron Watches (LOBSTER-07)
+    heartbeat_user_id: str = ""
     heartbeat_interval_watches_enabled: bool = False
-    # Coordinator Watch Tools (LOBSTER-09)
     heartbeat_coordinator_tools_enabled: bool = False
+
+    admin_api_key: str = ""
 
     # Generated Skills (LOBSTER-04/05/06)
     enable_generated_skills: bool = False
@@ -201,11 +201,21 @@ class Settings(BaseSettings):
 
     # DCR: Google Tool Runtime Configuration
     google_tool_runtime_mode: str = "subprocess"  # subprocess | direct | shadow
-    google_tool_fallback_enabled: bool = True  # per-tool fallback from direct to subprocess
-    google_tool_direct_allowlist: str = ""  # comma-separated tools allowed in direct mode (empty = all)
-    google_tool_subprocess_forced: str = ""  # comma-separated tools always forced to subprocess
-    google_tool_canary_enabled: bool = False  # enable canary rollout (percentage-based direct mode)
-    google_tool_canary_percentage: int = 0  # 0-100, percentage of requests using direct mode
+    google_tool_fallback_enabled: bool = (
+        True  # per-tool fallback from direct to subprocess
+    )
+    google_tool_direct_allowlist: str = (
+        ""  # comma-separated tools allowed in direct mode (empty = all)
+    )
+    google_tool_subprocess_forced: str = (
+        ""  # comma-separated tools always forced to subprocess
+    )
+    google_tool_canary_enabled: bool = (
+        False  # enable canary rollout (percentage-based direct mode)
+    )
+    google_tool_canary_percentage: int = (
+        0  # 0-100, percentage of requests using direct mode
+    )
 
     # LOBSTER2 Configuration (locked defaults per implementation contract)
     enable_unified_skill_runtime: bool = False
@@ -217,7 +227,9 @@ class Settings(BaseSettings):
     browser_trace_retention_days: int = 7
     max_recovery_attempts: int = 2
     enable_candidate_skill_promotion: bool = False
-    enable_checkpoint_execution: bool = False  # TEACH-007: checkpoint gates in ralph_loop
+    enable_checkpoint_execution: bool = (
+        False  # TEACH-007: checkpoint gates in ralph_loop
+    )
     lobster2_artifacts_dir: str = "test-artifacts/lobster2"
 
     @field_validator(

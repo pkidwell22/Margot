@@ -205,6 +205,55 @@ def test_normalize_email_tool_arguments_extracts_markdown_from_html_wrapper() ->
     assert "<style>" not in normalized["body"]
 
 
+def test_normalize_email_tool_arguments_decodes_escaped_newlines() -> None:
+    executor = TaskExecutor()
+
+    normalized = executor._normalize_email_tool_arguments(
+        tool_name="gcloud_gmail_send_message",
+        arguments={
+            "to": ["analyst@example.com"],
+            "subject": "Daily Brief",
+            "body": "# Daily Brief\\n\\n## Highlights\\n- Item 1\\n- Item 2",
+            "is_html": False,
+        },
+    )
+
+    assert "\\n" not in normalized["body"]
+    assert "\n\n" in normalized["body"]
+
+
+def test_normalize_email_tool_arguments_forces_markdown_for_hybrid_content() -> None:
+    executor = TaskExecutor()
+
+    normalized = executor._normalize_email_tool_arguments(
+        tool_name="gcloud_gmail_send_message",
+        arguments={
+            "to": ["analyst@example.com"],
+            "subject": "Daily Brief",
+            "body": "## Executive Summary\\n\\n<strong>Key update:</strong> Escalation continues.<br>\\n- Item 1",
+            "is_html": True,
+        },
+    )
+
+    assert normalized["is_html"] is False
+
+
+def test_normalize_email_tool_arguments_preserves_structured_html_fragment() -> None:
+    executor = TaskExecutor()
+
+    normalized = executor._normalize_email_tool_arguments(
+        tool_name="gcloud_gmail_send_message",
+        arguments={
+            "to": ["analyst@example.com"],
+            "subject": "Daily Brief",
+            "body": "<div><h2>Daily Brief</h2><p>Item 1</p><ul><li>A</li><li>B</li></ul></div>",
+            "is_html": True,
+        },
+    )
+
+    assert normalized["is_html"] is True
+
+
 def test_result_content_indicates_tool_failure_for_error_text() -> None:
     executor = TaskExecutor()
 

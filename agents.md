@@ -4909,18 +4909,7 @@ Autonomous tool generation: natural language → validated Python → hot-regist
 
 #### Pillar 3: Proactive Behavior Extensions (LOBSTER-07/08/09/13)
 
-Extends the existing heartbeat/watch system with flexible scheduling, new evaluators, coordinator tools, and iOS notification-to-conversation flow.
-
-- **LOBSTER-07 — Heartbeat Schema Extension**: Alembic migration adds `schedule_mode` (slot/interval/cron), `interval_minutes`, `cron_expression`, `seed_message_template` to watches. Alert lifecycle columns: `acknowledged_at`, `resolved_at`, `acknowledged_by`. `croniter` dependency for cron scheduling. `acknowledge_watch()` and `resolve_watch()` methods with notification suppression for acknowledged alerts.
-- **LOBSTER-08 — New Watch Evaluator Types**: 3 evaluators added to `watch_evaluators.py`:
- - `UptimeCheckEvaluator` — HTTP health checks with configurable timeout/status/redirects
- - `ContentChangeEvaluator` — SHA-256 hash-based content change detection with optional CSS selector
- - `GitHubPRStaleEvaluator` — detects PRs older than configurable threshold via GitHub MCP
-- **LOBSTER-09 — Coordinator Watch Tools & Alert Injection**: 6 coordinator tools (`create_watch`, `list_watches`, `toggle_watch`, `delete_watch`, `acknowledge_watch`, `resolve_watch`). Natural language schedule parsing (`schedule_parser.py`). Pending alert injection into coordinator context before ReAct loop. Prompt section for watch management guidance.
-- **LOBSTER-13 — Notification Tap → Contextual Conversation**: Watch alerts include `seed_message` in APNs payload. iOS extracts seed on tap, creates new conversation, sends seed to backend. Coordinator investigates alert proactively. APNs 4KB truncation guard. Retry-with-delay for seed conversations in `ConversationSidebar`.
-
-**Files**: `app/services/schedule_parser.py`, `watch_tools.py`, `pending_alerts.py` (new), `app/services/watch_evaluators.py`, `watch_registry.py`, `heartbeat_service.py`, `apns_service.py`, `notification_orchestrator.py` (modified), `IOS-APP/Margot/Services/NotificationDelegate.swift`, `NotificationReplyHandler.swift`, `Views/ConversationSidebar.swift` (modified)
-**Feature Flags**: `heartbeat_interval_watches_enabled`, `heartbeat_coordinator_tools_enabled` (default: `false`)
+This sprint originally added the heartbeat/watch subsystem. That feature has since been retired in favor of scheduled tasks, and the runtime/admin/config surfaces for heartbeat and watches were removed on 2026-03-06.
 
 #### Test Coverage
 

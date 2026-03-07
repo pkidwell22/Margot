@@ -682,9 +682,11 @@ class GmailTools:
                 # Original behavior
                 if is_html:
                     message = MIMEMultipart("alternative")
-                    message.attach(MIMEText(body, "html"))
+                    plain_body = self.formatter.to_plain_text(body)
+                    message.attach(MIMEText(plain_body, "plain", "utf-8"))
+                    message.attach(MIMEText(body, "html", "utf-8"))
                 else:
-                    message = MIMEText(body)
+                    message = MIMEText(body, "plain", "utf-8")
 
                 message["to"] = to_address
                 message["subject"] = subject
@@ -1174,9 +1176,11 @@ class GmailTools:
         """Create email message in Gmail format."""
         if is_html:
             message = MIMEMultipart("alternative")
-            message.attach(MIMEText(body, "html"))
+            plain_body = self.formatter.to_plain_text(body)
+            message.attach(MIMEText(plain_body, "plain", "utf-8"))
+            message.attach(MIMEText(body, "html", "utf-8"))
         else:
-            message = MIMEText(body)
+            message = MIMEText(body, "plain", "utf-8")
 
         message["to"] = ", ".join(to)
         message["subject"] = subject

@@ -150,7 +150,9 @@ async def lifespan(app: FastAPI):
         )
     except Exception as e:
         logger.warning(f"[RUNTIME] Google tools init failed: {e}")
-        logger.info("[RUNTIME] Google tools will be available after OAuth authentication")
+        logger.info(
+            "[RUNTIME] Google tools will be available after OAuth authentication"
+        )
 
     # Initialize tool schemas cache (PERFORMANCE OPTIMIZATION)
     logger.info("[CACHE] Initializing tool schemas cache...")
@@ -278,18 +280,6 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"[LEARNING] Failed to start learning loop: {e}")
 
-    # Start heartbeat service if enabled
-    if settings.heartbeat_enabled:
-        try:
-            from app.services.heartbeat_service import get_heartbeat_service
-
-            heartbeat_svc = get_heartbeat_service()
-            await heartbeat_svc.start()
-            app.state.heartbeat_service = heartbeat_svc
-            logger.info("[HEARTBEAT] Heartbeat service started")
-        except Exception as e:
-            logger.error(f"[HEARTBEAT] Failed to start: {e}")
-
     # Start task executor if enabled
     if settings.task_executor_enabled:
         try:
@@ -343,14 +333,6 @@ async def lifespan(app: FastAPI):
     if maintenance_task:
         maintenance_task.cancel()
         logger.info("[MAINTENANCE] Periodic cleanup stopped")
-
-    # Stop heartbeat service
-    if hasattr(app.state, "heartbeat_service"):
-        try:
-            await app.state.heartbeat_service.stop()
-            logger.info("[HEARTBEAT] Heartbeat service stopped")
-        except Exception as e:
-            logger.warning(f"[HEARTBEAT] Cleanup error: {e}")
 
     # Stop reminder worker
     if hasattr(app.state, "reminder_worker"):

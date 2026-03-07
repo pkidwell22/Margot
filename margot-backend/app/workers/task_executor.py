@@ -2538,12 +2538,22 @@ class TaskExecutor:
             return normalized
 
         body = normalized.get("body")
+        if isinstance(body, str):
+            normalized_body = self._normalize_escaped_email_body(body)
+            if normalized_body != body:
+                normalized["body"] = normalized_body
+                body = normalized_body
+                logger.warning(
+                    "[TASK_EXEC] Normalized email args: decoded escaped control sequences in body (tool=%s)",
+                    tool_name,
+                )
+
         is_html = normalized.get("is_html")
         if (
             is_html is True
             and isinstance(body, str)
             and self._looks_like_markdown_content(body)
-            and not self._looks_like_rendered_html_content(body)
+            and not self._is_fully_rendered_html(body)
         ):
             extracted_markdown = self._extract_markdown_from_html_wrapper(body)
             if extracted_markdown:
@@ -2574,18 +2584,77 @@ class TaskExecutor:
             for pattern in markdown_patterns
         )
 
-    def _looks_like_rendered_html_content(self, text: Optional[str]) -> bool:
-        """Detect rendered HTML content (not just wrapper tags/style blocks)."""
+    def _normalize_escaped_email_body(self, text: Optional[str]) -> str:
+        """Best-effort decode for body strings containing literal escaped controls."""
+        if not isinstance(text, str) or not text:
+            return text or ""
+
+        escaped_crlf = text.count("\\r\\n")
+        escaped_newlines = text.replace("\\r\\n", "").count("\\n") + escaped_crlf
+        escaped_tabs = text.count("\\t")
+        escaped_controls = escaped_newlines + escaped_tabs
+        has_real_newlines = "\n" in text or "\r" in text
+
+        if escaped_controls == 0:
+            return text
+
+        candidate = (
+            text.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", "\t")
+        )
+
+        if candidate == text:
+            return text
+
+        if escaped_controls >= 2:
+            return candidate
+
+        if has_real_newlines:
+            return text
+
+        if self._looks_like_markdown_content(candidate):
+            return candidate
+
+        return text
+
+    def _is_fully_rendered_html(self, text: Optional[str]) -> bool:
+        """Return True only for content that is clearly fully-rendered HTML."""
         if not isinstance(text, str) or not text.strip():
             return False
 
-        return bool(
-            re.search(
-                r"<\s*(table|div|p|h[1-6]|ul|ol|li|span|br|strong|em|a|blockquote|pre|code)(\s|>)",
-                text,
-                flags=re.IGNORECASE,
-            )
+        stripped = text.strip()
+        has_html_root = bool(
+            re.search(r"<\s*!doctype\s+html|<\s*html(\s|>)", stripped, re.IGNORECASE)
         )
+
+        if has_html_root:
+            html_body = self._extract_html_body_fragment(stripped)
+            body_for_check = html_body or stripped
+            return not self._looks_like_markdown_content(body_for_check)
+
+        structural_tags = re.findall(
+            r"<\s*(div|section|article|main|header|footer|table|thead|tbody|tr|th|td|p|ul|ol|li|h[1-6]|blockquote|pre)(\s|>)",
+            stripped,
+            flags=re.IGNORECASE,
+        )
+        if len(structural_tags) < 5:
+            return False
+
+        return not self._looks_like_markdown_content(stripped)
+
+    def _extract_html_body_fragment(self, text: str) -> str:
+        """Extract body payload from HTML wrapper when available."""
+        if not text:
+            return ""
+
+        body_match = re.search(
+            r"<body[^>]*>(?P<body>.*?)</body>",
+            text,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+        if not body_match:
+            return ""
+
+        return body_match.group("body").strip()
 
     def _extract_markdown_from_html_wrapper(self, text: Optional[str]) -> str:
         """Extract markdown payload from HTML wrapper templates when present."""

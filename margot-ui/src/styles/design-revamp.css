@@ -1907,10 +1907,11 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
 .cp-env-group-rows {
   display: flex;
   flex-direction: column;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.01);
-  overflow: hidden;
+  gap: 8px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
 }
 
 .cp-env-group-row {
@@ -1918,7 +1919,9 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
   grid-template-columns: minmax(220px, 1fr) minmax(260px, 1.35fr);
   gap: 16px;
   align-items: center;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: none;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
   padding: 10px 14px;
 }
 
@@ -1927,7 +1930,7 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
 }
 
 .cp-env-group-row:nth-child(even) {
-  background: rgba(255, 255, 255, 0.018);
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .cp-env-group-key {
@@ -1948,10 +1951,11 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
 .cp-user-values-rows {
   display: flex;
   flex-direction: column;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.01);
-  overflow: hidden;
+  gap: 8px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
 }
 
 .cp-user-values-row {
@@ -1959,7 +1963,9 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
   grid-template-columns: minmax(220px, 1fr) minmax(300px, 1.5fr);
   gap: 16px;
   align-items: center;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: none;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
   padding: 10px 14px;
 }
 
@@ -1968,7 +1974,7 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
 }
 
 .cp-user-values-row:nth-child(even) {
-  background: rgba(255, 255, 255, 0.018);
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .cp-user-values-key {

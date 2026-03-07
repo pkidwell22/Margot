@@ -99,6 +99,7 @@ const FRONTEND_ENV_GROUPS: EnvGroup[] = [
       { key: 'DEBUG_VERBOSE', placeholder: 'false' },
       { key: 'API_HOST', placeholder: '127.0.0.1' },
       { key: 'API_PORT', placeholder: '8000' },
+      { key: 'ADMIN_API_KEY', placeholder: '(empty)' },
     ],
   },
   {
@@ -135,16 +136,6 @@ const FRONTEND_ENV_GROUPS: EnvGroup[] = [
       { key: 'APNS_ENVIRONMENT', placeholder: 'sandbox' },
       { key: 'NOTIFICATION_ORCHESTRATOR_ENABLED', placeholder: 'false' },
       { key: 'DUAL_SEND_CRITICAL_ENABLED', placeholder: 'false' },
-    ],
-  },
-  {
-    title: 'Heartbeat + Watches',
-    entries: [
-      { key: 'HEARTBEAT_ENABLED', placeholder: 'false' },
-      { key: 'HEARTBEAT_USER_ID', placeholder: 'c1d707fd-3cee-4ad4-a20d-3ba4eda2258e' },
-      { key: 'ADMIN_API_KEY', placeholder: '(empty)' },
-      { key: 'HEARTBEAT_INTERVAL_WATCHES_ENABLED', placeholder: 'false' },
-      { key: 'HEARTBEAT_COORDINATOR_TOOLS_ENABLED', placeholder: 'false' },
     ],
   },
   {

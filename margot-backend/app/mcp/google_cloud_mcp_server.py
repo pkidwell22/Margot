@@ -2644,7 +2644,7 @@ See run_ga4_report for full metric list.""",
     # Gmail Tools - Message Sending
     {
         "name": "gmail_send_message",
-        "description": "Send a new Gmail message with optional file attachments. Supports HTML body and multiple attachments.",
+        "description": "Send a new Gmail message with optional file attachments. Prefer markdown body content; the system auto-formats markdown into styled HTML. Set is_html=true only for complete pre-rendered HTML.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -2654,11 +2654,18 @@ See run_ga4_report for full metric list.""",
                     "description": "Recipient email addresses",
                 },
                 "subject": {"type": "string"},
-                "body": {"type": "string"},
+                "body": {
+                    "type": "string",
+                    "description": "Email body in markdown format (preferred). Markdown is automatically converted to styled HTML email.",
+                },
                 "cc": {"type": "array", "items": {"type": "string"}},
                 "bcc": {"type": "array", "items": {"type": "string"}},
                 "reply_to": {"type": "string"},
-                "is_html": {"type": "boolean", "default": False},
+                "is_html": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Set true only when body already contains complete pre-rendered HTML. Keep false for markdown or plain text.",
+                },
                 "attachments": {
                     "type": "array",
                     "description": "List of file attachments",
@@ -2690,7 +2697,7 @@ See run_ga4_report for full metric list.""",
     },
     {
         "name": "gmail_create_draft",
-        "description": "Create a Gmail draft message without sending. Use for 'draft for review' workflows.",
+        "description": "Create a Gmail draft message without sending. Prefer markdown body content; the system auto-formats markdown into styled HTML. Set is_html=true only for complete pre-rendered HTML.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -2702,7 +2709,7 @@ See run_ga4_report for full metric list.""",
                 "subject": {"type": "string", "description": "Email subject"},
                 "body": {
                     "type": "string",
-                    "description": "Email body (plain text or HTML)",
+                    "description": "Email body in markdown format (preferred). Markdown is automatically converted to styled HTML email.",
                 },
                 "cc": {
                     "type": "array",
@@ -2718,7 +2725,7 @@ See run_ga4_report for full metric list.""",
                 "is_html": {
                     "type": "boolean",
                     "default": False,
-                    "description": "If true, body is HTML",
+                    "description": "Set true only when body already contains complete pre-rendered HTML. Keep false for markdown or plain text.",
                 },
             },
             "required": ["to", "subject", "body"],
@@ -2726,14 +2733,21 @@ See run_ga4_report for full metric list.""",
     },
     {
         "name": "gmail_reply_to_message",
-        "description": "Reply to an existing Gmail message.",
+        "description": "Reply to an existing Gmail message. Prefer markdown body content; the system auto-formats markdown into styled HTML. Set is_html=true only for complete pre-rendered HTML.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "message_id": {"type": "string"},
-                "body": {"type": "string"},
+                "body": {
+                    "type": "string",
+                    "description": "Reply body in markdown format (preferred). Markdown is automatically converted to styled HTML email.",
+                },
                 "reply_all": {"type": "boolean", "default": False},
-                "is_html": {"type": "boolean", "default": False},
+                "is_html": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Set true only when body already contains complete pre-rendered HTML. Keep false for markdown or plain text.",
+                },
             },
             "required": ["message_id", "body"],
         },

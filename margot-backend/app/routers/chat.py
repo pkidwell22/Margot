@@ -2350,21 +2350,6 @@ Write the essay:"""
             else:
                 logger.info(f"[MEMORY] Memory disabled, skipping context injection")
 
-            # LOBSTER-09: Inject pending watch alerts
-            if settings.heartbeat_coordinator_tools_enabled and request.user_id:
-                try:
-                    from app.services.pending_alerts import get_pending_alert_context
-
-                    alert_context = await get_pending_alert_context(request.user_id)
-                    if alert_context:
-                        # Insert before user query (last message) to preserve prompt cache
-                        messages.insert(
-                            -1, {"role": "system", "content": alert_context}
-                        )
-                        logger.info("[ALERTS] Injected pending watch alerts")
-                except Exception as e:
-                    logger.warning(f"[ALERTS] Failed to inject pending alerts: {e}")
-
         except Exception as e:
             logger.error(
                 f"[PERSISTENCE] Error during persistence/memory integration: {e}"

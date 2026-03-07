@@ -429,6 +429,60 @@ class TestMessageSending:
 
         assert result["id"] == "sent-msg-1"
 
+    def test_send_html_message_includes_plain_fallback_and_utf8(self, gmail_tools):
+        """HTML sends should include plain fallback and UTF-8 charset."""
+        import email
+
+        gmail_tools.service.users().messages().send().execute.return_value = {
+            "id": "sent-msg-2",
+            "threadId": "thread-2",
+            "labelIds": ["SENT"],
+        }
+
+        gmail_tools.send_message(
+            to=["recipient@example.com"],
+            subject="UTF8 HTML",
+            body="<h1>Résumé</h1><p>Señorita</p>",
+            is_html=True,
+        )
+
+        call_args = gmail_tools.service.users().messages().send.call_args
+        raw_message = call_args[1]["body"]["raw"]
+        decoded = base64.urlsafe_b64decode(raw_message)
+        parsed = email.message_from_bytes(decoded)
+
+        assert parsed.get_content_type() == "multipart/alternative"
+        parts = [p for p in parsed.walk() if p.get_content_maintype() != "multipart"]
+        assert len(parts) == 2
+        assert parts[0].get_content_type() == "text/plain"
+        assert parts[0].get_content_charset() == "utf-8"
+        assert parts[1].get_content_type() == "text/html"
+        assert parts[1].get_content_charset() == "utf-8"
+
+    def test_send_plain_message_uses_utf8_charset(self, gmail_tools):
+        """Plain text sends should use UTF-8 charset."""
+        import email
+
+        gmail_tools.service.users().messages().send().execute.return_value = {
+            "id": "sent-msg-3",
+            "threadId": "thread-3",
+            "labelIds": ["SENT"],
+        }
+
+        gmail_tools.send_message(
+            to=["recipient@example.com"],
+            subject="UTF8 plain",
+            body="Café résumé",
+        )
+
+        call_args = gmail_tools.service.users().messages().send.call_args
+        raw_message = call_args[1]["body"]["raw"]
+        decoded = base64.urlsafe_b64decode(raw_message)
+        parsed = email.message_from_bytes(decoded)
+
+        assert parsed.get_content_type() == "text/plain"
+        assert parsed.get_content_charset() == "utf-8"
+
     def test_reply_to_message(self, gmail_tools):
         """Test replying to message."""
         # Mock original message
@@ -455,6 +509,47 @@ class TestMessageSending:
 
         assert result["id"] == "reply-msg"
         assert result["thread_id"] == "thread-1"
+
+    def test_reply_html_message_includes_plain_fallback_and_utf8(self, gmail_tools):
+        """HTML replies should include plain fallback and UTF-8 charset."""
+        import email
+
+        gmail_tools.service.users().messages().get().execute.return_value = {
+            "id": "original-msg",
+            "threadId": "thread-1",
+            "payload": {
+                "headers": [
+                    {"name": "From", "value": "sender@example.com"},
+                    {"name": "Subject", "value": "Original Subject"},
+                    {"name": "Message-ID", "value": "<msg-id@example.com>"},
+                ]
+            },
+        }
+
+        gmail_tools.service.users().messages().send().execute.return_value = {
+            "id": "reply-msg-html",
+            "threadId": "thread-1",
+            "labelIds": ["SENT"],
+        }
+
+        gmail_tools.reply_to_message(
+            "original-msg",
+            "<p>Thanks, señor.</p>",
+            is_html=True,
+        )
+
+        call_args = gmail_tools.service.users().messages().send.call_args
+        raw_message = call_args[1]["body"]["raw"]
+        decoded = base64.urlsafe_b64decode(raw_message)
+        parsed = email.message_from_bytes(decoded)
+
+        assert parsed.get_content_type() == "multipart/alternative"
+        parts = [p for p in parsed.walk() if p.get_content_maintype() != "multipart"]
+        assert len(parts) == 2
+        assert parts[0].get_content_type() == "text/plain"
+        assert parts[0].get_content_charset() == "utf-8"
+        assert parts[1].get_content_type() == "text/html"
+        assert parts[1].get_content_charset() == "utf-8"
 
 
 class TestSendMessageWithAttachments:

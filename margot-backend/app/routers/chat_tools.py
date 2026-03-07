@@ -241,13 +241,6 @@ TOOL_DISPLAY_NAMES = {
     "browser_press_key": "Pressing Key",
     "browser_wait_for": "Waiting",
     # NOTE: Freya (execute_coding_task) removed - now user-selected via use_freya flag
-    # Watch management (LOBSTER-09)
-    "create_watch": "Creating Watch",
-    "list_watches": "Listing Watches",
-    "toggle_watch": "Toggling Watch",
-    "delete_watch": "Deleting Watch",
-    "acknowledge_watch": "Acknowledging Alert",
-    "resolve_watch": "Resolving Alert",
 }
 
 
@@ -464,9 +457,7 @@ async def initialize_tools_cache():
         }
 
         filtered_tools = [
-            t
-            for t in all_gcloud_tools
-            if t["function"]["name"] not in EXTRA_BANNED
+            t for t in all_gcloud_tools if t["function"]["name"] not in EXTRA_BANNED
         ]
 
         tools.extend(filtered_tools)
@@ -698,18 +689,6 @@ async def initialize_tools_cache():
             }
         )
         logger.info("   - Loaded: 3 skill management tools (create, list, delete)")
-
-    # LOBSTER-09: Load watch management tools for coordinator
-    if settings.heartbeat_coordinator_tools_enabled:
-        try:
-            from app.services.watch_tools import WATCH_TOOL_DEFINITIONS
-
-            tools.extend(WATCH_TOOL_DEFINITIONS)
-            logger.info(
-                f"   - Loaded: {len(WATCH_TOOL_DEFINITIONS)} watch management tools"
-            )
-        except Exception as e:
-            logger.warning(f"Could not load watch management tools: {e}")
 
     _TOOLS_CACHE = tools
     _TOOLS_CACHE_LOADED = True
@@ -1404,14 +1383,6 @@ async def _execute_tool_call_impl(
                 }
             ),
         }
-
-    # LOBSTER-09: Route watch management tools
-    if settings.heartbeat_coordinator_tools_enabled:
-        from app.services.watch_tools import WATCH_TOOL_NAMES, execute_watch_tool
-
-        if function_name in WATCH_TOOL_NAMES:
-            uid = user_id or settings.heartbeat_user_id
-            return await execute_watch_tool(function_name, arguments, uid)
 
     # Route to Firecrawl for web search
     if function_name == "search_web":
