@@ -16,8 +16,6 @@ routers/
 ├── tts.py                       # Text-to-speech
 ├── search.py                    # Web search
 ├── admin.py                     # Admin/debug
-├── coding_practices.py          # Freya RAG
-├── coding_agent.py              # Freya subagent
 ├── light_research.py            # Light Research API
 ├── deep_research_v2.py          # Deep Research V2 API
 ├── specialized_research.py      # Legacy research (deprecated)

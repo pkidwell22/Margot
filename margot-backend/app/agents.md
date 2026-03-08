@@ -49,8 +49,6 @@ app/
 | `admin` | `/api` | Admin/debug endpoints |
 | `uploads` | `/api` | File upload handling |
 | `images` | `/` | Image generation (Nano Banana) |
-| `coding_practices` | `/api` | Freya RAG system |
-| `coding_agent` | `/api` | Freya coding subagent |
 | `specialized_research` | `/` | Legacy research (deprecated) |
 | `light_research` | `/` | Light Research (4-agent, fast) |
 | `deep_research_v2` | `/` | Deep Research V2 (premium) |

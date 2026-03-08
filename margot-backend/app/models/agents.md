@@ -10,8 +10,6 @@ models/
 ├── conversation.py     # Conversation persistence
 ├── research.py         # Research request/response models
 ├── memory.py           # Memory system models
-├── coding_practice.py  # Freya coding practice models
-├── coding_task.py      # Freya task models
 ├── file_attachment.py  # File upload models
 ├── google_cloud.py     # Google Cloud integration
 └── image.py            # Image generation models
