@@ -403,7 +403,7 @@ struct ImagePlaceholder: View {
                         .foregroundStyle(.secondary)
                 } else {
                     ProgressView()
-                        .tint(.brandGreen)
+                        .tint(.white.opacity(0.78))
                 }
             }
     }
@@ -468,7 +468,7 @@ struct InlineMarkdownImage: View {
                     }
                 } else {
                     ProgressView()
-                        .tint(.brandGreen)
+                        .tint(.white.opacity(0.78))
                 }
             }
     }

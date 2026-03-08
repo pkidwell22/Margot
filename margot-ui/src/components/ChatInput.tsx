@@ -731,13 +731,13 @@ export const ChatInput = ({
                 onReasoningToggle();
                 setBrainMenuOpen(false);
               }}
-              className={`chat-input-menu-item ${reasoningEnabled ? 'active' : ''}`}
+              className={`chat-input-menu-item ${reasoningEnabled ? 'active reasoning-active' : ''}`}
             >
               <Link size={14} />
               <span>Enable Reasoning</span>
               {reasoningEnabled && (
                 <svg
-                  className="chat-input-menu-check"
+                  className="chat-input-menu-check reasoning-active"
                   width="14"
                   height="14"
                   viewBox="0 0 16 16"
@@ -836,14 +836,14 @@ export const ChatInput = ({
             <button
               key={cmd.id}
               type="button"
-              className={`slash-command-item ${index === slashMenuIndex ? 'selected' : ''} ${cmd.isActive ? 'active' : ''}`}
+              className={`slash-command-item ${index === slashMenuIndex ? 'selected' : ''} ${cmd.isActive ? 'active' : ''} ${cmd.id === 'reasoning' && cmd.isActive ? 'reasoning-active' : ''}`}
               onClick={() => selectSlashCommand(cmd)}
               onMouseEnter={() => setSlashMenuIndex(index)}
             >
               <span className="slash-command-label">{cmd.label}</span>
               {cmd.isActive && (
                 <svg
-                  className="slash-command-check"
+                  className={`slash-command-check ${cmd.id === 'reasoning' ? 'reasoning-active' : ''}`}
                   width="14"
                   height="14"
                   viewBox="0 0 16 16"
@@ -957,7 +957,7 @@ export const ChatInput = ({
               ref={brainButtonRef}
               type="button"
               onClick={() => setBrainMenuOpen(!brainMenuOpen)}
-              className={`chat-input-brain-button ${reasoningEnabled || deepResearchEnabled || deepResearchV2Active ? 'has-active' : ''}`}
+              className={`chat-input-brain-button ${reasoningEnabled || deepResearchEnabled || deepResearchV2Active ? 'has-active' : ''} ${reasoningEnabled ? 'reasoning-active' : ''}`}
               title="Thinking Options"
             >
               <Brain size={14} />

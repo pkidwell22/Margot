@@ -74,7 +74,7 @@ struct SlashCommandPopup: View {
                             if isActive(command) {
                                 Image(systemName: "checkmark")
                                     .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(.brandGreen)
+                                    .foregroundStyle(.white.opacity(0.82))
                                     .padding(.trailing, 4)
                             }
 

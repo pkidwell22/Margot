@@ -111,7 +111,7 @@ struct ZoomableImageView: View {
 
                 case .empty:
                     ProgressView()
-                        .tint(.brandGreen)
+                        .tint(.white.opacity(0.78))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 @unknown default:

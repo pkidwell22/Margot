@@ -202,7 +202,13 @@ struct ChatView: View {
                     text: $inputText,
                     pendingAttachments: $pendingAttachments,
                     isStreaming: viewModel.isStreaming || viewModel.isUploading,
+                    reasoningEnabled: settings.enableReasoning,
+                    lightResearchEnabled: settings.useLightResearch,
+                    deepResearchEnabled: settings.useDeepResearch,
                     currentStatus: viewModel.streamingState?.currentStatus,
+                    onSetReasoning: { settings.enableReasoning = $0 },
+                    onSetLightResearch: setLightResearch,
+                    onSetDeepResearch: setDeepResearch,
                     onSend: sendMessage,
                     onStop: { viewModel.cancelStream() },
                     onFocusChange: { isFocused in
@@ -239,7 +245,21 @@ struct ChatView: View {
             }
         }
         .sheet(isPresented: $showingAttachmentOptions) {
-            AttachmentOptionsSheet(pendingAttachments: $pendingAttachments)
+            AttachmentOptionsSheet(
+                pendingAttachments: $pendingAttachments,
+                reasoningEnabled: Binding(
+                    get: { settings.enableReasoning },
+                    set: { settings.enableReasoning = $0 }
+                ),
+                lightResearchEnabled: Binding(
+                    get: { settings.useLightResearch },
+                    set: { setLightResearch($0) }
+                ),
+                deepResearchEnabled: Binding(
+                    get: { settings.useDeepResearch },
+                    set: { setDeepResearch($0) }
+                )
+            )
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notification in
             updateKeyboardHeight(notification)
@@ -273,9 +293,9 @@ struct ChatView: View {
         // Toggle the corresponding setting
         switch command.id {
         case "research":
-            settings.useDeepResearch.toggle()
+            setDeepResearch(!settings.useDeepResearch)
         case "light":
-            settings.useLightResearch.toggle()
+            setLightResearch(!settings.useLightResearch)
         case "reason":
             settings.enableReasoning.toggle()
         case "image":
@@ -288,6 +308,20 @@ struct ChatView: View {
             showingAttachmentOptions = true
         default:
             break
+        }
+    }
+
+    private func setLightResearch(_ enabled: Bool) {
+        settings.useLightResearch = enabled
+        if enabled {
+            settings.useDeepResearch = false
+        }
+    }
+
+    private func setDeepResearch(_ enabled: Bool) {
+        settings.useDeepResearch = enabled
+        if enabled {
+            settings.useLightResearch = false
         }
     }
 
@@ -381,7 +415,7 @@ struct UploadProgressView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     ProgressView()
-                        .tint(.brandGreen)
+                        .tint(.white.opacity(0.72))
 
                     if let progress = progress {
                         Text("Uploading \(progress.current + 1) of \(progress.total)...")
@@ -575,8 +609,12 @@ struct NoConnectionView: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 24)
                     .padding(.vertical, 12)
-                    .background(Color.brandGreen)
+                    .background(Color.white.opacity(0.08))
                     .clipShape(Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
+                    )
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -589,12 +627,18 @@ struct NoConnectionView: View {
 struct AttachmentOptionsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var pendingAttachments: [PendingAttachment]
+    @Binding var reasoningEnabled: Bool
+    @Binding var lightResearchEnabled: Bool
+    @Binding var deepResearchEnabled: Bool
 
     @State private var showPhotoPicker = false
     @State private var showDocumentPicker = false
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
     @State private var showAlert = false
     @State private var alertMessage = ""
+    @State private var localReasoningEnabled = false
+    @State private var localLightResearchEnabled = false
+    @State private var localDeepResearchEnabled = false
 
     private var remainingSlots: Int {
         Constants.Attachments.maxTotalAttachments - pendingAttachments.count
@@ -606,7 +650,7 @@ struct AttachmentOptionsSheet: View {
 
     private var subtitleText: String {
         canAddMore
-            ? "Choose what you want to attach"
+            ? "Attach files and choose how Margot should approach the next message"
             : "Attachment limit reached (\(Constants.Attachments.maxTotalAttachments) max)"
     }
 
@@ -620,7 +664,7 @@ struct AttachmentOptionsSheet: View {
 
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Add Files")
+                    Text("Add to Chat")
                         .font(.custom("BricolageGrotesque-SemiBold", size: 26))
                         .foregroundStyle(.white.opacity(0.92))
 
@@ -649,39 +693,66 @@ struct AttachmentOptionsSheet: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 14)
 
-            VStack(spacing: 0) {
-                AttachmentOptionRow(
-                    iconName: "photo.on.rectangle",
-                    title: "Photo Library",
-                    subtitle: "Choose photos or videos",
-                    enabled: canAddMore,
-                    action: { showPhotoPicker = true }
-                )
+            VStack(spacing: 16) {
+                HStack(spacing: 14) {
+                    AttachmentActionTile(
+                        iconName: "photo.on.rectangle",
+                        title: "Photos",
+                        enabled: canAddMore,
+                        action: { showPhotoPicker = true }
+                    )
 
-                Rectangle()
-                    .fill(Color.white.opacity(0.08))
-                    .frame(height: 1)
-                    .padding(.leading, 56)
+                    AttachmentActionTile(
+                        iconName: "doc",
+                        title: "Files",
+                        enabled: canAddMore,
+                        action: { showDocumentPicker = true }
+                    )
+                }
 
-                AttachmentOptionRow(
-                    iconName: "doc",
-                    title: "Choose File",
-                    subtitle: "Documents, PDFs, and more",
-                    enabled: canAddMore,
-                    action: { showDocumentPicker = true }
+                VStack(spacing: 0) {
+                    AttachmentToggleRow(
+                        iconName: "brain.head.profile",
+                        title: "Reasoning",
+                        subtitle: "Give Margot more time to think",
+                        isOn: reasoningToggleBinding
+                    )
+
+                    AttachmentToggleDivider()
+
+                    AttachmentToggleRow(
+                        iconName: "magnifyingglass",
+                        title: "Light Research",
+                        subtitle: "Quicker research across the web",
+                        isOn: lightResearchToggleBinding
+                    )
+
+                    AttachmentToggleDivider()
+
+                    AttachmentToggleRow(
+                        iconName: "microscope",
+                        title: "Deep Research",
+                        subtitle: "Slower, more thorough investigation",
+                        isOn: deepResearchToggleBinding
+                    )
+                }
+                .background(Color(hex: "1f1f1f"))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Color(hex: "303030"), lineWidth: 1)
                 )
             }
-            .background(Color(hex: "1f1f1f"))
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(Color(hex: "303030"), lineWidth: 1)
-            )
             .padding(.horizontal, 20)
 
             Spacer(minLength: 0)
         }
         .background(Color(hex: "151515"))
+        .onAppear {
+            localReasoningEnabled = reasoningEnabled
+            localLightResearchEnabled = lightResearchEnabled
+            localDeepResearchEnabled = deepResearchEnabled
+        }
         .presentationBackground(Constants.UI.backgroundMain)
         .photosPicker(
             isPresented: $showPhotoPicker,
@@ -715,9 +786,47 @@ struct AttachmentOptionsSheet: View {
         } message: {
             Text(alertMessage)
         }
-        .presentationDetents([.height(300)])
+        .presentationDetents([.height(500)])
         .presentationDragIndicator(.hidden)
         .preferredColorScheme(.dark)
+    }
+
+    private var reasoningToggleBinding: Binding<Bool> {
+        Binding(
+            get: { localReasoningEnabled },
+            set: { newValue in
+                localReasoningEnabled = newValue
+                reasoningEnabled = newValue
+            }
+        )
+    }
+
+    private var lightResearchToggleBinding: Binding<Bool> {
+        Binding(
+            get: { localLightResearchEnabled },
+            set: { newValue in
+                localLightResearchEnabled = newValue
+                lightResearchEnabled = newValue
+                if newValue {
+                    localDeepResearchEnabled = false
+                    deepResearchEnabled = false
+                }
+            }
+        )
+    }
+
+    private var deepResearchToggleBinding: Binding<Bool> {
+        Binding(
+            get: { localDeepResearchEnabled },
+            set: { newValue in
+                localDeepResearchEnabled = newValue
+                deepResearchEnabled = newValue
+                if newValue {
+                    localLightResearchEnabled = false
+                    lightResearchEnabled = false
+                }
+            }
+        )
     }
 
     private var supportedContentTypes: [UTType] {
@@ -772,10 +881,9 @@ struct AttachmentOptionsSheet: View {
     }
 }
 
-struct AttachmentOptionRow: View {
+struct AttachmentActionTile: View {
     let iconName: String
     let title: String
-    let subtitle: String
     let enabled: Bool
     let action: () -> Void
 
@@ -784,34 +892,78 @@ struct AttachmentOptionRow: View {
             Haptics.light()
             action()
         }) {
-            HStack(spacing: 12) {
+            VStack(spacing: 14) {
                 Image(systemName: iconName)
-                    .font(.system(size: 20, weight: .regular))
+                    .font(.system(size: 26, weight: .regular))
                     .foregroundStyle(.white.opacity(enabled ? 0.72 : 0.28))
-                    .frame(width: 28)
+                    .frame(height: 28)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.custom("BricolageGrotesque-Medium", size: 16))
-                        .foregroundStyle(.white.opacity(enabled ? 0.9 : 0.4))
-
-                    Text(subtitle)
-                        .font(.custom("BricolageGrotesque-Regular", size: 12))
-                        .foregroundStyle(.white.opacity(enabled ? 0.46 : 0.28))
-                }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white.opacity(enabled ? 0.36 : 0.2))
+                Text(title)
+                    .font(.custom("BricolageGrotesque-Medium", size: 16))
+                    .foregroundStyle(.white.opacity(enabled ? 0.9 : 0.4))
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity)
+            .frame(height: 128)
+            .background(Color.black.opacity(0.42))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
+    }
+}
+
+struct AttachmentToggleRow: View {
+    let iconName: String
+    let title: String
+    let subtitle: String
+    @Binding var isOn: Bool
+
+    private var toggleBinding: Binding<Bool> {
+        Binding(
+            get: { isOn },
+            set: { newValue in
+                isOn = newValue
+                Haptics.light()
+            }
+        )
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: iconName)
+                .font(.system(size: 22, weight: .regular))
+                .foregroundStyle(.white.opacity(0.82))
+                .frame(width: 28)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.custom("BricolageGrotesque-Medium", size: 16))
+                    .foregroundStyle(.white.opacity(0.92))
+
+                Text(subtitle)
+                    .font(.custom("BricolageGrotesque-Regular", size: 12))
+                    .foregroundStyle(.white.opacity(0.42))
+            }
+
+            Spacer()
+
+            Toggle("", isOn: toggleBinding)
+                .labelsHidden()
+                .tint(.blue)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 18)
+        .contentShape(Rectangle())
+    }
+}
+
+struct AttachmentToggleDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.07))
+            .frame(height: 1)
+            .padding(.leading, 56)
     }
 }
 

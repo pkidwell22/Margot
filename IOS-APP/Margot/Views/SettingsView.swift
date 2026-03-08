@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var serverURL: String = ""
     @State private var isTestingConnection = false
     @State private var connectionTestResult: ConnectionTestResult?
+    @State private var memoryEnabled = true
 
     enum ConnectionTestResult {
         case success
@@ -82,43 +83,18 @@ struct SettingsView: View {
 
                     SettingsSectionFooter(text: "Tailscale IP address of your Margot backend. Changes take effect immediately.")
 
-                    // MARK: - AI Features Section
-                    SettingsSectionHeader(title: "AI FEATURES")
+                    // MARK: - Memory Section
+                    SettingsSectionHeader(title: "MEMORY")
 
                     SettingsCard {
                         SettingsToggleRow(
-                            title: "Extended Thinking",
-                            subtitle: "Chain-of-thought reasoning",
-                            isOn: Binding(
-                                get: { settings.enableReasoning },
-                                set: { settings.enableReasoning = $0 }
-                            )
-                        )
-
-                        SettingsDivider()
-
-                        SettingsToggleRow(
                             title: "AI Memory",
                             subtitle: "Learn from past conversations",
-                            isOn: Binding(
-                                get: { settings.enableMemory },
-                                set: { settings.enableMemory = $0 }
-                            )
-                        )
-
-                        SettingsDivider()
-
-                        SettingsToggleRow(
-                            title: "Light Research",
-                            subtitle: "Enhanced web search",
-                            isOn: Binding(
-                                get: { settings.useLightResearch },
-                                set: { settings.useLightResearch = $0 }
-                            )
+                            isOn: $memoryEnabled
                         )
                     }
 
-                    SettingsSectionFooter(text: "Changes apply to the next message you send.")
+                    SettingsSectionFooter(text: "Memory helps Margot use past conversations as context.")
 
                     // MARK: - Notifications Section
                     SettingsSectionHeader(title: "NOTIFICATIONS")
@@ -215,11 +191,15 @@ struct SettingsView: View {
             .toolbarColorScheme(.dark, for: .navigationBar)
             .onAppear {
                 serverURL = settings.serverBaseURL
+                memoryEnabled = settings.enableMemory
             }
             .onChange(of: serverURL) { _, newValue in
                 if settings.setServerURL(newValue) {
                     connectionTestResult = nil
                 }
+            }
+            .onChange(of: memoryEnabled) { _, newValue in
+                settings.enableMemory = newValue
             }
         }
         .presentationBackground(Constants.UI.backgroundMain)
@@ -340,7 +320,7 @@ private struct SettingsToggleRow: View {
                     .foregroundStyle(.white.opacity(0.35))
             }
         }
-        .tint(.brandGreen)
+        .tint(.blue)
         .onChange(of: isOn) { _, _ in Haptics.light() }
     }
 }

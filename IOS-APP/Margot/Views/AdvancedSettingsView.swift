@@ -299,7 +299,7 @@ private struct AdvancedToggleRow: View {
                     .foregroundStyle(.white.opacity(0.35))
             }
         }
-        .tint(.brandGreen)
+        .tint(.blue)
         .onChange(of: isOn) { _, _ in Haptics.light() }
     }
 }

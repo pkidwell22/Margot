@@ -801,11 +801,27 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
 .chat-library-menu-item.active,
 .chat-input-menu-item.active,
 .conversation-item-selected .conversation-item-title,
-.chat-input-active-indicator,
 .slash-command-item.active,
 .chat-library-menu-check,
 .chat-input-menu-check {
   color: var(--accent-green);
+}
+
+.chat-input-active-indicator {
+  color: var(--text-primary);
+}
+
+.chat-input-menu-item.reasoning-active,
+.chat-input-menu-item.reasoning-active:hover,
+.slash-command-item.reasoning-active,
+.slash-command-item.reasoning-active:hover,
+.slash-command-item.reasoning-active.selected {
+  color: var(--text-primary);
+}
+
+.chat-input-menu-check.reasoning-active,
+.slash-command-check.reasoning-active {
+  color: var(--text-primary);
 }
 
 .chat-header {
@@ -1163,9 +1179,20 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
   color: var(--text-primary);
 }
 
-.chat-input-brain-button.has-active {
+.chat-input-brain-button.has-active:not(.reasoning-active) {
   background: rgba(34, 197, 94, 0.1);
   border-color: rgba(34, 197, 94, 0.45);
+}
+
+.chat-input-brain-button.reasoning-active {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: var(--text-primary);
+}
+
+.chat-input-brain-button.reasoning-active:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.18);
 }
 
 .chat-input-send-button {

@@ -350,7 +350,7 @@ struct SidebarHeader: View {
                 if !isBulkSelectMode && pinnedCount > 1 {
                     EditButton()
                         .font(.caption)
-                        .tint(.brandGreen)
+                        .tint(.white.opacity(0.78))
                         .accessibilityLabel("Reorder pinned conversations")
                 }
 
@@ -443,7 +443,7 @@ struct BulkSelectionToolbar: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
-                .tint(.brandGreen)
+                .tint(.white.opacity(0.82))
                 .disabled(selectedCount == 0 || isSelectionOverLimit)
 
                 Button(role: .destructive) {

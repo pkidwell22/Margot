@@ -4,7 +4,13 @@ struct ChatInputBar: View {
     @Binding var text: String
     @Binding var pendingAttachments: [PendingAttachment]
     let isStreaming: Bool
+    let reasoningEnabled: Bool
+    let lightResearchEnabled: Bool
+    let deepResearchEnabled: Bool
     var currentStatus: ToolStatus? = nil
+    let onSetReasoning: (Bool) -> Void
+    let onSetLightResearch: (Bool) -> Void
+    let onSetDeepResearch: (Bool) -> Void
     let onSend: () -> Void
     let onStop: () -> Void
     let onFocusChange: (Bool) -> Void
@@ -16,7 +22,13 @@ struct ChatInputBar: View {
         text: Binding<String>,
         pendingAttachments: Binding<[PendingAttachment]>,
         isStreaming: Bool,
+        reasoningEnabled: Bool = false,
+        lightResearchEnabled: Bool = false,
+        deepResearchEnabled: Bool = false,
         currentStatus: ToolStatus? = nil,
+        onSetReasoning: @escaping (Bool) -> Void = { _ in },
+        onSetLightResearch: @escaping (Bool) -> Void = { _ in },
+        onSetDeepResearch: @escaping (Bool) -> Void = { _ in },
         onSend: @escaping () -> Void,
         onStop: @escaping () -> Void,
         onFocusChange: @escaping (Bool) -> Void = { _ in }
@@ -24,7 +36,13 @@ struct ChatInputBar: View {
         self._text = text
         self._pendingAttachments = pendingAttachments
         self.isStreaming = isStreaming
+        self.reasoningEnabled = reasoningEnabled
+        self.lightResearchEnabled = lightResearchEnabled
+        self.deepResearchEnabled = deepResearchEnabled
         self.currentStatus = currentStatus
+        self.onSetReasoning = onSetReasoning
+        self.onSetLightResearch = onSetLightResearch
+        self.onSetDeepResearch = onSetDeepResearch
         self.onSend = onSend
         self.onStop = onStop
         self.onFocusChange = onFocusChange
@@ -101,20 +119,21 @@ struct ChatInputBar: View {
                     }) {
                         Image(systemName: "plus")
                             .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(.white.opacity(isStreaming || !canAddMore ? 0.3 : 0.7))
+                            .foregroundStyle(.white.opacity(isStreaming ? 0.3 : 0.7))
                             .frame(width: 40, height: 40)
                             .background(Color(hex: "252525"))
                             .clipShape(Circle())
                     }
-                    .disabled(isStreaming || !canAddMore)
-                    .accessibilityLabel("Add attachment")
-                    .accessibilityHint(canAddMore ? "Opens attachment options" : "Attachment limit reached")
+                    .disabled(isStreaming)
+                    .accessibilityLabel("Add to chat")
+                    .accessibilityHint("Opens attachment and chat options")
 
                     // Text field
                     TextField("Message Margot...", text: $text, axis: .vertical)
                         .textFieldStyle(.plain)
                         .font(.custom("BricolageGrotesque-Regular", size: 16))
                         .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
+                        .tint(.white.opacity(0.82))
                         .lineLimit(1...6)
                         .focused($isFocused)
                         .submitLabel(.send)
@@ -178,11 +197,26 @@ struct ChatInputBar: View {
         .padding(.bottom, 16)
         .background(Color.clear)
         .sheet(isPresented: $showAttachmentOptions) {
-            AttachmentOptionsSheet(pendingAttachments: $pendingAttachments)
+            AttachmentOptionsSheet(
+                pendingAttachments: $pendingAttachments,
+                reasoningEnabled: Binding(
+                    get: { reasoningEnabled },
+                    set: { newValue in onSetReasoning(newValue) }
+                ),
+                lightResearchEnabled: Binding(
+                    get: { lightResearchEnabled },
+                    set: { newValue in onSetLightResearch(newValue) }
+                ),
+                deepResearchEnabled: Binding(
+                    get: { deepResearchEnabled },
+                    set: { newValue in onSetDeepResearch(newValue) }
+                )
+            )
         }
         .animation(.easeInOut(duration: 0.15), value: pendingAttachments.isEmpty)
         .animation(.easeInOut(duration: 0.15), value: canSend)
         .animation(.easeInOut(duration: 0.15), value: isStreaming)
+        .animation(.easeInOut(duration: 0.15), value: reasoningEnabled)
         .animation(.easeInOut(duration: 0.15), value: currentStatus != nil)
     }
 }
@@ -196,6 +230,12 @@ struct ChatInputBar: View {
             text: .constant(""),
             pendingAttachments: .constant([]),
             isStreaming: false,
+            reasoningEnabled: true,
+            lightResearchEnabled: false,
+            deepResearchEnabled: false,
+            onSetReasoning: { _ in },
+            onSetLightResearch: { _ in },
+            onSetDeepResearch: { _ in },
             onSend: {},
             onStop: {}
         )
@@ -210,6 +250,12 @@ struct ChatInputBar: View {
             text: .constant("Hello, how are you today?"),
             pendingAttachments: .constant([]),
             isStreaming: false,
+            reasoningEnabled: false,
+            lightResearchEnabled: true,
+            deepResearchEnabled: false,
+            onSetReasoning: { _ in },
+            onSetLightResearch: { _ in },
+            onSetDeepResearch: { _ in },
             onSend: {},
             onStop: {}
         )
@@ -224,7 +270,13 @@ struct ChatInputBar: View {
             text: .constant(""),
             pendingAttachments: .constant([]),
             isStreaming: true,
+            reasoningEnabled: true,
+            lightResearchEnabled: false,
+            deepResearchEnabled: true,
             currentStatus: ToolStatus(tool: "thinking", status: .thinking, detail: "Understanding your request...", timestamp: Date()),
+            onSetReasoning: { _ in },
+            onSetLightResearch: { _ in },
+            onSetDeepResearch: { _ in },
             onSend: {},
             onStop: {}
         )
