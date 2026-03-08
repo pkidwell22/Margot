@@ -106,6 +106,7 @@ export type ChatEventType =
   | 'images'
   | 'video'
   | 'searchImages'
+  | 'trace'
   | 'content'
   | 'done'
   | 'error'
@@ -134,7 +135,7 @@ export function classifyEvent(parsed: Record<string, unknown>): ChatEventType {
       'deep_v2_complete', 'deep_v2_error', 'deep_v2_essay_start',
       'deep_v2_essay_complete', 'deep_v2_essay_error',
       'reasoning', 'tool_call', 'tool_result',
-      'images', 'video', 'searchImages', 'content', 'done', 'error',
+      'images', 'video', 'searchImages', 'trace', 'content', 'done', 'error',
     ];
     if (known.includes(parsed.type as ChatEventType)) {
       return parsed.type as ChatEventType;

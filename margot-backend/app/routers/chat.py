@@ -1,7 +1,7 @@
 """Chat completion endpoints with tool calling support."""
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from fastapi import APIRouter, BackgroundTasks
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -42,6 +42,24 @@ from app.routers.chat_streaming import (
     emit_status,
     stream_sse_response,
     build_sse_headers,
+)
+from app.services.trace import (
+    build_reasoning_intro,
+    build_result_update,
+    build_tool_rationale,
+    create_execution_trace,
+    emit_trace,
+    generate_trace_id,
+    generate_call_id,
+    get_tool_category,
+    record_trace_event,
+    summarize_reasoning_result,
+    summarize_tool_input,
+    summarize_tool_output,
+    detect_output_type,
+    classify_error,
+    is_recoverable,
+    TRACE_ENABLED,
 )
 from app.routers.chat_tools import (
     summarize_tool_arguments,
@@ -545,6 +563,9 @@ async def stream_with_tool_calling(
     """Stream response with intelligent tool routing via meta-router and ReAct loop."""
     # Track complete assistant response for saving to database
     complete_assistant_response = ""
+    # Trace ID for interactive reasoning traces
+    trace_id = generate_trace_id() if TRACE_ENABLED else ""
+    persisted_trace = create_execution_trace(trace_id) if trace_id else None
     # Track search images for saving to database
     collected_search_images = []
     # Track token usage across all iterations
@@ -560,6 +581,26 @@ async def stream_with_tool_calling(
             elapsed = time.time() - request_start
             msg = f"[TIMER] [{elapsed:.3f}s] {step}"
             logger.debug(msg)
+
+        def emit_persisted_trace(
+            event_name: str, data: Dict[str, Any]
+        ) -> Optional[str]:
+            if not trace_id:
+                return None
+
+            timestamp = datetime.now(timezone.utc).isoformat()
+            record_trace_event(
+                persisted_trace,
+                event_name,
+                data,
+                timestamp=timestamp,
+            )
+            return emit_trace(
+                event_name,
+                trace_id,
+                data,
+                timestamp=timestamp,
+            )
 
         log_timing("Request received")
 
@@ -607,6 +648,22 @@ async def stream_with_tool_calling(
             logger.debug(f"[REACT] ITERATION {iteration + 1}/{MAX_TOOL_ITERATIONS}")
             logger.debug(f"{'=' * 80}")
             logger.info(f"[REACT] Iteration {iteration + 1}/{MAX_TOOL_ITERATIONS}")
+
+            # Trace: emit step_start
+            try:
+                if sse := emit_persisted_trace("step_start", {"step": iteration + 1}):
+                    yield sse
+                if sse := emit_persisted_trace(
+                    "reasoning",
+                    {
+                        "step": iteration + 1,
+                        "text": build_reasoning_intro(user_query, iteration + 1),
+                        "is_partial": False,
+                    },
+                ):
+                    yield sse
+            except Exception as e:
+                logger.warning(f"[TRACE] step_start emission failed: {e}")
 
             # Track tool calls for this iteration
             tool_call_buffer = {}
@@ -661,12 +718,11 @@ async def stream_with_tool_calling(
                         async with get_db_session() as db:
                             from sqlalchemy import update
                             from app.models.memory import Conversation
-                            import uuid
 
                             stmt = (
                                 update(Conversation)
                                 .where(
-                                    Conversation.id == uuid.UUID(conv_id),
+                                    Conversation.id == UUID(conv_id),
                                     Conversation.user_id == user_id,
                                 )
                                 .values(
@@ -828,6 +884,61 @@ async def stream_with_tool_calling(
                             f"Using {len(tool_names)} tools: {', '.join(tool_names[:3])}{'...' if len(tool_names) > 3 else ''}",
                         )
 
+                    # Trace: assign call IDs and emit tool_start for each tool
+                    trace_call_ids = {}
+                    parallel_group = (
+                        f"pg_{uuid.uuid4().hex[:6]}"
+                        if len(tool_calls_list) > 1 and dependencies["parallel_safe"]
+                        else None
+                    )
+                    trace_display_names = []
+                    trace_input_summaries = []
+                    for tc in tool_calls_list:
+                        fn = tc["function"]["name"]
+                        call_id = generate_call_id()
+                        trace_call_ids[tc["id"]] = call_id
+                        try:
+                            args = json.loads(tc["function"]["arguments"])
+                        except (json.JSONDecodeError, ValueError):
+                            args = {}
+                        display_name = get_tool_display_name(fn)
+                        input_summary = summarize_tool_input(fn, args)
+                        trace_display_names.append(display_name)
+                        trace_input_summaries.append(input_summary)
+                        try:
+                            if sse := emit_persisted_trace(
+                                "tool_start",
+                                {
+                                    "step": iteration + 1,
+                                    "call_id": call_id,
+                                    "tool_name": fn,
+                                    "display_name": display_name,
+                                    "category": get_tool_category(fn),
+                                    "input_summary": input_summary,
+                                    "input_full": args,
+                                    "parallel_group": parallel_group,
+                                },
+                            ):
+                                yield sse
+                        except Exception as e:
+                            logger.warning(f"[TRACE] tool_start emission failed: {e}")
+                    try:
+                        if sse := emit_persisted_trace(
+                            "reasoning",
+                            {
+                                "step": iteration + 1,
+                                "text": build_tool_rationale(
+                                    trace_display_names, trace_input_summaries
+                                ),
+                                "is_partial": True,
+                            },
+                        ):
+                            yield sse
+                    except Exception as e:
+                        logger.warning(
+                            f"[TRACE] reasoning(tool_choice) emission failed: {e}"
+                        )
+
                     # Execute tools (parallel if safe, sequential otherwise)
                     execution_start = time.time()
 
@@ -916,6 +1027,84 @@ async def stream_with_tool_calling(
                     execution_duration = time.time() - execution_start
 
                     yield emit_status("processing", "Analyzing results...")
+
+                    # Trace: emit tool_complete / tool_error for each result
+                    trace_output_summaries = []
+                    for tc, result in zip(tool_calls_list, results):
+                        fn = tc["function"]["name"]
+                        call_id = trace_call_ids.get(tc["id"], "")
+                        per_tool_ms = int(
+                            execution_duration * 1000 / max(len(tool_calls_list), 1)
+                        )
+                        is_error = not result.get("success", True)
+                        try:
+                            if is_error:
+                                trace_output_summaries.append(
+                                    f"{get_tool_display_name(fn)} error: {str(result.get('content', 'Unknown error'))[:120]}"
+                                )
+                                if sse := emit_persisted_trace(
+                                    "tool_error",
+                                    {
+                                        "call_id": call_id,
+                                        "tool_name": fn,
+                                        "display_name": get_tool_display_name(fn),
+                                        "error": str(
+                                            result.get("content", "Unknown error")
+                                        )[:500],
+                                        "error_type": "tool_failure",
+                                        "duration_ms": per_tool_ms,
+                                        "recoverable": False,
+                                    },
+                                ):
+                                    yield sse
+                            else:
+                                try:
+                                    parsed_result = (
+                                        json.loads(result["content"])
+                                        if isinstance(result.get("content"), str)
+                                        else result
+                                    )
+                                except (json.JSONDecodeError, ValueError, TypeError):
+                                    parsed_result = result.get("content", "")
+                                output_summary = summarize_tool_output(parsed_result)
+                                trace_output_summaries.append(
+                                    f"{get_tool_display_name(fn)}: {summarize_reasoning_result(fn, parsed_result)}"
+                                )
+                                if sse := emit_persisted_trace(
+                                    "tool_complete",
+                                    {
+                                        "call_id": call_id,
+                                        "tool_name": fn,
+                                        "display_name": get_tool_display_name(fn),
+                                        "status": "success",
+                                        "duration_ms": per_tool_ms,
+                                        "output_summary": output_summary,
+                                        "output_type": detect_output_type(
+                                            parsed_result
+                                        ),
+                                    },
+                                ):
+                                    yield sse
+                        except Exception as e:
+                            logger.warning(
+                                f"[TRACE] tool_complete/error emission failed: {e}"
+                            )
+                    try:
+                        if sse := emit_persisted_trace(
+                            "reasoning",
+                            {
+                                "step": iteration + 1,
+                                "text": build_result_update(
+                                    trace_output_summaries, has_more=True
+                                ),
+                                "is_partial": True,
+                            },
+                        ):
+                            yield sse
+                    except Exception as e:
+                        logger.warning(
+                            f"[TRACE] reasoning(update) emission failed: {e}"
+                        )
 
                     # Log execution metrics
                     execution_mode = (
@@ -1072,15 +1261,46 @@ async def stream_with_tool_calling(
                 logger.info(
                     f"[REACT] Task completed successfully in {iteration + 1} iterations"
                 )
+                try:
+                    if sse := emit_persisted_trace(
+                        "step_complete",
+                        {"step": iteration + 1, "has_more": False},
+                    ):
+                        yield sse
+                except Exception:
+                    pass
                 break
             elif finish_reason == "length":
                 logger.warning(f"[REACT] Exiting loop: Hit token limit")
+                try:
+                    if sse := emit_persisted_trace(
+                        "step_complete",
+                        {"step": iteration + 1, "has_more": False},
+                    ):
+                        yield sse
+                except Exception:
+                    pass
                 break
             elif finish_reason != "tool_calls":
                 logger.info(f"[REACT] Exiting loop: finish_reason={finish_reason}")
+                try:
+                    if sse := emit_persisted_trace(
+                        "step_complete",
+                        {"step": iteration + 1, "has_more": False},
+                    ):
+                        yield sse
+                except Exception:
+                    pass
                 break
 
             # More tools needed, continue to next iteration
+            try:
+                if sse := emit_persisted_trace(
+                    "step_complete", {"step": iteration + 1, "has_more": True}
+                ):
+                    yield sse
+            except Exception:
+                pass
             logger.debug(f"\n{'=' * 80}")
             logger.debug(
                 f"[CONTINUE] ITERATION {iteration + 1} COMPLETE - Continuing to iteration {iteration + 2}"
@@ -1092,8 +1312,40 @@ async def stream_with_tool_calling(
             logger.warning(
                 "[REACT] Browser control requested but not executed; forcing browser_control handoff"
             )
+            forced_step = max(iteration + 2, 1)
+            forced_call_id = generate_call_id()
+            try:
+                if sse := emit_persisted_trace("step_start", {"step": forced_step}):
+                    yield sse
+                if sse := emit_persisted_trace(
+                    "reasoning",
+                    {
+                        "step": forced_step,
+                        "text": "Switching to Browser Control to complete the requested browser task.",
+                        "is_partial": False,
+                    },
+                ):
+                    yield sse
+                if sse := emit_persisted_trace(
+                    "tool_start",
+                    {
+                        "step": forced_step,
+                        "call_id": forced_call_id,
+                        "tool_name": "browser_control",
+                        "display_name": get_tool_display_name("browser_control"),
+                        "category": get_tool_category("browser_control"),
+                        "input_summary": summarize_tool_input(
+                            "browser_control", {"task": user_query, "max_steps": 75}
+                        ),
+                        "input_full": {"task": user_query, "max_steps": 75},
+                    },
+                ):
+                    yield sse
+            except Exception:
+                logger.warning("[TRACE] forced browser trace emission failed")
             yield emit_status("tool_call", "Using Browser Control...")
             _trace_conv_id = UUID(conv_id) if conv_id else None
+            forced_execution_start = time.time()
             forced_browser_result = await execute_tool_call(
                 "browser_control",
                 {"task": user_query, "max_steps": 75},
@@ -1106,6 +1358,7 @@ async def stream_with_tool_calling(
                 iteration=iteration + 1 if iteration >= 0 else 0,
                 user_message_id=user_message_id,
             )
+            forced_duration_ms = int((time.time() - forced_execution_start) * 1000)
             yield emit_status("processing", "Analyzing results...")
             forced_content_raw = forced_browser_result.get("content", "")
             parsed_browser_evidence = _parse_browser_control_evidence(
@@ -1121,6 +1374,46 @@ async def stream_with_tool_calling(
                 forced_content = (
                     f"Browser task returned no content. "
                     f"Result: {forced_browser_result.get('error') or forced_browser_result.get('message') or forced_browser_result}"
+                )
+            try:
+                if forced_browser_result.get("success", True):
+                    if sse := emit_persisted_trace(
+                        "tool_complete",
+                        {
+                            "call_id": forced_call_id,
+                            "tool_name": "browser_control",
+                            "display_name": get_tool_display_name("browser_control"),
+                            "duration_ms": forced_duration_ms,
+                            "output_summary": summarize_tool_output(forced_content),
+                            "output_type": detect_output_type(forced_content),
+                        },
+                    ):
+                        yield sse
+                else:
+                    if sse := emit_persisted_trace(
+                        "tool_error",
+                        {
+                            "call_id": forced_call_id,
+                            "tool_name": "browser_control",
+                            "display_name": get_tool_display_name("browser_control"),
+                            "error": str(
+                                forced_browser_result.get("content")
+                                or forced_browser_result.get("error")
+                                or "Browser control failed"
+                            )[:500],
+                            "error_type": "tool_failure",
+                            "duration_ms": forced_duration_ms,
+                        },
+                    ):
+                        yield sse
+                if sse := emit_persisted_trace(
+                    "step_complete",
+                    {"step": forced_step, "has_more": False},
+                ):
+                    yield sse
+            except Exception:
+                logger.warning(
+                    "[TRACE] forced browser completion trace emission failed"
                 )
             if forced_content:
                 had_existing_content = bool(complete_assistant_response)
@@ -1179,12 +1472,17 @@ async def stream_with_tool_calling(
             try:
                 async with get_db_session() as db:
                     # Build metadata with search images if collected
-                    message_metadata = None
+                    message_metadata: Optional[Dict[str, Any]] = None
                     if collected_search_images:
                         message_metadata = {"searchImages": collected_search_images}
                         logger.info(
                             f"[MEMORY] Saving {len(collected_search_images)} search images with response"
                         )
+
+                    if persisted_trace and persisted_trace.get("steps"):
+                        if message_metadata is None:
+                            message_metadata = {}
+                        message_metadata["trace"] = persisted_trace
 
                     await memory_manager.add_message(
                         db,

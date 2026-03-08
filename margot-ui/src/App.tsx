@@ -12,6 +12,8 @@ import { EmptyState } from './components/EmptyState';
 import { TypingIndicator } from './components/TypingIndicator';
 import { Sidebar, SidebarPage } from './components/Sidebar';
 import { ScheduledTasksPage } from './components/ScheduledTasksPage';
+import { CodePage } from './components/CodePage';
+import { CodeSidebar } from './components/CodeSidebar';
 import { ConfigurationPage } from './components/ConfigurationPage';
 import { ConversationList, ConversationListHandle } from './components/ConversationList';
 import { ChatLibraryHeader, ChatLibraryHeaderHandle } from './components/ChatLibraryHeader';
@@ -23,11 +25,13 @@ import { useToast } from './contexts/ToastContext';
 import { setupKeyboardShortcuts } from './utils/keyboardShortcuts';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { LoadingIndicator } from './components/LoadingIndicator';
+import { TraceView } from './components/trace/TraceView';
 import { LightResearchProgress } from './components/LightResearchProgress';
 import { DeepResearchV2Progress } from './components/DeepResearchV2Progress';
 import { useAudioPlayback } from './hooks/useAudioPlayback';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { VoiceInputButton } from './components/VoiceInputButton';
+import { CODE_PROJECTS } from './components/codeWorkspaceData';
 import {
   bulkDeleteConversations as apiBulkDeleteConversations,
   bulkExportConversations as apiBulkExportConversations,
@@ -100,7 +104,7 @@ function App() {
     setCurrentId(conversationId);
   }, [loadConversations, setCurrentId]);
 
-  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId, lightResearchProgress, deepResearchV2Progress, continueDeepResearchV2 } = useChat({
+  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId, lightResearchProgress, deepResearchV2Progress, continueDeepResearchV2, traceEntries } = useChat({
     onConversationUpdate: handleConversationUpdate
   });
 
@@ -208,6 +212,7 @@ function App() {
 
   // Page navigation
   const [currentPage, setCurrentPage] = useState<SidebarPage>('chat');
+  const [selectedCodeSessionId, setSelectedCodeSessionId] = useState(CODE_PROJECTS[0].sessions[0].id);
 
   // Contacts
   const { contacts, addContact, removeContact, updateContact } = useContacts();
@@ -247,6 +252,10 @@ function App() {
 
   // Check if currently searching
   const isSearching = messages.some(m => m.isSearching);
+  const visibleTraceEntries = useMemo(
+    () => traceEntries.filter((entry) => entry.anchorMessageIndex >= 0),
+    [traceEntries],
+  );
 
   // Load conversations on mount
   useEffect(() => {
@@ -764,15 +773,23 @@ function App() {
   }, [selectedConversationIds, currentId, setCurrentId, clearSelection, loadConversations, showToast]);
 
   const handleFocusSearch = useCallback(() => {
+    if (currentPage !== 'chat') {
+      return;
+    }
+
     // Open sidebar if closed
     if (!sidebarOpen) {
       setSidebarOpen(true);
     }
 
     chatLibraryHeaderRef.current?.openSearch();
-  }, [sidebarOpen, setSidebarOpen]);
+  }, [currentPage, sidebarOpen, setSidebarOpen]);
 
   const handleClearSearch = useCallback(() => {
+    if (currentPage !== 'chat') {
+      return;
+    }
+
     const wasSearchOpen = chatLibraryHeaderRef.current?.closeSearch?.() ?? false;
 
     if (hasQuery || wasSearchOpen) {
@@ -782,7 +799,7 @@ function App() {
         conversationListRef.current?.focusActiveEntry();
       }, 50);
     }
-  }, [hasQuery, clearSearch]);
+  }, [currentPage, hasQuery, clearSearch]);
 
   useEffect(() => {
     scrollToBottom();
@@ -840,7 +857,7 @@ function App() {
         onToggle={handleSidebarToggle}
         onContentElement={setSidebarContentElement}
       >
-        {isSelectMode && (
+        {currentPage === 'chat' && isSelectMode && (
           <div className="conversation-select-toolbar" role="status" aria-live="polite">
             <div className="conversation-select-status">
               <span className="conversation-select-count">
@@ -901,83 +918,88 @@ function App() {
         )}
 
         {/* Conversation List - show search results if searching, otherwise show all */}
-        <ConversationList
-          navSlot={
-            <div className="sidebar-nav">
-              <button
-                className={`sidebar-nav-item ${currentPage === 'chat' ? 'active' : ''}`}
-                onClick={() => setCurrentPage('chat')}
-              >
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                  <path d="M2 3h12v8H4l-2 2V3z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-                <span>Chat</span>
-              </button>
-              <button
-                className={`sidebar-nav-item ${currentPage === 'tasks' ? 'active' : ''}`}
-                onClick={() => setCurrentPage('tasks')}
-              >
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                  <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.5" />
-                  <path d="M8 5v3l2 2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-                <span>Scheduled Tasks</span>
-              </button>
-              <button
-                className={`sidebar-nav-item ${currentPage === 'configuration' ? 'active' : ''}`}
-                onClick={() => setCurrentPage('configuration')}
-              >
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                  <path d="M8 2.5L9.2 3.2L10.6 3L11.2 4.3L12.6 5L12.4 6.4L13.1 7.6L12.4 8.8L12.6 10.2L11.2 10.9L10.6 12.2L9.2 12L8 12.7L6.8 12L5.4 12.2L4.8 10.9L3.4 10.2L3.6 8.8L2.9 7.6L3.6 6.4L3.4 5L4.8 4.3L5.4 3L6.8 3.2L8 2.5Z" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
-                  <circle cx="8" cy="7.6" r="2.1" stroke="currentColor" strokeWidth="1.2" />
-                </svg>
-                <span>Configuration</span>
-              </button>
-            </div>
-          }
-          headerSlot={
-            <ChatLibraryHeader
-              ref={chatLibraryHeaderRef}
-              query={searchQuery}
-              onSearch={setSearchQuery}
-              isSearching={isSearchingConversations}
-              pinnedOnly={pinnedOnly}
-              onPinnedToggle={() => setPinnedOnly(!pinnedOnly)}
-              isSelectMode={isSelectMode}
-              onSelectModeToggle={handleToggleSelectMode}
-              onScheduledTasks={() => setCurrentPage('tasks')}
-              onContacts={() => setContactsPanelOpen(true)}
-              onSkills={() => setSkillsPanelOpen(true)}
-              onTeachMargotStart={handleTeachMargotStart}
-              adsEnabled={adsEnabled}
-              onAdsToggle={handleAdsToggle}
-            />
-          }
-          ref={conversationListRef}
-          conversations={sidebarConversations}
-          currentId={currentId}
-          isSelectMode={isSelectMode}
-          selectedConversationIds={selectedConversationIds}
-          onSelect={handleSelectConversation}
-          onToggleSelectConversation={handleToggleConversationSelection}
-          onToggleSelectGroup={handleToggleSelectGroup}
-          onDelete={handleDeleteClick}
-          onPin={handleTogglePin}
-          onEdit={handleEditTitle}
-          onExport={handleExportClick}
-          recordingConversationId={teachRecording.active ? teachRecording.conversationId : null}
-          loading={hasQuery ? isSearchingConversations : conversationsLoading}
-          error={conversationsError}
-          onRetry={() => loadConversations(true)}
-          isSearching={hasQuery}
-          hasMore={hasQuery || pinnedOnly ? false : hasMore}
-          isLoadingMore={isLoadingMore}
-          onLoadMore={loadMoreConversations}
-          accordionState={accordionState}
-          onToggleAccordion={toggleAccordionSection}
-          onReorderPinned={handleReorderPinned}
-          scrollParent={sidebarContentElement}
-        />
+        {currentPage === 'code' ? (
+          <CodeSidebar
+            currentPage={currentPage}
+            onPageChange={setCurrentPage}
+            projects={CODE_PROJECTS}
+            selectedSessionId={selectedCodeSessionId}
+            onSelectSession={setSelectedCodeSessionId}
+          />
+        ) : (
+          <ConversationList
+            navSlot={
+              <div className="sidebar-nav">
+                <button
+                  className={`sidebar-nav-item ${currentPage === 'chat' ? 'active' : ''}`}
+                  onClick={() => setCurrentPage('chat')}
+                >
+                  <span>Chat</span>
+                </button>
+                <button
+                  className={`sidebar-nav-item ${currentPage === 'code' ? 'active' : ''}`}
+                  onClick={() => setCurrentPage('code')}
+                >
+                  <span>Code</span>
+                </button>
+                <button
+                  className={`sidebar-nav-item ${currentPage === 'tasks' ? 'active' : ''}`}
+                  onClick={() => setCurrentPage('tasks')}
+                >
+                  <span>Scheduled Tasks</span>
+                </button>
+                <button
+                  className={`sidebar-nav-item ${currentPage === 'configuration' ? 'active' : ''}`}
+                  onClick={() => setCurrentPage('configuration')}
+                >
+                  <span>Configuration</span>
+                </button>
+              </div>
+            }
+            headerSlot={
+              <ChatLibraryHeader
+                ref={chatLibraryHeaderRef}
+                query={searchQuery}
+                onSearch={setSearchQuery}
+                isSearching={isSearchingConversations}
+                pinnedOnly={pinnedOnly}
+                onPinnedToggle={() => setPinnedOnly(!pinnedOnly)}
+                isSelectMode={isSelectMode}
+                onSelectModeToggle={handleToggleSelectMode}
+                onScheduledTasks={() => setCurrentPage('tasks')}
+                onContacts={() => setContactsPanelOpen(true)}
+                onSkills={() => setSkillsPanelOpen(true)}
+                onTeachMargotStart={handleTeachMargotStart}
+                adsEnabled={adsEnabled}
+                onAdsToggle={handleAdsToggle}
+              />
+            }
+            ref={conversationListRef}
+            conversations={sidebarConversations}
+            currentId={currentId}
+            isSelectMode={isSelectMode}
+            selectedConversationIds={selectedConversationIds}
+            onSelect={handleSelectConversation}
+            onToggleSelectConversation={handleToggleConversationSelection}
+            onToggleSelectGroup={handleToggleSelectGroup}
+            onDelete={handleDeleteClick}
+            onPin={handleTogglePin}
+            onEdit={handleEditTitle}
+            onExport={handleExportClick}
+            recordingConversationId={teachRecording.active ? teachRecording.conversationId : null}
+            loading={hasQuery ? isSearchingConversations : conversationsLoading}
+            error={conversationsError}
+            onRetry={() => loadConversations(true)}
+            isSearching={hasQuery}
+            hasMore={hasQuery || pinnedOnly ? false : hasMore}
+            isLoadingMore={isLoadingMore}
+            onLoadMore={loadMoreConversations}
+            accordionState={accordionState}
+            onToggleAccordion={toggleAccordionSection}
+            onReorderPinned={handleReorderPinned}
+            scrollParent={sidebarContentElement}
+          />
+        )}
       </Sidebar>
 
       {/* Fixed Title Bar Controls - next to traffic lights */}
@@ -1010,6 +1032,8 @@ function App() {
       <div className={`flex flex-col h-screen app-container ${sidebarOpen ? 'app-with-sidebar' : 'app-without-sidebar'}`} style={{ fontFamily: 'inherit' }}>
 
         {currentPage === 'tasks' && <ScheduledTasksPage />}
+
+        {currentPage === 'code' && <CodePage selectedSessionId={selectedCodeSessionId} />}
 
         {currentPage === 'configuration' && <ConfigurationPage />}
 
@@ -1060,18 +1084,28 @@ function App() {
                   : isLastUserMessage
               );
 
-              return (
-                <React.Fragment key={index}>
-                  <ChatMessage message={message} index={index} />
-                  {showLightResearchAfter && (
-                    <LightResearchProgress progress={lightResearchProgress} />
-                  )}
-                  {showDeepResearchV2After && (
-                    <DeepResearchV2Progress
-                      progress={deepResearchV2Progress}
-                      onContinueResearch={continueDeepResearchV2}
-                    />
-                  )}
+                return (
+                  <React.Fragment key={index}>
+                    <ChatMessage message={message} index={index} />
+                    {visibleTraceEntries
+                      .filter((entry) => entry.anchorMessageIndex === index)
+                      .map((entry) => (
+                        <div key={entry.traceId} className="trace-inline-container">
+                          <TraceView
+                            trace={entry.trace}
+                            compact={entry.trace.status === 'complete'}
+                          />
+                        </div>
+                      ))}
+                    {showLightResearchAfter && (
+                      <LightResearchProgress progress={lightResearchProgress} />
+                    )}
+                    {showDeepResearchV2After && (
+                      <DeepResearchV2Progress
+                        progress={deepResearchV2Progress}
+                        onContinueResearch={continueDeepResearchV2}
+                      />
+                    )}
                 </React.Fragment>
               );
             })}
@@ -1089,7 +1123,7 @@ function App() {
         )}
       </div>
 
-      {/* SSE Status Indicator - Fixed above input */}
+      {/* Keep SSE status visible until assistant content starts streaming */}
       {isStreaming && statusInfo && (
         <div className="sse-status-container">
           <LoadingIndicator

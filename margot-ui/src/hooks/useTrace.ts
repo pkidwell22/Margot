@@ -1,0 +1,244 @@
+/**
+ * useTrace — Reactive state management for execution traces.
+ *
+ * Processes SSE trace events from the backend and maintains a structured
+ * ExecutionTrace that the TraceView components render.
+ *
+ * Usage in useChat.ts:
+ *   const { trace, handleTraceEvent, resetTrace, traceSummary } = useTrace();
+ *
+ *   // In SSE handler:
+ *   if (parsed.type === 'trace') handleTraceEvent(parsed);
+ *
+ *   // On new message send:
+ *   resetTrace();
+ *
+ * Ticket: MARGOT-TRACE-001
+ */
+
+import { useState, useCallback, useRef, useMemo } from 'react';
+import type {
+  ExecutionTrace,
+  ToolTrace,
+  TraceEvent,
+  TraceSummary,
+} from '../types/trace';
+
+
+export function useTrace() {
+  const [trace, setTrace] = useState<ExecutionTrace | null>(null);
+  const traceRef = useRef<ExecutionTrace | null>(null);
+
+  const handleTraceEvent = useCallback((event: TraceEvent) => {
+    const { trace_id, event: eventType, data } = event;
+
+    setTrace(prev => {
+      // Initialize trace on first event, or continue existing
+      const current: ExecutionTrace =
+        prev && prev.traceId === trace_id
+          ? structuredClone(prev)
+          : { traceId: trace_id, steps: [], subagents: [], status: 'running' };
+
+      switch (eventType) {
+        // ----- Step lifecycle -----
+        case 'step_start': {
+          current.steps.push({
+            step: data.step,
+            toolCalls: [],
+            status: 'running',
+            startedAt: event.timestamp,
+          });
+          break;
+        }
+
+        case 'step_complete': {
+          const step = current.steps.find(s => s.step === data.step);
+          if (step) {
+            step.status = 'complete';
+            step.completedAt = event.timestamp;
+          }
+          if (!data.has_more) {
+            current.status = 'complete';
+          }
+          break;
+        }
+
+        // ----- Reasoning -----
+        case 'reasoning': {
+          const lastStep = current.steps[current.steps.length - 1];
+          if (lastStep) {
+            if (data.is_partial) {
+              lastStep.reasoning = appendReasoning(lastStep.reasoning, data.text);
+              lastStep.reasoningPartial = true;
+            } else {
+              lastStep.reasoning = data.text;
+              lastStep.reasoningPartial = false;
+            }
+          }
+          break;
+        }
+
+        // ----- Tool lifecycle -----
+        case 'tool_start': {
+          const step = current.steps[current.steps.length - 1];
+          if (step) {
+            step.toolCalls.push({
+              callId: data.call_id,
+              toolName: data.tool_name,
+              displayName: data.display_name,
+              category: data.category || 'tool',
+              status: 'running',
+              inputSummary: data.input_summary || '',
+              inputFull: data.input_full || {},
+              startedAt: event.timestamp,
+              parallelGroup: data.parallel_group || null,
+            });
+          }
+          break;
+        }
+
+        case 'tool_progress': {
+          const tool = findToolByCallId(current, data.call_id);
+          if (tool) {
+            // Update output summary with progress text
+            tool.outputSummary = data.progress_text;
+          }
+          break;
+        }
+
+        case 'tool_complete': {
+          const tool = findToolByCallId(current, data.call_id);
+          if (tool) {
+            tool.status = 'success';
+            tool.outputSummary = data.output_summary;
+            tool.outputFull = data.output_full;
+            tool.outputType = data.output_type || 'text';
+            tool.durationMs = data.duration_ms;
+            tool.tokenUsage = data.token_usage;
+            tool.completedAt = event.timestamp;
+          }
+          break;
+        }
+
+        case 'tool_error': {
+          const tool = findToolByCallId(current, data.call_id);
+          if (tool) {
+            tool.status = 'error';
+            tool.error = data.error;
+            tool.errorType = data.error_type;
+            tool.durationMs = data.duration_ms;
+            tool.completedAt = event.timestamp;
+          }
+          break;
+        }
+
+        // ----- Subagent lifecycle -----
+        case 'subagent_start': {
+          current.subagents.push({
+            agentName: data.agent_name,
+            displayName: data.display_name,
+            taskSummary: data.task_summary,
+            model: data.model,
+            status: 'running',
+            steps: [],
+          });
+          break;
+        }
+
+        case 'subagent_step': {
+          const agent = current.subagents.find(a => a.agentName === data.agent_name);
+          if (agent) {
+            agent.steps.push({
+              step: data.step,
+              toolName: data.tool_name,
+              displayName: data.display_name,
+              status: data.status || 'running',
+              summary: data.summary,
+            });
+          }
+          break;
+        }
+
+        case 'subagent_complete': {
+          const agent = current.subagents.find(a => a.agentName === data.agent_name);
+          if (agent) {
+            agent.status = data.status === 'error' ? 'error' : 'complete';
+            agent.durationMs = data.duration_ms;
+            agent.sourcesCount = data.sources_count;
+            agent.factsCount = data.facts_count;
+          }
+          break;
+        }
+      }
+
+      traceRef.current = current;
+      return current;
+    });
+  }, []);
+
+  const resetTrace = useCallback(() => {
+    setTrace(null);
+    traceRef.current = null;
+  }, []);
+
+  const restoreTrace = useCallback((nextTrace: ExecutionTrace | null) => {
+    setTrace(nextTrace);
+    traceRef.current = nextTrace;
+  }, []);
+
+  /** Compute a compact summary when trace is complete. */
+  const traceSummary = useMemo((): TraceSummary | null => {
+    if (!trace || trace.status !== 'complete') return null;
+
+    const allTools = trace.steps.flatMap(s => s.toolCalls);
+    const totalDurationMs = allTools.reduce((sum, t) => sum + (t.durationMs || 0), 0);
+    const uniqueNames = [...new Set(allTools.map(t => t.displayName))];
+    const errorCount = allTools.filter(t => t.status === 'error').length;
+
+    return {
+      toolCount: allTools.length,
+      totalDurationMs,
+      toolNames: uniqueNames,
+      errorCount,
+      stepCount: trace.steps.length,
+    };
+  }, [trace]);
+
+  return {
+    trace,
+    traceSummary,
+    handleTraceEvent,
+    resetTrace,
+    restoreTrace,
+    /** Whether trace events have been received for the current turn */
+    hasTrace: trace !== null,
+    /** Whether the trace is still actively receiving events */
+    isTracing: trace?.status === 'running',
+  };
+}
+
+function appendReasoning(existing: string | undefined, next: string): string {
+  const current = (existing || '').trim();
+  const incoming = (next || '').trim();
+
+  if (!current) return incoming;
+  if (!incoming || current.includes(incoming)) return current;
+
+  return `${current}\n${incoming}`;
+}
+
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function findToolByCallId(
+  trace: ExecutionTrace,
+  callId: string
+): ToolTrace | undefined {
+  for (const step of trace.steps) {
+    const tool = step.toolCalls.find(t => t.callId === callId);
+    if (tool) return tool;
+  }
+  return undefined;
+}

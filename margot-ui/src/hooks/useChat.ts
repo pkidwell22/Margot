@@ -13,6 +13,7 @@ import {
   getDeepResearchStreamUrl,
 } from '../utils/chatStreamTransport';
 import { splitSSEBuffer, parseSSELine } from '../utils/chatEventParser';
+import { useTrace } from './useTrace';
 import {
   appendAssistantContent,
   updateReasoningBlocks,
@@ -23,6 +24,52 @@ import {
   updateWithSearchState,
   resolveConversationType,
 } from '../utils/chatStateHelpers';
+import type { ConversationTraceEntry, ExecutionTrace } from '../types/trace';
+
+type StoredConversationMessage = {
+  role: string;
+  content: string;
+  timestamp: string;
+  metadata?: any;
+};
+
+function isExecutionTrace(value: unknown): value is ExecutionTrace {
+  if (!value || typeof value !== 'object') return false;
+
+  const trace = value as Partial<ExecutionTrace>;
+  return typeof trace.traceId === 'string' && Array.isArray(trace.steps) && Array.isArray(trace.subagents);
+}
+
+function hydrateConversationTraceEntries(messages: StoredConversationMessage[]): ConversationTraceEntry[] {
+  const traceEntries: ConversationTraceEntry[] = [];
+  let anchorMessageIndex: number | null = null;
+  let visibleMessageIndex = -1;
+
+  for (const message of messages) {
+    const isSynthesisMessage = message.metadata?.type === 'synthesis';
+
+    if (message.role === 'user' && !isSynthesisMessage) {
+      visibleMessageIndex += 1;
+      anchorMessageIndex = visibleMessageIndex;
+      continue;
+    }
+
+    if (message.role === 'assistant' && !isSynthesisMessage) {
+      visibleMessageIndex += 1;
+
+      const trace = message.metadata?.trace;
+      if (anchorMessageIndex != null && isExecutionTrace(trace)) {
+        traceEntries.push({
+          traceId: trace.traceId,
+          anchorMessageIndex,
+          trace,
+        });
+      }
+    }
+  }
+
+  return traceEntries;
+}
 
 export interface UseChatOptions {
   onConversationUpdate?: (conversationId: string) => void;
@@ -180,6 +227,7 @@ const loadLightResearchProgress = (convId: string): LightResearchProgress | null
 
 // localStorage helpers for Deep Research V2 progress persistence
 const DEEP_RESEARCH_V2_STORAGE_KEY = 'deepResearchV2Progress';
+const TRACE_STORAGE_KEY = 'conversationTrace';
 
 const saveDeepResearchV2Progress = (convId: string, progress: DeepResearchV2Progress) => {
   try {
@@ -201,6 +249,27 @@ const loadDeepResearchV2Progress = (convId: string): DeepResearchV2Progress | nu
   }
 };
 
+const saveConversationTraces = (convId: string, traces: ConversationTraceEntry[]) => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(TRACE_STORAGE_KEY) || '{}');
+    stored[convId] = traces;
+    localStorage.setItem(TRACE_STORAGE_KEY, JSON.stringify(stored));
+  } catch (e) {
+    logger.warn('[TRACE] Failed to save trace to localStorage:', e);
+  }
+};
+
+const loadConversationTraces = (convId: string): ConversationTraceEntry[] => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(TRACE_STORAGE_KEY) || '{}');
+    const traces = stored[convId];
+    return Array.isArray(traces) ? traces : [];
+  } catch (e) {
+    logger.warn('[TRACE] Failed to load trace from localStorage:', e);
+    return [];
+  }
+};
+
 export const useChat = (options?: UseChatOptions) => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
@@ -211,6 +280,11 @@ export const useChat = (options?: UseChatOptions) => {
   // Access conversation store for instant sidebar updates
   const addConversation = useConversationStore((state) => state.addConversation);
   const updateConversationLocal = useConversationStore((state) => state.updateConversationLocal);
+
+  // Interactive reasoning trace state
+  const { trace, traceSummary, handleTraceEvent, resetTrace, restoreTrace, hasTrace, isTracing } = useTrace();
+  const [traceEntries, setTraceEntries] = useState<ConversationTraceEntry[]>([]);
+  const activeTraceAnchorRef = useRef<number | null>(null);
 
   // Light Research V2 progress state - tracks dynamic subtopics
   const [lightResearchProgress, setLightResearchProgress] = useState<LightResearchProgress>(initialLightResearchProgress);
@@ -240,6 +314,34 @@ export const useChat = (options?: UseChatOptions) => {
       saveDeepResearchV2Progress(conversationId, deepResearchV2Progress);
     }
   }, [conversationId, deepResearchV2Progress]);
+
+  // Persist all conversation trace entries so they survive reloads.
+  useEffect(() => {
+    if (conversationId) {
+      saveConversationTraces(conversationId, traceEntries);
+    }
+  }, [conversationId, traceEntries]);
+
+  useEffect(() => {
+    if (!trace || activeTraceAnchorRef.current == null) return;
+
+    const nextEntry: ConversationTraceEntry = {
+      traceId: trace.traceId,
+      anchorMessageIndex: activeTraceAnchorRef.current,
+      trace,
+    };
+
+    setTraceEntries((prev) => {
+      const existingIndex = prev.findIndex((entry) => entry.traceId === trace.traceId);
+      if (existingIndex === -1) {
+        return [...prev, nextEntry].sort((a, b) => a.anchorMessageIndex - b.anchorMessageIndex);
+      }
+
+      const updated = [...prev];
+      updated[existingIndex] = nextEntry;
+      return updated;
+    });
+  }, [trace]);
 
   // Deep Research V2 elapsed time timer
   useEffect(() => {
@@ -311,12 +413,14 @@ export const useChat = (options?: UseChatOptions) => {
     };
     const messagesToSend = [...messagesRef.current, userMessage];
     updateMessages(messagesToSend);
+    activeTraceAnchorRef.current = messagesToSend.length - 1;
 
     // Determine endpoint based on mode
     const endpoint = getEndpointUrl();
     logger.debug('[STREAM] Using endpoint:', endpoint);
 
     setIsStreaming(true);
+    resetTrace();
     setStatusInfo(
       getOptimisticStatusInfo({
         useDeepResearch,
@@ -500,6 +604,12 @@ export const useChat = (options?: UseChatOptions) => {
                 t_first_sse_logged = true;
               }
               logger.debug(`[STREAM] Line #${lineCount} - parsed JSON:`, JSON.stringify(parsed).substring(0, 200));
+
+                // Handle trace events (interactive reasoning traces)
+                if (parsed.type === 'trace') {
+                  handleTraceEvent(parsed as any);
+                  continue;
+                }
 
                 // Handle new status event format (type: "status")
                 if (parsed.type === 'status') {
@@ -1195,24 +1305,31 @@ export const useChat = (options?: UseChatOptions) => {
     updateMessages([]);
     setToolStatus(null);
     setStatusInfo(null);
-  }, []);
+    resetTrace();
+    setTraceEntries([]);
+    activeTraceAnchorRef.current = null;
+  }, [resetTrace]);
 
   const newConversation = useCallback(() => {
     updateMessages([]);
     setToolStatus(null);
     setStatusInfo(null);
     setConversationId(null);  // Clear conversation ID, backend will create new one
+    resetTrace();
+    setTraceEntries([]);
+    activeTraceAnchorRef.current = null;
     // Reset light research V2 progress for new conversation
     setLightResearchProgress(initialLightResearchProgress);
     // Reset Deep Research V2 progress for new conversation
     setDeepResearchV2Progress(initialDeepResearchV2Progress);
     logger.debug('[MEMORY] Starting new conversation (backend will create ID)');
-  }, []);
+  }, [resetTrace]);
 
   const loadConversation = useCallback(async (convId: string) => {
     try {
       logger.debug('[MEMORY] Loading conversation:', convId);
       const data = await fetchConversationMessages(convId);
+      const backendTraceEntries = hydrateConversationTraceEntries(data.messages as StoredConversationMessage[]);
 
       // Convert backend messages to frontend Message type
       // Filter out system messages and synthesis messages (shown in dashboard instead)
@@ -1256,6 +1373,13 @@ export const useChat = (options?: UseChatOptions) => {
       updateMessages(loadedMessages);
       setConversationId(convId);
       setToolStatus(null);
+      setStatusInfo(null);
+
+      const savedTraces = loadConversationTraces(convId);
+      const restoredTraceEntries = backendTraceEntries.length > 0 ? backendTraceEntries : savedTraces;
+      setTraceEntries(restoredTraceEntries);
+      restoreTrace(restoredTraceEntries[restoredTraceEntries.length - 1]?.trace || null);
+      activeTraceAnchorRef.current = null;
 
       // Restore light research V2 progress from localStorage
       const savedProgress = loadLightResearchProgress(convId);
@@ -1303,7 +1427,7 @@ export const useChat = (options?: UseChatOptions) => {
       logger.error('[MEMORY] Failed to load conversation:', error);
       // Don't throw - just log error and keep current state
     }
-  }, []);
+  }, [restoreTrace]);
 
   // Continue Deep Research V2 after user answers clarification questions
   const continueDeepResearchV2 = useCallback(async (userResponse: string) => {
@@ -1577,5 +1701,10 @@ export const useChat = (options?: UseChatOptions) => {
     lightResearchProgress,
     deepResearchV2Progress,
     continueDeepResearchV2,
+    trace,
+    traceEntries,
+    traceSummary,
+    hasTrace,
+    isTracing,
   };
 };
