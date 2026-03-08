@@ -24,8 +24,6 @@ import {
   resolveConversationType,
 } from '../utils/chatStateHelpers';
 
-export type ChatMode = 'main' | 'coding';
-
 export interface UseChatOptions {
   onConversationUpdate?: (conversationId: string) => void;
 }
@@ -36,17 +34,12 @@ export interface StatusInfo {
 }
 
 function getOptimisticStatusInfo(options: {
-  useCodingMode: boolean;
   useDeepResearch: boolean;
   useDeepResearchV2: boolean;
   useNanoBanana: boolean;
   useVeo: boolean;
   useSora2: boolean;
 }): StatusInfo {
-  if (options.useCodingMode) {
-    return { status: 'starting', detail: 'Starting Freya...' };
-  }
-
   if (options.useDeepResearchV2) {
     return { status: 'starting', detail: 'Starting deep research...' };
   }
@@ -214,7 +207,6 @@ export const useChat = (options?: UseChatOptions) => {
   const [toolStatus, setToolStatus] = useState<string | null>(null);
   const [statusInfo, setStatusInfo] = useState<StatusInfo | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);  // Start null, client generates on first message
-  const [chatMode, setChatMode] = useState<ChatMode>('main');  // 'main' = Grok coordinator, 'coding' = Freya
 
   // Access conversation store for instant sidebar updates
   const addConversation = useConversationStore((state) => state.addConversation);
@@ -284,7 +276,6 @@ export const useChat = (options?: UseChatOptions) => {
     enableReasoning: boolean = false,
     useNanoBanana: boolean = false,
     attachedImageData?: string[],  // Base64-encoded images for editing (Nano Banana) or video generation (Veo)
-    useCodingMode: boolean = false,  // Route to Freya coding agent
     useDeepResearch: boolean = false,  // Route to Light Research orchestrator (Part 2)
     useVeo: boolean = false,  // Route to Veo 3.1 video generation
     useDeepResearchV2: boolean = false,  // Route to Deep Research V2 orchestrator (Part 3)
@@ -295,7 +286,6 @@ export const useChat = (options?: UseChatOptions) => {
     logger.debug('[STREAM] Content:', content);
     logger.debug('[STREAM] isStreaming:', isStreaming);
     logger.debug('[STREAM] useNanoBanana:', useNanoBanana);
-    logger.debug('[STREAM] useCodingMode:', useCodingMode);
     logger.debug('[STREAM] useDeepResearch (Light):', useDeepResearch);
     logger.debug('[STREAM] useDeepResearchV2:', useDeepResearchV2);
     logger.debug('[STREAM] useVeo:', useVeo);
@@ -323,13 +313,12 @@ export const useChat = (options?: UseChatOptions) => {
     updateMessages(messagesToSend);
 
     // Determine endpoint based on mode
-    const endpoint = getEndpointUrl(useCodingMode);
+    const endpoint = getEndpointUrl();
     logger.debug('[STREAM] Using endpoint:', endpoint);
 
     setIsStreaming(true);
     setStatusInfo(
       getOptimisticStatusInfo({
-        useCodingMode,
         useDeepResearch,
         useDeepResearchV2,
         useNanoBanana,
@@ -353,7 +342,7 @@ export const useChat = (options?: UseChatOptions) => {
       const tempTitle = trimmedContent.slice(0, 40) + (trimmedContent.length > 40 ? '...' : '');
       const now = new Date().toISOString();
       const tempConversationType = resolveConversationType({
-        useCodingMode, useNanoBanana, useVeo, useDeepResearchV2, useDeepResearch,
+        useNanoBanana, useVeo, useDeepResearchV2, useDeepResearch,
       });
       const tempConversation: Conversation = {
         id: activeConversationId,
@@ -413,7 +402,6 @@ export const useChat = (options?: UseChatOptions) => {
         useDeepResearchV2,
         useVeo,
         useSora2,
-        useCodingMode,
         attachedImageData,
         attachmentRefs,
       });
@@ -421,7 +409,6 @@ export const useChat = (options?: UseChatOptions) => {
       logger.debug('[STREAM] Nano Banana enabled:', useNanoBanana);
       logger.debug('[STREAM] Deep Research enabled:', useDeepResearch);
       logger.debug('[STREAM] Veo enabled:', useVeo);
-      logger.debug('[STREAM] Coding mode enabled:', useCodingMode);
       logger.debug('[STREAM] Attached images:', attachedImageData?.length || 0);
 
       logger.debug('[TIMING] before openStreamConnection', { elapsed_ms: performance.now() - t_send_start });
@@ -524,7 +511,6 @@ export const useChat = (options?: UseChatOptions) => {
                   // Also set legacy toolStatus for backward compatibility
                   setToolStatus(parsed.detail || parsed.status);
 
-                  // Handle new conversation ID from coding mode
                   if (parsed.conversation_id) {
                     logger.debug('[STREAM] Got conversation ID from status:', parsed.conversation_id);
                     activeConversationId = parsed.conversation_id;
@@ -989,7 +975,7 @@ export const useChat = (options?: UseChatOptions) => {
                   continue;
                 }
 
-                // Handle reasoning blocks (Freya coding mode)
+                // Handle streamed reasoning blocks
                 if (parsed.type === 'reasoning') {
                   logger.debug(`[STREAM] [REASONING] Received reasoning block:`, (parsed.text as string)?.substring(0, 100));
                   reasoningBlocks.push((parsed.text as string) || '');
@@ -997,7 +983,7 @@ export const useChat = (options?: UseChatOptions) => {
                   continue;
                 }
 
-                // Handle tool_call events (Freya coding mode)
+                // Handle streamed tool_call events
                 if (parsed.type === 'tool_call') {
                   logger.debug(`[STREAM] [TOOL_CALL] ${parsed.name}:`, String(parsed.arguments || '').substring(0, 100));
                   setToolStatus(`Using ${parsed.name}...`);
@@ -1008,7 +994,7 @@ export const useChat = (options?: UseChatOptions) => {
                   continue;
                 }
 
-                // Handle tool_result events (Freya coding mode)
+                // Handle streamed tool_result events
                 if (parsed.type === 'tool_result') {
                   logger.debug(`[STREAM] [TOOL_RESULT] Tool completed:`, parsed.id);
                   setToolStatus(null);
@@ -1588,8 +1574,6 @@ export const useChat = (options?: UseChatOptions) => {
     conversationId,
     toolStatus,
     statusInfo,
-    chatMode,
-    setChatMode,
     lightResearchProgress,
     deepResearchV2Progress,
     continueDeepResearchV2,

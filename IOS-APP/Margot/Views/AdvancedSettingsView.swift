@@ -12,17 +12,6 @@ struct AdvancedSettingsView: View {
 
                 AdvancedCard {
                     AdvancedToggleRow(
-                        title: "Freya",
-                        subtitle: "Code generation and debugging",
-                        isOn: Binding(
-                            get: { settings.useFreya },
-                            set: { settings.useFreya = $0 }
-                        )
-                    )
-
-                    AdvancedDivider()
-
-                    AdvancedToggleRow(
                         title: "Nano Banana",
                         subtitle: "Image generation with FLUX",
                         isOn: Binding(
@@ -197,7 +186,6 @@ struct AdvancedSettingsView: View {
         - Reasoning: \(settings.enableReasoning)
         - Light Research: \(settings.useLightResearch)
         - Deep Research: \(settings.useDeepResearch)
-        - Freya: \(settings.useFreya)
         - Nano Banana: \(settings.useNanoBanana)
         - Veo: \(settings.useVeo)
         - Browser Control: \(settings.useBrowserControl)

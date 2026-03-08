@@ -35,15 +35,6 @@ Use for tasks requiring web interaction:
 
 **When to delegate**: "Navigate to...", "Fill out the form...", "Click on...", "Apply for..."
 
-### Coding Agent (Freya)
-Use for programming tasks:
-- Writing code
-- Debugging issues
-- Refactoring
-- Code review
-
-**When to delegate**: User explicitly selects Freya mode, or complex coding task
-
 ### Deep Research
 Use for complex research requiring multiple perspectives:
 - Academic research
@@ -86,7 +77,7 @@ Routing notes:
 ## Routing Decision Tree
 
 1. **Is this a multi-step web interaction?** → Browser Agent
-2. **Is this a coding/programming task?** → Freya (if selected)
+2. **Is this a coding/programming task?** → Use Desktop Commander tools directly or answer normally
 3. **Does it need deep analysis?** → Deep Research
 4. **Can it be done with a single tool?** → Use tool directly
 5. **Is it a simple question?** → Answer directly

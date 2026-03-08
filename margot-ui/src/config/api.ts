@@ -17,6 +17,3 @@ export const API_URL = `${API_BASE_URL}/api`;
 
 /** Chat completions endpoint (Coordinator / Grok). */
 export const API_CHAT_URL = `${API_URL}/chat/completions`;
-
-/** Coding agent endpoint (Freya). */
-export const API_CODING_URL = `${API_URL}/chat/coding`;

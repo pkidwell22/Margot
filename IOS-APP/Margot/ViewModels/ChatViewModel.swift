@@ -284,7 +284,6 @@ final class ChatViewModel {
             enableReasoning: settings?.enableReasoning ?? false,
             useLightResearch: settings?.useLightResearch ?? false,
             useDeepResearchV2: settings?.useDeepResearch ?? false,
-            useFreya: settings?.useFreya ?? false,
             useNanoBanana: settings?.useNanoBanana ?? false,
             useVeo: settings?.useVeo ?? false,
             useBrowserControl: settings?.useBrowserControl ?? false
@@ -326,8 +325,6 @@ final class ChatViewModel {
 
         if isUploading || hasAttachments {
             state.setLocalPending(detail: "Preparing attachments...")
-        } else if settings?.useFreya == true {
-            state.setLocalPending(detail: "Starting Freya...")
         } else if settings?.useDeepResearch == true {
             state.setLocalPending(detail: "Starting deep research...")
         } else if settings?.useLightResearch == true {

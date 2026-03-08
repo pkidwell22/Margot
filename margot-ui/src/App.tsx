@@ -100,7 +100,7 @@ function App() {
     setCurrentId(conversationId);
   }, [loadConversations, setCurrentId]);
 
-  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId, chatMode, setChatMode, lightResearchProgress, deepResearchV2Progress, continueDeepResearchV2 } = useChat({
+  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId, lightResearchProgress, deepResearchV2Progress, continueDeepResearchV2 } = useChat({
     onConversationUpdate: handleConversationUpdate
   });
 
@@ -341,15 +341,13 @@ function App() {
         logger.debug('[APP] Injecting BROWSER CONTROL MODE prefix');
       }
 
-      const useCodingMode = chatMode === 'coding';
-      sendMessage(messageContent, reasoningEnabled, nanoBananaEnabled, attachedImageData, useCodingMode, deepResearchEnabled, veoEnabled, deepResearchV2Enabled, sora2Enabled, attachmentRefs);
+      sendMessage(messageContent, reasoningEnabled, nanoBananaEnabled, attachedImageData, deepResearchEnabled, veoEnabled, deepResearchV2Enabled, sora2Enabled, attachmentRefs);
       setInputValue('');
 
       // Clear attachments after sending
       clearAttachments();
 
       // Reset Nano Banana after sending (one-shot mode)
-      // NOTE: Freya mode is persistent (doesn't reset after sending)
       if (nanoBananaEnabled) {
         setNanoBananaEnabled(false);
       }
@@ -369,7 +367,7 @@ function App() {
         setControlMode('none');
       }
     }
-  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, nanoBananaEnabled, deepResearchEnabled, deepResearchV2Enabled, controlMode, chatMode, getAttachmentsForMessage, clearAttachments]);
+  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, nanoBananaEnabled, deepResearchEnabled, deepResearchV2Enabled, controlMode, getAttachmentsForMessage, clearAttachments]);
 
   const handleVoiceTranscript = useCallback((text: string) => {
     setInputValue((prev) => prev + (prev ? ' ' : '') + text);
@@ -1122,17 +1120,15 @@ function App() {
           onSubmit={handleSubmit}
           disabled={isSearching || uploading}
           placeholder={
-            chatMode === 'coding'
-              ? 'Ask Freya to write code...'
-              : controlMode === 'mac'
-                ? 'Tell me what to do on your Mac...'
-                : controlMode === 'browser'
-                  ? 'Tell me what to do in Chrome...'
-                  : isSearching
-                    ? 'Searching...'
-                    : uploading
-                      ? 'Uploading files...'
-                      : 'The work is mysterious and important...'
+            controlMode === 'mac'
+              ? 'Tell me what to do on your Mac...'
+              : controlMode === 'browser'
+                ? 'Tell me what to do in Chrome...'
+                : isSearching
+                  ? 'Searching...'
+                  : uploading
+                    ? 'Uploading files...'
+                    : 'The work is mysterious and important...'
           }
           inputRef={inputRef}
           voiceButton={
@@ -1153,8 +1149,6 @@ function App() {
           onDeepResearchToggle={() => setDeepResearchEnabled(!deepResearchEnabled)}
           deepResearchV2Active={deepResearchV2Enabled}
           onDeepResearchV2Toggle={() => setDeepResearchV2Enabled(!deepResearchV2Enabled)}
-          chatMode={chatMode}
-          onChatModeChange={setChatMode}
           onFilesSelected={uploadFiles}
           attachments={attachments}
           onRemoveAttachment={removeAttachment}

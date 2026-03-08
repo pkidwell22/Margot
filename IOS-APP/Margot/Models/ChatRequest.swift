@@ -14,7 +14,6 @@ struct ChatRequest: Codable, Sendable {
     var useLightResearch: Bool = false
     var useDeepResearchV2: Bool = false
     // Specialized agents
-    var useFreya: Bool = false
     var useNanoBanana: Bool = false
     var useVeo: Bool = false
     var useBrowserControl: Bool = false
@@ -28,7 +27,6 @@ struct ChatRequest: Codable, Sendable {
         case enableReasoning = "enable_reasoning"
         case useLightResearch = "use_light_research"
         case useDeepResearchV2 = "use_deep_research_v2"
-        case useFreya = "use_freya"
         case useNanoBanana = "use_nano_banana"
         case useVeo = "use_veo"
         case useBrowserControl = "use_browser_control"

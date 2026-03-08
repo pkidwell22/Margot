@@ -302,8 +302,6 @@ struct ChatView: View {
             settings.useNanoBanana.toggle()
         case "video":
             settings.useVeo.toggle()
-        case "code":
-            settings.useFreya.toggle()
         case "files":
             showingAttachmentOptions = true
         default:

@@ -22,7 +22,7 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 │ Manager │ │ │ │ │
 │ │ │ • Web Search │ │ • Nano Banana (Images) │
 │ • Short │ │ • File Ops │ │ • Veo 3.1 (Video) │
-│ • Semantic │ │ • GitHub │ │ • Freya (Coding) │
+│ • Semantic │ │ • GitHub │ │ • Generated Skills │
 │ • Episodic │ │ • Google Cloud │ │ • Browser Agent (Web) │
 │ • Procedur │ │ • Voice TTS │ │ • Light Research V2 │
 └────────────┘ └────────────────┘ └──────────────────────────┘
@@ -1960,333 +1960,17 @@ IMAGE_ENABLE_SEARCH_GROUNDING=true
 
 ---
 
-### 13. Freya Coding Subagent
+### 13. Freya Coding Subagent (Deprecated)
 
-**Purpose**: Specialized coding agent with RAG-enhanced best practices for code generation, refactoring, debugging, and test writing.
+Freya, its direct chat route, sandbox configuration, coding-practices RAG layer, and related runtime services were removed from active product/runtime paths in March 2026.
 
-**Status**: **COMPLETE** - All tickets implemented (001-006 + Sandbox)
+Historical implementation details remain only as deprecated reference material in `claude_tickets/coding-subagent/` and older changelog entries in this document.
 
-**Model**: MiniMax-M2 via OpenRouter - `minimaxai/minimax-m2`
+Compatibility note:
+- The legacy `coding` conversation type still exists in schema/docs for historical conversation records.
+- Freya-specific runtime code, tests, scripts, and best-practices corpus are no longer part of the active backend.
 
-**Why MiniMax-M2**:
-- **Performance**: Ranked #1 among open-source models for coding
-- **Cost**: ~$0.003 per task (vs $0.05 for Claude Sonnet = 17x cheaper)
-- **Architecture**: 230B parameters (10B active) with MoE design
-- **Context**: 128K tokens (handles large codebases)
-- **Reasoning**: Interleaved thinking with `<think>` tags for transparency
-
-**When to Use**:
-- User explicitly selects Freya mode in the UI (use_freya toggle)
-- User asks to write or generate code
-- User needs to refactor existing code
-- User wants to debug code issues
-- User requests test generation
-- Complex multi-file code modifications
-
-**Routing** (User-Selected):
-- Freya is **NOT** auto-delegated by Grok - users explicitly select Freya mode
-- Similar pattern to Nano Banana (`use_nano_banana` → `use_freya`)
-- Request flows directly to `CodingChatService`, bypassing Grok entirely
-- Provides cleaner UX with no unexpected handoffs
-
-**Architecture**:
-```
-┌─────────────────────────────────────────────────────────────┐
-│ Frontend UI │
-│ User selects "Freya" mode (use_freya=true) │
-└──────────────────┬──────────────────────────────────────────┘
- │ (bypasses Grok entirely)
- │
-┌──────────────────▼──────────────────────────────────────────┐
-│ Freya Coding Agent (MiniMax-M2) │
-│ │
-│ ┌────────────┐ ┌────────────────┐ ┌──────────────────────┐ │
-│ │ ReAct Loop │ │ RAG System │ │ Tool Services │ │
-│ │ │ │ │ │ │ │
-│ │ • Reasoning│ │ • Best │ │ • read_file │ │
-│ │ • Tool Use │ │ Practices │ │ • write_file │ │
-│ │ • Self- │ │ • Patterns │ │ (auto-lint!) │ │
-│ │ correct │ │ • Examples │ │ (auto-commit!) │ │
-│ │ │ │ │ │ • list_directory │ │
-│ │ │ │ PostgreSQL + │ │ • search_files │ │
-│ │ │ │ pgvector │ │ • execute_command │ │
-│ │ │ │ HNSW index │ │ • git_* tools │ │
-│ └────────────┘ └────────────────┘ └──────────────────────┘ │
-└─────────────────────────────────────────────────────────────┘
-```
-
-**RAG System** ( Complete - Ticket 001):
-
-**Database Schema** (`coding_practices` table):
-- Vector embeddings (pgvector with HNSW index)
-- 18 practice categories (React, FastAPI, Testing, Security, etc.)
-- Language/framework filtering
-- Usage tracking and success metrics
-- User-specific + global practices support
-
-**Practice Categories**:
-```python
-# Architecture & Design
-SOFTWARE_ENGINEERING, ARCHITECTURE, DESIGN_PATTERNS
-
-# Frontend
-FRONTEND_DESIGN, REACT_PATTERNS, TAILWIND_DESIGN, ACCESSIBILITY
-
-# Backend
-BACKEND_PATTERNS, FASTAPI_PATTERNS, ASYNC_PATTERNS, DATABASE_PATTERNS
-
-# Quality
-TESTING, SECURITY, PERFORMANCE, ERROR_HANDLING
-
-# Tools
-GIT_WORKFLOW, CI_CD
-```
-
-**RAG API Endpoints**:
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `POST` | `/api/coding-practices/` | Create practice |
-| `POST` | `/api/coding-practices/search` | Semantic search |
-| `GET` | `/api/coding-practices/` | List all practices |
-| `GET` | `/api/coding-practices/{id}` | Get by ID |
-| `PATCH` | `/api/coding-practices/{id}` | Update practice |
-| `DELETE` | `/api/coding-practices/{id}` | Delete practice |
-| `POST` | `/api/coding-practices/{id}/feedback` | Record usage metrics |
-| `GET` | `/api/coding-practices/categories/list` | List categories |
-
-**Key Features** (RAG):
-- Vector similarity search using pgvector with HNSW index
-- Hybrid filtering by category, language, framework, confidence
-- Deduplication (>95% similarity updates existing practice)
-- Usage tracking with success rate metrics
-- Full-text search index on title + content
-
-**Files**:
-- `alembic/versions/006_add_coding_practices_table.py` - Migration
-- `app/models/coding_practice.py` - Pydantic models
-- `app/services/coding_rag.py` - RAG service
-- `app/routers/coding_practices.py` - REST API
-
-**Completed Tickets**:
-- Ticket 001: RAG Foundation (coding_practices table, vector search, API)
-- Ticket 002: Subagent Core (MiniMax-M2 integration, reasoning preservation, ReAct loop)
-- Ticket 003: Direct UI (coding mode toggle, SSE streaming, reasoning block display)
-- Ticket 004: Coordinator Integration (historical); routing later standardized to explicit user-selected Freya mode
-- Ticket 005: Best Practices Corpus (20 curated docs, ingestion scripts)
-- Ticket 006: End-to-End Testing (automated test suite, manual checklist)
-- Sandbox Configuration (path validation, security hardening)
-- Harness Phase 1: Lint-on-Save Middleware (auto-linting, self-correction)
-
-**Sandbox Configuration** (Security):
-- **Purpose**: Restrict Freya's file access to designated directories only
-- **Default Path**: `/Users/user/Desktop/Freya`
-- **Config Settings**:
- - `coding_agent_sandbox_enabled`: bool (default: True)
- - `coding_agent_allowed_paths`: list[str] (configurable)
-- **Path Validation**:
- - Validates before ANY file operation (read, write, list, search)
- - Blocks path traversal attacks (`../` sequences resolved and checked)
- - Expands home directory shortcuts (`~`)
- - Clear error messages on sandbox violations
-- **System Prompt**: Freya is informed of workspace restrictions and required to use absolute paths
-
-**UI Access**:
-- **Menu Item**: Lightning bolt icon () + "Coding Agent" in the + menu
-- **Indicator**: Purple "Coding Agent" text when active (transparent background)
-- **Placeholder**: "Ask Freya to write code..." when coding mode enabled
-- **Persistence**: Mode stays active until manually disabled (unlike Nano Banana's one-shot)
-- **Routing**: Messages go to `/api/chat/coding` instead of `/api/chat/completions`
-
-**ReAct Loop** (Agentic Execution):
-- **Max Iterations**: 10 (safety limit)
-- **Flow**: LLM call → tool execution → add results to context → repeat until final response
-- **Tool Results**: Added to conversation as `role: "tool"` messages with `tool_call_id`
-- **Exit Condition**: LLM returns response without tool calls
-
----
-
-#### Freya Harness Upgrades
-
-The Freya Harness is a series of upgrades to transform Freya from a chat-bot with file access to an autonomous software engineer with professional-grade capabilities.
-
-**Roadmap**: `claude_tickets/coding-subagent/harness-roadmap/freya-harness-roadmap.md`
-
-| Phase | Feature | Status | ROI |
-|-------|---------|--------|-----|
-| 1 | Lint-on-Save Middleware | Complete | HIGHEST |
-| 2 | Git Integration | Complete | HIGH |
-| 3 | Test Runner Integration | Planned | HIGH |
-| 4 | Code Intelligence (LSP + Tree-sitter) | Planned | MEDIUM |
-| 5 | Containerization (Docker) | Future | MEDIUM |
-
-**Phase 1: Lint-on-Save Middleware** ( Complete - 2025-11-25)
-
-Automatic linting of written files with self-correction capability.
-
-**How It Works**:
-1. Freya writes a file via `write_file` tool
-2. Middleware detects file extension and runs appropriate linter
-3. Lint results merged into tool response (`lint_status`, `lint_errors`, `lint_summary`)
-4. Freya sees errors and immediately self-corrects
-
-**Supported Linters**:
-| Extension | Linter | Install Command |
-|-----------|--------|-----------------|
-| `.py` | flake8 | `pip install flake8` |
-| `.ts`, `.tsx` | tsc | `npm install -g typescript` |
-| `.js`, `.jsx` | eslint | `npm install -g eslint` |
-| `.json` | Python built-in | (always available) |
-| `.yaml`, `.yml` | yamllint | `pip install yamllint` |
-
-**Files**:
-- `app/services/lint_middleware.py` - LintMiddleware class, parsers, convenience functions
-- `tests/test_lint_middleware.py` - 16 test cases
-
-**Key Features**:
-- Async linter execution with 30s timeout protection
-- Automatic linter availability detection on startup
-- Structured error output (line, column, code, message, severity)
-- Graceful skip for unsupported file types or missing linters
-
-**Example Tool Response with Lint Errors**:
-```json
-{
- "success": true,
- "path": "/Users/patrick/Desktop/Freya/app.py",
- "bytes_written": 1234,
- "lint_status": "ERROR",
- "lint_errors": [
- {"line": 12, "column": 5, "code": "E302", "message": "expected 2 blank lines, found 1"}
- ],
- "lint_summary": "1 error(s) found. Fix before proceeding."
-}
-```
-
-**System Prompt Update**: Freya is instructed to read lint errors and immediately re-write files with corrections before declaring task complete.
-
-**Phase 2: Git Integration** ( Complete - 2025-11-26)
-
-Branch-based task isolation with auto-commit and rollback capabilities.
-
-**How It Works**:
-1. User starts a task → `git_start_task` creates dedicated branch (`freya/task-name-timestamp`)
-2. Freya writes files → lint passes → auto-commit with `[Freya] Add/Update filename` message
-3. User says "undo" → `git_undo_last_change` performs hard reset to HEAD~1
-4. Task complete → `git_finish_task` optionally merges to original branch
-
-**Git Tools**:
-| Tool | Description |
-|------|-------------|
-| `git_start_task` | Create dedicated branch for task |
-| `git_commit` | Commit current changes with message |
-| `git_undo_last_change` | Rollback last commit (hard reset) |
-| `git_status` | Get branch info, modified files, commits ahead |
-| `git_diff` | Show diff from reference point |
-| `git_finish_task` | Complete task, optionally merge to original branch |
-
-**Files**:
-- `app/services/git_service.py` - GitService class, GitTaskContext, tool wrappers
-- `tests/test_git_service.py` - 25 test cases
-
-**Key Features**:
-- Async git command execution
-- Branch name sanitization (spaces → dashes, special chars removed)
-- Stash/unstash for uncommitted changes when starting task
-- Auto-commit integrated with write_file (after lint passes)
-- Non-blocking: git failures don't break file operations
-
-**Example Auto-Commit Flow**:
-```
-write_file("app.py", content)
- ↓
-lint_after_write("app.py") → PASSED
- ↓
-git_commit("Update app.py") → {"commit_hash": "abc123", "success": true}
- ↓
-Tool response includes: {"git_commit": "abc123", ...}
-```
-
----
-
-**Ticket 004 Details (User-Selected Routing)**:
-
-> **Note**: Auto-delegation from Grok was removed in favor of user-selected routing (2025-11-26).
-> The `execute_coding_task` tool no longer exists. Users explicitly select Freya mode.
-
-**Current Routing** (`app/routers/chat.py`):
-```python
-# Route 1: Nano Banana (use_nano_banana=true)
-# Route 2: Freya (use_freya=true) ← NEW
-# Route 3: Standard Grok chat
-
-if request.use_freya:
- # Direct to CodingChatService, bypasses Grok entirely
- return StreamingResponse(freya_stream(), ...)
-```
-
-**ChatRequest Flags**:
-```python
-class ChatRequest:
- use_freya: bool = False # Route to Freya coding agent
- language: Optional[str] = None # Target programming language
- framework: Optional[str] = None # Target framework
-```
-
----
-
-**Ticket 005 Details (Best Practices Corpus)**:
-- **20 Curated Practices** ingested across 6 categories
-- **Categories**: React (6), FastAPI (6), Testing (4), Security (2), Database (2)
-- **Format**: Markdown with YAML frontmatter (title, category, language, framework, confidence)
-- **Location**: `margot-backend/best-practices/`
-
-**Practice Categories**:
-| Category | Count | Languages |
-|----------|-------|-----------|
-| React Patterns | 4 | TypeScript |
-| Accessibility | 1 | TypeScript |
-| Tailwind Design | 1 | TypeScript |
-| FastAPI Patterns | 3 | Python |
-| Async Patterns | 1 | Python |
-| Error Handling | 1 | Python |
-| Testing | 4 | Python |
-| Security | 2 | Python |
-| Database Patterns | 3 | Python, SQL |
-
-**Ingestion Scripts**:
-- `scripts/ingest_practices.py` - Parse and ingest practices
-- `scripts/validate_practices.py` - Test RAG retrieval
-
-**Usage**:
-```bash
-# Dry run (parse only)
-python scripts/ingest_practices.py --dry-run
-
-# Full ingestion
-python scripts/ingest_practices.py
-
-# Clear and re-ingest
-python scripts/ingest_practices.py --clear
-
-# Validate RAG system
-python scripts/validate_practices.py --verbose
-```
-
-**Ticket 006 Details (Testing Status)**:
-- Current automated coverage is maintained primarily in unit-level suites:
- - `tests/test_coding_agent.py`
- - `tests/test_coding_rag.py`
-- Existing manual validation checklist remains at:
- - `tests/e2e/MANUAL_TEST_CHECKLIST.md`
-- Legacy coding-subagent e2e test module (`tests/e2e/test_coding_subagent.py`) was removed during test-suite cleanup and is no longer the source of truth.
-
-**Running Tests**:
-```bash
-# Core coding-agent coverage
-./venv/bin/pytest tests/test_coding_agent.py tests/test_coding_rag.py -q
-```
-
-**Implementation Plan**: See `claude_tickets/coding-subagent/README.md`
+For current coding-related tasks, Margot now relies on the coordinator plus general-purpose tool access rather than a dedicated coding subagent.
 
 ---
 
@@ -4320,7 +4004,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
  - Fixed sidebar scrolling (Chat Library header stays fixed)
  - Fixed conversation deletion foreign key constraint
  - Increased MCP buffer to 10MB for large GA4 responses
-12. Freya Coding Subagent RAG Foundation (coding-subagent-001) - 2025-11-23
+12. Freya Coding Subagent RAG Foundation (coding-subagent-001, deprecated history) - 2025-11-23
  - Created `coding_practices` table with pgvector embeddings
  - HNSW vector index for fast similarity search
  - 18 practice categories (React, FastAPI, Testing, Security, etc.)
@@ -4329,7 +4013,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
  - Usage tracking and success rate metrics
  - REST API with 8 endpoints at `/api/coding-practices`
  - Comprehensive unit tests (20+ test cases)
-13. Freya Subagent Core (coding-subagent-002) - 2025-11-23
+13. Freya Subagent Core (coding-subagent-002, deprecated history) - 2025-11-23
  - CodingAgent service using MiniMax-M2 via OpenRouter
  - Reasoning block preservation for tool calling continuity
  - ReAct loop with max iterations and early exit
@@ -4339,7 +4023,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
  - File operation tracking (created, modified, tests)
  - API endpoint at `/api/coding-agent/execute`
  - Comprehensive unit tests (15+ test cases)
-14. Freya Direct UI (coding-subagent-003) - 2025-11-23
+14. Freya Direct UI (coding-subagent-003, deprecated history) - 2025-11-23
  - Database migration for `conversation_type` column
  - CodingChatService with SSE streaming
  - `/api/chat/coding` endpoint for direct Freya chat
@@ -4363,7 +4047,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 5. Redis caching for embeddings (cross-instance)
 6. Memory compression for large histories
 7. Tool usage analytics and optimization
-8. Freya Coding Subagent (COMPLETED)
+8. Freya Coding Subagent (deprecated historical work)
  - Ticket 001: RAG Foundation
  - Ticket 002: Subagent Core (MiniMax-M2)
  - Ticket 003: Direct UI
@@ -5236,13 +4920,13 @@ All sprint tickets include unit tests. Latest merged regression baseline: **1248
 
 **Files Modified**:
 1. `ViewModels/AppSettings.swift` - Added new `@AppStorage` properties:
- - Specialized agents: `useFreya`, `useNanoBanana`, `useVeo`, `useBrowserControl`
+ - Specialized agents: `useNanoBanana`, `useVeo`, `useBrowserControl`
  - Model parameters: `temperature` (Double), `maxTokens` (Int)
  - Debug: `showDebugInfo`
 
 2. `Models/ChatRequest.swift` - Added agent mode fields:
- - `useFreya`, `useNanoBanana`, `useVeo`, `useBrowserControl`
- - Mapped to snake_case for API: `use_freya`, `use_nano_banana`, `use_veo`, `use_browser_control`
+ - `useNanoBanana`, `useVeo`, `useBrowserControl`
+ - Current snake_case mapping: `use_nano_banana`, `use_veo`, `use_browser_control`
 
 3. `Views/SettingsView.swift` - Added NavigationLink to AdvancedSettingsView
 
@@ -5251,7 +4935,6 @@ All sprint tickets include unit tests. Latest merged regression baseline: **1248
 #### Advanced Settings Features
 
 **Specialized Agents Section**:
-- Freya toggle - Code generation and debugging subagent
 - Nano Banana toggle - FLUX image generation
 - Veo toggle - Google Veo video generation
 - Browser Control toggle - Automated web browsing
@@ -5272,7 +4955,6 @@ All sprint tickets include unit tests. Latest merged regression baseline: **1248
  "messages": [...],
  "temperature": 0.3,
  "max_tokens": 4096,
- "use_freya": false,
  "use_nano_banana": false,
  "use_veo": false,
  "use_browser_control": false,
@@ -5282,6 +4964,8 @@ All sprint tickets include unit tests. Latest merged regression baseline: **1248
  "use_deep_research_v2": false
 }
 ```
+
+Historical note: early iOS advanced-settings work included a Freya toggle, but that coding subagent path has since been removed from active runtime.
 
 ---
 
@@ -5397,7 +5081,7 @@ gcloud_client = await asyncio.wait_for(get_google_cloud_client(), timeout=MCP_IN
  - Image gallery view for assistant responses
 
 - **Advanced Settings** (iOS-010)
- - Specialized agent toggles (Freya, Nano Banana, Veo, Browser Control)
+ - Specialized agent toggles (historically included Freya; current runtime keeps Nano Banana, Veo, Browser Control)
  - Temperature slider (0-1) for response randomness
  - Max tokens slider (1024-16384) for response length
  - Debug info toggle and export logs functionality

@@ -31,7 +31,7 @@ agents.md                Full architecture reference (living document)
 │  Manager   │ │                │ │                          │
 │            │ │ • Web Search   │ │  • Nano Banana (Images)  │
 │ • Short    │ │ • File Ops     │ │  • Veo 3.1 (Video)       │
-│ • Semantic │ │ • GitHub       │ │  • Freya (Coding)        │
+│ • Semantic │ │ • GitHub       │ │  • Generated Skills      │
 │ • Episodic │ │ • Google Cloud │ │  • Browser Agent (Web)   │
 │ • Procedur │ │ • Voice TTS    │ │  • Light Research V2     │
 └────────────┘ └────────────────┘ └──────────────────────────┘
@@ -99,11 +99,9 @@ agents.md                Full architecture reference (living document)
 
 Primary orchestrator with a 2,000,000-token context window. Runs a ReAct loop (Reason → Act → Observe → Repeat) for up to 30 iterations, routing queries to 140+ tools with parallel execution where safe. Uses a 4-tier tool selection strategy: purpose-built tools (including Desktop Commander file tools) → shell fallback → browser navigation → direct answer. Shell safety guardrails block destructive operations and gate risky commands behind user confirmation. Independent tools run concurrently via `asyncio.gather()` for 30-50% faster multi-tool workflows. Can autonomously generate, validate, and hot-register new Python tools via the skill system.
 
-### Freya — Coding Subagent
+### Coding Agent Removal
 
-**Model**: MiniMax-M2 (`minimaxai/minimax-m2`) — 230B params, 10B active (MoE), 128K context
-
-RAG-enhanced coding agent with a pgvector-backed best-practices corpus (18 categories). Features lint-on-save middleware (auto-linting with self-correction), git integration, sandboxed file access, and interleaved `<think>` reasoning. User-selected via toggle — bypasses the Coordinator entirely.
+The Freya coding subagent and its coding-practices RAG stack were removed from active runtime in March 2026. Historical implementation notes remain in deprecated ticket docs under `claude_tickets/coding-subagent/`.
 
 ### Browser Agent
 
@@ -163,7 +161,6 @@ Context retrieval target: <150ms. Embedding model: OpenAI `text-embedding-3-smal
 | **Nano Banana Pro** | 3 | Image generation, editing, blending |
 | **Veo 3.1** | 3 | Text-to-video, image-to-video, frame interpolation |
 | **Browser Control** | — | Playwright MCP, skills framework, Ralph Loop, 6 always-available lite tools |
-| **Freya Coding** | 7 | read/write/search files, execute commands, git tools |
 | **Shell Safety** | — | Pre-execution analysis, destructive op blocking, confirmation gates |
 | **Skill System** | 3 | Generator, validator, executor with hot-registration (max 20 skills, feature-flagged) |
 | **Scheduled Tasks** | 9 API routes | create, run, pause, resume, stop, inspect, and manage automated workflows |
@@ -262,7 +259,6 @@ Runtime feature toggles (code defaults):
 |--------|-------|-------------|
 | `GET` | `/api/health` | Health check |
 | `POST` | `/api/chat/completions` | Main chat (Coordinator, research, browser, image, video modes) |
-| `POST` | `/api/chat/coding` | Freya coding subagent |
 | `POST` | `/api/images/generate` | Nano Banana image generation |
 | `POST` | `/api/images/edit` | Nano Banana image editing |
 | `POST` | `/api/images/blend` | Nano Banana image blending |

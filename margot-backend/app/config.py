@@ -135,13 +135,6 @@ class Settings(BaseSettings):
     # Allow all localhost origins in development
     allow_all_localhost: bool = True  # Set to False in production
 
-    # Coding Agent (Freya) Sandbox Configuration
-    # Restricts file system access to specified directories only
-    coding_agent_sandbox_enabled: bool = True
-    coding_agent_allowed_paths: list[
-        str
-    ] = []  # Set CODING_AGENT_ALLOWED_PATHS in .env (comma-separated)
-
     # Reminder Worker Configuration
     # "off" = no worker, "colocated" = runs inside uvicorn, "dedicated" = external process only
     worker_mode: str = "off"
@@ -261,14 +254,6 @@ class Settings(BaseSettings):
             )
         return v
 
-    @field_validator("coding_agent_allowed_paths", mode="before")
-    @classmethod
-    def parse_allowed_paths(cls, v):
-        """Accept a comma-separated string from env var or a list."""
-        if isinstance(v, str):
-            return [p.strip() for p in v.split(",") if p.strip()] if v else []
-        return v
-
     @field_validator("default_max_tokens")
     @classmethod
     def validate_max_tokens(cls, v: int) -> int:
@@ -295,9 +280,4 @@ if not settings.google_client_secret_path_2:
     logging.warning(
         "[CONFIG] GOOGLE_CLIENT_SECRET_PATH_2 is not set. "
         "Google Cloud productivity tools (Gmail, Drive, Sheets) will not work."
-    )
-if not settings.coding_agent_allowed_paths:
-    logging.warning(
-        "[CONFIG] CODING_AGENT_ALLOWED_PATHS is not set. "
-        "Freya coding agent will have no writable directories."
     )

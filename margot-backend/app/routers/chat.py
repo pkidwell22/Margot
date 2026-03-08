@@ -458,10 +458,6 @@ class ChatRequest(BaseModel):
     enable_reasoning: bool = (
         False  # Enable reasoning mode for Grok (shows chain-of-thought)
     )
-    # Freya coding subagent
-    use_freya: bool = False  # When true, route to Freya coding agent instead of Grok
-    language: Optional[str] = None  # Target programming language for Freya
-    framework: Optional[str] = None  # Target framework for Freya
     # Nano Banana image generation
     use_nano_banana: bool = False  # When true, route to ImageService instead of Grok
     image_resolution: Optional[str] = "2K"  # 1080p, 2K, or 4K
@@ -1674,56 +1670,7 @@ async def create_completion(request: ChatRequest, background_tasks: BackgroundTa
             headers=response_headers,
         )
 
-    # ROUTE 3: Freya Coding Subagent (user-selected)
-    if request.use_freya:
-        logger.info(
-            f"[FREYA] Routing to coding subagent (language: {request.language}, framework: {request.framework})"
-        )
-
-        # Get user message
-        user_message = ""
-        for msg in reversed(request.messages):
-            if msg.role == "user":
-                user_message = msg.content
-                break
-
-        if not user_message:
-            return StreamingResponse(
-                iter(
-                    [
-                        f"data: {json.dumps({'type': 'error', 'error': 'No user message found'})}\n\n"
-                    ]
-                ),
-                media_type="text/event-stream",
-            )
-
-        # Import here to avoid circular imports
-        from app.services.coding_chat_service import get_coding_chat_service
-
-        async def freya_stream():
-            async with get_db_session() as db:
-                coding_chat = get_coding_chat_service()
-                async for event in coding_chat.stream_response(
-                    db=db,
-                    message=user_message,
-                    user_id=request.user_id or "anonymous",
-                    conversation_id=request.conversation_id,
-                    language=request.language,
-                    framework=request.framework,
-                ):
-                    yield event
-
-        return StreamingResponse(
-            freya_stream(),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",
-            },
-        )
-
-    # ROUTE 4: Deep Research V2 (Premium 4-agent research with cross-pollination)
+    # ROUTE 3: Deep Research V2 (Premium 4-agent research with cross-pollination)
     if request.use_deep_research_v2:
         logger.info(f"[DEEP_RESEARCH_V2] Routing to premium deep research")
 
@@ -2892,60 +2839,3 @@ async def delete_semantic_memory_shim(memory_id: str, user_id: str):
     from app.routers.memory import delete_semantic_memory
 
     return await delete_semantic_memory(memory_id=memory_id, user_id=user_id)
-
-
-# =============================================================================
-# Coding Chat Endpoint (Freya - MiniMax-M2)
-# =============================================================================
-
-from app.services.coding_chat_service import get_coding_chat_service
-
-
-class CodingChatRequest(BaseModel):
-    """Request model for coding chat."""
-
-    message: str
-    user_id: str
-    conversation_id: Optional[str] = None
-    language: Optional[str] = None
-    framework: Optional[str] = None
-
-
-@router.post("/coding")
-async def coding_chat_endpoint(request: CodingChatRequest):
-    """
-    Direct chat with Freya coding subagent (MiniMax-M2).
-
-    Returns SSE stream with:
-    - status: Agent status updates
-    - reasoning: Thinking process (visible)
-    - content: Code/text response
-    - tool_call: Tool being executed
-    - tool_result: Tool output
-    - done: Completion metadata
-
-    This endpoint bypasses the Grok coordinator for focused coding tasks.
-    """
-
-    async def generate():
-        async with get_db_session() as db:
-            coding_chat = get_coding_chat_service()
-            async for event in coding_chat.stream_response(
-                db=db,
-                message=request.message,
-                user_id=request.user_id,
-                conversation_id=request.conversation_id,
-                language=request.language,
-                framework=request.framework,
-            ):
-                yield event
-
-    return StreamingResponse(
-        generate(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
-    )

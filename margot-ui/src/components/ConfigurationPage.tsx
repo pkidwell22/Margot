@@ -150,13 +150,6 @@ const FRONTEND_ENV_GROUPS: EnvGroup[] = [
     ],
   },
   {
-    title: 'Coding Agent Sandbox',
-    entries: [
-      { key: 'CODING_AGENT_SANDBOX_ENABLED', placeholder: 'true' },
-      { key: 'CODING_AGENT_ALLOWED_PATHS', placeholder: '/path/to/allowed/dir1,/path/to/allowed/dir2' },
-    ],
-  },
-  {
     title: 'User Profile (Browser Agent)',
     entries: [
       { key: 'USER_PROFILE_PATH', placeholder: 'config/user_profile.json' },

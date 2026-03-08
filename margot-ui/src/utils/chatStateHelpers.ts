@@ -143,13 +143,11 @@ export function updateWithSearchState(
  * Determines the conversation type string from the feature flags.
  */
 export function resolveConversationType(opts: {
-  useCodingMode: boolean;
   useNanoBanana: boolean;
   useVeo: boolean;
   useDeepResearchV2: boolean;
   useDeepResearch: boolean;
-}): 'main' | 'coding' | 'image' | 'video' | 'research' | 'deep_research_v2' {
-  if (opts.useCodingMode) return 'coding';
+}): 'main' | 'image' | 'video' | 'research' | 'deep_research_v2' {
   if (opts.useNanoBanana) return 'image';
   if (opts.useVeo) return 'video';
   if (opts.useDeepResearchV2) return 'deep_research_v2';

@@ -21,8 +21,6 @@ from app.routers import (
     google_cloud_connections,
     uploads,
     images,
-    coding_practices,
-    coding_agent,
     specialized_research,
     light_research,
     deep_research_v2,
@@ -458,12 +456,6 @@ app.include_router(memory.router, prefix="/api", tags=["memory"])
 app.include_router(admin.router, prefix="/api", tags=["admin"])
 app.include_router(uploads.router, prefix="/api", tags=["files"])
 app.include_router(images.router, tags=["images"])  # Nano Banana image generation
-app.include_router(
-    coding_practices.router, prefix="/api", tags=["coding-practices"]
-)  # Freya RAG system
-app.include_router(
-    coding_agent.router, prefix="/api", tags=["coding-agent"]
-)  # Freya coding subagent
 app.include_router(
     specialized_research.router, tags=["specialized-research"]
 )  # Legacy - backward compat

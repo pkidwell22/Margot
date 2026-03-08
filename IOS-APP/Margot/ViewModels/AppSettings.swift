@@ -49,9 +49,6 @@ final class AppSettings {
     // MARK: - Specialized Agents
 
     @ObservationIgnored
-    @AppStorage("useFreya") var useFreya = false
-
-    @ObservationIgnored
     @AppStorage("useNanoBanana") var useNanoBanana = false
 
     @ObservationIgnored

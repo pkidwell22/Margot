@@ -11,7 +11,7 @@ class ConversationType(str, Enum):
     """Type of conversation/chat mode."""
 
     MAIN = "main"  # Standard chat with Grok coordinator
-    CODING = "coding"  # Direct chat with Freya coding subagent (MiniMax-M2)
+    CODING = "coding"  # Legacy coding conversation type retained for compatibility
     IMAGE = "image"  # Image generation with Nano Banana Pro
     VIDEO = "video"  # Video generation with Veo/Sora
     RESEARCH = "research"  # Light research workflow conversations

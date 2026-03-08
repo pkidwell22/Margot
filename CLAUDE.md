@@ -5,7 +5,7 @@ Margot is an AI desktop assistant with multi-agent architecture and a Mem0-inspi
 A more detailed overview of the system architecture can be found here: /Users/user/Desktop/Margot/margot/agents.md
 ## System Overview
 
-**Coordinator Agent** (Grok 4.1 Fast, 2M token context) orchestrates all operations via ReAct loop, routing queries to 132+ tools across Google Cloud (68), GitHub (26), Desktop Commander (21), and specialized services. Memory Manager provides context from four memory layers. Specialized subagents handle coding (Freya), research (Deep Research V2, Light Research), and media generation (Nano Banana, Veo 3.1).
+**Coordinator Agent** (Grok 4.1 Fast, 2M token context) orchestrates all operations via ReAct loop, routing queries to 132+ tools across Google Cloud (68), GitHub (26), Desktop Commander (21), and specialized services. Memory Manager provides context from four memory layers. Active specialized systems now focus on browser automation, research, and media generation; the former Freya coding subagent is deprecated and removed from runtime.
 
 ---
 
@@ -304,11 +304,9 @@ curl -X GET "http://localhost:8000/api/google-cloud/connections?user_id=c1d707fd
 - **Resolutions**: 512x512 to 1440x1440
 - **Output**: PNG format, saved to `generated_images/`
 
-### 12. Freya Coding Subagent
-- **Model**: MiniMax-M2 (`minimax/MiniMax-M1-80k`)
-- **Purpose**: Code generation, debugging, refactoring
-- **Features**: Artifact generation, project analysis, multi-file operations
-- **Harness**: `services/freya_harness.py` manages execution and output formatting
+### 12. Deprecated Coding Subagent
+- Freya and its related coding runtime were removed from active product surfaces in March 2026.
+- Historical planning and implementation records remain in deprecated ticket docs under `claude_tickets/coding-subagent/`.
 
 ### 13. Veo 3.1 Video Generation
 - **Model**: Google Veo 3.1 via Vertex AI
@@ -515,7 +513,6 @@ Models/         - Message, Conversation
 | Meta Router | `margot-backend/services/meta_router.py` |
 | Deep Research | `margot-backend/services/deep_research_service.py` |
 | Light Research | `margot-backend/services/light_research_service.py` |
-| Freya Harness | `margot-backend/services/freya_harness.py` |
 | Frontend | `margot-ui/src/` |
 | iOS App | `IOS-APP/Margot/` |
 | Prompts | `margot-backend/prompts/` |

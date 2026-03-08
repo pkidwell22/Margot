@@ -46,8 +46,8 @@ export interface Message {
   images?: GeneratedImage[];      // Nano Banana generated images (base64)
   searchImages?: SearchImage[];   // Web search images (URLs)
   video?: GeneratedVideo;         // Veo 3.1 generated video
-  reasoningBlocks?: string[];     // Freya coding mode reasoning steps
-  toolCalls?: { id: string; name: string; result?: Record<string, unknown> }[];  // Tool calls from coding mode
+  reasoningBlocks?: string[];     // Streamed reasoning steps from specialized responses
+  toolCalls?: { id: string; name: string; result?: Record<string, unknown> }[];  // Streamed tool calls from specialized responses
 }
 
 // Conversation types for chat history

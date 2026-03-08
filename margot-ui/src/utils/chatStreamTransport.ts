@@ -6,7 +6,7 @@
  * No React hooks or state -- only data transformations.
  */
 
-import { API_BASE_URL, API_CHAT_URL, API_CODING_URL } from '../config/api';
+import { API_BASE_URL, API_CHAT_URL } from '../config/api';
 
 /** Minimal message shape sent to the backend. */
 export interface OutboundMessage {
@@ -31,7 +31,6 @@ export interface StreamRequestOptions {
   useDeepResearchV2?: boolean;
   useVeo?: boolean;
   useSora2?: boolean;
-  useCodingMode?: boolean;
   attachedImageData?: string[];
   attachmentRefs?: AttachmentRef[];
 }
@@ -39,8 +38,8 @@ export interface StreamRequestOptions {
 /**
  * Returns the correct endpoint URL based on mode.
  */
-export function getEndpointUrl(useCodingMode: boolean): string {
-  return useCodingMode ? API_CODING_URL : API_CHAT_URL;
+export function getEndpointUrl(): string {
+  return API_CHAT_URL;
 }
 
 /**
@@ -57,20 +56,9 @@ export function buildRequestBody(opts: StreamRequestOptions): Record<string, unk
     useDeepResearchV2 = false,
     useVeo = false,
     useSora2 = false,
-    useCodingMode = false,
     attachedImageData,
     attachmentRefs,
   } = opts;
-
-  const trimmedContent = messages[messages.length - 1]?.content ?? '';
-
-  if (useCodingMode) {
-    return {
-      message: trimmedContent,
-      user_id: userId,
-      conversation_id: conversationId,
-    };
-  }
 
   // Build outbound messages, attaching refs to the last user message
   const outboundMessages = messages.map((m, i) => {

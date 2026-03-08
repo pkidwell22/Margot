@@ -240,7 +240,6 @@ TOOL_DISPLAY_NAMES = {
     "browser_type": "Typing",
     "browser_press_key": "Pressing Key",
     "browser_wait_for": "Waiting",
-    # NOTE: Freya (execute_coding_task) removed - now user-selected via use_freya flag
 }
 
 
@@ -344,10 +343,6 @@ SEARCH_TOOL = {
     },
 }
 
-# NOTE: CODING_TASK_TOOL removed - Freya is now user-selected via use_freya flag
-# Users can select Freya directly in the UI instead of Grok auto-delegating
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 # Tool loading and caching
 # ─────────────────────────────────────────────────────────────────────────────
@@ -402,9 +397,6 @@ async def initialize_tools_cache():
     # Always load web search
     tools.append(SEARCH_TOOL)
     logger.info(f"   - Loaded: 1 web search tool")
-
-    # NOTE: Freya coding subagent is now user-selected via use_freya flag
-    # No longer auto-delegated by Grok - removed CODING_TASK_TOOL from tools
 
     # Always load Desktop Commander tools
     try:
@@ -1311,8 +1303,6 @@ async def _execute_tool_call_impl(
                         "success": False,
                         "content": json.dumps(violation_payload),
                     }
-
-    # NOTE: execute_coding_task removed - Freya is now user-selected via use_freya flag
 
     # LOBSTER-05/06: Route generated skill tools and management
     if function_name.startswith("skill_"):

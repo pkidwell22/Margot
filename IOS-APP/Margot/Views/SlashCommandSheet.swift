@@ -20,7 +20,6 @@ let allSlashCommands: [SlashCommand] = [
     SlashCommand(id: "reason", command: "reason", description: "Enable reasoning", settingsKeyPath: "enableReasoning"),
     SlashCommand(id: "research", command: "research", description: "Deep web research", settingsKeyPath: "useDeepResearch"),
     SlashCommand(id: "light", command: "light", description: "Light research", settingsKeyPath: "useLightResearch"),
-    SlashCommand(id: "code", command: "code", description: "Coding agent", settingsKeyPath: "useFreya"),
     SlashCommand(id: "files", command: "files", description: "Attach files", settingsKeyPath: ""),
 ]
 
@@ -42,7 +41,6 @@ struct SlashCommandPopup: View {
         case "reason": return settings.enableReasoning
         case "image": return settings.useNanoBanana
         case "video": return settings.useVeo
-        case "code": return settings.useFreya
         default: return false
         }
     }

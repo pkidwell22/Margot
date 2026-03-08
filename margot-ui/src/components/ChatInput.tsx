@@ -2,11 +2,9 @@ import { useState, useRef, useEffect, KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FileAttachment } from '../types';
 import { formatFileSize } from '../services/fileUploadApi';
-import { Brain, Play, Plus, Paperclip, Zap, Link, Search, Microscope, Video, Monitor, Globe } from 'lucide-react';
+import { Brain, Play, Plus, Paperclip, Link, Search, Microscope, Video, Monitor, Globe } from 'lucide-react';
 import { Contact } from '../hooks/useContacts';
 import { CorporateAdBanner } from './CorporateAdBanner';
-
-export type ChatMode = 'main' | 'coding';
 
 // Control mode type for computer/browser control
 export type ControlMode = 'none' | 'mac' | 'browser';
@@ -34,8 +32,6 @@ interface ChatInputProps {
   onFilesSelected?: (files: FileList) => void;
   attachments?: FileAttachment[];
   onRemoveAttachment?: (id: string) => void;
-  chatMode?: ChatMode;
-  onChatModeChange?: (mode: ChatMode) => void;
   contacts?: Contact[];
   adsEnabled?: boolean;
   // Control modes for computer/browser automation
@@ -84,8 +80,6 @@ export const ChatInput = ({
   onFilesSelected,
   attachments = [],
   onRemoveAttachment,
-  chatMode = 'main',
-  onChatModeChange,
   contacts = [],
   adsEnabled = true,
   controlMode = 'none',
@@ -192,12 +186,6 @@ export const ChatInput = ({
       label: 'Enable Reasoning',
       action: () => { onReasoningToggle(); },
       isActive: reasoningEnabled,
-    }] : []),
-    ...(onChatModeChange ? [{
-      id: 'coding',
-      label: 'Coding Agent',
-      action: () => { onChatModeChange(chatMode === 'main' ? 'coding' : 'main'); },
-      isActive: chatMode === 'coding',
     }] : []),
     ...(onNanoBananaToggle ? [{
       id: 'nano-banana',
@@ -467,7 +455,6 @@ export const ChatInput = ({
   const isDisabled = disabled || !value.trim();
 
   const hasStatusIndicators =
-    chatMode === 'coding' ||
     nanoBananaEnabled ||
     veoEnabled ||
     sora2Enabled ||
@@ -594,37 +581,6 @@ export const ChatInput = ({
               <Video size={14} />
               <span>Sora 2</span>
               {sora2Enabled && (
-                <svg
-                  className="chat-input-menu-check"
-                  width="14"
-                  height="14"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  <path
-                    d="M13 4L6 11L3 8"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              )}
-            </button>
-          )}
-          {onChatModeChange && (
-            <button
-              type="button"
-              onClick={() => {
-                onChatModeChange(chatMode === 'main' ? 'coding' : 'main');
-                setMenuOpen(false);
-              }}
-              className={`chat-input-menu-item ${chatMode === 'coding' ? 'active' : ''}`}
-            >
-              <Zap size={14} fill="currentColor" />
-              <span>Coding Agent</span>
-              {chatMode === 'coding' && (
                 <svg
                   className="chat-input-menu-check"
                   width="14"
@@ -948,7 +904,7 @@ export const ChatInput = ({
               ref={buttonRef}
               type="button"
               onClick={() => setMenuOpen(!menuOpen)}
-              className={`chat-input-plus-button ${nanoBananaEnabled || veoEnabled || sora2Enabled || chatMode === 'coding' || attachments.length > 0 || controlMode !== 'none' ? 'has-active' : ''}`}
+              className={`chat-input-plus-button ${nanoBananaEnabled || veoEnabled || sora2Enabled || attachments.length > 0 || controlMode !== 'none' ? 'has-active' : ''}`}
               title="Options"
             >
               <Plus size={14} />
@@ -993,12 +949,6 @@ export const ChatInput = ({
         {showStatusRow && (
           <div className="chat-input-status-row">
             {adsEnabled && <CorporateAdBanner />}
-            {chatMode === 'coding' && (
-              <span className="chat-input-active-indicator chat-input-coding-indicator" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <Zap size={12} fill="currentColor" />
-                Coding Agent
-              </span>
-            )}
             {nanoBananaEnabled && (
               <span className="chat-input-active-indicator chat-input-nano-banana-indicator">🍌 Nano Banana</span>
             )}
