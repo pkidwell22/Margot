@@ -43,6 +43,9 @@ allowed_tools:
   - browser_tab_select
 force_inject: false
 available_only: false
+slash_commands:
+  - authentication-login
+
 ---
 
 # Authentication & Login Handling

@@ -9,7 +9,7 @@ import re
 import shutil
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 import yaml
 from fastapi import APIRouter, HTTPException, Query, status
@@ -58,6 +58,10 @@ class SkillSummary(BaseModel):
     url_patterns: Optional[List[str]] = None
     tags: Optional[List[str]] = None
     max_context_tokens: Optional[int] = None
+    archetype: Optional[str] = None
+    force_inject_phrases: Optional[List[str]] = None
+    slash_commands: Optional[List[str]] = None
+    ui: Optional[Dict[str, str]] = None
     # Partitioning flags
     force_inject: bool = False
     available_only: bool = False
@@ -97,8 +101,20 @@ class SkillDetail(BaseModel):
     tags: Optional[List[str]] = None
     max_context_tokens: Optional[int] = None
     success_criteria: Optional[str] = None
+    archetype: Optional[str] = None
+    force_inject_phrases: Optional[List[str]] = None
+    slash_commands: Optional[List[str]] = None
+    ui: Optional[Dict[str, str]] = None
     force_inject: bool = False
     available_only: bool = False
+
+
+class SkillUiConfig(BaseModel):
+    """Optional UI metadata for frontend rendering."""
+
+    icon: Optional[str] = None
+    color: Optional[str] = None
+    summary: Optional[str] = None
 
 
 class SkillUpdateRequest(BaseModel):
@@ -120,6 +136,28 @@ class SkillCreateRequest(BaseModel):
         default="",
         description="Initial markdown content (body only, frontmatter generated)",
     )
+    archetype: Optional[Literal["regular", "browser", "marketing", "email_labels"]] = (
+        None
+    )
+    ui: Optional[SkillUiConfig] = None
+    agent_types: Optional[List[str]] = None
+    triggers: Optional[List[str]] = None
+    domains: Optional[List[str]] = None
+    url_patterns: Optional[List[str]] = None
+    tags: Optional[List[str]] = None
+    allowed_tools: Optional[List[str]] = None
+    force_inject_phrases: Optional[List[str]] = None
+    slash_commands: Optional[List[str]] = None
+    max_context_tokens: Optional[int] = None
+    success_criteria: Optional[str] = Field(default=None, max_length=1024)
+    force_inject: bool = False
+    available_only: bool = False
+
+    @model_validator(mode="after")
+    def validate_injection_flags(self):
+        if self.force_inject and self.available_only:
+            raise ValueError("force_inject and available_only cannot both be true")
+        return self
 
 
 class RefreshResponse(BaseModel):
@@ -285,15 +323,17 @@ async def list_skills(
     logger.info(f"[SKILLS_API] Listing skills (agent_type={agent_type})")
 
     # Unified runtime path (LOBSTER2-001)
-    if getattr(settings, 'enable_unified_skill_runtime', False):
+    if getattr(settings, "enable_unified_skill_runtime", False):
         from app.services.skill_inventory import list_canonical_skills
+
         canonical = list_canonical_skills(include_legacy_aliases=True)
 
         # Filter by agent type if specified
         if agent_type:
             agent_type_lower = agent_type.lower()
             canonical = [
-                e for e in canonical
+                e
+                for e in canonical
                 if e.get("agent_types") == []  # unspecified = include
                 or agent_type_lower in [at.lower() for at in e.get("agent_types", [])]
             ]
@@ -304,10 +344,17 @@ async def list_skills(
                 description=e["description"],
                 path=e.get("source_path", ""),
                 agent_types=e.get("agent_types"),
+                triggers=e.get("triggers"),
                 tags=e.get("tags"),
                 domains=e.get("domains"),
                 url_patterns=e.get("url_patterns"),
                 max_context_tokens=e.get("max_context_tokens"),
+                archetype=e.get("archetype"),
+                force_inject_phrases=e.get("force_inject_phrases"),
+                slash_commands=e.get("slash_commands"),
+                ui=e.get("ui"),
+                force_inject=e.get("force_inject", False),
+                available_only=e.get("available_only", False),
                 # Canonical inventory fields
                 source=e.get("source"),
                 source_type=e.get("source_type"),
@@ -353,6 +400,10 @@ async def list_skills(
             url_patterns=s.get("url_patterns"),
             tags=s.get("tags"),
             max_context_tokens=s.get("max_context_tokens"),
+            archetype=s.get("archetype"),
+            force_inject_phrases=s.get("force_inject_phrases"),
+            slash_commands=s.get("slash_commands"),
+            ui=s.get("ui"),
             # Partitioning flags
             force_inject=s.get("force_inject", False),
             available_only=s.get("available_only", False),
@@ -416,6 +467,10 @@ async def get_skill(skill_name: str, include_resources: bool = False) -> SkillDe
             tags=metadata.tags,
             max_context_tokens=metadata.max_context_tokens,
             success_criteria=metadata.success_criteria,
+            archetype=metadata.archetype,
+            force_inject_phrases=metadata.force_inject_phrases,
+            slash_commands=metadata.slash_commands,
+            ui=metadata.ui,
             force_inject=metadata.force_inject,
             available_only=metadata.available_only,
         )
@@ -540,15 +595,52 @@ async def create_skill(request: SkillCreateRequest) -> Dict[str, Any]:
         skill_dir.mkdir(parents=True, exist_ok=False)
 
         # Generate SKILL.md content
-        skill_content = f"""---
-name: {request.name}
-description: {request.description}
----
+        frontmatter: Dict[str, Any] = {
+            "name": request.name,
+            "description": request.description,
+        }
 
-# {request.name.replace("-", " ").title()}
+        optional_fields = {
+            "archetype": request.archetype,
+            "agent_types": request.agent_types,
+            "triggers": request.triggers,
+            "domains": request.domains,
+            "url_patterns": request.url_patterns,
+            "tags": request.tags,
+            "allowed_tools": request.allowed_tools,
+            "force_inject_phrases": request.force_inject_phrases,
+            "slash_commands": request.slash_commands,
+            "max_context_tokens": request.max_context_tokens,
+            "success_criteria": request.success_criteria,
+        }
 
-{request.content if request.content else "Add your skill instructions here."}
-"""
+        for key, value in optional_fields.items():
+            if value is not None and value != []:
+                frontmatter[key] = value
+
+        if request.ui is not None:
+            ui_payload = request.ui.model_dump(exclude_none=True)
+            if ui_payload:
+                frontmatter["ui"] = ui_payload
+
+        if request.force_inject:
+            frontmatter["force_inject"] = True
+        if request.available_only:
+            frontmatter["available_only"] = True
+
+        frontmatter_yaml = yaml.safe_dump(
+            frontmatter,
+            sort_keys=False,
+            allow_unicode=False,
+        ).strip()
+        skill_body = (
+            request.content if request.content else "Add your skill instructions here."
+        )
+        skill_content = (
+            f"---\n{frontmatter_yaml}\n---\n\n"
+            f"# {request.name.replace('-', ' ').title()}\n\n"
+            f"{skill_body}\n"
+        )
 
         # Write SKILL.md
         skill_md_path = skill_dir / "SKILL.md"
@@ -647,11 +739,12 @@ async def refresh_all_skills() -> RefreshResponse:
         skills = refresh_skills()
 
         # Also refresh canonical inventory when unified runtime is enabled
-        if getattr(settings, 'enable_unified_skill_runtime', False):
+        if getattr(settings, "enable_unified_skill_runtime", False):
             from app.services.skill_inventory import (
                 refresh_canonical_inventory,
                 list_canonical_skills,
             )
+
             result = refresh_canonical_inventory()
             canonical = list_canonical_skills(include_legacy_aliases=True)
             return RefreshResponse(

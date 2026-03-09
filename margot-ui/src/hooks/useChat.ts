@@ -382,7 +382,8 @@ export const useChat = (options?: UseChatOptions) => {
     useVeo: boolean = false,  // Route to Veo 3.1 video generation
     useDeepResearchV2: boolean = false,  // Route to Deep Research V2 orchestrator (Part 3)
     useSora2: boolean = false,  // Route to Sora 2 video generation
-    attachmentRefs?: Array<{ id: string; filename: string; mimeType: string }>  // File references for server-side resolution
+    attachmentRefs?: Array<{ id: string; filename: string; mimeType: string }>,  // File references for server-side resolution
+    manualSkillNames?: string[]
   ) => {
     logger.debug('[STREAM] ========== sendMessage called ==========');
     logger.debug('[STREAM] Content:', content);
@@ -508,6 +509,7 @@ export const useChat = (options?: UseChatOptions) => {
         useSora2,
         attachedImageData,
         attachmentRefs,
+        manualSkillNames,
       });
       logger.debug('[STREAM] Reasoning enabled:', enableReasoning);
       logger.debug('[STREAM] Nano Banana enabled:', useNanoBanana);

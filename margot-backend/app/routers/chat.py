@@ -27,7 +27,12 @@ import uuid
 from uuid import UUID
 
 # Skills V2 imports
-from app.services.skills import AgentType
+from app.services.skills import (
+    AgentType,
+    PartitionedSkills,
+    SelectedSkill,
+    SkillMatchReason,
+)
 from app.services.skills_selector import execute_partitioned_selection
 from app.services.skills.prompt_builder import (
     build_skill_context,
@@ -231,6 +236,70 @@ async def prepare_skills_for_request(
     except Exception as e:
         logger.error(f"[SKILLS_V2] Error preparing skills: {e}")
         return "", ChatRequestContext()
+
+
+def build_manual_skill_context(skill_names: Optional[List[str]]) -> str:
+    """Build active skill context for explicit one-shot chat injection."""
+    if not skill_names:
+        return ""
+
+    deduped_names: list[str] = []
+    seen: set[str] = set()
+    for skill_name in skill_names:
+        normalized = skill_name.strip()
+        if not normalized or normalized in seen:
+            continue
+        deduped_names.append(normalized)
+        seen.add(normalized)
+
+    if not deduped_names:
+        return ""
+
+    manager = get_skills_manager()
+    selected: list[SelectedSkill] = []
+
+    for skill_name in deduped_names:
+        skill_data = manager.get_skill_with_content(skill_name)
+        if not skill_data:
+            logger.warning("[SKILLS_V2] Manual skill not found: %s", skill_name)
+            continue
+
+        selected.append(
+            SelectedSkill(
+                name=skill_data["name"],
+                score=1000,
+                reasons=[
+                    SkillMatchReason(
+                        kind="manual_ui_injection",
+                        weight=1000,
+                        detail="Explicitly queued from the desktop chat UI",
+                    )
+                ],
+                content=skill_data["content"],
+                description=skill_data["description"],
+                max_context_tokens=skill_data.get("max_context_tokens") or 1500,
+                allowed_tools=skill_data.get("allowed_tools"),
+                force_inject=True,
+                available_only=False,
+            )
+        )
+
+    if not selected:
+        return ""
+
+    logger.info(
+        "[SKILLS_V2] Manual one-shot skills queued: %s",
+        ", ".join(skill.name for skill in selected),
+    )
+
+    return build_skill_context(
+        PartitionedSkills(
+            inject=selected,
+            available=[],
+            ignored=[],
+            agent_type=AgentType.COORDINATOR,
+        )
+    )
 
 
 def _lobster2_mode() -> str:
@@ -484,6 +553,7 @@ class ChatRequest(BaseModel):
     attached_images: Optional[List[str]] = (
         None  # Base64-encoded images for editing (Nano Banana)
     )
+    manual_skill_names: Optional[List[str]] = None
     # Research modes (mutually exclusive)
     use_light_research: bool = False  # Fast 4-agent research (~45s, ~$0.01)
     use_deep_research: bool = False  # Backward compat: maps to light_research
@@ -2595,14 +2665,18 @@ Write the essay:"""
     )
 
     # Skills V2: Prepare skills context for this request
-    skill_context = ""
+    skill_context = build_manual_skill_context(request.manual_skill_names)
     request_context = ChatRequestContext()
     t_start = time.time()
     if settings.enable_skills_v2 and user_message_content:
-        skill_context, request_context = await prepare_skills_for_request(
+        auto_skill_context, request_context = await prepare_skills_for_request(
             task=user_message_content,
             user_id=request.user_id,
         )
+        if skill_context and auto_skill_context:
+            skill_context = f"{skill_context}\n\n{auto_skill_context}"
+        else:
+            skill_context = skill_context or auto_skill_context
     logger.info(f"[TIMING] skills_prep: {(time.time() - t_start) * 1000:.1f}ms")
 
     user_msg_id = None  # LOBSTER3-002: captured for consulted_procedure_ids persistence

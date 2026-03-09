@@ -48,10 +48,8 @@ export function DeleteConfirmModal({
 
   return (
     <>
-      {/* Backdrop */}
       <div className="modal-backdrop" onClick={onCancel} />
 
-      {/* Modal */}
       <div className="modal modal-danger">
         <div className="modal-header">
           <h2 className="modal-title">Delete Conversation</h2>
@@ -67,12 +65,23 @@ export function DeleteConfirmModal({
 
         <div className="modal-body">
           <div className="modal-warning">
-            <div className="modal-warning-icon">⚠</div>
+            <div className="modal-warning-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path
+                  d="M8 2.25L14 13H2L8 2.25Z"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  strokeLinejoin="round"
+                />
+                <path d="M8 6V9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                <circle cx="8" cy="11.4" r="0.8" fill="currentColor" />
+              </svg>
+            </div>
             <div className="modal-warning-text">
-              <p className="modal-warning-title">This action cannot be undone</p>
+              <p className="modal-warning-eyebrow">Permanent action</p>
+              <p className="modal-warning-title">This conversation will be removed from your library.</p>
               <p className="modal-warning-message">
-                Are you sure you want to delete "{conversationTitle || 'this conversation'}"?
-                All messages will be permanently removed.
+                Delete <span className="modal-inline-emphasis">{conversationTitle || 'this conversation'}</span> and permanently remove every message in it.
               </p>
             </div>
           </div>

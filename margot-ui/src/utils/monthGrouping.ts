@@ -9,6 +9,10 @@ const MONTH_YEAR_FORMATTER = new Intl.DateTimeFormat('en-US', {
   year: 'numeric',
 });
 
+const MONTH_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  month: 'long',
+});
+
 function getConversationDate(conversation: Conversation): Date {
   return new Date(conversation.last_message_at || conversation.created_at);
 }
@@ -44,19 +48,11 @@ function toMonthLabel(monthKey: string, now: Date): string {
   const month = Number(monthText) - 1;
 
   const monthDate = new Date(year, month, 1);
-  const formatted = MONTH_YEAR_FORMATTER.format(monthDate);
-  const relativeMonthOffset =
-    (now.getFullYear() - year) * 12 + (now.getMonth() - month);
-
-  if (relativeMonthOffset === 0) {
-    return `This Month - ${formatted}`;
+  if (year === now.getFullYear()) {
+    return MONTH_FORMATTER.format(monthDate);
   }
 
-  if (relativeMonthOffset === 1) {
-    return `Last Month - ${formatted}`;
-  }
-
-  return formatted;
+  return MONTH_YEAR_FORMATTER.format(monthDate);
 }
 
 export function groupConversationsByTime(
@@ -68,15 +64,31 @@ export function groupConversationsByTime(
 
   pinned.sort(sortPinnedConversations);
 
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+
   const sevenDaysAgo = new Date(now);
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
   sevenDaysAgo.setHours(0, 0, 0, 0);
 
+  const todayConversations: Conversation[] = [];
+  const yesterdayConversations: Conversation[] = [];
   const last7DaysConversations: Conversation[] = [];
   const monthlyConversationMap = new Map<string, Conversation[]>();
 
   for (const conversation of unpinned) {
     const date = getConversationDate(conversation);
+
+    if (date >= today) {
+      todayConversations.push(conversation);
+      continue;
+    }
+
+    if (date >= yesterday) {
+      yesterdayConversations.push(conversation);
+      continue;
+    }
 
     if (date >= sevenDaysAgo) {
       last7DaysConversations.push(conversation);
@@ -92,6 +104,8 @@ export function groupConversationsByTime(
     }
   }
 
+  todayConversations.sort(sortByRecency);
+  yesterdayConversations.sort(sortByRecency);
   last7DaysConversations.sort(sortByRecency);
 
   const monthGroups: MonthGroup[] = Array.from(monthlyConversationMap.entries())
@@ -108,15 +122,29 @@ export function groupConversationsByTime(
       };
     });
 
-  return {
-    pinned,
-    last7Days: {
-      key: 'last7days',
-      label: 'Last 7 Days',
-      conversations: last7DaysConversations,
-      isAlwaysExpanded: true,
-      defaultExpanded: true,
-    },
-    monthGroups,
+    return {
+      pinned,
+      today: {
+        key: 'today',
+        label: 'Today',
+        conversations: todayConversations,
+        isAlwaysExpanded: false,
+        defaultExpanded: true,
+      },
+      yesterday: {
+        key: 'yesterday',
+        label: 'Yesterday',
+        conversations: yesterdayConversations,
+        isAlwaysExpanded: false,
+        defaultExpanded: true,
+      },
+      last7Days: {
+        key: 'last7days',
+        label: 'Last 7 Days',
+        conversations: last7DaysConversations,
+        isAlwaysExpanded: false,
+        defaultExpanded: true,
+      },
+      monthGroups,
   };
 }

@@ -34,8 +34,11 @@ from app.services.skills_selector import (
     matches_url_pattern,
     find_trigger_matches,
     find_tag_matches,
+    find_force_phrase_matches,
+    find_slash_command_matches,
     score_skill,
     select_skills,
+    partition_skills,
     execute_partitioned_selection,
 )
 
@@ -224,6 +227,24 @@ class TestFindTriggerMatches:
         assert len(matches) >= 1
 
 
+class TestExplicitInjectionMatches:
+    """Tests for force phrase and slash alias matching."""
+
+    def test_force_phrase_match(self):
+        matches = find_force_phrase_matches(
+            "Please use the marketing audit mode for this site",
+            ["marketing audit mode"],
+        )
+        assert matches == ["marketing audit mode"]
+
+    def test_slash_alias_match(self):
+        matches = find_slash_command_matches(
+            "/marketing-audit review lightexports.com",
+            ["marketing-audit", "other"],
+        )
+        assert matches == ["marketing-audit"]
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Tag Matching Tests
 # ─────────────────────────────────────────────────────────────────────────────
@@ -328,6 +349,49 @@ class TestScoreSkill:
         assert match.score > SCORING_WEIGHTS["trigger_exact"]
         assert len(match.reasons) > 1
 
+    def test_force_phrase_adds_explicit_reason(self, mock_skill):
+        mock_skill.force_inject_phrases = ["use linkedin closer"]
+        mock_skill.slash_commands = None
+
+        match = score_skill(
+            mock_skill,
+            task="Please use linkedin closer for this one",
+            url=None,
+            agent_type=AgentType.BROWSER,
+        )
+
+        assert any(r.kind == "force_phrase" for r in match.reasons)
+        assert match.score >= 1000
+
+    def test_slash_alias_adds_explicit_reason(self, mock_skill):
+        mock_skill.force_inject_phrases = None
+        mock_skill.slash_commands = ["linkedin-jobs"]
+
+        match = score_skill(
+            mock_skill,
+            task="/linkedin-jobs help me apply",
+            url=None,
+            agent_type=AgentType.BROWSER,
+        )
+
+        assert any(r.kind == "slash_alias" for r in match.reasons)
+        assert match.score >= 1000
+
+    def test_explicit_override_survives_agent_type_mismatch(self, mock_skill):
+        mock_skill.force_inject_phrases = None
+        mock_skill.slash_commands = ["linkedin-jobs"]
+
+        match = score_skill(
+            mock_skill,
+            task="/linkedin-jobs help me apply",
+            url=None,
+            agent_type=AgentType.COORDINATOR,
+        )
+
+        assert any(r.kind == "agent_type_mismatch" for r in match.reasons)
+        assert any(r.kind == "slash_alias" for r in match.reasons)
+        assert match.score >= 1000
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Skill Selection Tests
@@ -425,6 +489,45 @@ class TestSelectSkills:
 
         # Should have candidates even if no skills selected
         assert len(result.candidates) >= 1
+
+
+class TestPartitionSkills:
+    """Tests for explicit injection partitioning behavior."""
+
+    def test_available_only_slash_alias_still_injects(self):
+        candidate = SkillMatch(
+            name="marketing-audit",
+            score=1000,
+            reasons=[
+                SkillMatchReason(
+                    kind="slash_alias",
+                    weight=1000,
+                    detail="Slash alias: '/marketing-audit'",
+                )
+            ],
+            max_context_tokens=1500,
+        )
+        setattr(candidate, "_available_only", True)
+        setattr(candidate, "_force_inject", False)
+        setattr(candidate, "_description", "Marketing audit skill")
+        setattr(candidate, "_matched_force_phrase", False)
+        setattr(candidate, "_matched_slash_alias", True)
+
+        manager = MagicMock()
+        manager.get_skill_with_content.return_value = {
+            "name": "marketing-audit",
+            "description": "Marketing audit skill",
+            "content": "# Marketing Audit\n\nDo the audit.",
+        }
+
+        partitioned = partition_skills(
+            [candidate],
+            agent_type=AgentType.COORDINATOR,
+            budget_tokens=2000,
+            skills_manager=manager,
+        )
+
+        assert partitioned.inject_names == ["marketing-audit"]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -630,7 +733,10 @@ class TestExecutePartitionedSelection:
             agent_type=AgentType.BROWSER,
         )
         # At least one should differ (linkedin task matches linkedin skills)
-        assert r1.inject_names != r2.inject_names or r1.inject_names == r2.inject_names == []
+        assert (
+            r1.inject_names != r2.inject_names
+            or r1.inject_names == r2.inject_names == []
+        )
 
     def test_runtime_does_not_affect_ordering(self):
         """Same inputs with different runtime produce same inject_names."""
@@ -656,8 +762,7 @@ class TestExecutePartitionedSelection:
 
         # Find the skills.selection.executed log line
         executed_logs = [
-            r for r in caplog.records
-            if "skills.selection.executed" in r.getMessage()
+            r for r in caplog.records if "skills.selection.executed" in r.getMessage()
         ]
         assert len(executed_logs) >= 1, "No skills.selection.executed log found"
 
@@ -689,8 +794,7 @@ class TestExecutePartitionedSelection:
             execute_partitioned_selection(**kwargs)
 
         trace_logs = [
-            r for r in caplog.records
-            if "skills.selection.trace" in r.getMessage()
+            r for r in caplog.records if "skills.selection.trace" in r.getMessage()
         ]
         assert len(trace_logs) >= 2, "Expected 2 trace logs"
 
@@ -699,8 +803,12 @@ class TestExecutePartitionedSelection:
             msg = record.getMessage()
             payloads.append(json.loads(msg.split("[SKILLS_SELECTION] ", 1)[1]))
 
-        assert payloads[0]["task_hash"] == payloads[1]["task_hash"], "task_hash not stable"
-        assert payloads[0]["selection_id"] == payloads[1]["selection_id"], "selection_id not stable"
+        assert payloads[0]["task_hash"] == payloads[1]["task_hash"], (
+            "task_hash not stable"
+        )
+        assert payloads[0]["selection_id"] == payloads[1]["selection_id"], (
+            "selection_id not stable"
+        )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -861,8 +969,12 @@ class TestEvaluateToolPolicy:
     def test_deterministic_union_across_skills(self):
         caps = ActiveCapabilities(
             capabilities=[
-                ActiveCapability(skill_name="b-skill", allowed_tools=["tool_z", "tool_a"]),
-                ActiveCapability(skill_name="a-skill", allowed_tools=["tool_m", "tool_a"]),
+                ActiveCapability(
+                    skill_name="b-skill", allowed_tools=["tool_z", "tool_a"]
+                ),
+                ActiveCapability(
+                    skill_name="a-skill", allowed_tools=["tool_m", "tool_a"]
+                ),
             ]
         )
         result = evaluate_tool_policy("tool_x", "enforce", caps)
@@ -927,5 +1039,6 @@ class TestLogPolicyViolation:
         assert "skills.tool_policy_violation" in log_msg
         # runtime should not appear when empty
         import json as _json
+
         parsed = _json.loads(log_msg.split("[SKILLS_POLICY] ", 1)[1])
         assert "runtime" not in parsed

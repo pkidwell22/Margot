@@ -8,7 +8,7 @@ Margot is a multi-agent AI desktop assistant with a Mem0-inspired four-layer mem
 margot-backend/          FastAPI backend — agents, tools, memory, prompts, DB migrations
 margot-ui/               React + TypeScript desktop UI (Tauri shell)
 IOS-APP/                 Native iOS client (SwiftUI, iOS 17+)
-agents.md                Full architecture reference (living document)
+AGENTS.md                Full architecture reference (living document)
 ```
 
 ## Architecture
@@ -36,6 +36,13 @@ agents.md                Full architecture reference (living document)
 │ • Procedur │ │ • Voice TTS    │ │  • Light Research V2     │
 └────────────┘ └────────────────┘ └──────────────────────────┘
 ```
+
+## Recent Updates (2026-03-09)
+
+- **Skill standardization shipped**: the desktop app now has a structured skills library, archetype-first creation flow, form-based editing with raw-source fallback, and a shared frontmatter/source serializer.
+- **Chat skill injection is now explicit**: skills can be queued with `Use In Chat`, shown as next-message chips in the composer, and selected from the `/` menu.
+- **Slash menu is now skill-first**: typing `/` shows the full skill inventory grouped by category; built-in toggles remain on the chat input buttons instead of duplicating inside the slash menu.
+- **Runtime skill injection expanded**: backend skill selection now supports phrase-based force injection, slash-alias injection, manual UI injection reasons, and desktop debug partition inspection.
 
 ## Recent Updates (2026-03-06)
 
@@ -156,7 +163,7 @@ Context retrieval target: <150ms. Embedding model: OpenAI `text-embedding-3-smal
 | **GitHub MCP** | 26 | Repos, branches, commits, issues, PRs, code search |
 | **Desktop Commander** | 21 | File read/write/search, directory listing, terminal processes |
 | **Web Search** | — | Firecrawl (scraping, search, content extraction) |
-| **Knowledge Sources** | 5 | arXiv, PubMed, Wikipedia, Stack Exchange, NewsAPI |
+| **Knowledge Sources** | 4 | arXiv, PubMed, Wikipedia, Stack Exchange |
 | **ElevenLabs TTS** | — | Text-to-speech with multiple voices and streaming |
 | **Nano Banana Pro** | 3 | Image generation, editing, blending |
 | **Veo 3.1** | 3 | Text-to-video, image-to-video, frame interpolation |
@@ -281,9 +288,16 @@ Runtime feature toggles (code defaults):
 | `GET` | `/api/browser/status` | Browser control connection status |
 | `POST` | `/api/devices/register` | Legacy device registration (deprecated) |
 | `POST` | `/api/devices/apns-token` | Register iOS APNs token |
-| `GET` | `/api/skills` | Browser skill definitions |
-| `GET` | `/api/skills/{skill_name}/flows` | List recorded deterministic flows + versions |
-| `POST` | `/api/skills/{skill_name}/flows/{flow_name}/rollback` | Roll back a flow to prior version |
+| `GET` | `/api/skills` | List skills for the desktop library and slash menu |
+| `POST` | `/api/skills` | Create a skill from structured metadata + markdown |
+| `GET` | `/api/skills/{skill_name}` | Get skill detail with structured metadata |
+| `PUT` | `/api/skills/{skill_name}` | Update a skill's canonical `SKILL.md` source |
+| `DELETE` | `/api/skills/{skill_name}` | Delete a skill |
+| `POST` | `/api/skills/refresh` | Rediscover skills from disk |
+| `POST` | `/api/skills/debug-select` | Score skills for a task and inspect selection reasons |
+| `POST` | `/api/skills/debug-partition` | Inspect inject/available/ignored skill tiers |
+| `GET` | `/api/skills/config` | Read Skills V2 runtime configuration |
+| `PATCH` | `/api/skills/config` | Update Skills V2 runtime configuration |
 | `GET` | `/api/generated-skills` | List generated skills (self-extending) |
 | `DELETE` | `/api/generated-skills/{name}` | Delete a generated skill |
 | `GET` | `/api/scheduled-tasks` | List scheduled tasks for a user |
@@ -298,7 +312,7 @@ Runtime feature toggles (code defaults):
 
 ## Additional Documentation
 
-- [`agents.md`](agents.md) — full architecture, services, and update history
+- [`AGENTS.md`](AGENTS.md) — full architecture, services, and update history
 - [`margot-backend/prompts/README.md`](margot-backend/prompts/README.md) — prompt loading behavior and validation
 - [`margot-backend/MODEL_CONFIGURATION.md`](margot-backend/MODEL_CONFIGURATION.md) — model configuration notes
 - [`margot-backend/docs/runbooks/lobster2-operations.md`](margot-backend/docs/runbooks/lobster2-operations.md) — rollout, rollback, and triage playbook for browser autonomy

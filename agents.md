@@ -30,6 +30,22 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 
 ---
 
+## Skills Standardization Note (2026-03-09)
+
+- Desktop skills are now a first-class product surface with:
+ - structured library/detail views,
+ - archetype-first creation,
+ - form-based editing with raw-source fallback,
+ - manual `Use In Chat` one-shot injection,
+ - skill debugging via `/api/skills/debug-partition`.
+- The desktop slash menu is now skill-first:
+ - typing `/` shows the available skills grouped by category,
+ - selecting one queues it for the next message,
+ - built-in toggles like research/reasoning/media stay on the chat input buttons instead of the slash menu.
+- Runtime skill injection reasons now include explicit phrase, slash alias, and manual UI injection paths.
+
+---
+
 ## Runtime Dependency Note (2026-02-17)
 
 - Backend `pydantic` is intentionally pinned to `<3.0.0` in `margot-backend/requirements.txt`.
@@ -563,7 +579,6 @@ await search_service.search_web(query="latest AI news", num_results=10)
 | `search_arxiv` | arXiv API | CS/physics/math preprints, cutting-edge research | Tier 1 |
 | `search_pubmed` | PubMed/NCBI | Medical/biomedical peer-reviewed research | Tier 1 |
 | `search_stackexchange` | Stack Exchange | Programming Q&A, code examples | Tier 3 |
-| `search_news` | NewsAPI | Current events, recent developments (30 days) | Tier 2 |
 
 **LLM-Driven Selection**: Research agents autonomously choose which sources to use based on query context. No hardcoded routing rules - Grok decides based on the research angle.
 
@@ -571,12 +586,10 @@ await search_service.search_web(query="latest AI news", num_results=10)
 - Medical query → `search_pubmed`, `lookup_wikipedia`
 - ML/AI research → `search_arxiv`, `lookup_wikipedia`
 - Python debugging → `search_stackexchange`, `lookup_wikipedia`
-- Recent company news → `search_news`, `lookup_wikipedia`
 
 **Rate Limits**:
 - arXiv: 3 second delay between requests (strict)
 - PubMed: 0.35s without API key, 0.1s with key
-- NewsAPI: Requires API key
 
 ### 4. Desktop Commander MCP
 
@@ -2798,7 +2811,7 @@ Search Tool Result → GPT-4o-mini (compression) → Compressed JSON → Grok (r
 
 **Source-Specific Extraction**:
 
-All 6 search tools are compressed with tailored extraction prompts:
+All 5 search tools are compressed with tailored extraction prompts:
 
 | Tool | Default Tier | Extraction Focus |
 |------|--------------|------------------|
@@ -2807,12 +2820,11 @@ All 6 search tools are compressed with tailored extraction prompts:
 | `search_pubmed` | tier_1 | Study design, sample size, effect sizes, clinical implications |
 | `search_stackexchange` | tier_3 | Accepted answers, vote counts, code examples |
 | `lookup_wikipedia` | tier_2 | Definitions, citations, citation-needed flags |
-| `search_news` | tier_2 | Publication date, original reporting, outlet credibility |
 
 **Code flow**:
 ```python
 # researcher_agent.py
-if tool_name in SEARCH_TOOLS: # All 6 tools
+if tool_name in SEARCH_TOOLS: # All 5 tools
  result = await self._compress_search_results(result, query, tool_name)
 
 # _compress_search_results passes source_type to worker
@@ -2913,10 +2925,12 @@ class WorkerConfig:
 
 **Slash Command Menu**:
 - Typing "/" in chat input opens command menu
-- Options: Light Research, Enable Reasoning, Coding Agent, Nano Banana, Veo 3.1, Add Files
+- Menu contents are skill-first and sourced from the skills inventory
+- All available skills appear in the menu, grouped by category
+- Skills with explicit `slash_commands` use those aliases; older skills can fall back to generated aliases from skill names in the UI
 - Keyboard navigation: Arrow keys, Enter/Tab to select, Escape to close
 - Glass aesthetic matching chat-input-menu styling
-- Filters as you type (e.g., "/light" shows only Light Research)
+- Filters as you type by alias, skill name, description, and category
 
 **Configuration** (`LightResearchConfig`):
 | Parameter | Default | Description |

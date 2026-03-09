@@ -92,3 +92,6 @@ design-assets.zip
 *.crash
 claude_tickets/IOS-BROWSER/crash-reports/
 .claude/
+
+# Local-only workspace files
+.local/

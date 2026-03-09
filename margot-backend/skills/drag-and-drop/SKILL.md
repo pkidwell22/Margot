@@ -38,6 +38,9 @@ allowed_tools:
   - browser_drag
 force_inject: false
 available_only: false
+slash_commands:
+  - drag-and-drop
+
 ---
 
 # Drag and Drop

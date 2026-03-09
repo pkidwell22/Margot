@@ -27,6 +27,9 @@ tags:
   - media
   - playback
 max_context_tokens: 1500
+slash_commands:
+  - applescript-music
+
 ---
 
 # Apple Music Control with AppleScript

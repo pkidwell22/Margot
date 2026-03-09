@@ -23,6 +23,9 @@ tags:
   - address book
   - search
 max_context_tokens: 1200
+slash_commands:
+  - applescript-contacts-read
+
 ---
 
 # Read Contacts with AppleScript

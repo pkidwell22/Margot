@@ -117,7 +117,6 @@ Specialized APIs beyond web search:
 - **PubMed** - Medical/biomedical literature
 - **Wikipedia** - General encyclopedia
 - **Stack Exchange** - Technical Q&A
-- **NewsAPI** - Current news articles
 - **Location**: `services/knowledge_services.py`
 
 ### 3. Desktop Commander MCP (21 tools)

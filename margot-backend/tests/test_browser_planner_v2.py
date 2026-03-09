@@ -1,5 +1,7 @@
 import pytest
 import asyncio
+import tempfile
+from pathlib import Path
 from unittest.mock import patch, MagicMock, AsyncMock
 
 from app.services.browser_v2.planner import service as planner_service
@@ -7,7 +9,11 @@ from app.services.browser_v2.skills.loader import BrowserSkillLoader, BrowserSki
 from app.services.browser_v2.agent import BrowserAgentV2
 from app.services.browser_v2.core.plan import TaskPlan, PlanStep
 from app.services.browser_v2.core.types import ActionResult
-from app.services.browser_v2.executor.loop import BrowserExecutor, ExecutorConfig, PolicyContext
+from app.services.browser_v2.executor.loop import (
+    BrowserExecutor,
+    ExecutorConfig,
+    PolicyContext,
+)
 from app.services.browser_v2.tools.adapter import BrowserToolAdapter, ToolResult
 from app.services.browser_v2.telemetry.tracer import BrowserTraceLogger, TraceConfig
 from app.services.skills_manager import refresh_skills
@@ -46,19 +52,21 @@ VALID_PLAN_JSON = """
 
 @pytest.mark.asyncio
 async def test_planner_parses_tool_call(monkeypatch):
-    stub = StubLLM([
-        {
-            "content": "",
-            "tool_calls": [
-                {
-                    "function": {
-                        "name": "browser_plan",
-                        "arguments": VALID_PLAN_JSON,
+    stub = StubLLM(
+        [
+            {
+                "content": "",
+                "tool_calls": [
+                    {
+                        "function": {
+                            "name": "browser_plan",
+                            "arguments": VALID_PLAN_JSON,
+                        }
                     }
-                }
-            ],
-        }
-    ])
+                ],
+            }
+        ]
+    )
     monkeypatch.setattr(planner_service, "get_llm_service", lambda: stub)
     planner = planner_service.BrowserPlanner()
     plan = await planner.create_plan("navigate to example")
@@ -67,10 +75,12 @@ async def test_planner_parses_tool_call(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_planner_fallback_to_json(monkeypatch):
-    stub = StubLLM([
-        {"content": "", "tool_calls": None},
-        VALID_PLAN_JSON,
-    ])
+    stub = StubLLM(
+        [
+            {"content": "", "tool_calls": None},
+            VALID_PLAN_JSON,
+        ]
+    )
     monkeypatch.setattr(planner_service, "get_llm_service", lambda: stub)
     planner = planner_service.BrowserPlanner()
     plan = await planner.create_plan("navigate to example")
@@ -79,21 +89,23 @@ async def test_planner_fallback_to_json(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_planner_fail_fast_on_invalid_json(monkeypatch):
-    stub = StubLLM([
-        {
-            "content": "",
-            "tool_calls": [
-                {
-                    "function": {
-                        "name": "browser_plan",
-                        "arguments": "not json",
+    stub = StubLLM(
+        [
+            {
+                "content": "",
+                "tool_calls": [
+                    {
+                        "function": {
+                            "name": "browser_plan",
+                            "arguments": "not json",
+                        }
                     }
-                }
-            ],
-        },
-        "not json",
-        "still not json",
-    ])
+                ],
+            },
+            "not json",
+            "still not json",
+        ]
+    )
     monkeypatch.setattr(planner_service, "get_llm_service", lambda: stub)
     planner = planner_service.BrowserPlanner()
     with pytest.raises(ValueError):
@@ -137,11 +149,15 @@ def test_resolve_placeholders_and_context_key():
         goal="test",
         steps=[
             PlanStep(step_id="s1", action="type", params={"text": "Hi {{user_name}}"}),
-            PlanStep(step_id="s2", action="type", params={"context_key": "resume_path"}),
+            PlanStep(
+                step_id="s2", action="type", params={"context_key": "resume_path"}
+            ),
         ],
     )
     agent = BrowserAgentV2()
-    error = agent._resolve_plan_params(plan, {"user_name": "Pat", "resume_path": "/tmp/resume.pdf"})
+    error = agent._resolve_plan_params(
+        plan, {"user_name": "Pat", "resume_path": "/tmp/resume.pdf"}
+    )
     assert error is None
     assert plan.steps[0].params["text"] == "Hi Pat"
     assert plan.steps[1].params["text"] == "/tmp/resume.pdf"
@@ -151,7 +167,9 @@ def test_resolve_placeholders_and_context_key():
 def test_resolve_placeholders_missing_key():
     plan = TaskPlan(
         goal="test",
-        steps=[PlanStep(step_id="s1", action="type", params={"text": "Hi {{user_name}}"})],
+        steps=[
+            PlanStep(step_id="s1", action="type", params={"text": "Hi {{user_name}}"})
+        ],
     )
     agent = BrowserAgentV2()
     error = agent._resolve_plan_params(plan, {})
@@ -205,7 +223,9 @@ class TestLoaderUsesSharedHelper:
     def test_loader_uses_execute_partitioned_selection(self):
         """Loader.match() calls execute_partitioned_selection."""
         mock_partitioned = PartitionedSkills(
-            inject=[], available=[], ignored=[],
+            inject=[],
+            available=[],
+            ignored=[],
             agent_type=AgentType.BROWSER,
         )
         with patch(
@@ -221,7 +241,9 @@ class TestLoaderUsesSharedHelper:
         with patch(
             "app.services.browser_v2.skills.loader.execute_partitioned_selection",
             return_value=PartitionedSkills(
-                inject=[], available=[], ignored=[],
+                inject=[],
+                available=[],
+                ignored=[],
                 agent_type=AgentType.BROWSER,
             ),
         ):
@@ -231,6 +253,40 @@ class TestLoaderUsesSharedHelper:
                 loader = BrowserSkillLoader()
                 loader.match("apply for a job on LinkedIn", domain="linkedin.com")
                 mock_ss.assert_not_called()
+
+    def test_loader_supports_explicit_slash_alias_runtime(self):
+        """Loader inherits slash alias injection through shared selector runtime."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            try:
+                skill_dir = Path(tmpdir) / "demo-browser-skill"
+                skill_dir.mkdir(parents=True)
+                (skill_dir / "SKILL.md").write_text(
+                    """---
+name: demo-browser-skill
+description: Demo browser skill for slash alias selection.
+agent_types:
+  - browser
+slash_commands:
+  - demo-browser
+domains:
+  - example.com
+---
+
+# Demo Browser Skill
+
+Use this skill when explicitly requested.
+"""
+                )
+
+                loader = BrowserSkillLoader(skills_dir=Path(tmpdir))
+                match = loader.best_match(
+                    "/demo-browser open the page", domain="example.com"
+                )
+
+                assert match is not None
+                assert match.name == "demo-browser-skill"
+            finally:
+                refresh_skills()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -244,9 +300,13 @@ class TestBrowserExecutorPolicyEnforcement:
     @pytest.fixture
     def mock_adapter(self):
         adapter = MagicMock(spec=BrowserToolAdapter)
-        adapter.navigate = AsyncMock(return_value=ToolResult(success=True, content="ok"))
+        adapter.navigate = AsyncMock(
+            return_value=ToolResult(success=True, content="ok")
+        )
         adapter.click = AsyncMock(return_value=ToolResult(success=True, content="ok"))
-        adapter.snapshot = AsyncMock(return_value=ToolResult(success=True, content="page text"))
+        adapter.snapshot = AsyncMock(
+            return_value=ToolResult(success=True, content="page text")
+        )
         return adapter
 
     @pytest.mark.asyncio
@@ -424,9 +484,7 @@ class TestBrowserAgentV2PolicyWiring:
 
         # Extract allowed_tools the same way agent.py does
         skill_allowed = (
-            skill_match.metadata.get("allowed_tools")
-            if skill_match.metadata
-            else None
+            skill_match.metadata.get("allowed_tools") if skill_match.metadata else None
         )
         assert skill_allowed is not None
         assert "browser_click" in skill_allowed
@@ -436,7 +494,11 @@ class TestBrowserAgentV2PolicyWiring:
             skill_names=[skill_match.name],
             mode="enforce",
         )
-        assert policy_ctx.allowed_tools == ["browser_click", "browser_navigate", "browser_type"]
+        assert policy_ctx.allowed_tools == [
+            "browser_click",
+            "browser_navigate",
+            "browser_type",
+        ]
         assert policy_ctx.skill_names == ["linkedin-apply"]
 
     def test_policy_ctx_none_when_no_allowed_tools(self):
@@ -457,9 +519,7 @@ class TestBrowserAgentV2PolicyWiring:
         )
 
         skill_allowed = (
-            skill_match.metadata.get("allowed_tools")
-            if skill_match.metadata
-            else None
+            skill_match.metadata.get("allowed_tools") if skill_match.metadata else None
         )
         # Empty list is falsy, so policy_ctx stays None
         assert not skill_allowed
@@ -474,9 +534,7 @@ class TestBrowserAgentV2PolicyWiring:
         )
 
         skill_allowed = (
-            skill_match.metadata.get("allowed_tools")
-            if skill_match.metadata
-            else None
+            skill_match.metadata.get("allowed_tools") if skill_match.metadata else None
         )
         assert not skill_allowed
 
@@ -507,7 +565,9 @@ class TestBrowserAgentV2PolicyWiring:
         )
 
         mock_adapter = MagicMock(spec=BrowserToolAdapter)
-        mock_adapter.navigate = AsyncMock(return_value=ToolResult(success=True, content="ok"))
+        mock_adapter.navigate = AsyncMock(
+            return_value=ToolResult(success=True, content="ok")
+        )
 
         executor = BrowserExecutor(
             adapter=mock_adapter,

@@ -74,6 +74,33 @@ async def generate_title(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.post("/retitle-recent")
+async def retitle_recent_conversations(
+    user_id: str = Query(..., description="User ID for authorization"),
+    days: int = Query(30, ge=1, le=365, description="Lookback window in days"),
+    limit: int = Query(200, ge=1, le=500, description="Maximum conversations to scan"),
+    force: bool = Query(
+        False,
+        description="Retitle all recent non-manual conversations, not just generic titles",
+    ),
+    db: AsyncSession = Depends(get_db),
+    service: ConversationService = Depends(get_conversation_service),
+):
+    """Backfill better titles for recent conversations while preserving manual renames."""
+
+    try:
+        result = await service.retitle_recent_conversations(
+            db=db,
+            user_id=user_id,
+            days=days,
+            limit=limit,
+            force=force,
+        )
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.patch("/reorder-pins", response_model=ConversationPinReorderResponse)
 async def reorder_pinned_conversations(
     payload: ConversationPinReorderRequest,

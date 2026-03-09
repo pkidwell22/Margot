@@ -59,9 +59,6 @@ interface ConversationState {
   // State
   conversations: Conversation[];
   currentId: string | null;
-  isSelectMode: boolean;
-  selectedConversationIds: string[];
-  lastSelectedConversationId: string | null;
   loading: boolean;
   error: Error | null;
 
@@ -87,15 +84,6 @@ interface ConversationState {
   setLoading: (loading: boolean) => void;
   setError: (error: Error | null) => void;
   toggleAccordionSection: (key: string) => void;
-  setSelectMode: (enabled: boolean) => void;
-  toggleSelectMode: () => void;
-  clearSelection: () => void;
-  toggleConversationSelection: (
-    id: string,
-    orderedIds: string[],
-    options?: { shiftKey?: boolean }
-  ) => void;
-  toggleGroupSelection: (ids: string[]) => void;
 
   // CRUD actions
   addConversation: (conversation: Conversation) => void;
@@ -105,6 +93,7 @@ interface ConversationState {
   // Async actions
   loadConversations: (force?: boolean) => Promise<void>;
   loadMoreConversations: () => Promise<void>;
+  loadAllConversations: (force?: boolean) => Promise<void>;
   togglePin: (id: string) => Promise<void>;
   reorderPinnedConversations: (orderedIds: string[]) => Promise<void>;
   editTitle: (id: string, newTitle: string) => Promise<void>;
@@ -127,9 +116,6 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
   // Initial state
   conversations: [],
   currentId: null,
-  isSelectMode: false,
-  selectedConversationIds: [],
-  lastSelectedConversationId: null,
   loading: false,
   error: null,
   lastFetchedAt: null,
@@ -165,97 +151,6 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
 
   setError: (error) => set({ error }),
 
-  setSelectMode: (enabled) => {
-    if (!enabled) {
-      set({
-        isSelectMode: false,
-        selectedConversationIds: [],
-        lastSelectedConversationId: null,
-      });
-      return;
-    }
-
-    set({ isSelectMode: true });
-  },
-
-  toggleSelectMode: () => {
-    const { isSelectMode } = get();
-    get().setSelectMode(!isSelectMode);
-  },
-
-  clearSelection: () => {
-    set({
-      selectedConversationIds: [],
-      lastSelectedConversationId: null,
-    });
-  },
-
-  toggleConversationSelection: (id, orderedIds, options) => {
-    set((state) => {
-      const shiftKey = options?.shiftKey ?? false;
-      const selectedIds = new Set(state.selectedConversationIds);
-
-      if (shiftKey && state.lastSelectedConversationId) {
-        const currentIndex = orderedIds.indexOf(id);
-        const anchorIndex = orderedIds.indexOf(state.lastSelectedConversationId);
-
-        if (currentIndex >= 0 && anchorIndex >= 0) {
-          const start = Math.min(anchorIndex, currentIndex);
-          const end = Math.max(anchorIndex, currentIndex);
-
-          for (let index = start; index <= end; index += 1) {
-            selectedIds.add(orderedIds[index]);
-          }
-
-          return {
-            selectedConversationIds: Array.from(selectedIds),
-            lastSelectedConversationId: id,
-          };
-        }
-      }
-
-      if (selectedIds.has(id)) {
-        selectedIds.delete(id);
-      } else {
-        selectedIds.add(id);
-      }
-
-      return {
-        selectedConversationIds: Array.from(selectedIds),
-        lastSelectedConversationId: id,
-      };
-    });
-  },
-
-  toggleGroupSelection: (ids) => {
-    if (ids.length === 0) {
-      return;
-    }
-
-    set((state) => {
-      const normalizedIds = Array.from(new Set(ids));
-      const selectedIds = new Set(state.selectedConversationIds);
-      const areAllSelected = normalizedIds.every((id) => selectedIds.has(id));
-
-      if (areAllSelected) {
-        normalizedIds.forEach((id) => selectedIds.delete(id));
-      } else {
-        normalizedIds.forEach((id) => selectedIds.add(id));
-      }
-
-      const nextLastSelectedConversationId = areAllSelected
-        ? normalizedIds.includes(state.lastSelectedConversationId ?? '')
-          ? null
-          : state.lastSelectedConversationId
-        : normalizedIds[normalizedIds.length - 1];
-
-      return {
-        selectedConversationIds: Array.from(selectedIds),
-        lastSelectedConversationId: nextLastSelectedConversationId,
-      };
-    });
-  },
-
   toggleAccordionSection: (key) => {
     const previousState = get().accordionState;
     const nextAccordionState = {
@@ -287,13 +182,6 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
     set((state) => ({
       conversations: state.conversations.filter((c) => c.id !== id),
       currentId: state.currentId === id ? null : state.currentId,
-      selectedConversationIds: state.selectedConversationIds.filter(
-        (selectedId) => selectedId !== id
-      ),
-      lastSelectedConversationId:
-        state.lastSelectedConversationId === id
-          ? null
-          : state.lastSelectedConversationId,
     }));
     get().invalidateCache();
   },
@@ -317,19 +205,6 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       const resolvedPaginationMode: PaginationMode =
         response.has_more && !response.next_cursor ? 'offset' : 'cursor';
 
-      const availableConversationIds = new Set(
-        response.conversations.map((conversation) => conversation.id)
-      );
-      const selectedConversationIds = get().selectedConversationIds.filter((id) =>
-        availableConversationIds.has(id)
-      );
-      const currentLastSelectedConversationId = get().lastSelectedConversationId;
-      const lastSelectedConversationId =
-        currentLastSelectedConversationId &&
-        availableConversationIds.has(currentLastSelectedConversationId)
-          ? currentLastSelectedConversationId
-          : null;
-
       set({
         conversations: response.conversations,
         lastFetchedAt: Date.now(),
@@ -339,8 +214,6 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
         paginationMode: resolvedPaginationMode,
         currentPage: 1,
         isLoadingMore: false,
-        selectedConversationIds,
-        lastSelectedConversationId,
       });
 
       logger.debug('[ConversationStore] Loaded conversations:', response.conversations.length);
@@ -431,6 +304,27 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       set({ error, isLoadingMore: false });
 
       logger.error('[ConversationStore] Failed to load more conversations:', error);
+    }
+  },
+
+  loadAllConversations: async (force = false) => {
+    await get().loadConversations(force);
+
+    let safetyCounter = 0;
+    while (get().hasMore && safetyCounter < 200) {
+      const beforeCount = get().conversations.length;
+      await get().loadMoreConversations();
+      const afterCount = get().conversations.length;
+      safetyCounter += 1;
+
+      if (afterCount <= beforeCount) {
+        logger.warn('[ConversationStore] loadAllConversations stopped because no new conversations were added');
+        break;
+      }
+    }
+
+    if (safetyCounter >= 200) {
+      logger.warn('[ConversationStore] loadAllConversations reached pagination safety limit');
     }
   },
 

@@ -28,6 +28,9 @@ tags:
   - files
   - folders
 max_context_tokens: 1500
+slash_commands:
+  - applescript-file-ops
+
 ---
 
 # File Operations with AppleScript

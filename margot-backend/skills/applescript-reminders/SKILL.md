@@ -23,6 +23,9 @@ tags:
   - tasks
   - productivity
 max_context_tokens: 1500
+slash_commands:
+  - applescript-reminders
+
 ---
 
 # Reminders with AppleScript

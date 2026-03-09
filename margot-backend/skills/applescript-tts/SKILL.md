@@ -22,6 +22,9 @@ tags:
   - speech
   - audio
 max_context_tokens: 1000
+slash_commands:
+  - applescript-tts
+
 ---
 
 # Text-to-Speech with AppleScript

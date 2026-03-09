@@ -21,6 +21,9 @@ tags:
   - contacts
   - address book
 max_context_tokens: 1200
+slash_commands:
+  - applescript-contacts-create
+
 ---
 
 # Create Contacts with AppleScript

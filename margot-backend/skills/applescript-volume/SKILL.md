@@ -24,6 +24,9 @@ tags:
   - audio
   - volume
 max_context_tokens: 1000
+slash_commands:
+  - applescript-volume
+
 ---
 
 # Volume Control with AppleScript

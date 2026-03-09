@@ -8,7 +8,37 @@ import { API_URL } from '../config/api';
 
 const API_BASE_URL = API_URL;
 
-export interface SkillSummary {
+export type SkillArchetype = 'regular' | 'browser' | 'marketing' | 'email_labels';
+
+export interface SkillUiMetadata {
+  icon?: string;
+  color?: string;
+  summary?: string;
+}
+
+export interface SkillSummaryBase {
+  homepage?: string | null;
+  primary_env?: string | null;
+  requires?: Record<string, string[]> | null;
+  install?: Array<Record<string, unknown>> | null;
+  required_context?: string[] | null;
+  success_criteria?: string | null;
+  agent_types?: string[] | null;
+  triggers?: string[] | null;
+  domains?: string[] | null;
+  url_patterns?: string[] | null;
+  tags?: string[] | null;
+  max_context_tokens?: number | null;
+  allowed_tools?: string[] | null;
+  archetype?: SkillArchetype | null;
+  force_inject_phrases?: string[] | null;
+  slash_commands?: string[] | null;
+  ui?: SkillUiMetadata | null;
+  force_inject?: boolean;
+  available_only?: boolean;
+}
+
+export interface SkillSummary extends SkillSummaryBase {
   name: string;
   description: string;
   path: string;
@@ -21,12 +51,50 @@ export interface SkillDetail extends SkillSummary {
   content: string;
   scripts: Record<string, string>;
   references: Record<string, string>;
+  license?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface CreateSkillRequest extends SkillSummaryBase {
+  name: string;
+  description: string;
+  content?: string;
 }
 
 export interface RefreshResponse {
   success: boolean;
   skills_count: number;
   skill_names: string[];
+}
+
+export interface SkillMatchReason {
+  kind: string;
+  weight: number;
+  detail: string;
+}
+
+export interface PartitionedSkillDebug {
+  name: string;
+  score: number;
+  tier: 'inject' | 'available' | 'ignored';
+  reasons: SkillMatchReason[];
+  force_inject: boolean;
+  available_only: boolean;
+}
+
+export interface DebugPartitionResponse {
+  task: string;
+  url?: string | null;
+  agent_type: string;
+  high_threshold: number;
+  low_threshold: number;
+  inject_budget: number;
+  inject_tokens_used: number;
+  inject_skills: PartitionedSkillDebug[];
+  available_skills: PartitionedSkillDebug[];
+  ignored_skills: PartitionedSkillDebug[];
+  total_candidates: number;
+  context_preview?: string | null;
 }
 
 async function handleResponse<T>(response: Response): Promise<T> {
@@ -66,11 +134,11 @@ export const skillsApi = {
     return handleResponse(response);
   },
 
-  async createSkill(name: string, description: string, content = ''): Promise<void> {
+  async createSkill(request: CreateSkillRequest): Promise<void> {
     const response = await fetch(`${API_BASE_URL}/skills`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, description, content })
+      body: JSON.stringify(request)
     });
     return handleResponse(response);
   },
@@ -84,6 +152,16 @@ export const skillsApi = {
 
   async refreshSkills(): Promise<RefreshResponse> {
     const response = await fetch(`${API_BASE_URL}/skills/refresh`, {
+      method: 'POST'
+    });
+    return handleResponse(response);
+  },
+
+  async debugPartition(task: string, agentType: string, url?: string): Promise<DebugPartitionResponse> {
+    const params = new URLSearchParams({ task, agent_type: agentType });
+    if (url) params.set('url', url);
+
+    const response = await fetch(`${API_BASE_URL}/skills/debug-partition?${params.toString()}`, {
       method: 'POST'
     });
     return handleResponse(response);

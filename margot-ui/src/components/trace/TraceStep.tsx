@@ -11,6 +11,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import type { TraceStep as TraceStepType } from '../../types/trace';
 import { ToolCallCard } from './ToolCallCard';
 import { ReasoningBlock } from './ReasoningBlock';
+import { useCollapsibleMotion } from './motion';
 
 
 interface TraceStepProps {
@@ -42,6 +43,7 @@ export const TraceStep: React.FC<TraceStepProps> = ({
   }, []);
 
   const isExpanded = expanded;
+  const motion = useCollapsibleMotion(isExpanded, [step.reasoning, step.toolCalls.length, step.status]);
 
   const toolCount = step.toolCalls.length;
   const totalMs = step.toolCalls.reduce((sum, t) => sum + (t.durationMs || 0), 0);
@@ -79,8 +81,19 @@ export const TraceStep: React.FC<TraceStepProps> = ({
         </span>
       </div>
 
-      <div data-slot="step-content-shell" data-expanded={isExpanded}>
-        <div data-slot="step-content">
+      <div
+        ref={motion.shellRef}
+        data-slot="step-content-shell"
+        data-expanded={isExpanded}
+        style={motion.shellStyle}
+      >
+        <div
+          ref={motion.bodyRef}
+          data-slot="step-content-body"
+          data-expanded={isExpanded}
+          style={motion.bodyStyle}
+        >
+          <div data-slot="step-content">
           {/* Reasoning block (if model provided thinking) */}
           {step.reasoning && (
             <ReasoningBlock
@@ -99,6 +112,7 @@ export const TraceStep: React.FC<TraceStepProps> = ({
               }
             />
           ))}
+          </div>
         </div>
       </div>
 

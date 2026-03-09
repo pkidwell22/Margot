@@ -24,6 +24,9 @@ tags:
   - spotlight
   - search
 max_context_tokens: 1200
+slash_commands:
+  - applescript-search
+
 ---
 
 # File Search with AppleScript

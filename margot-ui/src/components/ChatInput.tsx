@@ -2,9 +2,9 @@ import { useState, useRef, useEffect, KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FileAttachment } from '../types';
 import { formatFileSize } from '../services/fileUploadApi';
-import { Brain, Play, Plus, Paperclip, Link, Search, Microscope, Video, Monitor, Globe } from 'lucide-react';
+import { Brain, Play, Plus, Paperclip, Link, Search, Microscope, Video, Monitor, Globe, CheckCircle2 } from 'lucide-react';
 import { Contact } from '../hooks/useContacts';
-import { CorporateAdBanner } from './CorporateAdBanner';
+import { SkillSummary } from '../services/skillsApi';
 
 // Control mode type for computer/browser control
 export type ControlMode = 'none' | 'mac' | 'browser';
@@ -33,11 +33,15 @@ interface ChatInputProps {
   attachments?: FileAttachment[];
   onRemoveAttachment?: (id: string) => void;
   contacts?: Contact[];
-  adsEnabled?: boolean;
   // Control modes for computer/browser automation
   controlMode?: ControlMode;
   onControlModeChange?: (mode: ControlMode) => void;
   browserConnected?: boolean;
+  queuedSkills?: SkillSummary[];
+  onQueueSkill?: (skill: SkillSummary) => void;
+  onRemoveQueuedSkill?: (skillName: string) => void;
+  onClearQueuedSkills?: () => void;
+  slashSkills?: SkillSummary[];
 }
 
 // Truncate filename to max length
@@ -53,9 +57,83 @@ const truncateFilename = (filename: string, maxLength: number = 16): string => {
 interface SlashCommand {
   id: string;
   label: string;
+  description?: string;
+  keywords?: string[];
+  meta?: string;
   action: () => void;
   isActive?: boolean;
+  skill?: SkillSummary;
 }
+
+const getSlashCommandLabel = (skill: SkillSummary): string => {
+  const explicitCommand = skill.slash_commands?.[0]?.trim();
+  if (explicitCommand) {
+    return `/${explicitCommand.replace(/^\//, '')}`;
+  }
+
+  return `/${skill.name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')}`;
+};
+
+const inferSkillArchetype = (skill: SkillSummary): SkillSummary['archetype'] => {
+  if (skill.archetype) return skill.archetype;
+  if (skill.agent_types?.includes('browser')) return 'browser';
+  if (
+    skill.name.includes('email') ||
+    skill.tags?.some((tag) => /email|gmail|inbox|labels?/i.test(tag))
+  ) {
+    return 'email_labels';
+  }
+  if (
+    skill.requires?.connections?.includes('marketing') ||
+    skill.tags?.some((tag) => /analytics|ga4|gsc|gmc|report|pagespeed|marketing/i.test(tag)) ||
+    skill.name.includes('ga4')
+  ) {
+    return 'marketing';
+  }
+  return 'regular';
+};
+
+const getArchetypeOrder = (archetype?: SkillSummary['archetype']): number => {
+  switch (archetype) {
+    case 'regular':
+      return 0;
+    case 'browser':
+      return 1;
+    case 'marketing':
+      return 2;
+    case 'email_labels':
+      return 3;
+    default:
+      return 4;
+  }
+};
+
+const getArchetypeLabel = (skill: SkillSummary): string => {
+  switch (inferSkillArchetype(skill)) {
+    case 'browser':
+      return 'Browser';
+    case 'marketing':
+      return 'Marketing';
+    case 'email_labels':
+      return 'Email Labels';
+    case 'regular':
+      return 'Regular';
+    default:
+      return 'General';
+  }
+};
+
+const getSkillSortScore = (skill: SkillSummary): number => {
+  let score = 0;
+  if ((skill.slash_commands?.length || 0) > 0) score += 100;
+  if (skill.force_inject) score += 25;
+  if (!skill.available_only) score += 10;
+  return score;
+};
 
 export const ChatInput = ({
   value,
@@ -81,10 +159,14 @@ export const ChatInput = ({
   attachments = [],
   onRemoveAttachment,
   contacts = [],
-  adsEnabled = true,
   controlMode = 'none',
   onControlModeChange,
   browserConnected = false,
+  queuedSkills = [],
+  onQueueSkill,
+  onRemoveQueuedSkill,
+  onClearQueuedSkills,
+  slashSkills = [],
 }: ChatInputProps) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const actualRef = inputRef || textareaRef;
@@ -168,68 +250,48 @@ export const ChatInput = ({
   }, [brainMenuOpen]);
 
   // Build slash commands array
-  const slashCommands: SlashCommand[] = [
-    ...(onDeepResearchToggle ? [{
-      id: 'light-research',
-      label: 'Light Research',
-      action: () => { onDeepResearchToggle(); },
-      isActive: deepResearchEnabled,
-    }] : []),
-    ...(onDeepResearchV2Toggle ? [{
-      id: 'deep-research',
-      label: 'Deep Research',
-      action: () => { onDeepResearchV2Toggle(); },
-      isActive: deepResearchV2Active,
-    }] : []),
-    ...(onReasoningToggle ? [{
-      id: 'reasoning',
-      label: 'Enable Reasoning',
-      action: () => { onReasoningToggle(); },
-      isActive: reasoningEnabled,
-    }] : []),
-    ...(onNanoBananaToggle ? [{
-      id: 'nano-banana',
-      label: 'Nano Banana',
-      action: () => { onNanoBananaToggle(); },
-      isActive: nanoBananaEnabled,
-    }] : []),
-    ...(onVeoToggle ? [{
-      id: 'veo',
-      label: 'Veo 3.1',
-      action: () => { onVeoToggle(); },
-      isActive: veoEnabled,
-    }] : []),
-    ...(onSora2Toggle ? [{
-      id: 'sora2',
-      label: 'Sora 2',
-      action: () => { onSora2Toggle(); },
-      isActive: sora2Enabled,
-    }] : []),
-    // Control mode commands
-    ...(onControlModeChange ? [{
-      id: 'computer',
-      label: 'Computer Control',
-      action: () => { onControlModeChange(controlMode === 'mac' ? 'none' : 'mac'); },
-      isActive: controlMode === 'mac',
-    }] : []),
-    ...(onControlModeChange ? [{
-      id: 'browser',
-      label: 'Browser Control',
-      action: () => { onControlModeChange(controlMode === 'browser' ? 'none' : 'browser'); },
-      isActive: controlMode === 'browser',
-    }] : []),
-    {
-      id: 'files',
-      label: 'Add Files',
-      action: () => { fileInputRef.current?.click(); },
-      isActive: attachments.length > 0,
-    },
-  ];
+  const slashCommands: SlashCommand[] = [...slashSkills]
+    .sort((a, b) => {
+      const archetypeDiff = getArchetypeOrder(inferSkillArchetype(a)) - getArchetypeOrder(inferSkillArchetype(b));
+      if (archetypeDiff !== 0) return archetypeDiff;
+      const usefulnessDiff = getSkillSortScore(b) - getSkillSortScore(a);
+      if (usefulnessDiff !== 0) return usefulnessDiff;
+      return a.name.localeCompare(b.name);
+    })
+    .map((skill) => ({
+      id: `skill-${skill.name}`,
+      label: getSlashCommandLabel(skill),
+      description: skill.description,
+      keywords: [
+        skill.name,
+        skill.description,
+        getArchetypeLabel(skill),
+        ...(skill.slash_commands || []),
+      ],
+      meta: getArchetypeLabel(skill),
+      action: () => { onQueueSkill?.(skill); },
+      isActive: queuedSkills.some((queued) => queued.name === skill.name),
+      skill,
+    }));
 
   // Filter commands based on slash input
   const filteredCommands = slashCommands.filter(cmd =>
-    cmd.label.toLowerCase().includes(slashFilter.toLowerCase())
+    [cmd.label, cmd.description || '', ...(cmd.keywords || [])]
+      .join(' ')
+      .toLowerCase()
+      .includes(slashFilter.toLowerCase())
   );
+
+  const groupedFilteredCommands = filteredCommands.reduce<Array<{ category: string; commands: SlashCommand[] }>>((groups, command) => {
+    const category = command.meta || 'general';
+    const existing = groups.find((group) => group.category === category);
+    if (existing) {
+      existing.commands.push(command);
+    } else {
+      groups.push({ category, commands: [command] });
+    }
+    return groups;
+  }, []);
 
   // Filter contacts based on @ mention
   const filteredContacts = contacts.filter(contact =>
@@ -405,18 +467,18 @@ export const ChatInput = ({
     }
 
     // Handle slash menu navigation
-    if (slashMenuOpen && filteredCommands.length > 0) {
-      if (e.key === 'ArrowDown') {
+    if (slashMenuOpen) {
+      if (filteredCommands.length > 0 && e.key === 'ArrowDown') {
         e.preventDefault();
         setSlashMenuIndex(prev => (prev + 1) % filteredCommands.length);
         return;
       }
-      if (e.key === 'ArrowUp') {
+      if (filteredCommands.length > 0 && e.key === 'ArrowUp') {
         e.preventDefault();
         setSlashMenuIndex(prev => (prev - 1 + filteredCommands.length) % filteredCommands.length);
         return;
       }
-      if (e.key === 'Enter' || e.key === 'Tab') {
+      if (filteredCommands.length > 0 && (e.key === 'Enter' || e.key === 'Tab')) {
         e.preventDefault();
         selectSlashCommand(filteredCommands[slashMenuIndex]);
         return;
@@ -463,7 +525,7 @@ export const ChatInput = ({
     reasoningEnabled ||
     controlMode !== 'none';
 
-  const showStatusRow = adsEnabled || hasStatusIndicators;
+  const showStatusRow = hasStatusIndicators;
 
   const handleFileSelect = () => {
     fileInputRef.current?.click();
@@ -777,7 +839,7 @@ export const ChatInput = ({
         document.body
       )}
       {/* Slash Command Menu */}
-      {slashMenuOpen && filteredCommands.length > 0 && actualRef.current && createPortal(
+      {slashMenuOpen && actualRef.current && createPortal(
         <div
           className="slash-command-menu"
           ref={slashMenuRef}
@@ -788,33 +850,32 @@ export const ChatInput = ({
             width: Math.min(400, actualRef.current.getBoundingClientRect().width),
           }}
         >
-          {filteredCommands.map((cmd, index) => (
-            <button
-              key={cmd.id}
-              type="button"
-              className={`slash-command-item ${index === slashMenuIndex ? 'selected' : ''} ${cmd.isActive ? 'active' : ''} ${cmd.id === 'reasoning' && cmd.isActive ? 'reasoning-active' : ''}`}
-              onClick={() => selectSlashCommand(cmd)}
-              onMouseEnter={() => setSlashMenuIndex(index)}
-            >
-              <span className="slash-command-label">{cmd.label}</span>
-              {cmd.isActive && (
-                <svg
-                  className={`slash-command-check ${cmd.id === 'reasoning' ? 'reasoning-active' : ''}`}
-                  width="14"
-                  height="14"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                >
-                  <path
-                    d="M13 4L6 11L3 8"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              )}
-            </button>
+          {filteredCommands.length === 0 ? (
+            <div className="slash-command-empty">
+              {slashCommands.length === 0 ? 'No skills are available yet. Add skills from the Skills panel.' : 'No skills match that filter.'}
+            </div>
+          ) : groupedFilteredCommands.map((group) => (
+            <div key={group.category} className="slash-command-group">
+              <div className="slash-command-group-title">{group.category}</div>
+              {group.commands.map((cmd) => {
+                const index = filteredCommands.findIndex((candidate) => candidate.id === cmd.id);
+                return (
+                  <button
+                    key={cmd.id}
+                    type="button"
+                    className={`slash-command-item ${index === slashMenuIndex ? 'selected' : ''} ${cmd.isActive ? 'active' : ''}`}
+                    onClick={() => selectSlashCommand(cmd)}
+                    onMouseEnter={() => setSlashMenuIndex(index)}
+                  >
+                    <span className="slash-command-text">
+                      <span className="slash-command-label">{cmd.label}</span>
+                      {cmd.description ? <span className="slash-command-description">{cmd.description}</span> : null}
+                    </span>
+                    {cmd.meta ? <span className="slash-command-meta">{cmd.meta}</span> : null}
+                  </button>
+                );
+              })}
+            </div>
           ))}
         </div>,
         document.body
@@ -861,6 +922,46 @@ export const ChatInput = ({
         document.body
       )}
       <div className={`chat-input-wrapper ${isFocused ? 'focused' : ''}`}>
+        {queuedSkills.length > 0 && (
+          <div className="chat-input-queued-skills" aria-label="Skills queued for next message">
+            {queuedSkills.length > 1 ? (
+              <div className="chat-input-queued-skills-header">
+                <span className="chat-input-queued-skills-title">
+                  <CheckCircle2 size={12} />
+                  <span>Queued for next message</span>
+                </span>
+                {onClearQueuedSkills ? (
+                  <button
+                    type="button"
+                    className="chat-input-queued-skills-clear"
+                    onClick={onClearQueuedSkills}
+                  >
+                    Clear all
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            <div className="chat-input-queued-skills-list">
+              {queuedSkills.map((skill) => (
+                <div key={skill.name} className="chat-input-skill-chip" title={skill.description}>
+                  <span className="chat-input-skill-chip-label">Skill Ready</span>
+                  <span className="chat-input-skill-chip-name">{skill.name}</span>
+                  {onRemoveQueuedSkill ? (
+                    <button
+                      type="button"
+                      className="chat-input-skill-chip-remove"
+                      onClick={() => onRemoveQueuedSkill(skill.name)}
+                      aria-label={`Remove queued skill ${skill.name}`}
+                    >
+                      x
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {attachments.length > 0 && (
           <div className="chat-input-attachments-preview" aria-label="Attached files">
             {attachments.map((file) => {
@@ -948,7 +1049,6 @@ export const ChatInput = ({
 
         {showStatusRow && (
           <div className="chat-input-status-row">
-            {adsEnabled && <CorporateAdBanner />}
             {nanoBananaEnabled && (
               <span className="chat-input-active-indicator chat-input-nano-banana-indicator">🍌 Nano Banana</span>
             )}

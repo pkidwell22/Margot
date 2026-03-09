@@ -34,6 +34,9 @@ allowed_tools:
   - browser_wait_for
 force_inject: false
 available_only: false
+slash_commands:
+  - modal-dialog
+
 ---
 
 # Modal & Dialog Handling

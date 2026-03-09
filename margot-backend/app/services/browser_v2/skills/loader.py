@@ -33,7 +33,7 @@ class BrowserSkillLoader:
         if skills_dir:
             # Override skills directory if needed
             self.skills_manager.skills_dir = skills_dir
-            self.skills_manager.reload()
+            self.skills_manager.discover_skills()
 
     def match(self, task: str, domain: Optional[str] = None) -> List[BrowserSkillMatch]:
         """Return matched browser skills sorted by score."""
@@ -50,7 +50,9 @@ class BrowserSkillLoader:
         )
 
         matches: List[BrowserSkillMatch] = []
-        for selected in partitioned.inject[:3]:  # Cap at 3 to match prior max_skills behavior
+        for selected in partitioned.inject[
+            :3
+        ]:  # Cap at 3 to match prior max_skills behavior
             metadata = self.skills_manager.skills.get(selected.name)
             if not metadata:
                 continue
@@ -74,6 +76,8 @@ class BrowserSkillLoader:
 
         return matches
 
-    def best_match(self, task: str, domain: Optional[str] = None) -> Optional[BrowserSkillMatch]:
+    def best_match(
+        self, task: str, domain: Optional[str] = None
+    ) -> Optional[BrowserSkillMatch]:
         matches = self.match(task, domain)
         return matches[0] if matches else None

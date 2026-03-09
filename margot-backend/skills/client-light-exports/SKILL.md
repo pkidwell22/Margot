@@ -14,6 +14,9 @@ tags:
   - ecommerce
   - international
 max_context_tokens: 800
+slash_commands:
+  - client-light-exports
+
 ---
 
 # Light Exports Client Profile

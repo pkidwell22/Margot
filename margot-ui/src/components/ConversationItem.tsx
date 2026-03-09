@@ -27,6 +27,19 @@ export interface ConversationItemProps {
   onNavigateKeyDown?: (event: React.KeyboardEvent<HTMLDivElement>) => void;
 }
 
+function displayConversationTitle(title?: string | null): string {
+  const normalized = title || 'New Conversation';
+  const browserPrefix = normalized.match(/^\[BROWSER CONTROL[^\]]*\]\s*/i);
+  if (browserPrefix) {
+    return normalized.slice(browserPrefix[0].length) || 'Browser Control';
+  }
+  return normalized;
+}
+
+function isBrowserConversation(title?: string | null): boolean {
+  return /^[\[]BROWSER CONTROL/i.test(title || '');
+}
+
 export function ConversationItem({
   conversation,
   isSelected,
@@ -77,6 +90,9 @@ export function ConversationItem({
     }
   };
 
+  const title = displayConversationTitle(conversation.title);
+  const browserConversation = isBrowserConversation(conversation.title);
+
   return (
     <div
       className={`conversation-item ${isSelected ? 'conversation-item-selected' : ''} ${isDragging ? 'conversation-item-dragging' : ''} ${isSelectMode ? 'conversation-item-select-mode' : ''} ${isChecked ? 'conversation-item-checked' : ''}`}
@@ -86,7 +102,7 @@ export function ConversationItem({
       role="button"
       tabIndex={tabIndex}
       data-focus-index={focusIndex}
-      aria-label={`${conversation.title || 'New Conversation'}, ${conversation.message_count} messages, ${formatRelativeTime(conversation.last_message_at)}${conversation.is_pinned ? ', pinned' : ''}`}
+      aria-label={`${title}, ${conversation.message_count} messages, ${formatRelativeTime(conversation.last_message_at)}${conversation.is_pinned ? ', pinned' : ''}`}
       aria-selected={isSelected}
     >
       {isSelectMode && (
@@ -104,13 +120,6 @@ export function ConversationItem({
         >
           {isChecked ? '✓' : ''}
         </button>
-      )}
-
-      {/* Pin indicator */}
-      {conversation.is_pinned && (
-        <div className="conversation-pin-indicator" title="Pinned">
-          Pinned
-        </div>
       )}
 
       {!isSelectMode && showDragHandle && dragHandleProps && (
@@ -145,40 +154,20 @@ export function ConversationItem({
         </button>
       )}
 
-      {/* Main content */}
       <div className="conversation-item-content">
-        {/* Title */}
         <div className="conversation-item-title">
-          {(() => {
-            const title = conversation.title || 'New Conversation';
-            const bcMatch = title.match(/^\[BROWSER CONTROL[^\]]*\]\s*/i);
-            if (bcMatch) {
-              return title.slice(bcMatch[0].length) || 'Browser Control';
-            }
-            return title;
-          })()}
-          {isRecording && <span className="conversation-recording-dot" />}
-        </div>
-
-        {/* Metadata row */}
-        <div className="conversation-item-meta">
-          <span className="conversation-item-timestamp">
-            {formatRelativeTime(conversation.last_message_at)}
-          </span>
-          <span className="conversation-item-message-count">
-            {conversation.message_count} {conversation.message_count === 1 ? 'message' : 'messages'}
-          </span>
-          {/^\[BROWSER CONTROL/i.test(conversation.title || '') && (
+          <span className="conversation-item-title-text">{title}</span>
+          {browserConversation && (
             <svg className="conversation-item-browser-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="12" cy="12" r="10" />
               <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
               <path d="M2 12h20" />
             </svg>
           )}
+          {isRecording && <span className="conversation-recording-dot" />}
         </div>
       </div>
 
-      {/* Three-dot menu */}
       {!isSelectMode && (
         <ConversationMenu
           isPinned={conversation.is_pinned}

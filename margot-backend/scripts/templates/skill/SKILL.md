@@ -11,6 +11,7 @@ requires:
   connections: []
 install: []
 # Optional fields:
+# archetype: regular | browser | marketing | email_labels
 # agent_types: [coordinator]
 # triggers:
 #   - trigger phrase one
@@ -22,6 +23,10 @@ install: []
 #   - browser_click
 # tags:
 #   - category-tag
+# force_inject_phrases:
+#   - use this skill explicitly
+# slash_commands:
+#   - {{name}}
 # max_context_tokens: 1500
 # success_criteria: Describe what success looks like
 # force_inject: false

@@ -97,6 +97,9 @@ class Settings(BaseSettings):
     # Context token cache bounds
     context_token_cache_maxsize: int = 20000
 
+    # Interactive reasoning traces
+    emit_trace_events: bool = True
+
     # Periodic maintenance (opt-in)
     enable_periodic_maintenance: bool = False
     periodic_maintenance_interval_seconds: int = 600
@@ -111,7 +114,6 @@ class Settings(BaseSettings):
 
     # Knowledge Source APIs (Deep Research V2)
     pubmed_api_key: str = ""  # Optional, increases rate limit from 3/s to 10/s
-    newsapi_key: str = ""  # Required for news search
 
     # CORS Settings
     # Development: Allow all localhost/127.0.0.1 ports for easier dev workflow

@@ -19,6 +19,7 @@ import type { ToolTrace } from '../../types/trace';
 import { ToolIcon } from './ToolIcon';
 import { ToolOutput } from './ToolOutput';
 import { StatusIndicator } from './StatusIndicator';
+import { useCollapsibleMotion, useDeferredContent, useHeldValue } from './motion';
 
 
 interface ToolCallCardProps {
@@ -48,11 +49,15 @@ export const ToolCallCard: React.FC<ToolCallCardProps> = ({
   const durationStr = tool.durationMs != null ? formatDuration(tool.durationMs) : null;
   const detailRows = formatInputRows(tool.inputFull);
   const trigger = formatTrigger(tool);
+  const running = useHeldValue(tool.status === 'running' || tool.status === 'pending');
+  const motion = useCollapsibleMotion(expanded, [tool.status, tool.outputFull, tool.error, detailRows.length]);
+  const detailReady = useDeferredContent(expanded);
 
   return (
     <div
       data-component="tool-card"
       data-status={tool.status}
+      data-running={running}
       data-category={tool.category}
       data-expanded={expanded}
     >
@@ -115,63 +120,75 @@ export const ToolCallCard: React.FC<ToolCallCardProps> = ({
         </span>
       </div>
 
-      <div data-slot="detail-shell" data-expanded={expanded}>
-        <div data-slot="detail">
-          {/* Input section */}
-          <div data-slot="detail-section">
-            <div data-slot="detail-label">Input</div>
-            {detailRows.length > 0 ? (
-              <div data-slot="detail-content">
-                <div data-slot="kv-list">
-                  {detailRows.map(({ key, value }) => (
-                    <div key={key} data-slot="kv-row">
-                      <div data-slot="kv-key">{formatKeyLabel(key)}</div>
-                      <div data-slot="kv-value">{value}</div>
+      <div
+        ref={motion.shellRef}
+        data-slot="detail-shell"
+        data-expanded={expanded}
+        style={motion.shellStyle}
+      >
+        <div
+          ref={motion.bodyRef}
+          data-slot="detail-body"
+          data-expanded={expanded}
+          style={motion.bodyStyle}
+        >
+          <div data-slot="detail">
+            {detailReady && (
+              <>
+                <div data-slot="detail-section">
+                  <div data-slot="detail-label">Input</div>
+                  {detailRows.length > 0 ? (
+                    <div data-slot="detail-content">
+                      <div data-slot="kv-list">
+                        {detailRows.map(({ key, value }) => (
+                          <div key={key} data-slot="kv-row">
+                            <div data-slot="kv-key">{formatKeyLabel(key)}</div>
+                            <div data-slot="kv-value">{value}</div>
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  ))}
+                  ) : (
+                    <div data-slot="detail-content" data-scrollable="true">
+                      <pre>{JSON.stringify(tool.inputFull, null, 2)}</pre>
+                    </div>
+                  )}
                 </div>
-              </div>
-            ) : (
-              <div data-slot="detail-content" data-scrollable="true">
-                <pre>{JSON.stringify(tool.inputFull, null, 2)}</pre>
-              </div>
-            )}
-          </div>
 
-          {/* Output section (only if available) */}
-          {tool.outputFull != null && (
-            <div data-slot="detail-section">
-              <div data-slot="detail-label">Output</div>
-              <ToolOutput
-                output={tool.outputFull}
-                outputType={tool.outputType || 'text'}
-                maxHeight={300}
-              />
-            </div>
-          )}
+                {tool.outputFull != null && (
+                  <div data-slot="detail-section">
+                    <div data-slot="detail-label">Output</div>
+                    <ToolOutput
+                      output={tool.outputFull}
+                      outputType={tool.outputType || 'text'}
+                      maxHeight={300}
+                    />
+                  </div>
+                )}
 
-          {/* Error section */}
-          {tool.error && (
-            <div data-slot="detail-section">
-              <div data-slot="detail-label">Error</div>
-              <div data-slot="detail-content" data-error="true">
-                <span data-slot="error-type">{tool.errorType || 'error'}</span>
-                <span data-slot="error-message">{tool.error}</span>
-              </div>
-            </div>
-          )}
+                {tool.error && (
+                  <div data-slot="detail-section">
+                    <div data-slot="detail-label">Error</div>
+                    <div data-slot="detail-content" data-error="true">
+                      <span data-slot="error-type">{tool.errorType || 'error'}</span>
+                      <span data-slot="error-message">{tool.error}</span>
+                    </div>
+                  </div>
+                )}
 
-          {/* Footer — timing + tokens */}
-          <div data-slot="detail-footer">
-            {durationStr && (
-              <span data-slot="footer-item">
-                Duration: {durationStr}
-              </span>
-            )}
-            {tool.tokenUsage && (
-              <span data-slot="footer-item">
-                Tokens: {tool.tokenUsage.input.toLocaleString()} → {tool.tokenUsage.output.toLocaleString()}
-              </span>
+                <div data-slot="detail-footer">
+                  {durationStr && (
+                    <span data-slot="footer-item">
+                      Duration: {durationStr}
+                    </span>
+                  )}
+                  {tool.tokenUsage && (
+                    <span data-slot="footer-item">
+                      Tokens: {tool.tokenUsage.input.toLocaleString()} → {tool.tokenUsage.output.toLocaleString()}
+                    </span>
+                  )}
+                </div>
+              </>
             )}
           </div>
         </div>

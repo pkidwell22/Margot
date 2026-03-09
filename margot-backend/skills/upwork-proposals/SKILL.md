@@ -39,6 +39,9 @@ browser:
     - "Prefer direct proposal URLs over search-result loops"
     - "Stop immediately on login, auth, 2FA, or captcha blockers"
     - "Do not claim submission without visible confirmation"
+slash_commands:
+  - upwork-proposals
+
 ---
 
 # Skill: Upwork Proposal Applications

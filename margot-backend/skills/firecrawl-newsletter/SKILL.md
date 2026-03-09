@@ -19,6 +19,9 @@ tags:
   - briefing
 max_context_tokens: 1400
 force_inject: true
+slash_commands:
+  - firecrawl-newsletter
+
 ---
 
 # Firecrawl Newsletter Workflow

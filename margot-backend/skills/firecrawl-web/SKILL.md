@@ -1,32 +1,31 @@
 ---
-name: firecrawl-web
-description: Use Firecrawl web_search and web_fetch for web discovery and page content
-homepage: https://docs.firecrawl.dev
-primary_env: FIRECRAWL_API_KEY
-requires:
-  env:
-    - FIRECRAWL_API_KEY
+name: "firecrawl-web"
+description: "Use Firecrawl web_search and web_fetch for web discovery and page content"
+archetype: "regular"
+ui:
+  summary: "Regular skill for use firecrawl web_search and web_fetch for web discovery and page content"
 agent_types:
-  - coordinator
+  - "coordinator"
 triggers:
-  - firecrawl
-  - web search
-  - search the web
-  - scrape
-  - scrape url
-  - web fetch
-  - fetch url
-  - read a webpage
-  - website content
+  - "firecrawl"
+  - "latest news"
+  - "web search"
+  - "search the web"
+  - "scrape"
+  - "scrape url"
+  - "web fetch"
+  - "fetch url"
+  - "read a webpage"
+  - "website content"
 tags:
-  - firecrawl
-  - web
-  - search
-  - scrape
-max_context_tokens: 1000
+  - "firecrawl"
+  - "web"
+  - "search"
+  - "scrape"
 allowed_tools:
-  - web_search
-  - web_fetch
+  - "web_search"
+  - "web_fetch"
+max_context_tokens: 1000
 ---
 
 # Firecrawl Web Access

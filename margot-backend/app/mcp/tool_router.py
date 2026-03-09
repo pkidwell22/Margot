@@ -48,7 +48,6 @@ TOOL_PREFIXES = {
     "search_arxiv": "knowledge",
     "search_pubmed": "knowledge",
     "search_stackexchange": "knowledge",
-    "search_news": "knowledge",
     # Skill tools
     "load_skill": "skills",
     "list_skills": "skills",
@@ -158,10 +157,7 @@ async def _execute_firecrawl_tool(tool_name: str, arguments: dict) -> Any:
 
 
 async def _execute_google_cloud_tool(
-    tool_name: str,
-    arguments: dict,
-    user_id: str,
-    connection_id: Optional[str]
+    tool_name: str, arguments: dict, user_id: str, connection_id: Optional[str]
 ) -> Any:
     """Execute Google Cloud tools via runtime abstraction."""
     from app.services.google_cloud.runtime_selector import (
@@ -207,11 +203,7 @@ async def _execute_desktop_commander_tool(tool_name: str, arguments: dict) -> An
     )
 
 
-async def _execute_memory_tool(
-    tool_name: str,
-    arguments: dict,
-    user_id: str
-) -> Any:
+async def _execute_memory_tool(tool_name: str, arguments: dict, user_id: str) -> Any:
     """Execute memory system tools"""
     from app.services.memory.manager import MemoryManager
 
@@ -239,7 +231,7 @@ async def _execute_memory_tool(
 
 async def _execute_knowledge_tool(tool_name: str, arguments: dict) -> Any:
     """
-    Execute knowledge source tools (Wikipedia, arXiv, PubMed, Stack Exchange, NewsAPI).
+    Execute knowledge source tools (Wikipedia, arXiv, PubMed, Stack Exchange).
 
     NO routing logic - agents choose which sources to use based on research context.
     """
@@ -249,12 +241,10 @@ async def _execute_knowledge_tool(tool_name: str, arguments: dict) -> Any:
         ArxivSource,
         PubMedSource,
         StackExchangeSource,
-        NewsAPISource,
     )
 
     # Get API keys from settings
     pubmed_key = settings.pubmed_api_key or None
-    newsapi_key = settings.newsapi_key or None
 
     if tool_name == "lookup_wikipedia":
         source = WikipediaSource()
@@ -290,18 +280,6 @@ async def _execute_knowledge_tool(tool_name: str, arguments: dict) -> Any:
         )
         return _format_knowledge_results(results)
 
-    elif tool_name == "search_news":
-        if not newsapi_key:
-            return {"error": "NewsAPI key not configured. Set NEWSAPI_KEY in .env"}
-
-        source = NewsAPISource(api_key=newsapi_key)
-        results = await source.search(
-            query=arguments.get("query", ""),
-            max_results=arguments.get("max_results", 5),
-            days_back=arguments.get("days_back", 7),
-        )
-        return _format_knowledge_results(results)
-
     raise ValueError(f"Unknown knowledge tool: {tool_name}")
 
 
@@ -312,15 +290,17 @@ def _format_knowledge_results(results: list) -> list[dict]:
 
     formatted = []
     for r in results:
-        formatted.append({
-            "title": r.title,
-            "content": r.content[:1000] + ("..." if len(r.content) > 1000 else ""),
-            "url": r.url,
-            "source": r.source,
-            "credibility_tier": r.credibility_tier,
-            "published_date": r.published_date,
-            "authors": r.authors,
-        })
+        formatted.append(
+            {
+                "title": r.title,
+                "content": r.content[:1000] + ("..." if len(r.content) > 1000 else ""),
+                "url": r.url,
+                "source": r.source,
+                "credibility_tier": r.credibility_tier,
+                "published_date": r.published_date,
+                "authors": r.authors,
+            }
+        )
     return formatted
 
 
@@ -335,7 +315,9 @@ async def _execute_skill_tool(tool_name: str, arguments: dict) -> Any:
         include_resources = arguments.get("include_resources", False)
 
         if name not in skills_manager.skills:
-            return {"error": f"Skill '{name}' not found. Use list_skills to see available."}
+            return {
+                "error": f"Skill '{name}' not found. Use list_skills to see available."
+            }
 
         loaded = skills_manager.load_skill(name, include_resources=include_resources)
         return {
@@ -346,10 +328,12 @@ async def _execute_skill_tool(tool_name: str, arguments: dict) -> Any:
         }
 
     elif tool_name == "list_skills":
-        return {"skills": [
-            {"name": s["name"], "description": s["description"]}
-            for s in skills_manager.list_skills()
-        ]}
+        return {
+            "skills": [
+                {"name": s["name"], "description": s["description"]}
+                for s in skills_manager.list_skills()
+            ]
+        }
 
     elif tool_name == "refresh_skills":
         skills_manager.discover_skills()
@@ -414,7 +398,7 @@ async def _execute_playwright_tool(
                     "Run: margot-chrome (if you set up the alias)",
                     "Or: /Applications/Google\\ Chrome.app/Contents/MacOS/Google\\ Chrome --remote-debugging-port=9222",
                 ],
-                "tip": "Add alias to ~/.zshrc for convenience: alias margot-chrome='/Applications/Google\\ Chrome.app/Contents/MacOS/Google\\ Chrome --remote-debugging-port=9222'"
+                "tip": "Add alias to ~/.zshrc for convenience: alias margot-chrome='/Applications/Google\\ Chrome.app/Contents/MacOS/Google\\ Chrome --remote-debugging-port=9222'",
             }
 
     client = await get_playwright_client(use_cdp=use_cdp)

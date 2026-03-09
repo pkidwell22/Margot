@@ -2,7 +2,7 @@
 
 import logging
 from typing import List, Optional, Dict, Any
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import uuid
 import json
 import base64
@@ -20,6 +20,7 @@ from app.models.conversation import (
     ConversationUpdate,
 )
 from app.services.llm_service import LLMService, get_llm_service
+from app.services.title_generator import generate_conversation_title, is_generic_title
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +112,85 @@ class ConversationService:
             await self._update_title(db, conversation_id, fallback)
             return fallback
 
+    async def retitle_recent_conversations(
+        self,
+        db: AsyncSession,
+        user_id: str,
+        *,
+        days: int = 30,
+        limit: int = 200,
+        force: bool = False,
+    ) -> Dict[str, Any]:
+        cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days)
+
+        stmt = (
+            select(Conversation)
+            .where(Conversation.user_id == user_id)
+            .where(Conversation.last_message_at >= cutoff)
+            .order_by(desc(Conversation.last_message_at))
+            .limit(limit)
+        )
+        result = await db.execute(stmt)
+        conversations = result.scalars().all()
+
+        scanned = 0
+        updated = 0
+        skipped_manual = 0
+        skipped_specific = 0
+        skipped_too_short = 0
+        failed = 0
+
+        for conversation in conversations:
+            scanned += 1
+            meta = dict(getattr(conversation, "meta", {}) or {})
+            if meta.get("title_is_manual"):
+                skipped_manual += 1
+                continue
+
+            current_title = getattr(conversation, "title", None)
+            if not force and not is_generic_title(current_title):
+                skipped_specific += 1
+                continue
+
+            messages = await self.get_conversation_messages_for_title_refresh(
+                db, conversation.id, limit=4
+            )
+            if len(messages) < 2:
+                skipped_too_short += 1
+                continue
+
+            title = await generate_conversation_title(messages)
+            if not title:
+                failed += 1
+                continue
+
+            if title == current_title:
+                continue
+
+            conversation.title = title
+            conversation.updated_at = datetime.utcnow()
+            conversation.meta = {
+                **meta,
+                "title_is_manual": False,
+                "title_source": "auto_backfill",
+                "title_generated_at": datetime.now(timezone.utc).isoformat(),
+            }
+            updated += 1
+
+        await db.flush()
+
+        return {
+            "scanned": scanned,
+            "updated": updated,
+            "skipped_manual": skipped_manual,
+            "skipped_specific": skipped_specific,
+            "skipped_too_short": skipped_too_short,
+            "failed": failed,
+            "days": days,
+            "limit": limit,
+            "force": force,
+        }
+
     def _build_title_prompt(
         self, user_msg: Message, assistant_msg: Optional[Message] = None
     ) -> str:
@@ -126,6 +206,28 @@ User: {user_msg.content[:200]}"""
 
         prompt += "\n\nTitle:"
         return prompt
+
+    async def get_conversation_messages_for_title_refresh(
+        self, db: AsyncSession, conversation_id: uuid.UUID, limit: int = 4
+    ) -> List[Dict[str, Any]]:
+        stmt = (
+            select(Message)
+            .where(Message.conversation_id == conversation_id)
+            .where(Message.role.in_(["user", "assistant"]))
+            .order_by(Message.created_at)
+            .limit(limit)
+        )
+        result = await db.execute(stmt)
+        messages = result.scalars().all()
+
+        return [
+            {
+                "role": getattr(msg, "role", "user"),
+                "content": getattr(msg, "content", ""),
+            }
+            for msg in messages
+            if getattr(msg, "content", "")
+        ]
 
     async def _update_title(
         self, db: AsyncSession, conversation_id: uuid.UUID, title: str
@@ -246,6 +348,13 @@ User: {user_msg.content[:200]}"""
         # Apply updates
         if updates.title is not None:
             conversation.title = updates.title
+            current_meta = dict(conversation.meta or {})
+            conversation.meta = {
+                **current_meta,
+                "title_is_manual": True,
+                "title_source": "manual",
+                "title_generated_at": None,
+            }
 
         if updates.is_pinned is not None:
             if updates.is_pinned and not conversation.is_pinned:
@@ -910,13 +1019,23 @@ async def update_conversation_title(
         True if successful, False otherwise
     """
     try:
-        result = await db.execute(
-            update(Conversation)
-            .where(Conversation.id == uuid.UUID(conversation_id))
-            .values(title=title, updated_at=datetime.utcnow())
+        conversation_result = await db.execute(
+            select(Conversation).where(Conversation.id == uuid.UUID(conversation_id))
         )
+        conversation = conversation_result.scalar_one_or_none()
+        if not conversation:
+            return False
+
+        conversation.title = title
+        conversation.updated_at = datetime.utcnow()
+        current_meta = dict(conversation.meta or {})
+        conversation.meta = {
+            **current_meta,
+            "title_is_manual": False,
+            "title_source": "auto",
+        }
         await db.commit()
-        return result.rowcount > 0
+        return True
     except Exception as e:
         logger.error(f"Failed to update conversation title: {e}")
         await db.rollback()

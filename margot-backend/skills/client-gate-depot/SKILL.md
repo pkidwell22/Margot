@@ -13,6 +13,9 @@ tags:
   - gate-depot
   - ecommerce
 max_context_tokens: 1000
+slash_commands:
+  - client-gate-depot
+
 ---
 
 # Gate Depot Client Profile

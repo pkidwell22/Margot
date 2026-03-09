@@ -33,6 +33,7 @@ export interface StreamRequestOptions {
   useSora2?: boolean;
   attachedImageData?: string[];
   attachmentRefs?: AttachmentRef[];
+  manualSkillNames?: string[];
 }
 
 /**
@@ -58,6 +59,7 @@ export function buildRequestBody(opts: StreamRequestOptions): Record<string, unk
     useSora2 = false,
     attachedImageData,
     attachmentRefs,
+    manualSkillNames,
   } = opts;
 
   // Build outbound messages, attaching refs to the last user message
@@ -87,6 +89,10 @@ export function buildRequestBody(opts: StreamRequestOptions): Record<string, unk
     use_sora2: useSora2,
     conversation_id: conversationId,
   };
+
+  if (manualSkillNames && manualSkillNames.length > 0) {
+    body.manual_skill_names = manualSkillNames;
+  }
 
   if (useNanoBanana) {
     body.image_resolution = '4K';

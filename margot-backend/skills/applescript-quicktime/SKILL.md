@@ -21,6 +21,9 @@ tags:
   - video
   - media
 max_context_tokens: 1200
+slash_commands:
+  - applescript-quicktime
+
 ---
 
 # QuickTime Player Control with AppleScript

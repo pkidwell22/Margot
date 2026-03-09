@@ -62,6 +62,9 @@ browser:
   login_handling:
     required: true
     action: "Stop and request user login"
+slash_commands:
+  - linkedin-jobs
+
 ---
 
 # Skill: LinkedIn Job Search

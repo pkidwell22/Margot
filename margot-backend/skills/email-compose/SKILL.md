@@ -23,6 +23,9 @@ tags:
   - writing
 max_context_tokens: 1000
 force_inject: true
+slash_commands:
+  - email-compose
+
 ---
 
 # Email Composition Guidelines

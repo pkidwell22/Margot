@@ -463,7 +463,7 @@ async def initialize_tools_cache():
     except Exception as e:
         logger.warning(f"Could not load Google Cloud tools: {e}")
 
-    # Load Knowledge Source tools (Wikipedia, arXiv, PubMed, Stack Exchange, NewsAPI)
+    # Load Knowledge Source tools (Wikipedia, arXiv, PubMed, Stack Exchange)
     try:
         from app.mcp.tool_definitions import get_knowledge_tools
 
@@ -1511,13 +1511,12 @@ RESULTS:
                 "content": json.dumps({"error": str(e), "success": False}),
             }
 
-    # Route to Knowledge Sources (Wikipedia, arXiv, PubMed, Stack Exchange, NewsAPI)
+    # Route to Knowledge Sources (Wikipedia, arXiv, PubMed, Stack Exchange)
     elif function_name in (
         "lookup_wikipedia",
         "search_arxiv",
         "search_pubmed",
         "search_stackexchange",
-        "search_news",
     ):
         logger.info(f"Knowledge Source tool call: {function_name}({arguments})")
 

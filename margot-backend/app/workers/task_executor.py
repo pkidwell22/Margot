@@ -1484,9 +1484,6 @@ class TaskExecutor:
         else:
             tools = list(all_tools)
 
-        if not settings.newsapi_key:
-            tools = [t for t in tools if t["function"]["name"] != "search_news"]
-
         skill_context = ""
         request_context = None
         task_tags = self._extract_task_tags(task_metadata)

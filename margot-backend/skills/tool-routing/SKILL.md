@@ -16,6 +16,9 @@ tags:
   - subagents
 max_context_tokens: 800
 available_only: true
+slash_commands:
+  - tool-routing
+
 ---
 
 # Tool Routing Guidelines

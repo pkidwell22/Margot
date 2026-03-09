@@ -8,7 +8,8 @@
  * Ticket: MARGOT-TRACE-001
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
+import { useCollapsibleMotion } from './motion';
 
 
 interface ReasoningBlockProps {
@@ -39,6 +40,7 @@ export const ReasoningBlock: React.FC<ReasoningBlockProps> = ({
   }, [text]);
 
   const hasDetails = entries.length > 1;
+  const motion = useCollapsibleMotion(expanded && hasDetails, [entries.length, text]);
 
   return (
     <div
@@ -65,13 +67,25 @@ export const ReasoningBlock: React.FC<ReasoningBlockProps> = ({
         </span>
       </div>
 
-      <div data-slot="reasoning-shell" data-expanded={expanded && hasDetails}>
-        <div data-slot="reasoning-full">
-          {entries.map((entry, index) => (
-            <div key={`${entry}-${index}`} data-slot="reasoning-row">
-              <div data-slot="reasoning-row-value">{entry}</div>
-            </div>
-          ))}
+      <div
+        ref={motion.shellRef}
+        data-slot="reasoning-shell"
+        data-expanded={expanded && hasDetails}
+        style={motion.shellStyle}
+      >
+        <div
+          ref={motion.bodyRef}
+          data-slot="reasoning-body"
+          data-expanded={expanded && hasDetails}
+          style={motion.bodyStyle}
+        >
+          <div data-slot="reasoning-full">
+            {entries.map((entry, index) => (
+              <div key={`${entry}-${index}`} data-slot="reasoning-row">
+                <div data-slot="reasoning-row-value">{entry}</div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </div>

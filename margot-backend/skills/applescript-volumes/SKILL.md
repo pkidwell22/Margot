@@ -26,6 +26,9 @@ tags:
   - drives
   - network
 max_context_tokens: 1200
+slash_commands:
+  - applescript-volumes
+
 ---
 
 # Volume Management with AppleScript

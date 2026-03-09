@@ -39,7 +39,7 @@ export const TraceView: React.FC<TraceViewProps> = ({
           step={step}
           stepIndex={index}
           isLast={index === trace.steps.length - 1}
-          defaultExpanded={step.status === 'error'}
+          defaultExpanded={step.toolCalls.some((tool) => tool.status === 'error')}
         />
       ))}
     </div>

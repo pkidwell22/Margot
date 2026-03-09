@@ -28,6 +28,9 @@ tags:
   - reporting
 max_context_tokens: 1200
 force_inject: true
+slash_commands:
+  - ga4-reporting
+
 ---
 
 # GA4 Reporting Guidelines

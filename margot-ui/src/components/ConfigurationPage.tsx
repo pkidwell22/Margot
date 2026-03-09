@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import {
   cancelGmailSlotOAuthFlow,
   reconnectGmailSlot,
@@ -19,11 +20,12 @@ type EnvGroup = {
 type ConfigSection = {
   id: string;
   title: string;
-  kind: 'env' | 'email';
+  kind: 'env' | 'email' | 'directories';
   entries?: EnvEntry[];
 };
 
 const PINNED_SECTIONS_STORAGE_KEY = 'margot.configuration.pinnedSections';
+const DIRECTORY_ACCESS_STORAGE_KEY = 'margot.configuration.allowedDirectories';
 
 type EmailConnectionUiState = {
   isConnecting: boolean;
@@ -35,6 +37,73 @@ const INITIAL_EMAIL_CONNECTION_STATE: Record<GmailSlot, EmailConnectionUiState> 
   work: { isConnecting: false, successMessage: null, errorMessage: null },
   personal: { isConnecting: false, successMessage: null, errorMessage: null },
 };
+
+function normalizeDirectoryList(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return Array.from(
+    new Set(
+      value
+        .filter((entry): entry is string => typeof entry === 'string')
+        .map((entry) => entry.trim())
+        .filter(Boolean)
+    )
+  );
+}
+
+function arraysEqual(left: string[], right: string[]): boolean {
+  if (left.length !== right.length) {
+    return false;
+  }
+
+  return left.every((value, index) => value === right[index]);
+}
+
+function directoryLabel(path: string): string {
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] || path;
+}
+
+function loadAllowedDirectories(): string[] {
+  try {
+    const raw = window.localStorage.getItem(DIRECTORY_ACCESS_STORAGE_KEY);
+    return normalizeDirectoryList(raw ? JSON.parse(raw) : []);
+  } catch (error) {
+    logger.warn('[Configuration] Failed to load saved directory access settings:', error);
+    return [];
+  }
+}
+
+function persistAllowedDirectories(paths: string[]): void {
+  try {
+    window.localStorage.setItem(DIRECTORY_ACCESS_STORAGE_KEY, JSON.stringify(paths));
+  } catch (error) {
+    logger.warn('[Configuration] Failed to persist directory access settings:', error);
+  }
+}
+
+async function loadNativeAllowedDirectories(): Promise<string[] | null> {
+  try {
+    const cfg = await invoke<{ allowedDirectories?: string[] }>('get_desktop_config');
+    return normalizeDirectoryList(cfg?.allowedDirectories ?? []);
+  } catch {
+    return null;
+  }
+}
+
+async function persistNativeAllowedDirectories(paths: string[]): Promise<string[] | null> {
+  try {
+    const cfg = await invoke<{ allowedDirectories?: string[] }>('set_allowed_directories', {
+      allowedDirectories: paths,
+    });
+    return normalizeDirectoryList(cfg?.allowedDirectories ?? []);
+  } catch (error) {
+    logger.warn('[Configuration] Failed to persist native directory access settings:', error);
+    return null;
+  }
+}
 
 const FRONTEND_ENV_GROUPS: EnvGroup[] = [
   {
@@ -115,7 +184,6 @@ const FRONTEND_ENV_GROUPS: EnvGroup[] = [
     title: 'Research Source Keys',
     entries: [
       { key: 'PUBMED_API_KEY', placeholder: 'your_pubmed_api_key_here' },
-      { key: 'NEWSAPI_KEY', placeholder: 'your_newsapi_key_here' },
     ],
   },
   {
@@ -185,6 +253,7 @@ function isSecretKey(key: string): boolean {
 export function ConfigurationPage() {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const oauthAbortControllersRef = useRef<Partial<Record<GmailSlot, AbortController>>>({});
+  const directoryInputRef = useRef<HTMLInputElement | null>(null);
 
   const sections = useMemo<ConfigSection[]>(
     () => [
@@ -194,6 +263,11 @@ export function ConfigurationPage() {
         kind: 'env' as const,
         entries: group.entries,
       })),
+      {
+        id: 'directory-access',
+        title: 'Desktop Directory Access',
+        kind: 'directories' as const,
+      },
       {
         id: 'email-connections',
         title: 'Email Connections',
@@ -224,6 +298,8 @@ export function ConfigurationPage() {
   });
   const [sectionDraftValues, setSectionDraftValues] = useState<Record<string, string>>({});
   const [savedSectionValues, setSavedSectionValues] = useState<Record<string, string>>({});
+  const [savedDirectoryPaths, setSavedDirectoryPaths] = useState<string[]>(() => loadAllowedDirectories());
+  const [directoryDraftPaths, setDirectoryDraftPaths] = useState<string[]>(() => loadAllowedDirectories());
   const [emailConnectionState, setEmailConnectionState] = useState<Record<GmailSlot, EmailConnectionUiState>>(
     INITIAL_EMAIL_CONNECTION_STATE,
   );
@@ -237,9 +313,9 @@ export function ConfigurationPage() {
   }, [sections, pinnedSectionSet]);
   const pinnedCount = orderedSections.filter((section) => pinnedSectionSet.has(section.id)).length;
   const activeEntryKeys = activeSection?.entries?.map((entry) => entry.key) ?? [];
-  const activeSectionDirty = activeEntryKeys.some(
-    (key) => (sectionDraftValues[key] ?? '') !== (savedSectionValues[key] ?? '')
-  );
+  const activeSectionDirty = activeSection?.kind === 'directories'
+    ? !arraysEqual(directoryDraftPaths, savedDirectoryPaths)
+    : activeEntryKeys.some((key) => (sectionDraftValues[key] ?? '') !== (savedSectionValues[key] ?? ''));
   const isAnyEmailConnecting = emailConnectionState.work.isConnecting || emailConnectionState.personal.isConnecting;
 
   const setDraftValue = (key: string, value: string) => {
@@ -247,6 +323,13 @@ export function ConfigurationPage() {
   };
 
   const saveActiveSectionDrafts = () => {
+    if (activeSection?.kind === 'directories') {
+      persistAllowedDirectories(directoryDraftPaths);
+      setSavedDirectoryPaths(directoryDraftPaths);
+      void persistNativeAllowedDirectories(directoryDraftPaths);
+      return;
+    }
+
     if (!activeSection?.entries?.length) {
       return;
     }
@@ -261,6 +344,14 @@ export function ConfigurationPage() {
   };
 
   const clearActiveSectionDrafts = () => {
+    if (activeSection?.kind === 'directories') {
+      persistAllowedDirectories([]);
+      setSavedDirectoryPaths([]);
+      setDirectoryDraftPaths([]);
+      void persistNativeAllowedDirectories([]);
+      return;
+    }
+
     if (!activeSection?.entries?.length) {
       return;
     }
@@ -278,6 +369,66 @@ export function ConfigurationPage() {
     setPinnedSectionIds((prev) =>
       prev.includes(sectionId) ? prev.filter((id) => id !== sectionId) : [...prev, sectionId]
     );
+  };
+
+  const addAllowedDirectory = () => {
+    void (async () => {
+      try {
+        const selected = await invoke<string | null>('pick_directory');
+        if (!selected) {
+          return;
+        }
+
+        updateAllowedDirectories((prev) => (prev.includes(selected) ? prev : [...prev, selected]));
+      } catch {
+        directoryInputRef.current?.click();
+      }
+    })();
+  };
+
+  const updateAllowedDirectories = (updater: (prev: string[]) => string[]) => {
+    setDirectoryDraftPaths((prev) => {
+      const next = normalizeDirectoryList(updater(prev));
+      persistAllowedDirectories(next);
+      setSavedDirectoryPaths(next);
+      void persistNativeAllowedDirectories(next);
+      return next;
+    });
+  };
+
+  const handleDirectorySelected = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files || []);
+    if (files.length === 0) {
+      return;
+    }
+
+    const first = files[0] as File & { path?: string; webkitRelativePath?: string };
+    const filePath = first.path;
+    const relativePath = first.webkitRelativePath || '';
+    const folderName = relativePath.split('/')[0] || '';
+
+    let normalizedPath = '';
+
+    if (filePath && folderName) {
+      const suffix = `/${folderName}`;
+      const normalizedFilePath = filePath.replace(/\\/g, '/');
+      const matchIndex = normalizedFilePath.lastIndexOf(suffix);
+      normalizedPath = matchIndex >= 0 ? normalizedFilePath.slice(0, matchIndex + suffix.length) : normalizedFilePath;
+    } else if (folderName) {
+      normalizedPath = folderName;
+    }
+
+    if (normalizedPath) {
+      updateAllowedDirectories((prev) => (prev.includes(normalizedPath) ? prev : [...prev, normalizedPath]));
+    } else {
+      logger.warn('[Configuration] Directory picker did not provide a usable folder path');
+    }
+
+    event.target.value = '';
+  };
+
+  const removeAllowedDirectory = (path: string) => {
+    updateAllowedDirectories((prev) => prev.filter((entry) => entry !== path));
   };
 
   const setEmailSlotState = (slot: GmailSlot, patch: Partial<EmailConnectionUiState>) => {
@@ -382,6 +533,24 @@ export function ConfigurationPage() {
   }, [pinnedSectionIds]);
 
   useEffect(() => {
+    const persisted = loadAllowedDirectories();
+    setSavedDirectoryPaths((prev) => (arraysEqual(prev, persisted) ? prev : persisted));
+    setDirectoryDraftPaths((prev) => (arraysEqual(prev, persisted) ? prev : persisted));
+
+    void (async () => {
+      const native = await loadNativeAllowedDirectories();
+      if (native == null) {
+        await persistNativeAllowedDirectories(persisted);
+        return;
+      }
+
+      persistAllowedDirectories(native);
+      setSavedDirectoryPaths((prev) => (arraysEqual(prev, native) ? prev : native));
+      setDirectoryDraftPaths((prev) => (arraysEqual(prev, native) ? prev : native));
+    })();
+  }, []);
+
+  useEffect(() => {
     if (!menuOpen) {
       return;
     }
@@ -407,10 +576,17 @@ export function ConfigurationPage() {
 
   return (
     <div className="scheduled-tasks-page configuration-page">
+      <input
+        ref={directoryInputRef}
+        type="file"
+        className="cp-directory-input"
+        onChange={handleDirectorySelected}
+        {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
+      />
       <div className="st-header">
         <div className="st-header-left">
           <h1 className="st-title">Configuration</h1>
-          <p className="st-subtitle">Review desktop environment templates and connection placeholders</p>
+          <p className="st-subtitle">Review desktop environment templates, allowed folders, and connection placeholders</p>
         </div>
       </div>
 
@@ -534,6 +710,62 @@ export function ConfigurationPage() {
                   );
                 })}
               </div>
+            </div>
+          </div>
+        )}
+
+        {activeSection?.kind === 'directories' && (
+          <div className="cp-active-panel">
+            <div className="cp-env-group-card cp-env-group-card-single">
+              <div className="cp-panel-subsection-header">
+                <div>
+                  <h3 className="cp-env-group-title">Desktop Directory Access</h3>
+                  <p className="cp-panel-subsection-note">
+                    Choose which folders Margot can read on this machine. Added folders include their subdirectories and save automatically on this device.
+                  </p>
+                </div>
+                <div className="cp-panel-actions">
+                  <button type="button" className="cp-clear-drafts-btn" onClick={addAllowedDirectory}>
+                    Add directory
+                  </button>
+                  <button type="button" className="cp-clear-drafts-btn" onClick={clearActiveSectionDrafts}>
+                    Clear section
+                  </button>
+                </div>
+              </div>
+
+              <div className="cp-directory-summary-row">
+                <span className="cp-directory-summary-chip">
+                  {directoryDraftPaths.length} director{directoryDraftPaths.length === 1 ? 'y' : 'ies'} allowed
+                </span>
+                <span className="cp-directory-summary-copy">Saved locally on this device, similar to Claude Desktop folder grants.</span>
+              </div>
+
+              {directoryDraftPaths.length === 0 ? (
+                <div className="cp-directory-empty-state">
+                  <div className="cp-directory-empty-title">No folders added yet</div>
+                  <div className="cp-directory-empty-copy">Click Add directory to choose folders Margot can browse and read.</div>
+                </div>
+              ) : (
+                <div className="cp-directory-list">
+                  {directoryDraftPaths.map((path) => (
+                    <div key={path} className="cp-directory-row">
+                      <div className="cp-directory-meta">
+                        <div className="cp-directory-label">{directoryLabel(path)}</div>
+                        <div className="cp-directory-path">{path}</div>
+                      </div>
+                      <button
+                        type="button"
+                        className="cp-directory-remove-btn"
+                        onClick={() => removeAllowedDirectory(path)}
+                        aria-label={`Remove ${path}`}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}

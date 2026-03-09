@@ -38,6 +38,9 @@ allowed_tools:
   - browser_resize
 force_inject: false
 available_only: false
+slash_commands:
+  - responsive-viewport
+
 ---
 
 # Responsive Viewport

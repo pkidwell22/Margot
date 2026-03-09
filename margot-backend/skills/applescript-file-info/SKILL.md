@@ -24,6 +24,9 @@ tags:
   - files
   - metadata
 max_context_tokens: 1200
+slash_commands:
+  - applescript-file-info
+
 ---
 
 # File Information with AppleScript

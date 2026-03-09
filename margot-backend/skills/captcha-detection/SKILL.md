@@ -32,6 +32,9 @@ allowed_tools:
   - browser_wait_for
 force_inject: false
 available_only: false
+slash_commands:
+  - captcha-detection
+
 ---
 
 # CAPTCHA & Bot Detection Handling

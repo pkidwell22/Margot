@@ -7,12 +7,15 @@ Python 3.9+ compatible implementation using subprocess stdio communication.
 import asyncio
 import json
 import logging
-from typing import Dict, Any, List, Optional
+from pathlib import Path
+from typing import Dict, Any, List, Optional, TextIO, cast
 
 from app.mcp.redact import redact_tool_args
+from app.services.desktop_config import load_allowed_directories
 import subprocess
 
 logger = logging.getLogger(__name__)
+NO_ACCESS_SENTINEL = str(Path.home() / ".margot" / "no_access")
 
 
 class DesktopCommanderClient:
@@ -23,8 +26,41 @@ class DesktopCommanderClient:
         self.available_tools: List[Dict[str, Any]] = []
         self.message_id = 0
         self._initialized = False
+        self._allowed_directories: List[str] = []
         # Lock to serialize MCP requests (stdio can't handle concurrent access)
         self._request_lock = asyncio.Lock()
+
+    async def _sync_allowed_directories(self):
+        dirs = load_allowed_directories()
+        if dirs == self._allowed_directories:
+            return
+
+        runtime_dirs = dirs or [NO_ACCESS_SENTINEL]
+
+        response = await self._send_request(
+            {
+                "jsonrpc": "2.0",
+                "id": self._next_id(),
+                "method": "tools/call",
+                "params": {
+                    "name": "set_config_value",
+                    "arguments": {
+                        "key": "allowedDirectories",
+                        "value": runtime_dirs,
+                    },
+                },
+            }
+        )
+
+        if "error" in response:
+            raise RuntimeError(
+                response["error"].get("message", "Failed to sync allowed directories")
+            )
+
+        self._allowed_directories = dirs
+        logger.info(
+            "Synchronized Desktop Commander allowed directories: %s", runtime_dirs
+        )
 
     async def initialize(self):
         """Connect to Desktop Commander MCP server via stdio"""
@@ -41,44 +77,42 @@ class DesktopCommanderClient:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
-                bufsize=1
+                bufsize=1,
             )
 
             # Initialize MCP session
-            init_response = await self._send_request({
-                "jsonrpc": "2.0",
-                "id": self._next_id(),
-                "method": "initialize",
-                "params": {
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": {
-                        "roots": {
-                            "listChanged": True
+            init_response = await self._send_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": self._next_id(),
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": "2024-11-05",
+                        "capabilities": {
+                            "roots": {"listChanged": True},
+                            "sampling": {},
                         },
-                        "sampling": {}
+                        "clientInfo": {"name": "margot-backend", "version": "1.0.0"},
                     },
-                    "clientInfo": {
-                        "name": "margot-backend",
-                        "version": "1.0.0"
-                    }
                 }
-            })
+            )
 
             logger.info(f"MCP initialized: {init_response}")
 
             # Notify initialized
-            await self._send_notification({
-                "jsonrpc": "2.0",
-                "method": "notifications/initialized"
-            })
+            await self._send_notification(
+                {"jsonrpc": "2.0", "method": "notifications/initialized"}
+            )
 
             # Discover available tools
-            tools_response = await self._send_request({
-                "jsonrpc": "2.0",
-                "id": self._next_id(),
-                "method": "tools/list",
-                "params": {}
-            })
+            tools_response = await self._send_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": self._next_id(),
+                    "method": "tools/list",
+                    "params": {},
+                }
+            )
 
             if "result" in tools_response and "tools" in tools_response["result"]:
                 # Convert MCP tool format to OpenAI function calling format
@@ -88,20 +122,28 @@ class DesktopCommanderClient:
                         "function": {
                             "name": tool["name"],
                             "description": tool.get("description", ""),
-                            "parameters": tool.get("inputSchema", {"type": "object", "properties": {}})
-                        }
+                            "parameters": tool.get(
+                                "inputSchema", {"type": "object", "properties": {}}
+                            ),
+                        },
                     }
                     for tool in tools_response["result"]["tools"]
                 ]
 
-                logger.info(f"Discovered {len(self.available_tools)} Desktop Commander tools")
+                logger.info(
+                    f"Discovered {len(self.available_tools)} Desktop Commander tools"
+                )
                 for tool in self.available_tools:
                     logger.info(f"  - {tool['function']['name']}")
+
+            await self._sync_allowed_directories()
 
             self._initialized = True
 
         except FileNotFoundError:
-            logger.error("Desktop Commander not found. Make sure npx is installed and @studioskylab/desktopcommander-mcp-server is available.")
+            logger.error(
+                "Desktop Commander not found. Make sure npx is installed and @studioskylab/desktopcommander-mcp-server is available."
+            )
             raise RuntimeError("Desktop Commander MCP server not available")
         except Exception as e:
             logger.error(f"Failed to initialize Desktop Commander: {e}")
@@ -116,33 +158,39 @@ class DesktopCommanderClient:
         """Send JSON-RPC request and wait for response"""
         if not self.process:
             raise RuntimeError("Desktop Commander client not initialized")
+        if self.process.stdin is None or self.process.stdout is None:
+            raise RuntimeError("Desktop Commander stdio pipes not available")
+        stdin = cast(TextIO, self.process.stdin)
+        stdout = cast(TextIO, self.process.stdout)
 
         # Send request
         request_line = json.dumps(message) + "\n"
-        self.process.stdin.write(request_line)
-        self.process.stdin.flush()
+        stdin.write(request_line)
+        stdin.flush()
 
         logger.debug(f"Sent request: {message.get('method', 'unknown')}")
 
         # Read responses until we get a matching response (not a notification)
-        request_id = message.get('id')
+        request_id = message.get("id")
         max_attempts = 50  # Prevent infinite loop
 
         for _ in range(max_attempts):
-            response_line = self.process.stdout.readline()
+            response_line = stdout.readline()
             if not response_line:
                 raise RuntimeError("No response from Desktop Commander")
 
             response = json.loads(response_line)
 
             # Check if this is a notification (no id field) or a response
-            if 'method' in response:
+            if "method" in response:
                 # This is a notification, log it and continue reading
-                logger.debug(f"Received notification: {response.get('method', 'unknown')}")
+                logger.debug(
+                    f"Received notification: {response.get('method', 'unknown')}"
+                )
                 continue
 
             # Check if this response matches our request ID
-            if 'id' in response and response['id'] == request_id:
+            if "id" in response and response["id"] == request_id:
                 logger.debug(f"Received response for request {request_id}")
                 return response
 
@@ -152,39 +200,46 @@ class DesktopCommanderClient:
         """Send JSON-RPC notification (no response expected)"""
         if not self.process:
             raise RuntimeError("Desktop Commander client not initialized")
+        if self.process.stdin is None:
+            raise RuntimeError("Desktop Commander stdin pipe not available")
+        stdin = cast(TextIO, self.process.stdin)
 
         notification_line = json.dumps(message) + "\n"
-        self.process.stdin.write(notification_line)
-        self.process.stdin.flush()
+        stdin.write(notification_line)
+        stdin.flush()
 
         logger.debug(f"Sent notification: {message.get('method', 'unknown')}")
 
-    async def call_tool(self, tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+    async def call_tool(
+        self, tool_name: str, arguments: Dict[str, Any]
+    ) -> Dict[str, Any]:
         """Execute a Desktop Commander tool"""
         if not self._initialized:
             await self.initialize()
 
-        logger.info(f"Calling Desktop Commander tool: {tool_name} with args: {redact_tool_args(arguments)}")
+        logger.info(
+            f"Calling Desktop Commander tool: {tool_name} with args: {redact_tool_args(arguments)}"
+        )
 
         try:
             # Use lock to serialize MCP requests (stdio can't handle concurrent access)
             async with self._request_lock:
-                response = await self._send_request({
-                    "jsonrpc": "2.0",
-                    "id": self._next_id(),
-                    "method": "tools/call",
-                    "params": {
-                        "name": tool_name,
-                        "arguments": arguments
+                await self._sync_allowed_directories()
+                response = await self._send_request(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": self._next_id(),
+                        "method": "tools/call",
+                        "params": {"name": tool_name, "arguments": arguments},
                     }
-                })
+                )
 
             if "error" in response:
                 logger.error(f"Tool call error: {response['error']}")
                 return {
                     "success": False,
                     "error": response["error"].get("message", "Unknown error"),
-                    "tool_name": tool_name
+                    "tool_name": tool_name,
                 }
 
             if "result" in response:
@@ -205,22 +260,18 @@ class DesktopCommanderClient:
                     "success": True,
                     "content": content,
                     "tool_name": tool_name,
-                    "is_error": result.get("isError", False)
+                    "is_error": result.get("isError", False),
                 }
 
             return {
                 "success": False,
                 "error": "No result in response",
-                "tool_name": tool_name
+                "tool_name": tool_name,
             }
 
         except Exception as e:
             logger.error(f"Tool call exception: {e}")
-            return {
-                "success": False,
-                "error": str(e),
-                "tool_name": tool_name
-            }
+            return {"success": False, "error": str(e), "tool_name": tool_name}
 
     def get_tools_for_llm(self) -> List[Dict[str, Any]]:
         """Get tool definitions formatted for LLM (OpenAI function calling format)"""

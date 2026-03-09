@@ -48,6 +48,9 @@ allowed_tools:
   - browser_wait_for
 force_inject: false
 available_only: false
+slash_commands:
+  - shopping-ecommerce
+
 ---
 
 # E-Commerce & Shopping Automation

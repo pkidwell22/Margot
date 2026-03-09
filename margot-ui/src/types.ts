@@ -95,6 +95,8 @@ export interface MonthGroup {
 
 export interface GroupedConversationsByTime {
   pinned: Conversation[];
+  today: MonthGroup;
+  yesterday: MonthGroup;
   last7Days: MonthGroup;
   monthGroups: MonthGroup[];
 }

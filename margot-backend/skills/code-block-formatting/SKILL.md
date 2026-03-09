@@ -20,6 +20,9 @@ tags:
   - formatting
   - code
 max_context_tokens: 700
+slash_commands:
+  - code-block-formatting
+
 ---
 
 # Code Block Formatting Rules

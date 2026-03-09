@@ -38,6 +38,9 @@ allowed_tools:
   - browser_wait_for
 force_inject: false
 available_only: false
+slash_commands:
+  - multi-tab-management
+
 ---
 
 # Multi-Tab Management
