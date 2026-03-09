@@ -619,7 +619,7 @@ export function ConfigurationPage() {
           </button>
 
           {menuOpen && (
-            <div className="chat-library-menu cp-section-menu" role="menu" aria-label="Configuration sections">
+            <div className="cp-section-menu" role="menu" aria-label="Configuration sections">
               {orderedSections.map((section, index) => {
                 const isActive = section.id === activeSection?.id;
                 const isPinned = pinnedSectionSet.has(section.id);
@@ -627,12 +627,12 @@ export function ConfigurationPage() {
 
                 return (
                   <Fragment key={section.id}>
-                    {showDivider && <div className="chat-library-menu-divider cp-section-menu-divider" />}
+                    {showDivider && <div className="cp-section-menu-divider" />}
                     <div className="cp-section-menu-row">
                       <button
                         type="button"
                         role="menuitem"
-                        className={`chat-library-menu-item cp-section-menu-item ${isActive ? 'active' : ''}`}
+                        className={`cp-section-menu-item ${isActive ? 'active' : ''}`}
                         onClick={() => {
                           setActiveSectionId(section.id);
                           setMenuOpen(false);

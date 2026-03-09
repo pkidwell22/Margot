@@ -37,9 +37,11 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
  - archetype-first creation,
  - form-based editing with raw-source fallback,
  - manual `Use In Chat` one-shot injection,
- - skill debugging via `/api/skills/debug-partition`.
+ - skill debugging via `/api/skills/debug-partition`,
+ - skills surfaced directly in the chat slash menu.
 - The desktop slash menu is now skill-first:
  - typing `/` shows the available skills grouped by category,
+ - all current backend skills now expose `slash_commands`,
  - selecting one queues it for the next message,
  - built-in toggles like research/reasoning/media stay on the chat input buttons instead of the slash menu.
 - Runtime skill injection reasons now include explicit phrase, slash alias, and manual UI injection paths.
@@ -2927,7 +2929,7 @@ class WorkerConfig:
 - Typing "/" in chat input opens command menu
 - Menu contents are skill-first and sourced from the skills inventory
 - All available skills appear in the menu, grouped by category
-- Skills with explicit `slash_commands` use those aliases; older skills can fall back to generated aliases from skill names in the UI
+- Skills use their configured `slash_commands` aliases in the desktop slash menu and runtime selector
 - Keyboard navigation: Arrow keys, Enter/Tab to select, Escape to close
 - Glass aesthetic matching chat-input-menu styling
 - Filters as you type by alias, skill name, description, and category

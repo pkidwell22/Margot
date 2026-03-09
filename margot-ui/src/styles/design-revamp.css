@@ -3123,6 +3123,13 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
   scrollbar-width: none;
   -ms-overflow-style: none;
   z-index: 1000;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgba(28, 28, 30, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
 }
 
 .cp-section-menu::-webkit-scrollbar {
@@ -3130,14 +3137,32 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
 }
 
 .cp-section-menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 38px;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.84);
+  text-align: left;
+  cursor: pointer;
   justify-content: flex-start;
   flex: 1;
   min-width: 0;
   font-size: 13px;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.cp-section-menu-item:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.96);
 }
 
 .cp-section-menu-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 4px;
 }

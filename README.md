@@ -8,7 +8,7 @@ Margot is a multi-agent AI desktop assistant with a Mem0-inspired four-layer mem
 margot-backend/          FastAPI backend — agents, tools, memory, prompts, DB migrations
 margot-ui/               React + TypeScript desktop UI (Tauri shell)
 IOS-APP/                 Native iOS client (SwiftUI, iOS 17+)
-AGENTS.md                Full architecture reference (living document)
+agents.md                Full architecture reference (living document)
 ```
 
 ## Architecture
@@ -41,7 +41,7 @@ AGENTS.md                Full architecture reference (living document)
 
 - **Skill standardization shipped**: the desktop app now has a structured skills library, archetype-first creation flow, form-based editing with raw-source fallback, and a shared frontmatter/source serializer.
 - **Chat skill injection is now explicit**: skills can be queued with `Use In Chat`, shown as next-message chips in the composer, and selected from the `/` menu.
-- **Slash menu is now skill-first**: typing `/` shows the full skill inventory grouped by category; built-in toggles remain on the chat input buttons instead of duplicating inside the slash menu.
+- **Slash menu is now skill-first**: typing `/` shows the full skill inventory grouped by category; all current backend skills expose `slash_commands`, and built-in toggles remain on the chat input buttons instead of duplicating inside the slash menu.
 - **Runtime skill injection expanded**: backend skill selection now supports phrase-based force injection, slash-alias injection, manual UI injection reasons, and desktop debug partition inspection.
 
 ## Recent Updates (2026-03-06)
@@ -312,7 +312,7 @@ Runtime feature toggles (code defaults):
 
 ## Additional Documentation
 
-- [`AGENTS.md`](AGENTS.md) — full architecture, services, and update history
+- [`agents.md`](agents.md) — full architecture, services, and update history
 - [`margot-backend/prompts/README.md`](margot-backend/prompts/README.md) — prompt loading behavior and validation
 - [`margot-backend/MODEL_CONFIGURATION.md`](margot-backend/MODEL_CONFIGURATION.md) — model configuration notes
 - [`margot-backend/docs/runbooks/lobster2-operations.md`](margot-backend/docs/runbooks/lobster2-operations.md) — rollout, rollback, and triage playbook for browser autonomy
