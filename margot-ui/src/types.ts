@@ -38,6 +38,8 @@ export interface SearchImage {
 export interface Message {
   role: 'user' | 'assistant';
   content: string;
+  interrupted?: boolean;
+  interruptionReason?: string;
   searchResults?: SearchResult[];
   searchQuery?: string;
   isSearching?: boolean;
@@ -55,6 +57,7 @@ export interface Conversation {
   id: string;
   title: string;
   preview_text: string | null;
+  status?: 'running' | 'failed' | 'interrupted' | 'needs_input' | 'new' | null;
   is_pinned: boolean;
   pin_order: number | null;
   last_message_at: string;

@@ -308,6 +308,32 @@ User: {user_msg.content[:200]}"""
 
         return normalized[:max_length]
 
+    def _derive_list_status(
+        self,
+        *,
+        message_count: int,
+        created_at: datetime,
+        last_message_role: Optional[str],
+        last_message_meta: Optional[Dict[str, Any]],
+    ) -> Optional[str]:
+        meta = last_message_meta or {}
+
+        if meta.get("streamInterrupted"):
+            reason = str(meta.get("streamInterruptionReason") or "")
+            if reason == "internal_error":
+                return "failed"
+            return "interrupted"
+
+        if message_count <= 1 and created_at >= datetime.utcnow() - timedelta(
+            minutes=15
+        ):
+            return "new"
+
+        if last_message_role == "user" and meta.get("awaitingUserInput") is True:
+            return "needs_input"
+
+        return None
+
     async def update_conversation(
         self,
         db: AsyncSession,
@@ -507,6 +533,23 @@ User: {user_msg.content[:200]}"""
                 conversation_id=last_item.id,
             )
 
+        latest_message_map: Dict[uuid.UUID, tuple[str, Dict[str, Any]]] = {}
+        conversation_ids = [conversation.id for conversation in conversations]
+        if conversation_ids:
+            latest_message_stmt = (
+                select(Message.conversation_id, Message.role, Message.meta)
+                .where(Message.conversation_id.in_(conversation_ids))
+                .order_by(
+                    Message.conversation_id,
+                    desc(Message.created_at),
+                    desc(Message.id),
+                )
+                .distinct(Message.conversation_id)
+            )
+            latest_message_result = await db.execute(latest_message_stmt)
+            for conversation_id, role, meta in latest_message_result.all():
+                latest_message_map[conversation_id] = (role, meta or {})
+
         # Convert to response models
         conversation_items = [
             ConversationListItem(
@@ -519,6 +562,12 @@ User: {user_msg.content[:200]}"""
                 message_count=c.message_count,
                 created_at=c.created_at,
                 conversation_type=c.conversation_type,
+                status=self._derive_list_status(
+                    message_count=c.message_count,
+                    created_at=c.created_at,
+                    last_message_role=latest_message_map.get(c.id, (None, {}))[0],
+                    last_message_meta=latest_message_map.get(c.id, (None, {}))[1],
+                ),
             )
             for c in conversations
         ]
@@ -864,8 +913,14 @@ User: {user_msg.content[:200]}"""
         )
 
     async def get_conversation_messages(
-        self, db: AsyncSession, conversation_id: uuid.UUID, user_id: str
-    ) -> List[Dict[str, Any]]:
+        self,
+        db: AsyncSession,
+        conversation_id: uuid.UUID,
+        user_id: str,
+        *,
+        limit: int = 50,
+        before: Optional[datetime] = None,
+    ) -> Dict[str, Any]:
         """
         Get all messages for a conversation.
 
@@ -875,7 +930,7 @@ User: {user_msg.content[:200]}"""
             user_id: User ID (for authorization)
 
         Returns:
-            List of messages with role, content, and timestamp
+            Paginated message payload ordered chronologically
 
         Raises:
             ValueError: If conversation not found or user unauthorized
@@ -892,27 +947,47 @@ User: {user_msg.content[:200]}"""
         if not conversation:
             raise ValueError("Conversation not found or unauthorized")
 
-        # Get all messages for conversation
+        effective_limit = max(1, min(limit, 200))
+
+        # Get page of messages for conversation
         msg_stmt = (
             select(Message)
             .where(Message.conversation_id == conversation_id)
-            .order_by(Message.created_at)
+            .order_by(desc(Message.created_at), desc(Message.id))
+            .limit(effective_limit + 1)
         )
+        if before is not None:
+            msg_stmt = msg_stmt.where(Message.created_at < before)
+
         msg_result = await db.execute(msg_stmt)
         messages = msg_result.scalars().all()
+
+        has_more = len(messages) > effective_limit
+        page_messages = messages[:effective_limit]
+        page_messages.reverse()
+
+        next_cursor = None
+        if has_more and page_messages:
+            next_cursor = page_messages[0].created_at.isoformat()
 
         # Format messages for response
         # Include metadata (contains image data for Nano Banana generations)
         # Note: The model field is 'meta' (mapped to 'metadata' column in DB)
-        return [
-            {
-                "role": msg.role,
-                "content": msg.content,
-                "timestamp": msg.created_at.isoformat(),
-                "metadata": dict(msg.meta) if msg.meta else None,
-            }
-            for msg in messages
-        ]
+        return {
+            "conversation_id": str(conversation_id),
+            "messages": [
+                {
+                    "role": msg.role,
+                    "content": msg.content,
+                    "timestamp": msg.created_at.isoformat(),
+                    "metadata": dict(msg.meta) if msg.meta else None,
+                }
+                for msg in page_messages
+            ],
+            "has_more": has_more,
+            "next_cursor": next_cursor,
+            "total_count": conversation.message_count,
+        }
 
     async def export_conversation(
         self,

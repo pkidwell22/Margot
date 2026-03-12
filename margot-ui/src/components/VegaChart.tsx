@@ -35,6 +35,49 @@ function isValidJson(str: string): boolean {
 function sanitizeSpec(spec: VisualizationSpec): VisualizationSpec {
   const sanitized = JSON.parse(JSON.stringify(spec)); // Deep clone
 
+  const normalizeAxes = (encoding?: Record<string, unknown>) => {
+    if (!encoding) return;
+
+    (['x', 'y'] as const).forEach((channelName) => {
+      const channel = encoding[channelName] as Record<string, unknown> | undefined;
+      if (!channel || typeof channel !== 'object') return;
+
+      const existingAxis =
+        channel.axis && typeof channel.axis === 'object'
+          ? (channel.axis as Record<string, unknown>)
+          : {};
+
+      channel.axis = {
+        ...existingAxis,
+        grid: false,
+        domain: false,
+        ticks: false,
+        title: channelName === 'x' ? null : existingAxis.title,
+        labelAngle: channelName === 'x' ? 0 : existingAxis.labelAngle,
+      };
+    });
+  };
+
+  if (!sanitized.width) {
+    sanitized.width = 'container';
+  }
+
+  if (!sanitized.height) {
+    sanitized.height = 280;
+  }
+
+  sanitized.padding = {
+    top: 12,
+    right: 12,
+    bottom: 36,
+    left: 52,
+  };
+
+  sanitized.autosize = {
+    type: 'fit-x',
+    contains: 'padding',
+  };
+
   // Remove color from mark if it's an object with color
   if (sanitized.mark && typeof sanitized.mark === 'object') {
     delete sanitized.mark.color;
@@ -47,6 +90,7 @@ function sanitizeSpec(spec: VisualizationSpec): VisualizationSpec {
     delete sanitized.encoding.color;
     delete sanitized.encoding.fill;
     delete sanitized.encoding.stroke;
+    normalizeAxes(sanitized.encoding as Record<string, unknown>);
   }
 
   // Remove config colors that might override our theme
@@ -59,6 +103,12 @@ function sanitizeSpec(spec: VisualizationSpec): VisualizationSpec {
     delete sanitized.config.arc;
     delete sanitized.config.range;
     delete sanitized.config.scale;
+    delete sanitized.config.axis;
+    delete sanitized.config.axisX;
+    delete sanitized.config.axisY;
+    delete sanitized.config.legend;
+    delete sanitized.config.title;
+    delete sanitized.config.view;
   }
 
   // Handle layer specs (array of marks)
@@ -75,6 +125,7 @@ function sanitizeSpec(spec: VisualizationSpec): VisualizationSpec {
         delete encoding.color;
         delete encoding.fill;
         delete encoding.stroke;
+        normalizeAxes(encoding);
       }
       return layer;
     });
@@ -172,43 +223,75 @@ const VegaChartComponent: React.FC<VegaChartProps> = ({ spec }) => {
                 fill: 'transparent',
               },
               axis: {
-                labelColor: '#e5e5e5',
-                titleColor: '#ffffff',
-                gridColor: 'rgba(255,255,255,0.08)',
-                domainColor: 'rgba(255,255,255,0.2)',
-                tickColor: 'rgba(255,255,255,0.2)',
+                labelColor: 'rgba(255,255,255,0.58)',
+                labelFontSize: 11,
+                labelFontWeight: 500,
+                labelPadding: 10,
+                labelLimit: 120,
+                titleColor: 'rgba(255,255,255,0.78)',
+                titleFontSize: 12,
+                titleFontWeight: 600,
+                titlePadding: 12,
+                grid: false,
+                gridColor: 'transparent',
+                gridWidth: 1,
+                domainColor: 'transparent',
+                tickColor: 'transparent',
+              },
+              axisX: {
+                domain: false,
+                grid: false,
+                labelAngle: 0,
+                ticks: false,
+                title: null,
+              },
+              axisY: {
+                domain: false,
+                grid: false,
+                tickCount: 4,
+                ticks: false,
               },
               legend: {
-                labelColor: '#e5e5e5',
-                titleColor: '#ffffff',
+                labelColor: 'rgba(255,255,255,0.6)',
+                labelFontSize: 11,
+                titleColor: 'rgba(255,255,255,0.72)',
+                titleFontSize: 11,
+                symbolType: 'circle',
               },
               title: {
-                color: '#ffffff',
+                anchor: 'start',
+                color: 'rgba(255,255,255,0.92)',
+                fontSize: 15,
+                fontWeight: 600,
+                offset: 14,
               },
               mark: {
-                color: '#4ade80',
+                color: '#b7bcc8',
               },
               bar: {
-                color: '#4ade80',
+                color: '#b7bcc8',
+                cornerRadiusTopLeft: 4,
+                cornerRadiusTopRight: 4,
               },
               line: {
-                color: '#4ade80',
-                strokeWidth: 2,
+                color: '#d6dae2',
+                strokeWidth: 2.5,
               },
               point: {
-                color: '#4ade80',
-                fill: '#4ade80',
+                color: '#d6dae2',
+                fill: '#0f1115',
+                size: 46,
               },
               arc: {
-                stroke: '#0a0a0a',
+                stroke: '#0f1115',
                 strokeWidth: 1,
               },
               area: {
-                color: '#4ade80',
-                fillOpacity: 0.3,
+                color: '#d6dae2',
+                fillOpacity: 0.16,
               },
               range: {
-                category: ['#4ade80', '#22c55e', '#16a34a', '#15803d', '#166534', '#14532d'],
+                category: ['#d6dae2', '#9ea4b2', '#727a88', '#e6e0d4', '#a39b8f', '#555b66'],
               },
             },
           });

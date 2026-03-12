@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from typing import Optional, List
 import uuid
+from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -263,13 +264,26 @@ async def get_conversation(
 async def get_conversation_messages(
     conversation_id: uuid.UUID,
     user_id: str = Query(..., description="User ID for authorization"),
+    limit: int = Query(50, ge=1, le=200, description="Messages per page"),
+    before: Optional[str] = Query(
+        None, description="Load messages before this ISO timestamp"
+    ),
     db: AsyncSession = Depends(get_db),
     service: ConversationService = Depends(get_conversation_service),
 ):
-    """Get all messages for a conversation."""
+    """Get paginated messages for a conversation."""
     try:
-        messages = await service.get_conversation_messages(db, conversation_id, user_id)
-        return {"conversation_id": str(conversation_id), "messages": messages}
+        before_dt = None
+        if before:
+            before_dt = datetime.fromisoformat(before.replace("Z", "+00:00"))
+
+        return await service.get_conversation_messages(
+            db,
+            conversation_id,
+            user_id,
+            limit=limit,
+            before=before_dt,
+        )
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 

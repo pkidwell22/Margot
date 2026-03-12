@@ -25,26 +25,42 @@ import { useCollapsibleMotion, useDeferredContent, useHeldValue } from './motion
 interface ToolCallCardProps {
   tool: ToolTrace;
   defaultExpanded?: boolean;
+  itemId?: string;
+  isExpanded?: boolean;
+  onExpandedChange?: (itemId: string, expanded: boolean) => void;
 }
 
 
 export const ToolCallCard: React.FC<ToolCallCardProps> = ({
   tool,
   defaultExpanded = false,
+  itemId,
+  isExpanded,
+  onExpandedChange,
 }) => {
-  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [expanded, setExpanded] = useState(isExpanded ?? defaultExpanded);
   const [manualOverride, setManualOverride] = useState(false);
 
   useEffect(() => {
+    if (isExpanded != null) {
+      setExpanded(isExpanded);
+      return;
+    }
     if (!manualOverride) {
       setExpanded(defaultExpanded || tool.status === 'error');
     }
-  }, [defaultExpanded, manualOverride, tool.status]);
+  }, [defaultExpanded, isExpanded, manualOverride, tool.status]);
 
   const toggle = useCallback(() => {
     setManualOverride(true);
-    setExpanded(prev => !prev);
-  }, []);
+    setExpanded(prev => {
+      const next = !prev;
+      if (itemId) {
+        onExpandedChange?.(itemId, next);
+      }
+      return next;
+    });
+  }, [itemId, onExpandedChange]);
 
   const durationStr = tool.durationMs != null ? formatDuration(tool.durationMs) : null;
   const detailRows = formatInputRows(tool.inputFull);

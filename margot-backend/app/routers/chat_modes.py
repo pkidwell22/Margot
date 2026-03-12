@@ -17,6 +17,7 @@ from app.services.image_service import get_image_service, ImageGenerationError
 from app.services.video_service import get_video_service, VideoGenerationError
 from app.services.sora_service import get_sora_service, SoraGenerationError
 from app.services.memory import MemoryManager
+from app.routers.chat_streaming import emit_done
 
 if TYPE_CHECKING:
     from app.routers.chat import ChatRequest
@@ -172,7 +173,7 @@ async def generate_image_stream(
                 logger.error(f"[NANO_BANANA] Failed to save assistant response: {e}")
 
         # Send done signal
-        yield f"data: {json.dumps({'type': 'done'})}\n\n"
+        yield emit_done("completed")
 
         logger.info(f"[NANO_BANANA] Successfully processed {len(results)} image(s)")
 
@@ -317,7 +318,7 @@ async def generate_video_stream(
                 logger.error(f"[VEO] Failed to save assistant response: {e}")
 
         # Send done signal
-        yield f"data: {json.dumps({'type': 'done'})}\n\n"
+        yield emit_done("completed")
 
         logger.info(f"[VEO] Successfully generated video")
 
@@ -462,7 +463,7 @@ async def generate_sora_stream(
                 logger.error(f"[SORA] Failed to save to conversation: {e}")
 
         # Send done signal
-        yield f"data: {json.dumps({'type': 'done'})}\n\n"
+        yield emit_done("completed")
         logger.info(f"[SORA] Video generation complete: {video_id}")
 
     except SoraGenerationError as e:

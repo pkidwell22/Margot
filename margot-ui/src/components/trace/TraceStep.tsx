@@ -15,32 +15,48 @@ import { useCollapsibleMotion } from './motion';
 
 
 interface TraceStepProps {
+  traceId: string;
   step: TraceStepType;
   stepIndex: number;
   isLast: boolean;
   defaultExpanded: boolean;
+  isItemExpanded?: (itemId: string) => boolean;
+  onItemExpandedChange?: (itemId: string, expanded: boolean) => void;
 }
 
 
 export const TraceStep: React.FC<TraceStepProps> = ({
+  traceId,
   step,
   // stepIndex reserved for future use
   isLast,
   defaultExpanded,
+  isItemExpanded,
+  onItemExpandedChange,
 }) => {
-  const [expanded, setExpanded] = useState(defaultExpanded);
+  const stepItemId = `${traceId}:step:${step.step}`;
+  const persistedExpanded = isItemExpanded?.(stepItemId);
+  const [expanded, setExpanded] = useState(persistedExpanded ?? defaultExpanded);
   const [manualOverride, setManualOverride] = useState(false);
 
   useEffect(() => {
+    if (persistedExpanded != null) {
+      setExpanded(persistedExpanded);
+      return;
+    }
     if (!manualOverride) {
       setExpanded(defaultExpanded || step.status === 'running');
     }
-  }, [defaultExpanded, manualOverride, step.status]);
+  }, [defaultExpanded, manualOverride, persistedExpanded, step.status]);
 
   const toggleExpanded = useCallback(() => {
     setManualOverride(true);
-    setExpanded((prev) => !prev);
-  }, []);
+    setExpanded((prev) => {
+      const next = !prev;
+      onItemExpandedChange?.(stepItemId, next);
+      return next;
+    });
+  }, [onItemExpandedChange, stepItemId]);
 
   const isExpanded = expanded;
   const motion = useCollapsibleMotion(isExpanded, [step.reasoning, step.toolCalls.length, step.status]);
@@ -99,6 +115,9 @@ export const TraceStep: React.FC<TraceStepProps> = ({
             <ReasoningBlock
               text={step.reasoning}
               defaultExpanded={false}
+              itemId={`${traceId}:step:${step.step}:reasoning`}
+              isExpanded={isItemExpanded?.(`${traceId}:step:${step.step}:reasoning`)}
+              onExpandedChange={onItemExpandedChange}
             />
           )}
 
@@ -110,6 +129,9 @@ export const TraceStep: React.FC<TraceStepProps> = ({
               defaultExpanded={
                 tool.status === 'error'
               }
+              itemId={`${traceId}:tool:${tool.callId}`}
+              isExpanded={isItemExpanded?.(`${traceId}:tool:${tool.callId}`)}
+              onExpandedChange={onItemExpandedChange}
             />
           ))}
           </div>

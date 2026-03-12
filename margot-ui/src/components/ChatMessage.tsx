@@ -512,6 +512,12 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
           </div>
         )}
 
+        {message.interrupted && !isUser && (
+          <div className="message-interrupted-note">
+            Response interrupted before completion.
+          </div>
+        )}
+
       </div>
 
       {/* Message actions (copy button + timestamp) - below the bubble */}

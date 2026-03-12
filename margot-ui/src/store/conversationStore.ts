@@ -61,6 +61,7 @@ interface ConversationState {
   currentId: string | null;
   loading: boolean;
   error: Error | null;
+  streamingConversationId: string | null;
 
   // Cache metadata
   lastFetchedAt: number | null;
@@ -83,6 +84,7 @@ interface ConversationState {
   setCurrentId: (id: string | null) => void;
   setLoading: (loading: boolean) => void;
   setError: (error: Error | null) => void;
+  setStreamingConversationId: (id: string | null) => void;
   toggleAccordionSection: (key: string) => void;
 
   // CRUD actions
@@ -118,6 +120,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
   currentId: null,
   loading: false,
   error: null,
+  streamingConversationId: null,
   lastFetchedAt: null,
   hasMore: false,
   nextCursor: null,
@@ -150,6 +153,8 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
   setLoading: (loading) => set({ loading }),
 
   setError: (error) => set({ error }),
+
+  setStreamingConversationId: (id) => set({ streamingConversationId: id }),
 
   toggleAccordionSection: (key) => {
     const previousState = get().accordionState;

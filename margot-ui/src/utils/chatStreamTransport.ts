@@ -132,11 +132,13 @@ export function buildRequestBody(opts: StreamRequestOptions): Record<string, unk
 export async function openStreamConnection(
   endpoint: string,
   body: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<Response> {
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal,
   });
 
   if (!response.ok) {

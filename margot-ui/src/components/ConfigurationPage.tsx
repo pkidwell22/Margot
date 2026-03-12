@@ -24,6 +24,13 @@ type ConfigSection = {
   entries?: EnvEntry[];
 };
 
+type DirectoryAccessMode = 'read' | 'read-write';
+
+type DirectoryAccessEntry = {
+  path: string;
+  access: DirectoryAccessMode;
+};
+
 const PINNED_SECTIONS_STORAGE_KEY = 'margot.configuration.pinnedSections';
 const DIRECTORY_ACCESS_STORAGE_KEY = 'margot.configuration.allowedDirectories';
 
@@ -38,27 +45,42 @@ const INITIAL_EMAIL_CONNECTION_STATE: Record<GmailSlot, EmailConnectionUiState> 
   personal: { isConnecting: false, successMessage: null, errorMessage: null },
 };
 
-function normalizeDirectoryList(value: unknown): string[] {
+function normalizeDirectoryAccessList(value: unknown): DirectoryAccessEntry[] {
   if (!Array.isArray(value)) {
     return [];
   }
 
-  return Array.from(
-    new Set(
-      value
-        .filter((entry): entry is string => typeof entry === 'string')
-        .map((entry) => entry.trim())
-        .filter(Boolean)
-    )
-  );
+  const normalized: DirectoryAccessEntry[] = [];
+  const seen = new Set<string>();
+
+  for (const entry of value) {
+    const rawPath = typeof entry === 'string'
+      ? entry
+      : entry && typeof entry === 'object' && 'path' in entry
+        ? entry.path
+        : '';
+    const path = typeof rawPath === 'string' ? rawPath.trim() : '';
+
+    if (!path || seen.has(path)) {
+      continue;
+    }
+
+    const rawAccess = entry && typeof entry === 'object' && 'access' in entry ? entry.access : undefined;
+    const access: DirectoryAccessMode = rawAccess === 'read-write' ? 'read-write' : 'read';
+
+    seen.add(path);
+    normalized.push({ path, access });
+  }
+
+  return normalized;
 }
 
-function arraysEqual(left: string[], right: string[]): boolean {
+function directoryAccessListsEqual(left: DirectoryAccessEntry[], right: DirectoryAccessEntry[]): boolean {
   if (left.length !== right.length) {
     return false;
   }
 
-  return left.every((value, index) => value === right[index]);
+  return left.every((value, index) => value.path === right[index]?.path && value.access === right[index]?.access);
 }
 
 function directoryLabel(path: string): string {
@@ -66,39 +88,39 @@ function directoryLabel(path: string): string {
   return parts[parts.length - 1] || path;
 }
 
-function loadAllowedDirectories(): string[] {
+function loadAllowedDirectories(): DirectoryAccessEntry[] {
   try {
     const raw = window.localStorage.getItem(DIRECTORY_ACCESS_STORAGE_KEY);
-    return normalizeDirectoryList(raw ? JSON.parse(raw) : []);
+    return normalizeDirectoryAccessList(raw ? JSON.parse(raw) : []);
   } catch (error) {
     logger.warn('[Configuration] Failed to load saved directory access settings:', error);
     return [];
   }
 }
 
-function persistAllowedDirectories(paths: string[]): void {
+function persistAllowedDirectories(entries: DirectoryAccessEntry[]): void {
   try {
-    window.localStorage.setItem(DIRECTORY_ACCESS_STORAGE_KEY, JSON.stringify(paths));
+    window.localStorage.setItem(DIRECTORY_ACCESS_STORAGE_KEY, JSON.stringify(entries));
   } catch (error) {
     logger.warn('[Configuration] Failed to persist directory access settings:', error);
   }
 }
 
-async function loadNativeAllowedDirectories(): Promise<string[] | null> {
+async function loadNativeAllowedDirectories(): Promise<DirectoryAccessEntry[] | null> {
   try {
-    const cfg = await invoke<{ allowedDirectories?: string[] }>('get_desktop_config');
-    return normalizeDirectoryList(cfg?.allowedDirectories ?? []);
+    const cfg = await invoke<{ allowedDirectories?: DirectoryAccessEntry[] | string[] }>('get_desktop_config');
+    return normalizeDirectoryAccessList(cfg?.allowedDirectories ?? []);
   } catch {
     return null;
   }
 }
 
-async function persistNativeAllowedDirectories(paths: string[]): Promise<string[] | null> {
+async function persistNativeAllowedDirectories(entries: DirectoryAccessEntry[]): Promise<DirectoryAccessEntry[] | null> {
   try {
-    const cfg = await invoke<{ allowedDirectories?: string[] }>('set_allowed_directories', {
-      allowedDirectories: paths,
+    const cfg = await invoke<{ allowedDirectories?: DirectoryAccessEntry[] | string[] }>('set_allowed_directories', {
+      allowedDirectories: entries,
     });
-    return normalizeDirectoryList(cfg?.allowedDirectories ?? []);
+    return normalizeDirectoryAccessList(cfg?.allowedDirectories ?? []);
   } catch (error) {
     logger.warn('[Configuration] Failed to persist native directory access settings:', error);
     return null;
@@ -298,8 +320,8 @@ export function ConfigurationPage() {
   });
   const [sectionDraftValues, setSectionDraftValues] = useState<Record<string, string>>({});
   const [savedSectionValues, setSavedSectionValues] = useState<Record<string, string>>({});
-  const [savedDirectoryPaths, setSavedDirectoryPaths] = useState<string[]>(() => loadAllowedDirectories());
-  const [directoryDraftPaths, setDirectoryDraftPaths] = useState<string[]>(() => loadAllowedDirectories());
+  const [savedDirectoryEntries, setSavedDirectoryEntries] = useState<DirectoryAccessEntry[]>(() => loadAllowedDirectories());
+  const [directoryDraftEntries, setDirectoryDraftEntries] = useState<DirectoryAccessEntry[]>(() => loadAllowedDirectories());
   const [emailConnectionState, setEmailConnectionState] = useState<Record<GmailSlot, EmailConnectionUiState>>(
     INITIAL_EMAIL_CONNECTION_STATE,
   );
@@ -314,9 +336,10 @@ export function ConfigurationPage() {
   const pinnedCount = orderedSections.filter((section) => pinnedSectionSet.has(section.id)).length;
   const activeEntryKeys = activeSection?.entries?.map((entry) => entry.key) ?? [];
   const activeSectionDirty = activeSection?.kind === 'directories'
-    ? !arraysEqual(directoryDraftPaths, savedDirectoryPaths)
+    ? !directoryAccessListsEqual(directoryDraftEntries, savedDirectoryEntries)
     : activeEntryKeys.some((key) => (sectionDraftValues[key] ?? '') !== (savedSectionValues[key] ?? ''));
   const isAnyEmailConnecting = emailConnectionState.work.isConnecting || emailConnectionState.personal.isConnecting;
+  const readWriteDirectoryCount = directoryDraftEntries.filter((entry) => entry.access === 'read-write').length;
 
   const setDraftValue = (key: string, value: string) => {
     setSectionDraftValues((prev) => ({ ...prev, [key]: value }));
@@ -324,9 +347,9 @@ export function ConfigurationPage() {
 
   const saveActiveSectionDrafts = () => {
     if (activeSection?.kind === 'directories') {
-      persistAllowedDirectories(directoryDraftPaths);
-      setSavedDirectoryPaths(directoryDraftPaths);
-      void persistNativeAllowedDirectories(directoryDraftPaths);
+      persistAllowedDirectories(directoryDraftEntries);
+      setSavedDirectoryEntries(directoryDraftEntries);
+      void persistNativeAllowedDirectories(directoryDraftEntries);
       return;
     }
 
@@ -346,8 +369,8 @@ export function ConfigurationPage() {
   const clearActiveSectionDrafts = () => {
     if (activeSection?.kind === 'directories') {
       persistAllowedDirectories([]);
-      setSavedDirectoryPaths([]);
-      setDirectoryDraftPaths([]);
+      setSavedDirectoryEntries([]);
+      setDirectoryDraftEntries([]);
       void persistNativeAllowedDirectories([]);
       return;
     }
@@ -379,18 +402,22 @@ export function ConfigurationPage() {
           return;
         }
 
-        updateAllowedDirectories((prev) => (prev.includes(selected) ? prev : [...prev, selected]));
+        updateAllowedDirectories((prev) => (
+          prev.some((entry) => entry.path === selected)
+            ? prev
+            : [...prev, { path: selected, access: 'read' }]
+        ));
       } catch {
         directoryInputRef.current?.click();
       }
     })();
   };
 
-  const updateAllowedDirectories = (updater: (prev: string[]) => string[]) => {
-    setDirectoryDraftPaths((prev) => {
-      const next = normalizeDirectoryList(updater(prev));
+  const updateAllowedDirectories = (updater: (prev: DirectoryAccessEntry[]) => DirectoryAccessEntry[]) => {
+    setDirectoryDraftEntries((prev) => {
+      const next = normalizeDirectoryAccessList(updater(prev));
       persistAllowedDirectories(next);
-      setSavedDirectoryPaths(next);
+      setSavedDirectoryEntries(next);
       void persistNativeAllowedDirectories(next);
       return next;
     });
@@ -419,7 +446,11 @@ export function ConfigurationPage() {
     }
 
     if (normalizedPath) {
-      updateAllowedDirectories((prev) => (prev.includes(normalizedPath) ? prev : [...prev, normalizedPath]));
+      updateAllowedDirectories((prev) => (
+        prev.some((entry) => entry.path === normalizedPath)
+          ? prev
+          : [...prev, { path: normalizedPath, access: 'read' }]
+      ));
     } else {
       logger.warn('[Configuration] Directory picker did not provide a usable folder path');
     }
@@ -428,7 +459,11 @@ export function ConfigurationPage() {
   };
 
   const removeAllowedDirectory = (path: string) => {
-    updateAllowedDirectories((prev) => prev.filter((entry) => entry !== path));
+    updateAllowedDirectories((prev) => prev.filter((entry) => entry.path !== path));
+  };
+
+  const setAllowedDirectoryAccess = (path: string, access: DirectoryAccessMode) => {
+    updateAllowedDirectories((prev) => prev.map((entry) => (entry.path === path ? { ...entry, access } : entry)));
   };
 
   const setEmailSlotState = (slot: GmailSlot, patch: Partial<EmailConnectionUiState>) => {
@@ -534,8 +569,8 @@ export function ConfigurationPage() {
 
   useEffect(() => {
     const persisted = loadAllowedDirectories();
-    setSavedDirectoryPaths((prev) => (arraysEqual(prev, persisted) ? prev : persisted));
-    setDirectoryDraftPaths((prev) => (arraysEqual(prev, persisted) ? prev : persisted));
+    setSavedDirectoryEntries((prev) => (directoryAccessListsEqual(prev, persisted) ? prev : persisted));
+    setDirectoryDraftEntries((prev) => (directoryAccessListsEqual(prev, persisted) ? prev : persisted));
 
     void (async () => {
       const native = await loadNativeAllowedDirectories();
@@ -545,8 +580,8 @@ export function ConfigurationPage() {
       }
 
       persistAllowedDirectories(native);
-      setSavedDirectoryPaths((prev) => (arraysEqual(prev, native) ? prev : native));
-      setDirectoryDraftPaths((prev) => (arraysEqual(prev, native) ? prev : native));
+      setSavedDirectoryEntries((prev) => (directoryAccessListsEqual(prev, native) ? prev : native));
+      setDirectoryDraftEntries((prev) => (directoryAccessListsEqual(prev, native) ? prev : native));
     })();
   }, []);
 
@@ -721,7 +756,7 @@ export function ConfigurationPage() {
                 <div>
                   <h3 className="cp-env-group-title">Desktop Directory Access</h3>
                   <p className="cp-panel-subsection-note">
-                    Choose which folders Margot can read on this machine. Added folders include their subdirectories and save automatically on this device.
+                    Choose which folders Margot can access on this machine. Each folder includes its subdirectories and can be set to read only or read and write.
                   </p>
                 </div>
                 <div className="cp-panel-actions">
@@ -736,32 +771,48 @@ export function ConfigurationPage() {
 
               <div className="cp-directory-summary-row">
                 <span className="cp-directory-summary-chip">
-                  {directoryDraftPaths.length} director{directoryDraftPaths.length === 1 ? 'y' : 'ies'} allowed
+                  {directoryDraftEntries.length} director{directoryDraftEntries.length === 1 ? 'y' : 'ies'} allowed
                 </span>
-                <span className="cp-directory-summary-copy">Saved locally on this device, similar to Claude Desktop folder grants.</span>
+                <span className="cp-directory-summary-copy">
+                  {readWriteDirectoryCount} with read/write access. Saved locally on this device, similar to Claude Desktop folder grants.
+                </span>
               </div>
 
-              {directoryDraftPaths.length === 0 ? (
+              {directoryDraftEntries.length === 0 ? (
                 <div className="cp-directory-empty-state">
                   <div className="cp-directory-empty-title">No folders added yet</div>
-                  <div className="cp-directory-empty-copy">Click Add directory to choose folders Margot can browse and read.</div>
+                  <div className="cp-directory-empty-copy">Click Add directory to choose folders Margot can browse, read, or edit.</div>
                 </div>
               ) : (
                 <div className="cp-directory-list">
-                  {directoryDraftPaths.map((path) => (
-                    <div key={path} className="cp-directory-row">
+                  {directoryDraftEntries.map((entry) => (
+                    <div key={entry.path} className="cp-directory-row">
                       <div className="cp-directory-meta">
-                        <div className="cp-directory-label">{directoryLabel(path)}</div>
-                        <div className="cp-directory-path">{path}</div>
+                        <div className="cp-directory-label">{directoryLabel(entry.path)}</div>
+                        <div className="cp-directory-path">{entry.path}</div>
                       </div>
-                      <button
-                        type="button"
-                        className="cp-directory-remove-btn"
-                        onClick={() => removeAllowedDirectory(path)}
-                        aria-label={`Remove ${path}`}
-                      >
-                        Remove
-                      </button>
+                      <div className="cp-directory-controls">
+                        <label className="cp-directory-access-wrap">
+                          <span className="cp-directory-access-label">Access</span>
+                          <select
+                            className="cp-directory-access-select"
+                            value={entry.access}
+                            onChange={(event) => setAllowedDirectoryAccess(entry.path, event.target.value as DirectoryAccessMode)}
+                            aria-label={`Set access for ${entry.path}`}
+                          >
+                            <option value="read">Read only</option>
+                            <option value="read-write">Read &amp; write</option>
+                          </select>
+                        </label>
+                        <button
+                          type="button"
+                          className="cp-directory-remove-btn"
+                          onClick={() => removeAllowedDirectory(entry.path)}
+                          aria-label={`Remove ${entry.path}`}
+                        >
+                          Remove
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>

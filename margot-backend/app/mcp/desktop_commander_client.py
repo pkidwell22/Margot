@@ -11,11 +11,71 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional, TextIO, cast
 
 from app.mcp.redact import redact_tool_args
-from app.services.desktop_config import load_allowed_directories
+from app.services.desktop_config import (
+    load_allowed_directories,
+    load_writable_directories,
+)
 import subprocess
 
 logger = logging.getLogger(__name__)
 NO_ACCESS_SENTINEL = str(Path.home() / ".margot" / "no_access")
+WRITE_GUARDED_TOOLS = {
+    "write_file",
+    "edit_block",
+    "create_directory",
+    "move_file",
+    "write_pdf",
+}
+WRITE_PATH_KEYS = (
+    "path",
+    "source",
+    "destination",
+    "file_path",
+    "filePath",
+    "sourcePath",
+    "source_path",
+    "destinationPath",
+    "destination_path",
+    "targetPath",
+    "target_path",
+    "newPath",
+    "new_path",
+    "oldPath",
+    "old_path",
+    "outputPath",
+    "output_path",
+)
+
+
+def _normalize_path(value: str) -> Path:
+    return Path(value).expanduser().resolve(strict=False)
+
+
+def _is_within_directory(path_value: str, directory: str) -> bool:
+    try:
+        normalized_path = _normalize_path(path_value)
+        normalized_directory = _normalize_path(directory)
+        normalized_path.relative_to(normalized_directory)
+        return True
+    except Exception:
+        return False
+
+
+def _extract_write_paths(arguments: Dict[str, Any]) -> List[str]:
+    paths: List[str] = []
+    seen = set()
+
+    for key in WRITE_PATH_KEYS:
+        value = arguments.get(key)
+        if not isinstance(value, str):
+            continue
+        candidate = value.strip()
+        if not candidate or candidate in seen:
+            continue
+        seen.add(candidate)
+        paths.append(candidate)
+
+    return paths
 
 
 class DesktopCommanderClient:
@@ -27,12 +87,17 @@ class DesktopCommanderClient:
         self.message_id = 0
         self._initialized = False
         self._allowed_directories: List[str] = []
+        self._writable_directories: List[str] = []
         # Lock to serialize MCP requests (stdio can't handle concurrent access)
         self._request_lock = asyncio.Lock()
 
     async def _sync_allowed_directories(self):
         dirs = load_allowed_directories()
-        if dirs == self._allowed_directories:
+        writable_dirs = load_writable_directories()
+        if (
+            dirs == self._allowed_directories
+            and writable_dirs == self._writable_directories
+        ):
             return
 
         runtime_dirs = dirs or [NO_ACCESS_SENTINEL]
@@ -58,9 +123,36 @@ class DesktopCommanderClient:
             )
 
         self._allowed_directories = dirs
+        self._writable_directories = writable_dirs
         logger.info(
             "Synchronized Desktop Commander allowed directories: %s", runtime_dirs
         )
+
+    def _enforce_write_access(self, tool_name: str, arguments: Dict[str, Any]):
+        if tool_name not in WRITE_GUARDED_TOOLS:
+            return
+
+        write_paths = _extract_write_paths(arguments)
+        if not write_paths:
+            return
+
+        if not self._writable_directories:
+            raise PermissionError(
+                "This folder is read only. Enable read/write access in Configuration before editing files here."
+            )
+
+        blocked_paths = [
+            path
+            for path in write_paths
+            if not any(
+                _is_within_directory(path, directory)
+                for directory in self._writable_directories
+            )
+        ]
+        if blocked_paths:
+            raise PermissionError(
+                "Write access is not allowed for: " + ", ".join(blocked_paths)
+            )
 
     async def initialize(self):
         """Connect to Desktop Commander MCP server via stdio"""
@@ -225,6 +317,7 @@ class DesktopCommanderClient:
             # Use lock to serialize MCP requests (stdio can't handle concurrent access)
             async with self._request_lock:
                 await self._sync_allowed_directories()
+                self._enforce_write_access(tool_name, arguments)
                 response = await self._send_request(
                     {
                         "jsonrpc": "2.0",

@@ -20,12 +20,16 @@ interface TraceViewProps {
   compact?: boolean;
   /** Precomputed summary (from useTrace) */
   summary?: TraceSummary | null;
+  isItemExpanded?: (itemId: string) => boolean;
+  onItemExpandedChange?: (itemId: string, expanded: boolean) => void;
 }
 
 
 export const TraceView: React.FC<TraceViewProps> = ({
   trace,
   compact = false,
+  isItemExpanded,
+  onItemExpandedChange,
 }) => {
   return (
     <div
@@ -40,6 +44,9 @@ export const TraceView: React.FC<TraceViewProps> = ({
           stepIndex={index}
           isLast={index === trace.steps.length - 1}
           defaultExpanded={step.toolCalls.some((tool) => tool.status === 'error')}
+          traceId={trace.traceId}
+          isItemExpanded={isItemExpanded}
+          onItemExpandedChange={onItemExpandedChange}
         />
       ))}
     </div>

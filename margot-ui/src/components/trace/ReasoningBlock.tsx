@@ -8,22 +8,40 @@
  * Ticket: MARGOT-TRACE-001
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useCollapsibleMotion } from './motion';
 
 
 interface ReasoningBlockProps {
   text: string;
   defaultExpanded?: boolean;
+  itemId?: string;
+  isExpanded?: boolean;
+  onExpandedChange?: (itemId: string, expanded: boolean) => void;
 }
 
 
 export const ReasoningBlock: React.FC<ReasoningBlockProps> = ({
   text,
   defaultExpanded = false,
+  itemId,
+  isExpanded,
+  onExpandedChange,
 }) => {
-  const [expanded, setExpanded] = useState(defaultExpanded);
-  const toggle = () => setExpanded(prev => !prev);
+  const [expanded, setExpanded] = useState(isExpanded ?? defaultExpanded);
+  const toggle = () => setExpanded(prev => {
+    const next = !prev;
+    if (itemId) {
+      onExpandedChange?.(itemId, next);
+    }
+    return next;
+  });
+
+  useEffect(() => {
+    if (isExpanded != null) {
+      setExpanded(isExpanded);
+    }
+  }, [isExpanded]);
 
   const { title, entries } = useMemo(() => {
     const normalized = text

@@ -29,6 +29,7 @@ import { LightResearchProgress } from './components/LightResearchProgress';
 import { DeepResearchV2Progress } from './components/DeepResearchV2Progress';
 import { useAudioPlayback } from './hooks/useAudioPlayback';
 import { useLocalStorage } from './hooks/useLocalStorage';
+import { clearConversationUIState, useConversationUIState } from './hooks/useConversationUIState';
 import { VoiceInputButton } from './components/VoiceInputButton';
 import { CODE_PROJECTS } from './components/codeWorkspaceData';
 import { HeaderToolsMenu } from './components/HeaderToolsMenu';
@@ -97,11 +98,17 @@ function App() {
     setCurrentId(conversationId);
   }, [loadConversations, setCurrentId]);
 
-  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId, lightResearchProgress, deepResearchV2Progress, continueDeepResearchV2, traceEntries } = useChat({
+  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId, lightResearchProgress, deepResearchV2Progress, continueDeepResearchV2, traceEntries, hasMoreMessages, isLoadingOlderMessages, loadOlderMessages } = useChat({
     onConversationUpdate: handleConversationUpdate
   });
 
-  const [inputValue, setInputValue] = useState('');
+  const {
+    draft: inputValue,
+    setDraft: setInputValue,
+    clearDraft,
+    isTraceItemExpanded,
+    setTraceItemExpanded,
+  } = useConversationUIState(currentId);
 
   // File upload hook
   const {
@@ -278,6 +285,21 @@ function App() {
     // Scroll handling for auto-scroll behavior
   }, []);
 
+  const handleLoadOlderMessages = useCallback(async () => {
+    const container = messagesContainerRef.current;
+    const previousScrollHeight = container?.scrollHeight ?? 0;
+    const previousScrollTop = container?.scrollTop ?? 0;
+
+    await loadOlderMessages();
+
+    requestAnimationFrame(() => {
+      const nextContainer = messagesContainerRef.current;
+      if (!nextContainer) return;
+      const nextScrollHeight = nextContainer.scrollHeight;
+      nextContainer.scrollTop = previousScrollTop + (nextScrollHeight - previousScrollHeight);
+    });
+  }, [loadOlderMessages]);
+
   const handleSubmit = useCallback(async () => {
     if (inputValue.trim() && !isStreaming && !isSearching) {
       // Stop any playing audio when sending new message
@@ -339,7 +361,7 @@ function App() {
         attachmentRefs,
         queuedSkills.map((skill) => skill.name),
       );
-      setInputValue('');
+      clearDraft();
 
       // Clear attachments after sending
       clearAttachments();
@@ -368,7 +390,7 @@ function App() {
         setQueuedSkills([]);
       }
     }
-  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, nanoBananaEnabled, deepResearchEnabled, deepResearchV2Enabled, controlMode, getAttachmentsForMessage, clearAttachments, queuedSkills, veoEnabled, sora2Enabled]);
+  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, nanoBananaEnabled, deepResearchEnabled, deepResearchV2Enabled, controlMode, getAttachmentsForMessage, clearAttachments, queuedSkills, veoEnabled, sora2Enabled, clearDraft]);
 
   const queueSkillForChat = useCallback((skill: SkillSummary) => {
     const alreadyQueued = queuedSkills.some((queued) => queued.name === skill.name);
@@ -411,6 +433,7 @@ function App() {
     restoredConversationRef.current = null;
     newConversation();
     setCurrentId(null); // Deselect in sidebar
+    clearConversationUIState(null);
     loadAllConversations(true); // Refresh full conversation history
     clearAttachments(); // Clear any pending file attachments
     setQueuedSkills([]); // Clear any one-shot skill injections
@@ -659,6 +682,7 @@ function App() {
     if (selectedConversationId) {
       try {
         await deleteConversation(selectedConversationId);
+        clearConversationUIState(selectedConversationId);
         showToast('success', 'Conversation deleted');
         setDeleteModalOpen(false);
       } catch {
@@ -926,49 +950,57 @@ function App() {
           <EmptyState onPromptClick={handlePromptClick} />
         ) : (
           <>
+            {hasMoreMessages && (
+              <div className="load-older-messages-row">
+                <button
+                  type="button"
+                  className="load-older-messages-btn"
+                  onClick={handleLoadOlderMessages}
+                  disabled={isLoadingOlderMessages}
+                >
+                  {isLoadingOlderMessages ? 'Loading older messages...' : 'Load older messages'}
+                </button>
+              </div>
+            )}
             {messages.map((message: Message, index: number) => {
-              // Check if we should show research dashboard after this message
-              // Show after the second-to-last message if it's a user message and research is active
               const isSecondToLast = index === messages.length - 2;
               const isLastUserMessage = message.role === 'user' &&
                 (index === messages.length - 1 || (isSecondToLast && messages[messages.length - 1]?.role === 'assistant'));
               const showLightResearchAfter = lightResearchProgress.isActive && isLastUserMessage;
-
-              // For Deep Research V2, show after the message that triggered the research (persists across follow-ups)
-              // Fall back to last user message if no trigger index set (for backwards compatibility with saved progress)
-              const hasTriggerIndex = deepResearchV2Progress.triggerMessageIndex != null; // handles both null and undefined
+              const hasTriggerIndex = deepResearchV2Progress.triggerMessageIndex != null;
               const showDeepResearchV2After = deepResearchV2Progress.isActive && (
                 hasTriggerIndex
                   ? index === deepResearchV2Progress.triggerMessageIndex
                   : isLastUserMessage
               );
 
-                return (
-                  <React.Fragment key={index}>
-                    <ChatMessage message={message} index={index} />
-                    {visibleTraceEntries
-                      .filter((entry) => entry.anchorMessageIndex === index)
-                      .map((entry) => (
-                        <div key={entry.traceId} className="trace-inline-container">
-                          <TraceView
-                            trace={entry.trace}
-                            compact={entry.trace.status === 'complete'}
-                          />
-                        </div>
-                      ))}
-                    {showLightResearchAfter && (
-                      <LightResearchProgress progress={lightResearchProgress} />
-                    )}
-                    {showDeepResearchV2After && (
-                      <DeepResearchV2Progress
-                        progress={deepResearchV2Progress}
-                        onContinueResearch={continueDeepResearchV2}
-                      />
-                    )}
+              return (
+                <React.Fragment key={index}>
+                  <ChatMessage message={message} index={index} />
+                  {visibleTraceEntries
+                    .filter((entry) => entry.anchorMessageIndex === index)
+                    .map((entry) => (
+                      <div key={entry.traceId} className="trace-inline-container">
+                        <TraceView
+                          trace={entry.trace}
+                          compact={entry.trace.status === 'complete'}
+                          isItemExpanded={isTraceItemExpanded}
+                          onItemExpandedChange={setTraceItemExpanded}
+                        />
+                      </div>
+                    ))}
+                  {showLightResearchAfter && (
+                    <LightResearchProgress progress={lightResearchProgress} />
+                  )}
+                  {showDeepResearchV2After && (
+                    <DeepResearchV2Progress
+                      progress={deepResearchV2Progress}
+                      onContinueResearch={continueDeepResearchV2}
+                    />
+                  )}
                 </React.Fragment>
               );
             })}
-            {/* Typing Indicator - shows when waiting for initial response (but not during research) */}
             {isStreaming && !messages[messages.length - 1]?.content && !toolStatus && !statusInfo &&
              !deepResearchV2Progress.isActive && !lightResearchProgress.isActive && (
               <div className="flex justify-start">

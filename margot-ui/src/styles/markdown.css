@@ -213,11 +213,11 @@
   font-size: 0.9em;
   border-radius: 8px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: none;
 }
 
 .markdown-thead {
-  background: rgba(255, 255, 255, 0.06);
+  background: transparent;
 }
 
 .markdown-th {
@@ -228,27 +228,14 @@
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: rgba(255, 255, 255, 0.7);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
   white-space: nowrap;
-}
-
-.markdown-th:not(:last-child) {
-  border-right: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 .markdown-td {
   padding: 0.65em 1em;
   vertical-align: top;
   color: rgba(255, 255, 255, 0.9);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-}
-
-.markdown-td:not(:last-child) {
-  border-right: 1px solid rgba(255, 255, 255, 0.03);
-}
-
-.markdown-tr:last-child .markdown-td {
-  border-bottom: none;
 }
 
 .markdown-tbody .markdown-tr:hover {
@@ -669,10 +656,14 @@
    ========================================== */
 
 .vega-container {
-  margin: 1em 0;
-  padding: 16px;
+  margin: 1.1em 0 1.4em;
+  padding: 18px 18px 14px;
   background: transparent;
-  border-radius: 8px;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  width: 100%;
+  max-width: 100%;
   overflow-x: auto;
 }
 
@@ -683,6 +674,22 @@
 .vega-container svg {
   max-width: 100%;
   height: auto;
+}
+
+.vega-container .role-axis-grid,
+.vega-container .role-axis-grid line,
+.vega-container .role-axis-domain,
+.vega-container .role-axis-domain path,
+.vega-container .role-axis-tick,
+.vega-container .role-axis-tick line,
+.vega-container .role-axis line,
+.vega-container .role-axis path {
+  display: none !important;
+  stroke: transparent !important;
+}
+
+.vega-container text {
+  font-family: 'BricolageGrotesque-Regular', sans-serif;
 }
 
 .vega-loading {

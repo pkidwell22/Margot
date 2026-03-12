@@ -72,6 +72,7 @@ class ConversationListItem(BaseModel):
     message_count: int
     created_at: datetime
     conversation_type: ConversationType = ConversationType.MAIN
+    status: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 

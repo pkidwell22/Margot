@@ -1,9 +1,10 @@
 """SSE streaming utilities extracted from chat.py (IDES-002B)."""
 
+import asyncio
 import json
 import logging
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, AsyncGenerator, Optional
 
 from app.services.llm_service import get_llm_service
 
@@ -37,6 +38,38 @@ def emit_status(status: str, detail: str = "") -> str:
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
     return f"data: {json.dumps(event_data)}\n\n"
+
+
+def emit_done(reason: str = "completed", **extra: Any) -> str:
+    event_data = {
+        "type": "done",
+        "reason": reason,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+    event_data.update(extra)
+    return f"data: {json.dumps(event_data)}\n\n"
+
+
+def emit_heartbeat() -> str:
+    event_data = {
+        "type": "heartbeat",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+    return f"data: {json.dumps(event_data)}\n\n"
+
+
+async def with_heartbeat(
+    stream: AsyncGenerator[str, None], interval_seconds: float = 15.0
+) -> AsyncGenerator[str, None]:
+    iterator = stream.__aiter__()
+
+    while True:
+        try:
+            yield await asyncio.wait_for(iterator.__anext__(), timeout=interval_seconds)
+        except asyncio.TimeoutError:
+            yield emit_heartbeat()
+        except StopAsyncIteration:
+            break
 
 
 async def stream_sse_response(

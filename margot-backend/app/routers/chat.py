@@ -45,6 +45,8 @@ from app.mcp.tool_definitions import get_read_skill_tool
 # ── Extracted modules (IDES-002B) ──
 from app.routers.chat_streaming import (
     emit_status,
+    emit_done,
+    with_heartbeat,
     stream_sse_response,
     build_sse_headers,
 )
@@ -629,7 +631,7 @@ async def stream_with_tool_calling(
     request_context: Optional[ChatRequestContext] = None,
     # --- LOBSTER3-002: per-turn trace linkage ---
     user_message_id: Optional[str] = None,
-):
+) -> AsyncGenerator[str, None]:
     """Stream response with intelligent tool routing via meta-router and ReAct loop."""
     # Track complete assistant response for saving to database
     complete_assistant_response = ""
@@ -682,6 +684,93 @@ async def stream_with_tool_calling(
         browser_control_executed = False
         last_browser_evidence: Optional[Dict[str, Any]] = None
         last_tool_result_preview = ""
+        content_seq = 0
+
+        def emit_content_chunk(content: str) -> str:
+            nonlocal content_seq
+            content_seq += 1
+            return f"data: {json.dumps({'type': 'content', 'content': content, 'seq': content_seq})}\n\n"
+
+        async def refresh_title_after_stream(conversation_id) -> None:
+            try:
+                async with get_db_session() as db:
+                    message_count = await get_conversation_message_count(
+                        db, conversation_id
+                    )
+                    logger.info(
+                        f"[TITLE] Conversation {conversation_id} has {message_count} messages"
+                    )
+
+                    if message_count not in [2, 10]:
+                        logger.debug(
+                            f"[TITLE] Skipping - message count {message_count} not in [2, 10]"
+                        )
+                        return
+
+                    messages_for_title = await get_conversation_messages_for_title(
+                        db, conversation_id, limit=10
+                    )
+                    logger.info(
+                        f"[TITLE] Generating title for {message_count} messages"
+                    )
+                    await maybe_generate_title(
+                        conversation_id=conversation_id,
+                        message_count=message_count,
+                        messages=messages_for_title,
+                    )
+            except Exception as title_error:
+                logger.error(f"[TITLE] Title generation failed: {title_error}")
+
+        async def persist_assistant_response(
+            content: str,
+            *,
+            interrupted: bool = False,
+            interruption_reason: Optional[str] = None,
+        ) -> Optional[str]:
+            if not (memory_manager and conv_id and content):
+                return None
+
+            try:
+                async with get_db_session() as db:
+                    message_metadata: Optional[Dict[str, Any]] = None
+                    if collected_search_images:
+                        message_metadata = {"searchImages": collected_search_images}
+                        logger.info(
+                            f"[MEMORY] Saving {len(collected_search_images)} search images with response"
+                        )
+
+                    if persisted_trace and persisted_trace.get("steps"):
+                        if message_metadata is None:
+                            message_metadata = {}
+                        message_metadata["trace"] = persisted_trace
+
+                    if interrupted:
+                        if message_metadata is None:
+                            message_metadata = {}
+                        message_metadata["streamInterrupted"] = True
+                        if interruption_reason:
+                            message_metadata["streamInterruptionReason"] = (
+                                interruption_reason
+                            )
+
+                    await memory_manager.add_message(
+                        db,
+                        conv_id,
+                        role="assistant",
+                        content=content,
+                        metadata=message_metadata,
+                    )
+                    logger.info(
+                        f"[MEMORY] Stored assistant response ({len(content)} chars)"
+                    )
+
+                    if interrupted:
+                        return None
+                    asyncio.create_task(refresh_title_after_stream(conv_id))
+            except Exception as e:
+                logger.error(f"[MEMORY] Failed to store assistant message: {e}")
+
+            return None
 
         log_timing("Starting tool preparation")
 
@@ -900,7 +989,7 @@ async def stream_with_tool_calling(
                         )
                     # Accumulate complete response
                     complete_assistant_response += delta.content
-                    yield f"data: {json.dumps({'content': delta.content})}\n\n"
+                    yield emit_content_chunk(delta.content)
 
                 # Check finish reason
                 if finish_reason == "tool_calls":
@@ -1493,7 +1582,7 @@ async def stream_with_tool_calling(
                 streamed_content = (
                     "\n\n" + forced_content if had_existing_content else forced_content
                 )
-                yield f"data: {json.dumps({'content': streamed_content})}\n\n"
+                yield emit_content_chunk(streamed_content)
             browser_control_executed = True
 
         # Check if we hit max iterations
@@ -1526,7 +1615,7 @@ async def stream_with_tool_calling(
                 fallback_message += f" Last tool output: {last_tool_result_preview}"
 
             complete_assistant_response = fallback_message
-            yield f"data: {json.dumps({'content': fallback_message})}\n\n"
+            yield emit_content_chunk(fallback_message)
 
         if browser_control_executed and last_browser_evidence:
             evidence_line = _build_browser_evidence_report(last_browser_evidence)
@@ -1535,86 +1624,20 @@ async def stream_with_tool_calling(
                 complete_assistant_response = (
                     complete_assistant_response.rstrip() + evidence_chunk
                 )
-                yield f"data: {json.dumps({'content': evidence_chunk})}\n\n"
+                yield emit_content_chunk(evidence_chunk)
 
         # Save assistant's response to database (if memory enabled)
-        if memory_manager and conv_id and complete_assistant_response:
-            try:
-                async with get_db_session() as db:
-                    # Build metadata with search images if collected
-                    message_metadata: Optional[Dict[str, Any]] = None
-                    if collected_search_images:
-                        message_metadata = {"searchImages": collected_search_images}
-                        logger.info(
-                            f"[MEMORY] Saving {len(collected_search_images)} search images with response"
-                        )
-
-                    if persisted_trace and persisted_trace.get("steps"):
-                        if message_metadata is None:
-                            message_metadata = {}
-                        message_metadata["trace"] = persisted_trace
-
-                    await memory_manager.add_message(
-                        db,
-                        conv_id,
-                        role="assistant",
-                        content=complete_assistant_response,
-                        metadata=message_metadata,
-                    )
-                    logger.info(
-                        f"[MEMORY] Stored assistant response ({len(complete_assistant_response)} chars)"
-                    )
-
-                    # Generate title synchronously (before [DONE]) so we can send SSE event
-                    # This adds minimal latency (~200ms) using fast Gemini Flash model
-                    try:
-                        message_count = await get_conversation_message_count(
-                            db, conv_id
-                        )
-                        logger.info(
-                            f"[TITLE] Conversation {conv_id} has {message_count} messages"
-                        )
-
-                        if message_count in [2, 10]:
-                            messages_for_title = (
-                                await get_conversation_messages_for_title(
-                                    db, conv_id, limit=10
-                                )
-                            )
-                            logger.info(
-                                f"[TITLE] Generating title for {message_count} messages"
-                            )
-
-                            new_title = await maybe_generate_title(
-                                conversation_id=conv_id,
-                                message_count=message_count,
-                                messages=messages_for_title,
-                            )
-
-                            if new_title:
-                                logger.info(f"[TITLE] Generated title: {new_title}")
-                                # Send title update event to client BEFORE [DONE]
-                                title_event = json.dumps(
-                                    {
-                                        "type": "title_update",
-                                        "conversation_id": conv_id,
-                                        "title": new_title,
-                                    }
-                                )
-                                yield f"data: {title_event}\n\n"
-                        else:
-                            logger.debug(
-                                f"[TITLE] Skipping - message count {message_count} not in [2, 10]"
-                            )
-                    except Exception as title_error:
-                        logger.error(f"[TITLE] Title generation failed: {title_error}")
-                        # Don't fail the whole response if title generation fails
-
-            except Exception as e:
-                logger.error(f"[MEMORY] Failed to store assistant message: {e}")
+        if complete_assistant_response:
+            title_sse = await persist_assistant_response(complete_assistant_response)
+            if title_sse:
+                yield title_sse
 
         # Send completion signal with usage stats
-        done_event: Dict[str, Any] = {"type": "done"}
+        done_event: Dict[str, Any] = {
+            "type": "done",
+            "reason": "completed",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
         if total_prompt_tokens > 0 or total_completion_tokens > 0:
             done_event["usage"] = {
                 "prompt_tokens": total_prompt_tokens,
@@ -1625,9 +1648,46 @@ async def stream_with_tool_calling(
             )
         yield f"data: {json.dumps(done_event)}\n\n"
 
+    except asyncio.CancelledError:
+        logger.warning("[STREAM] Client disconnected before stream completed")
+        interrupted_response = complete_assistant_response.strip()
+        if not interrupted_response and last_tool_result_preview:
+            interrupted_response = (
+                "The response was interrupted before it finished. "
+                f"Last tool output: {last_tool_result_preview}"
+            )
+        elif interrupted_response:
+            interrupted_response = interrupted_response.rstrip() + (
+                "\n\n[Response interrupted before completion.]"
+            )
+
+        if interrupted_response:
+            await persist_assistant_response(
+                interrupted_response,
+                interrupted=True,
+                interruption_reason="client_cancelled",
+            )
+        raise
     except Exception as e:
         logger.exception(f"[ERROR] Error in streaming: {e}")
-        error_data = json.dumps({"error": str(e)})
+        interrupted_response = complete_assistant_response.strip()
+        if not interrupted_response and last_tool_result_preview:
+            interrupted_response = (
+                "The response ended early because of an internal error. "
+                f"Last tool output: {last_tool_result_preview}"
+            )
+        elif interrupted_response:
+            interrupted_response = interrupted_response.rstrip() + (
+                "\n\n[Response interrupted by an internal error.]"
+            )
+
+        if interrupted_response:
+            await persist_assistant_response(
+                interrupted_response,
+                interrupted=True,
+                interruption_reason="internal_error",
+            )
+        error_data = json.dumps({"type": "error", "error": str(e)})
         yield f"data: {error_data}\n\n"
     finally:
         # LOBSTER3-001/007: Flush buffered traces, notify worker, clear correlation
@@ -1870,7 +1930,9 @@ async def create_completion(request: ChatRequest, background_tasks: BackgroundTa
             logger.info(f"[NANO_BANANA] Adding X-Conversation-ID header: {nb_conv_id}")
 
         return StreamingResponse(
-            generate_image_stream(request, nb_memory_manager, nb_conv_id),
+            with_heartbeat(
+                generate_image_stream(request, nb_memory_manager, nb_conv_id)
+            ),
             media_type="text/event-stream",
             headers=response_headers,
         )
@@ -1942,7 +2004,7 @@ async def create_completion(request: ChatRequest, background_tasks: BackgroundTa
         sora_response_headers = build_sse_headers(sora_conv_id)
 
         return StreamingResponse(
-            generate_sora_stream(request, sora_conv_id),
+            with_heartbeat(generate_sora_stream(request, sora_conv_id)),
             media_type="text/event-stream",
             headers=sora_response_headers,
         )
@@ -2033,7 +2095,9 @@ async def create_completion(request: ChatRequest, background_tasks: BackgroundTa
             logger.info(f"[VEO] Adding X-Conversation-ID header: {veo_conv_id}")
 
         return StreamingResponse(
-            generate_video_stream(request, veo_memory_manager, veo_conv_id),
+            with_heartbeat(
+                generate_video_stream(request, veo_memory_manager, veo_conv_id)
+            ),
             media_type="text/event-stream",
             headers=response_headers,
         )
@@ -2424,7 +2488,7 @@ Write the essay:"""
         drv2_headers = build_sse_headers(drv2_conv_id)
 
         return StreamingResponse(
-            deep_research_v2_stream(),
+            with_heartbeat(deep_research_v2_stream()),
             media_type="text/event-stream",
             headers=drv2_headers,
         )
@@ -2615,10 +2679,10 @@ Write the essay:"""
                     )
 
             # Send the final report as content
-            yield f"data: {json.dumps({'type': 'content', 'content': report_content})}\n\n"
+            yield f"data: {json.dumps({'type': 'content', 'content': report_content, 'seq': 1})}\n\n"
 
             # Send completion event
-            yield f"data: {json.dumps({'type': 'done'})}\n\n"
+            yield emit_done("completed")
             yield "data: [DONE]\n\n"
 
         # Build response headers
@@ -2629,7 +2693,7 @@ Write the essay:"""
             )
 
         return StreamingResponse(
-            light_research_stream(),
+            with_heartbeat(light_research_stream()),
             media_type="text/event-stream",
             headers=response_headers,
         )
@@ -2796,14 +2860,14 @@ Write the essay:"""
                     logger.error(
                         f"[PERSISTENCE] Failed to store recording response: {e}"
                     )
-            yield f"data: {json.dumps({'content': response_text})}\n\n"
-            yield f"data: {json.dumps({'type': 'done'})}\n\n"
+            yield f"data: {json.dumps({'type': 'content', 'content': response_text, 'seq': 1})}\n\n"
+            yield emit_done("completed")
             yield "data: [DONE]\n\n"
 
         if request.stream:
             response_headers = build_sse_headers(conv_id)
             return StreamingResponse(
-                recording_stream(),
+                with_heartbeat(recording_stream()),
                 media_type="text/event-stream",
                 headers=response_headers,
             )
@@ -2889,18 +2953,20 @@ Write the essay:"""
         )
         # Use tool-enabled streaming
         response = StreamingResponse(
-            stream_with_tool_calling(
-                messages=messages,
-                model=request.model,
-                temperature=request.temperature,
-                max_tokens=request.max_tokens,
-                memory_manager=memory_manager,
-                conv_id=conv_id,
-                user_id=request.user_id,
-                connection_id=request.connection_id,
-                enable_reasoning=request.enable_reasoning,
-                request_context=request_context,
-                user_message_id=user_msg_id,
+            with_heartbeat(
+                stream_with_tool_calling(
+                    messages=messages,
+                    model=request.model,
+                    temperature=request.temperature,
+                    max_tokens=request.max_tokens,
+                    memory_manager=memory_manager,
+                    conv_id=conv_id,
+                    user_id=request.user_id,
+                    connection_id=request.connection_id,
+                    enable_reasoning=request.enable_reasoning,
+                    request_context=request_context,
+                    user_message_id=user_msg_id,
+                )
             ),
             media_type="text/event-stream",
             headers=response_headers,

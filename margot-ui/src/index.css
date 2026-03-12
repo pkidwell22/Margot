@@ -150,7 +150,6 @@ body {
   min-height: 100vh;
 }
 
-/* Messages Container */
 .messages-container {
   background: transparent;
   scrollbar-width: none; /* Firefox */
@@ -163,6 +162,34 @@ body {
 
 .messages-container::-webkit-scrollbar {
   display: none; /* Chrome, Safari, Opera */
+}
+
+.load-older-messages-row {
+  display: flex;
+  justify-content: center;
+  margin: 4px 0 18px;
+}
+
+.load-older-messages-btn {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  color: rgba(255, 255, 255, 0.78);
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.load-older-messages-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.load-older-messages-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
 }
 
 /* Fallback for browsers without backdrop-filter support */
@@ -348,11 +375,13 @@ body {
 .message-wrapper {
   margin-bottom: var(--space-md);
   animation: fadeSlideUp 0.3s ease-out;
+  min-width: 0;
 }
 
 .message {
   max-width: 85%;
   width: fit-content;
+  min-width: 0;
   padding: var(--space-md);
   border-radius: var(--radius-lg);
   word-wrap: break-word;
@@ -434,10 +463,19 @@ body {
 .message-content {
   font-size: 15px;
   line-height: 1.6;
+  min-width: 0;
+  max-width: 100%;
   /* Enable proper text selection */
   -webkit-user-select: text;
   user-select: text;
   cursor: text;
+}
+
+.message-interrupted-note {
+  margin-top: 10px;
+  color: rgba(255, 255, 255, 0.58);
+  font-size: 12px;
+  letter-spacing: 0.01em;
 }
 
 /* Ensure all message content is selectable */
@@ -1911,40 +1949,64 @@ body {
   width: fit-content !important;
   min-width: 0 !important;
   overflow-x: auto;
-  margin: 16px 0;
-  border-radius: 8px;
+  margin: 18px 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
   max-width: 100%;
 }
 
 .markdown-table {
-  width: auto !important;
+  width: max-content !important;
   min-width: 0 !important;
   table-layout: auto !important;
-  border-collapse: collapse;
-  font-size: 0.9rem;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.92rem;
+  border-radius: 12px;
+  overflow: hidden;
 }
 
 .markdown-th,
 .markdown-td {
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  padding: 10px 14px;
+  border: none;
+  padding: 12px 14px;
   text-align: left;
   white-space: normal;
   min-width: 120px;
   vertical-align: top;
+  line-height: 1.45;
 }
 
 .markdown-th {
-  background: rgba(255, 255, 255, 0.05);
-  font-weight: 600;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.68);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
 }
 
 .markdown-tr:nth-child(even) {
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(255, 255, 255, 0.015);
 }
 
 .markdown-tr:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.markdown-th:not(:first-child),
+.markdown-td:not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.markdown-th:first-child,
+.markdown-td:first-child {
+  text-align: left;
 }
 
 .markdown-link {
@@ -2222,38 +2284,35 @@ body {
 
 /* Markdown Tables */
 .markdown-table {
-  width: 100%;
-  border-collapse: collapse;
+  width: auto !important;
+  border-collapse: separate;
+  border-spacing: 0;
   margin: 16px 0;
-  font-size: 14px;
+  font-size: 0.92rem;
   overflow-x: auto;
-  display: block;
+  display: table;
 }
 
 .markdown-thead {
-  background: rgba(255, 255, 255, 0.08);
+  background: transparent;
 }
 
 .markdown-th {
-  padding: 10px 12px;
+  padding: 12px 14px;
   text-align: left;
-  font-weight: 600;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+  font-weight: 700;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
   white-space: nowrap;
 }
 
 .markdown-td {
-  padding: 8px 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 12px 14px;
+  border-bottom: none;
   vertical-align: top;
 }
 
-.markdown-tr:last-child .markdown-td {
-  border-bottom: none;
-}
-
 .markdown-tbody .markdown-tr:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(255, 255, 255, 0.03);
 }
 
 /* App Container Background - duplicate removed, see above */
@@ -2770,10 +2829,12 @@ body {
   /* Adjust chat area when sidebar is open */
   .app-with-sidebar {
     margin-left: 264px;
+    width: calc(100% - 264px);
   }
 
   .app-without-sidebar {
     margin-left: 0;
+    width: 100%;
   }
 
 }
@@ -2794,6 +2855,8 @@ body {
 /* Smooth transition for app layout */
 .app-container {
   transition: margin-left 200ms ease-out;
+  max-width: 100vw;
+  overflow-x: hidden;
 }
 
 /* ========================================

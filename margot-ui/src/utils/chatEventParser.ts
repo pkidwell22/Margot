@@ -77,6 +77,7 @@ export function parseSSELine(line: string): SSELineResult {
 
 /** Known top-level event types emitted by the backend. */
 export type ChatEventType =
+  | 'heartbeat'
   | 'status'
   | 'title_update'
   | 'research_progress'
@@ -127,6 +128,7 @@ export function classifyEvent(parsed: Record<string, unknown>): ChatEventType {
   if (typeof parsed.type === 'string') {
     const known: ChatEventType[] = [
       'status', 'title_update', 'research_progress',
+      'heartbeat',
       'deep_v2_qualifying', 'deep_v2_clarification', 'deep_v2_angles_generated',
       'deep_v2_round1_started', 'deep_v2_agent_started', 'deep_v2_agent_search',
       'deep_v2_agent_source', 'deep_v2_agent_finding', 'deep_v2_agent_report_chunk',

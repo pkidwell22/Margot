@@ -12,7 +12,7 @@ import {
   getDeepResearchContinueUrl,
   getDeepResearchStreamUrl,
 } from '../utils/chatStreamTransport';
-import { splitSSEBuffer, parseSSELine } from '../utils/chatEventParser';
+import { splitSSEBuffer, parseSSELine, classifyEvent } from '../utils/chatEventParser';
 import { useTrace } from './useTrace';
 import {
   appendAssistantContent,
@@ -71,6 +71,43 @@ function hydrateConversationTraceEntries(messages: StoredConversationMessage[]):
   return traceEntries;
 }
 
+function mapStoredMessages(messages: StoredConversationMessage[]): Message[] {
+  return messages
+    .filter(msg => {
+      if (msg.role !== 'user' && msg.role !== 'assistant') return false;
+      if (msg.metadata?.type === 'synthesis') return false;
+      return true;
+    })
+    .map(msg => {
+      const message: Message = {
+        role: msg.role as 'user' | 'assistant',
+        content: msg.content,
+        timestamp: new Date(msg.timestamp),
+      };
+
+      if (msg.metadata?.streamInterrupted) {
+        message.interrupted = true;
+        if (typeof msg.metadata?.streamInterruptionReason === 'string') {
+          message.interruptionReason = msg.metadata.streamInterruptionReason;
+        }
+      }
+
+      if (msg.metadata?.images) {
+        message.images = msg.metadata.images;
+      }
+
+      if (msg.metadata?.video) {
+        message.video = msg.metadata.video;
+      }
+
+      if (msg.metadata?.searchImages) {
+        message.searchImages = msg.metadata.searchImages;
+      }
+
+      return message;
+    });
+}
+
 export interface UseChatOptions {
   onConversationUpdate?: (conversationId: string) => void;
 }
@@ -79,6 +116,8 @@ export interface StatusInfo {
   status: string;
   detail: string;
 }
+
+export type StreamState = 'idle' | 'connecting' | 'streaming' | 'completing' | 'failed';
 
 function getOptimisticStatusInfo(options: {
   useDeepResearch: boolean;
@@ -272,7 +311,7 @@ const loadConversationTraces = (convId: string): ConversationTraceEntry[] => {
 
 export const useChat = (options?: UseChatOptions) => {
   const [messages, setMessages] = useState<Message[]>([]);
-  const [isStreaming, setIsStreaming] = useState(false);
+  const [streamState, setStreamState] = useState<StreamState>('idle');
   const [toolStatus, setToolStatus] = useState<string | null>(null);
   const [statusInfo, setStatusInfo] = useState<StatusInfo | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);  // Start null, client generates on first message
@@ -280,10 +319,14 @@ export const useChat = (options?: UseChatOptions) => {
   // Access conversation store for instant sidebar updates
   const addConversation = useConversationStore((state) => state.addConversation);
   const updateConversationLocal = useConversationStore((state) => state.updateConversationLocal);
+  const setStreamingConversationId = useConversationStore((state) => state.setStreamingConversationId);
 
   // Interactive reasoning trace state
   const { trace, traceSummary, handleTraceEvent, resetTrace, restoreTrace, hasTrace, isTracing } = useTrace();
   const [traceEntries, setTraceEntries] = useState<ConversationTraceEntry[]>([]);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [olderMessagesCursor, setOlderMessagesCursor] = useState<string | null>(null);
+  const [isLoadingOlderMessages, setIsLoadingOlderMessages] = useState(false);
   const activeTraceAnchorRef = useRef<number | null>(null);
 
   // Light Research V2 progress state - tracks dynamic subtopics
@@ -292,6 +335,7 @@ export const useChat = (options?: UseChatOptions) => {
   // Deep Research V2 progress state - tracks 4 independent researchers with cross-pollination
   const [deepResearchV2Progress, setDeepResearchV2Progress] = useState<DeepResearchV2Progress>(initialDeepResearchV2Progress);
   const deepResearchV2StartTimeRef = useRef<number | null>(null);
+  const isStreaming = streamState !== 'idle' && streamState !== 'failed';
 
   const messagesRef = useRef<Message[]>([]);
   // Use lazy initialization to prevent getUserId() from running on every render
@@ -420,7 +464,7 @@ export const useChat = (options?: UseChatOptions) => {
     const endpoint = getEndpointUrl();
     logger.debug('[STREAM] Using endpoint:', endpoint);
 
-    setIsStreaming(true);
+    setStreamState('connecting');
     resetTrace();
     setStatusInfo(
       getOptimisticStatusInfo({
@@ -436,6 +480,24 @@ export const useChat = (options?: UseChatOptions) => {
     let chunkCount = 0;
     let lineCount = 0;
     let activeConversationId = conversationId;  // Track conversation ID for this request
+    const streamAbortController = new AbortController();
+    let idleTimeoutHandle: number | null = null;
+    const STREAM_IDLE_TIMEOUT_MS = 30000;
+
+    const clearIdleTimeout = () => {
+      if (idleTimeoutHandle != null) {
+        window.clearTimeout(idleTimeoutHandle);
+        idleTimeoutHandle = null;
+      }
+    };
+
+    const resetIdleTimeout = () => {
+      clearIdleTimeout();
+      idleTimeoutHandle = window.setTimeout(() => {
+        logger.error('[STREAM] Idle timeout reached, aborting stalled stream');
+        streamAbortController.abort(new Error('Stream idle timeout'));
+      }, STREAM_IDLE_TIMEOUT_MS);
+    };
 
     // Generate client-side UUID for new conversations (instant sidebar appearance)
     if (!activeConversationId) {
@@ -463,6 +525,13 @@ export const useChat = (options?: UseChatOptions) => {
       addConversation(tempConversation);
       logger.debug('[STREAM] Added temp conversation to sidebar:', tempConversation.id);
     }
+
+    setStreamingConversationId(activeConversationId);
+    updateConversationLocal(activeConversationId, {
+      preview_text: trimmedContent.slice(0, 100),
+      last_message_at: new Date().toISOString(),
+      status: null,
+    });
 
     // Initialize light research V2 progress if enabled
     if (useDeepResearch) {
@@ -518,7 +587,8 @@ export const useChat = (options?: UseChatOptions) => {
       logger.debug('[STREAM] Attached images:', attachedImageData?.length || 0);
 
       logger.debug('[TIMING] before openStreamConnection', { elapsed_ms: performance.now() - t_send_start });
-      const response = await openStreamConnection(endpoint, requestBody);
+      resetIdleTimeout();
+      const response = await openStreamConnection(endpoint, requestBody, streamAbortController.signal);
 
       logger.debug('[TIMING] headers received', { elapsed_ms: performance.now() - t_send_start });
       logger.debug('[STREAM] Response status:', response.status, response.statusText);
@@ -533,6 +603,7 @@ export const useChat = (options?: UseChatOptions) => {
         logger.debug('[STREAM] Server returned conversation ID:', serverConversationId);
         activeConversationId = serverConversationId;  // Update local variable
         setConversationId(serverConversationId);
+        setStreamingConversationId(serverConversationId);
       } else {
         logger.debug('[STREAM] WARNING: No X-Conversation-ID header in response!');
       }
@@ -561,17 +632,21 @@ export const useChat = (options?: UseChatOptions) => {
       let buffer = ''; // Buffer for incomplete lines across chunks
       let t_first_sse_logged = false;
       let t_first_content_logged = false;
+      let lastContentSeq = 0;
 
       try {
         while (true) {
           logger.debug(`[STREAM] Reading chunk #${++chunkCount}...`);
           const { done, value } = await reader.read();
+          clearIdleTimeout();
 
           if (done) {
             logger.debug('[STREAM] [OK] Stream complete (done=true)');
             streamDone = true;
             break;
           }
+
+          resetIdleTimeout();
 
           logger.debug(`[STREAM] Chunk #${chunkCount} received, length:`, value?.length || 0);
           const chunk = decoder.decode(value, { stream: true });
@@ -601,11 +676,18 @@ export const useChat = (options?: UseChatOptions) => {
             {
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               const parsed = lineResult.data as any;
+              const eventType = classifyEvent(parsed);
               if (!t_first_sse_logged) {
                 logger.debug('[TIMING] first SSE event parsed', { elapsed_ms: performance.now() - t_send_start });
                 t_first_sse_logged = true;
+                setStreamState('streaming');
               }
               logger.debug(`[STREAM] Line #${lineCount} - parsed JSON:`, JSON.stringify(parsed).substring(0, 200));
+
+                if (eventType === 'heartbeat') {
+                  logger.debug('[STREAM] [HEARTBEAT] Received keepalive event');
+                  continue;
+                }
 
                 // Handle trace events (interactive reasoning traces)
                 if (parsed.type === 'trace') {
@@ -708,7 +790,7 @@ export const useChat = (options?: UseChatOptions) => {
                     message: parsed.message || 'Please answer the following questions to help focus the research:',
                     progress: 5,
                   }));
-                  setIsStreaming(false);
+                  setStreamState('idle');
                   continue;
                 }
 
@@ -1151,6 +1233,13 @@ export const useChat = (options?: UseChatOptions) => {
 
                 // Handle content event (including from image generation completion message)
                 if (parsed.type === 'content') {
+                  if (typeof parsed.seq === 'number') {
+                    if (parsed.seq <= lastContentSeq) {
+                      logger.debug(`[STREAM] [CONTENT] Skipping duplicate seq ${parsed.seq}`);
+                      continue;
+                    }
+                    lastContentSeq = parsed.seq;
+                  }
                   if (!t_first_content_logged) {
                     logger.debug('[TIMING] first content chunk received', { elapsed_ms: performance.now() - t_send_start });
                     t_first_content_logged = true;
@@ -1172,6 +1261,11 @@ export const useChat = (options?: UseChatOptions) => {
                 // Handle done event
                 if (parsed.type === 'done') {
                   logger.debug('[STREAM] [DONE] Stream complete signal received');
+                  if (parsed.reason === 'failed') {
+                    setStreamState('failed');
+                  } else {
+                    setStreamState('completing');
+                  }
                   streamDone = true;
                   break;
                 }
@@ -1179,10 +1273,12 @@ export const useChat = (options?: UseChatOptions) => {
                 // Handle error event
                 if (parsed.type === 'error') {
                   logger.error('[STREAM] [ERROR] Server error:', parsed.error);
+                  setStreamState('failed');
                   setToolStatus(null);
                   setStatusInfo(null);
                   updateMessages(updateWithError(messagesRef.current, String(parsed.error)));
-                  continue;
+                  streamDone = true;
+                  break;
                 }
 
                 // Handle tool execution status (legacy format)
@@ -1264,8 +1360,11 @@ export const useChat = (options?: UseChatOptions) => {
 
       // Determine error message with more detail
       let errorMessage = 'Unknown error';
-      if (error instanceof Error) {
-        errorMessage = error.message;
+        if (error instanceof Error) {
+          errorMessage = error.message;
+        if (error.name === 'AbortError' || errorMessage === 'Stream idle timeout') {
+          errorMessage = 'The response stalled before it finished. Please retry.';
+        }
       } else if (error && typeof error === 'object') {
         errorMessage = JSON.stringify(error);
       } else if (error) {
@@ -1273,13 +1372,16 @@ export const useChat = (options?: UseChatOptions) => {
       }
 
       // Clear status on error
+      setStreamState('failed');
       setToolStatus(null);
       setStatusInfo(null);
       // Add error message
       updateMessages(updateWithError(messagesRef.current, errorMessage));
     } finally {
-      logger.debug('[STREAM] Setting isStreaming to false');
-      setIsStreaming(false);
+      clearIdleTimeout();
+      logger.debug('[STREAM] Resetting stream state to idle');
+      setStreamState('idle');
+      setStreamingConversationId(null);
       // Clear status when stream completes
       setToolStatus(null);
       setStatusInfo(null);
@@ -1301,24 +1403,30 @@ export const useChat = (options?: UseChatOptions) => {
         });
       }
     }
-  }, [isStreaming, conversationId, onConversationUpdate]);
+  }, [isStreaming, conversationId, onConversationUpdate, setStreamingConversationId]);
 
   const clearMessages = useCallback(() => {
     updateMessages([]);
+    setStreamState('idle');
     setToolStatus(null);
     setStatusInfo(null);
     resetTrace();
     setTraceEntries([]);
+    setHasMoreMessages(false);
+    setOlderMessagesCursor(null);
     activeTraceAnchorRef.current = null;
   }, [resetTrace]);
 
   const newConversation = useCallback(() => {
     updateMessages([]);
+    setStreamState('idle');
     setToolStatus(null);
     setStatusInfo(null);
     setConversationId(null);  // Clear conversation ID, backend will create new one
     resetTrace();
     setTraceEntries([]);
+    setHasMoreMessages(false);
+    setOlderMessagesCursor(null);
     activeTraceAnchorRef.current = null;
     // Reset light research V2 progress for new conversation
     setLightResearchProgress(initialLightResearchProgress);
@@ -1330,49 +1438,14 @@ export const useChat = (options?: UseChatOptions) => {
   const loadConversation = useCallback(async (convId: string) => {
     try {
       logger.debug('[MEMORY] Loading conversation:', convId);
-      const data = await fetchConversationMessages(convId);
+      const data = await fetchConversationMessages(convId, { limit: 50 });
       const backendTraceEntries = hydrateConversationTraceEntries(data.messages as StoredConversationMessage[]);
-
-      // Convert backend messages to frontend Message type
-      // Filter out system messages and synthesis messages (shown in dashboard instead)
-      const loadedMessages: Message[] = data.messages
-        .filter(msg => {
-          // Filter out system messages
-          if (msg.role !== 'user' && msg.role !== 'assistant') return false;
-          // Filter out synthesis messages (shown in Deep Research dashboard)
-          if (msg.metadata?.type === 'synthesis') return false;
-          return true;
-        })
-        .map(msg => {
-        const message: Message = {
-          role: msg.role as 'user' | 'assistant',
-          content: msg.content,
-          timestamp: new Date(msg.timestamp)
-        };
-
-        // Restore images from metadata (Nano Banana generations)
-        if (msg.metadata?.images) {
-          logger.debug('[MEMORY] Restoring', msg.metadata.images.length, 'images from metadata');
-          message.images = msg.metadata.images;
-        }
-
-        // Restore video from metadata (Veo 3.1 generations)
-        if (msg.metadata?.video) {
-          logger.debug('[MEMORY] Restoring video from metadata:', msg.metadata.video.duration + 's');
-          message.video = msg.metadata.video;
-        }
-
-        // Restore search images from metadata (Firecrawl web searches)
-        if (msg.metadata?.searchImages) {
-          logger.debug('[MEMORY] Restoring', msg.metadata.searchImages.length, 'search images from metadata');
-          message.searchImages = msg.metadata.searchImages;
-        }
-
-        return message;
-      });
+      const loadedMessages = mapStoredMessages(data.messages as StoredConversationMessage[]);
 
       logger.debug('[MEMORY] Loaded', loadedMessages.length, 'messages');
       updateMessages(loadedMessages);
+      setHasMoreMessages(data.has_more);
+      setOlderMessagesCursor(data.next_cursor);
       setConversationId(convId);
       setToolStatus(null);
       setStatusInfo(null);
@@ -1431,6 +1504,32 @@ export const useChat = (options?: UseChatOptions) => {
     }
   }, [restoreTrace]);
 
+  const loadOlderMessages = useCallback(async () => {
+    if (!conversationId || !olderMessagesCursor || isLoadingOlderMessages) {
+      return;
+    }
+
+    try {
+      setIsLoadingOlderMessages(true);
+      const data = await fetchConversationMessages(conversationId, {
+        limit: 50,
+        before: olderMessagesCursor,
+      });
+
+      const olderMessages = mapStoredMessages(data.messages as StoredConversationMessage[]);
+      if (olderMessages.length > 0) {
+        updateMessages([...olderMessages, ...messagesRef.current]);
+      }
+
+      setHasMoreMessages(data.has_more);
+      setOlderMessagesCursor(data.next_cursor);
+    } catch (error) {
+      logger.error('[MEMORY] Failed to load older messages:', error);
+    } finally {
+      setIsLoadingOlderMessages(false);
+    }
+  }, [conversationId, isLoadingOlderMessages, olderMessagesCursor]);
+
   // Continue Deep Research V2 after user answers clarification questions
   const continueDeepResearchV2 = useCallback(async (userResponse: string) => {
     const researchId = deepResearchV2Progress.researchId;
@@ -1440,7 +1539,11 @@ export const useChat = (options?: UseChatOptions) => {
     }
 
     logger.debug('[DEEP_V2] Continuing research with user response:', userResponse);
-    setIsStreaming(true);
+    setStreamState('connecting');
+    if (conversationId) {
+      setStreamingConversationId(conversationId);
+      updateConversationLocal(conversationId, { status: null });
+    }
     setDeepResearchV2Progress(prev => ({
       ...prev,
       message: 'Processing your response...',
@@ -1470,7 +1573,8 @@ export const useChat = (options?: UseChatOptions) => {
           clarificationQuestions: result.questions || [],
           message: result.message || 'Please answer additional questions:',
         }));
-        setIsStreaming(false);
+        setStreamState('idle');
+        setStreamingConversationId(null);
       } else if (result.status === 'started') {
         // Research started, update with angles
         logger.debug('[DEEP_V2] Research started, setting up state and SSE');
@@ -1644,7 +1748,8 @@ export const useChat = (options?: UseChatOptions) => {
                 }, { ...prev.agents } as Record<string, DeepResearchV2Agent>),
               }));
               eventSource.close();
-              setIsStreaming(false);
+              setStreamState('idle');
+              setStreamingConversationId(null);
             } else if (parsed.type === 'deep_v2_error') {
               setDeepResearchV2Progress(prev => ({
                 ...prev,
@@ -1652,7 +1757,8 @@ export const useChat = (options?: UseChatOptions) => {
                 error: String(parsed.error || 'Unknown error'),
               }));
               eventSource.close();
-              setIsStreaming(false);
+              setStreamState('failed');
+              setStreamingConversationId(null);
             }
           } catch (e) {
             logger.error('[DEEP_V2] Error parsing SSE event:', e);
@@ -1664,7 +1770,8 @@ export const useChat = (options?: UseChatOptions) => {
           // Don't hide the component - just log the error
           // The component stays visible so user can see the last state
           eventSource.close();
-          setIsStreaming(false);
+          setStreamState('failed');
+          setStreamingConversationId(null);
           // Set an error state so user knows something went wrong
           setDeepResearchV2Progress(prev => ({
             ...prev,
@@ -1677,7 +1784,8 @@ export const useChat = (options?: UseChatOptions) => {
           phase: 'error' as DeepResearchV2Phase,
           error: result.error || 'Unknown error',
         }));
-        setIsStreaming(false);
+        setStreamState('failed');
+        setStreamingConversationId(null);
       }
     } catch (error) {
       logger.error('[DEEP_V2] Error continuing research:', error);
@@ -1686,14 +1794,16 @@ export const useChat = (options?: UseChatOptions) => {
         phase: 'error' as DeepResearchV2Phase,
         error: error instanceof Error ? error.message : 'Unknown error',
       }));
-      setIsStreaming(false);
+      setStreamState('failed');
+      setStreamingConversationId(null);
     }
-  }, [deepResearchV2Progress.researchId]);
+  }, [conversationId, deepResearchV2Progress.researchId, setStreamingConversationId, updateConversationLocal]);
 
   return {
     messages,
     sendMessage,
     isStreaming,
+    streamState,
     clearMessages,
     newConversation,
     loadConversation,
@@ -1705,6 +1815,9 @@ export const useChat = (options?: UseChatOptions) => {
     continueDeepResearchV2,
     trace,
     traceEntries,
+    hasMoreMessages,
+    isLoadingOlderMessages,
+    loadOlderMessages,
     traceSummary,
     hasTrace,
     isTracing,
