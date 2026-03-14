@@ -1,5 +1,21 @@
 import Foundation
 
+struct PaginatedMessagesResponse: Codable, Sendable {
+    let conversationId: String
+    let messages: [Message]
+    let hasMore: Bool
+    let nextCursor: String?
+    let totalCount: Int
+
+    enum CodingKeys: String, CodingKey {
+        case conversationId = "conversation_id"
+        case messages
+        case hasMore = "has_more"
+        case nextCursor = "next_cursor"
+        case totalCount = "total_count"
+    }
+}
+
 struct BulkDeleteConversationsResponse: Codable, Sendable {
     let deletedIds: [String]
     let deletedCount: Int
@@ -388,8 +404,10 @@ final class APIClient: ObservableObject {
 
     func getConversationMessages(
         conversationId: String,
-        userId: String = "default"
-    ) async throws -> [Message] {
+        userId: String = "default",
+        limit: Int = 50,
+        before: String? = nil
+    ) async throws -> PaginatedMessagesResponse {
         let resolvedUserId = await resolveSynchronizedUserId(candidate: userId)
 
         var components = URLComponents(
@@ -400,9 +418,16 @@ final class APIClient: ObservableObject {
             resolvingAgainstBaseURL: false
         )!
 
-        components.queryItems = [
-            URLQueryItem(name: "user_id", value: resolvedUserId)
+        var queryItems = [
+            URLQueryItem(name: "user_id", value: resolvedUserId),
+            URLQueryItem(name: "limit", value: String(limit))
         ]
+
+        if let before {
+            queryItems.append(URLQueryItem(name: "before", value: before))
+        }
+
+        components.queryItems = queryItems
 
         let (data, response) = try await URLSession.shared.data(from: components.url!)
 
@@ -414,18 +439,7 @@ final class APIClient: ObservableObject {
             throw APIError.httpError(httpResponse.statusCode)
         }
 
-        struct MessagesResponse: Codable {
-            let conversationId: String
-            let messages: [Message]
-
-            enum CodingKeys: String, CodingKey {
-                case conversationId = "conversation_id"
-                case messages
-            }
-        }
-
-        let decoded = try decoder.decode(MessagesResponse.self, from: data)
-        return decoded.messages
+        return try decoder.decode(PaginatedMessagesResponse.self, from: data)
     }
 
     // MARK: - Scheduled Tasks

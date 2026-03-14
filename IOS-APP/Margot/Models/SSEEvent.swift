@@ -21,13 +21,22 @@ enum SSEEvent: Equatable, Sendable {
     case titleUpdate(conversationId: String, title: String)
 
     // Stream complete
-    case done(usage: UsageStats?)
+    case done(usage: UsageStats?, reason: String?)
 
     // Error occurred
     case error(message: String)
 
+    // Heartbeat (for watchdog reset)
+    case heartbeat
+
     // Keep-alive (ignore in UI)
     case keepalive
+
+    // Tool trace events (parsed from backend trace stream)
+    case trace(TraceEventPayload)
+
+    // Known but unrendered event type (silently consumed)
+    case ignored(type: String)
 
     // Unknown event type (log but don't crash)
     case unknown(type: String, data: String)
@@ -67,16 +76,24 @@ struct SSEEventRaw: Codable, Sendable {
     let title: String?
     // Done
     let usage: UsageStats?
+    let reason: String?
     // Error
     let message: String?
     let error: String?
+    // Trace events
+    let traceId: String?
+    let traceEvent: String?
+    let traceDataRaw: RawJSON?
 
     enum CodingKeys: String, CodingKey {
         case type, content, status, detail, timestamp
-        case images, video, title, usage, message, error
+        case images, video, title, usage, reason, message, error
         case searchImagesSnake = "search_images"
         case searchImagesCamel = "searchImages"
         case conversationId = "conversation_id"
+        case traceId = "trace_id"
+        case traceEvent = "event"
+        case traceDataRaw = "data"
     }
 
     func toEvent() -> SSEEvent {
@@ -109,17 +126,48 @@ struct SSEEventRaw: Codable, Sendable {
             )
 
         case "done":
-            return .done(usage: usage)
+            return .done(usage: usage, reason: reason)
 
         case "error":
             return .error(message: message ?? error ?? "Unknown error")
 
+        case "heartbeat":
+            return .heartbeat
+
         case "keepalive":
             return .keepalive
 
+        case "trace":
+            guard let traceEvent = traceEvent else { return .ignored(type: "trace") }
+            return .trace(parseTracePayload(event: traceEvent, rawData: traceDataRaw))
+
         default:
+            if eventType.hasPrefix("deep_v2_") {
+                return .ignored(type: eventType)
+            }
             return .unknown(type: eventType, data: content ?? "")
         }
+    }
+
+    private func parseTracePayload(event: String, rawData: RawJSON?) -> TraceEventPayload {
+        switch event {
+        case "tool_start":
+            if let p = rawData?.decode(ToolStartPayload.self) { return .toolStart(p) }
+        case "tool_complete":
+            if let p = rawData?.decode(ToolCompletePayload.self) { return .toolComplete(p) }
+        case "tool_error":
+            if let p = rawData?.decode(ToolErrorPayload.self) { return .toolError(p) }
+        case "step_complete":
+            struct StepData: Codable { let step: Int? }
+            return .stepComplete(step: rawData?.decode(StepData.self)?.step ?? 0)
+        case "reasoning":
+            if let p = rawData?.decode(ReasoningPayload.self) { return .reasoning(p) }
+        case "step_start":
+            struct StepStartData: Codable { let step: Int? }
+            return .stepStart(step: rawData?.decode(StepStartData.self)?.step ?? 0)
+        default: break
+        }
+        return .unhandled
     }
 
     /// Infer event type from present fields when type is missing

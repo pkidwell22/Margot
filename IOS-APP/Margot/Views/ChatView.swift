@@ -13,10 +13,12 @@ struct ChatView: View {
     @State private var showReconnectedToast = false
     @State private var showSlashCommands = false
     @State private var slashFilter = ""
+    @State private var skillsViewModel = SkillsViewModel()
     @State private var showingAttachmentOptions = false
     @State private var isKeyboardVisible = false
     @State private var pendingAutoScrollTask: Task<Void, Never>?
     @State private var lastStreamingAutoScrollAt = Date.distantPast
+    @State private var draftSaveTask: Task<Void, Never>?
 
     var body: some View {
         ZStack {
@@ -33,6 +35,42 @@ struct ChatView: View {
                                 .frame(height: 1)
                                 .id("top")
 
+                            // Load older messages button
+                            if viewModel.hasMoreMessages {
+                                Button {
+                                    Task { await viewModel.loadOlderMessages() }
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        if viewModel.isLoadingOlderMessages {
+                                            ProgressView()
+                                                .tint(.white.opacity(0.5))
+                                            Text("Loading...")
+                                                .font(.system(size: 13, weight: .medium))
+                                                .foregroundStyle(.white.opacity(0.5))
+                                        } else {
+                                            Image(systemName: "arrow.up")
+                                                .font(.system(size: 12, weight: .semibold))
+                                                .foregroundStyle(.white.opacity(0.5))
+                                            Text("Load older messages")
+                                                .font(.system(size: 13, weight: .medium))
+                                                .foregroundStyle(.white.opacity(0.5))
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .background(Color.white.opacity(0.04))
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10)
+                                            .strokeBorder(Color.white.opacity(0.06), lineWidth: 1)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(viewModel.isLoadingOlderMessages)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
+                            }
+
                             // Empty state or no connection view
                             if viewModel.messages.isEmpty && viewModel.streamingState == nil {
                                 if !appState.connectionMonitor.isBackendReachable && !appState.connectionMonitor.isCheckingBackend {
@@ -47,12 +85,28 @@ struct ChatView: View {
 
                             // Messages
                             ForEach(viewModel.messages) { message in
+                                // Trace summary above the answer (thinking -> doing -> answer)
+                                if let trace = message.metadata?.trace,
+                                   trace.toolCallCount > 0 || trace.hasReasoning {
+                                    ToolTraceSummary(trace: trace)
+                                        .id("trace-\(message.id)")
+                                }
+
                                 MessageBubble(message: message)
                                     .id(message.id)
                             }
 
                             // Streaming message
                             if let streamingState = viewModel.streamingState {
+                                // Live trace feed above the streaming bubble (thinking -> doing -> answer)
+                                if !streamingState.toolCalls.isEmpty || !streamingState.reasoningSegments.isEmpty {
+                                    ToolTraceFeed(
+                                        toolCalls: streamingState.toolCalls,
+                                        reasoningSegments: streamingState.reasoningSegments
+                                    )
+                                    .id("trace-live")
+                                }
+
                                 StreamingMessageBubble(state: streamingState)
                                     .id("streaming")
                             }
@@ -79,8 +133,14 @@ struct ChatView: View {
                     .onChange(of: viewModel.messages.count) { _, newCount in
                         if newCount == 0 {
                             scrollToTop()
-                        } else {
+                        } else if !viewModel.isLoadingOlderMessages {
                             scrollToBottom()
+                        }
+                    }
+                    .onChange(of: viewModel.scrollAnchorAfterPrepend) { _, anchorId in
+                        if let anchorId {
+                            scrollProxy?.scrollTo(anchorId, anchor: .top)
+                            viewModel.clearScrollAnchor()
                         }
                     }
                     .onChange(of: viewModel.streamingState?.content) { _, _ in
@@ -180,13 +240,22 @@ struct ChatView: View {
                 .padding(.trailing, 16)
             }
         }
+        .overlay {
+            if showSlashCommands {
+                Color.black.opacity(0.01)
+                    .ignoresSafeArea()
+                    .onTapGesture { showSlashCommands = false }
+            }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
                 if showSlashCommands {
                     SlashCommandPopup(
-                        filter: slashFilter,
-                        onSelect: { command in
-                            handleSlashCommand(command)
+                        groups: skillsViewModel.filteredSkills(filter: slashFilter),
+                        queuedSkillNames: Set(viewModel.queuedSkills.map { $0.name }),
+                        slashLabel: { skillsViewModel.slashLabel(for: $0) },
+                        onSelect: { skill in
+                            handleSlashCommand(skill)
                             showSlashCommands = false
                         },
                         onDismiss: {
@@ -206,6 +275,9 @@ struct ChatView: View {
                     lightResearchEnabled: settings.useLightResearch,
                     deepResearchEnabled: settings.useDeepResearch,
                     currentStatus: viewModel.streamingState?.currentStatus,
+                    queuedSkills: viewModel.queuedSkills,
+                    onRemoveQueuedSkill: { viewModel.removeQueuedSkill(name: $0) },
+                    onClearQueue: { viewModel.clearQueuedSkills() },
                     onSetReasoning: { settings.enableReasoning = $0 },
                     onSetLightResearch: setLightResearch,
                     onSetDeepResearch: setDeepResearch,
@@ -228,19 +300,42 @@ struct ChatView: View {
                 scheduleAutoScroll(delay: 0, ensure: false)
             }
 
+            // Debounced draft save
+            draftSaveTask?.cancel()
+            draftSaveTask = Task {
+                try? await Task.sleep(for: .seconds(0.5))
+                guard !Task.isCancelled else { return }
+                DraftManager.shared.saveDraft(newValue, for: viewModel.conversationId)
+            }
+
             // Detect "/" typed at start or after space/newline
             if newValue.hasSuffix("/") {
                 let beforeSlash = newValue.dropLast()
                 if beforeSlash.isEmpty || beforeSlash.last == " " || beforeSlash.last == "\n" {
                     showSlashCommands = true
                     slashFilter = ""
+                    return
                 }
             }
 
-            // Update filter while slash menu is open
+            // While slash menu is open, track slash context
             if showSlashCommands {
                 if let slashRange = newValue.range(of: "/", options: .backwards) {
-                    slashFilter = String(newValue[slashRange.upperBound...])
+                    let beforeSlash = newValue[newValue.startIndex..<slashRange.lowerBound]
+                    // Slash must be at start or after whitespace
+                    if beforeSlash.isEmpty || beforeSlash.last == " " || beforeSlash.last == "\n" {
+                        slashFilter = String(newValue[slashRange.upperBound...])
+                        // Close if filter contains whitespace (user moved past slash context)
+                        if slashFilter.contains(" ") || slashFilter.contains("\n") {
+                            showSlashCommands = false
+                        }
+                    } else {
+                        // Slash is mid-word, not a command trigger
+                        showSlashCommands = false
+                    }
+                } else {
+                    // No slash in input at all — user deleted it
+                    showSlashCommands = false
                 }
             }
         }
@@ -278,35 +373,42 @@ struct ChatView: View {
                 Haptics.success()
             }
         }
+        .onChange(of: viewModel.conversationId) { oldId, newId in
+            guard oldId != newId else { return }
+
+            // Cancel pending debounce and save immediately for old conversation
+            draftSaveTask?.cancel()
+            DraftManager.shared.saveDraft(inputText, for: oldId)
+
+            // Migrate draft if transitioning from new -> real conversation
+            if oldId == nil, let newId {
+                DraftManager.shared.migrateDraft(to: newId)
+            }
+
+            // Load draft for the conversation we're entering
+            inputText = DraftManager.shared.loadDraft(for: newId)
+        }
+        .task {
+            await skillsViewModel.loadSkills()
+        }
         .onDisappear {
+            // Save draft immediately on disappear
+            draftSaveTask?.cancel()
+            draftSaveTask = nil
+            DraftManager.shared.saveDraft(inputText, for: viewModel.conversationId)
+
             pendingAutoScrollTask?.cancel()
             pendingAutoScrollTask = nil
         }
     }
 
-    private func handleSlashCommand(_ command: SlashCommand) {
+    private func handleSlashCommand(_ skill: SkillSummary) {
         // Remove the "/" and any filter text from input
         if let slashRange = inputText.range(of: "/", options: .backwards) {
             inputText = String(inputText[inputText.startIndex..<slashRange.lowerBound])
         }
 
-        // Toggle the corresponding setting
-        switch command.id {
-        case "research":
-            setDeepResearch(!settings.useDeepResearch)
-        case "light":
-            setLightResearch(!settings.useLightResearch)
-        case "reason":
-            settings.enableReasoning.toggle()
-        case "image":
-            settings.useNanoBanana.toggle()
-        case "video":
-            settings.useVeo.toggle()
-        case "files":
-            showingAttachmentOptions = true
-        default:
-            break
-        }
+        viewModel.queueSkill(skill)
     }
 
     private func setLightResearch(_ enabled: Bool) {
@@ -326,12 +428,20 @@ struct ChatView: View {
     private func sendMessage() {
         let message = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         let attachments = pendingAttachments
+        let skillNames = viewModel.queuedSkills.map { $0.name }
 
-        // Clear input immediately for responsive feel
+        // Capture BEFORE sendMessage() — it may create a new conversationId
+        let previousConversationId = viewModel.conversationId
+
+        // Only clear input/queue after send is confirmed accepted
+        let accepted = viewModel.sendMessage(message, attachments: attachments, manualSkillNames: skillNames)
+        guard accepted else { return }
+
         inputText = ""
         pendingAttachments = []
-
-        viewModel.sendMessage(message, attachments: attachments)
+        viewModel.clearQueuedSkills()
+        draftSaveTask?.cancel()
+        DraftManager.shared.clearDraft(for: previousConversationId)
 
         // Scroll to bottom after slight delay
         scheduleAutoScroll(delay: 0.1, ensure: true)
@@ -518,7 +628,7 @@ struct ChatHeaderView: View {
             }
         }
         .sheet(isPresented: $showSettings) {
-            SettingsView()
+            SettingsView(dismissToChat: { showSettings = false })
         }
         .sheet(isPresented: $showScheduledTasks) {
             ScheduledTasksView()

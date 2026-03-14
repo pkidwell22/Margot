@@ -86,6 +86,14 @@ struct MessageBubble: View {
             if shouldRenderMedia, let video = message.metadata?.video {
                 InlineVideoPlayer(video: video)
             }
+
+            // Interrupted note (assistant messages only)
+            if !isUser && message.isInterrupted {
+                Text("Response interrupted before completion.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.58))
+                    .padding(.top, 10)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)

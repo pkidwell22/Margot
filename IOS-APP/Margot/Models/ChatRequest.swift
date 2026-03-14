@@ -17,6 +17,7 @@ struct ChatRequest: Codable, Sendable {
     var useNanoBanana: Bool = false
     var useVeo: Bool = false
     var useBrowserControl: Bool = false
+    var manualSkillNames: [String]? = nil
 
     enum CodingKeys: String, CodingKey {
         case messages, model, temperature, stream
@@ -30,6 +31,7 @@ struct ChatRequest: Codable, Sendable {
         case useNanoBanana = "use_nano_banana"
         case useVeo = "use_veo"
         case useBrowserControl = "use_browser_control"
+        case manualSkillNames = "manual_skill_names"
     }
 }
 

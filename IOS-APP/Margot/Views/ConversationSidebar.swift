@@ -98,6 +98,14 @@ struct ConversationSidebar: View {
                 selectedConversationIds.removeAll()
                 editMode = .inactive
             }
+
+            // Auto-restore: if we have a stored selection but haven't loaded it yet
+            // (covers late-connect scenario where .task list load failed initially)
+            if let restoredId = appState.currentConversationId,
+               chatViewModel.conversationId != restoredId,
+               let conversation = listViewModel.conversations.first(where: { $0.id == restoredId }) {
+                Task { await chatViewModel.loadConversation(conversation) }
+            }
         }
         .onChange(of: isBulkSelectMode) { _, isEnabled in
             if isEnabled {
@@ -129,7 +137,7 @@ struct ConversationSidebar: View {
             replyHandler.pendingAutoSendMessage = nil
             // Start a new conversation and auto-send the notification content
             chatViewModel.newConversation()
-            appState.currentConversationId = nil
+            appState.setCurrentConversation(nil)
             appState.closeSidebar()
             chatViewModel.sendMessage(message)
         }
@@ -268,10 +276,15 @@ struct ConversationSidebar: View {
             let deletedCount = await listViewModel.bulkDeleteConversations(ids: idsToDelete)
             guard deletedCount > 0 else { return }
 
+            // Clean up drafts for all deleted conversations
+            for deletedId in idsToDelete {
+                DraftManager.shared.clearDraftForConversation(deletedId)
+            }
+
             if let currentConversationId = chatViewModel.conversationId,
                idsToDelete.contains(currentConversationId) {
                 chatViewModel.newConversation()
-                appState.currentConversationId = nil
+                appState.setCurrentConversation(nil)
             }
 
             Haptics.success()
@@ -284,7 +297,7 @@ struct ConversationSidebar: View {
     }
 
     private func selectConversation(_ conversation: Conversation) {
-        appState.currentConversationId = conversation.id
+        appState.setCurrentConversation(conversation.id)
         appState.closeSidebar()
         Task {
             await chatViewModel.loadConversation(conversation)

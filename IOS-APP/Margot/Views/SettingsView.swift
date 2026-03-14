@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct SettingsView: View {
+    var dismissToChat: () -> Void = {}
+
     @Environment(\.dismiss) private var dismiss
     @Environment(AppSettings.self) private var settings
     @Environment(AppState.self) private var appState
@@ -95,6 +97,59 @@ struct SettingsView: View {
                     }
 
                     SettingsSectionFooter(text: "Memory helps Margot use past conversations as context.")
+
+                    // MARK: - Skills Section
+                    SettingsSectionHeader(title: "SKILLS")
+
+                    SettingsCard {
+                        NavigationLink {
+                            SkillsLibraryView(dismissToChat: dismissToChat)
+                        } label: {
+                            HStack {
+                                Image(systemName: "sparkles")
+                                    .foregroundStyle(.blue)
+                                    .frame(width: 24)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Skills Library")
+                                        .font(.custom("BricolageGrotesque-Medium", size: 15))
+                                        .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
+                                    Text("Browse and queue skills for chat")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(.white.opacity(0.35))
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.3))
+                            }
+                        }
+                    }
+
+                    SettingsCard {
+                        NavigationLink {
+                            InjectionDebuggerView()
+                        } label: {
+                            HStack {
+                                Image(systemName: "stethoscope")
+                                    .foregroundStyle(.orange)
+                                    .frame(width: 24)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Injection Debugger")
+                                        .font(.custom("BricolageGrotesque-Medium", size: 15))
+                                        .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
+                                    Text("Test how skills are selected for tasks")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(.white.opacity(0.35))
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.3))
+                            }
+                        }
+                    }
+
+                    SettingsSectionFooter(text: "Skills extend Margot's capabilities. Queue a skill to include it in your next message.")
 
                     // MARK: - Notifications Section
                     SettingsSectionHeader(title: "NOTIFICATIONS")
@@ -497,9 +552,10 @@ struct NotificationStreamRow: View {
 }
 
 #Preview {
-    SettingsView()
+    SettingsView(dismissToChat: {})
         .environment(AppSettings())
         .environment(AppState())
+        .environment(ChatViewModel())
         .environment(NotificationManager.shared)
         .environment(WebSocketManager.shared)
 }

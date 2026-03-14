@@ -84,8 +84,9 @@ final class SSEClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
             parser.parse(text)
         }
         for event in events {
-            // Skip keepalive in stream output
+            // Skip keepalive and ignored events in stream output
             if case .keepalive = event { continue }
+            if case .ignored = event { continue }
 
             _ = stateLock.withLock {
                 continuation?.yield(event)

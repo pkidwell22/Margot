@@ -11,6 +11,9 @@ struct ChatInputBar: View {
     let onSetReasoning: (Bool) -> Void
     let onSetLightResearch: (Bool) -> Void
     let onSetDeepResearch: (Bool) -> Void
+    let queuedSkills: [SkillSummary]
+    let onRemoveQueuedSkill: (String) -> Void
+    let onClearQueue: () -> Void
     let onSend: () -> Void
     let onStop: () -> Void
     let onFocusChange: (Bool) -> Void
@@ -26,6 +29,9 @@ struct ChatInputBar: View {
         lightResearchEnabled: Bool = false,
         deepResearchEnabled: Bool = false,
         currentStatus: ToolStatus? = nil,
+        queuedSkills: [SkillSummary] = [],
+        onRemoveQueuedSkill: @escaping (String) -> Void = { _ in },
+        onClearQueue: @escaping () -> Void = {},
         onSetReasoning: @escaping (Bool) -> Void = { _ in },
         onSetLightResearch: @escaping (Bool) -> Void = { _ in },
         onSetDeepResearch: @escaping (Bool) -> Void = { _ in },
@@ -40,6 +46,9 @@ struct ChatInputBar: View {
         self.lightResearchEnabled = lightResearchEnabled
         self.deepResearchEnabled = deepResearchEnabled
         self.currentStatus = currentStatus
+        self.queuedSkills = queuedSkills
+        self.onRemoveQueuedSkill = onRemoveQueuedSkill
+        self.onClearQueue = onClearQueue
         self.onSetReasoning = onSetReasoning
         self.onSetLightResearch = onSetLightResearch
         self.onSetDeepResearch = onSetDeepResearch
@@ -80,6 +89,62 @@ struct ChatInputBar: View {
             if !pendingAttachments.isEmpty {
                 AttachmentPreviewBar(attachments: $pendingAttachments)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            // Queued skill chips
+            if !queuedSkills.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    if queuedSkills.count > 1 {
+                        HStack {
+                            Text("Queued for next message")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.white.opacity(0.5))
+                            Spacer()
+                            Button {
+                                Haptics.light()
+                                onClearQueue()
+                            } label: {
+                                Text("Clear all")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.white.opacity(0.5))
+                            }
+                        }
+                        .padding(.horizontal, 4)
+                    }
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(queuedSkills) { skill in
+                                HStack(spacing: 4) {
+                                    if queuedSkills.count == 1 {
+                                        Text("Skill Ready")
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundStyle(.white.opacity(0.5))
+                                        Text("\u{00B7}")
+                                            .foregroundStyle(.white.opacity(0.3))
+                                    }
+                                    Text(skill.name)
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundStyle(.white.opacity(0.8))
+                                    Button {
+                                        Haptics.light()
+                                        onRemoveQueuedSkill(skill.name)
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 8, weight: .bold))
+                                            .foregroundStyle(.white.opacity(0.5))
+                                    }
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Color.white.opacity(0.08))
+                                .clipShape(Capsule())
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
             // Input container
@@ -214,6 +279,7 @@ struct ChatInputBar: View {
             )
         }
         .animation(.easeInOut(duration: 0.15), value: pendingAttachments.isEmpty)
+        .animation(.easeInOut(duration: 0.15), value: queuedSkills.count)
         .animation(.easeInOut(duration: 0.15), value: canSend)
         .animation(.easeInOut(duration: 0.15), value: isStreaming)
         .animation(.easeInOut(duration: 0.15), value: reasoningEnabled)

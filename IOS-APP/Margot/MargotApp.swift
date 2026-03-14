@@ -26,6 +26,9 @@ struct MargotApp: App {
                     // Bind settings to chat view model for dynamic reading
                     chatViewModel.bind(settings: appSettings)
 
+                    // Restore last active conversation selection (just sets ID, no network)
+                    appState.restoreSelectionFromStorage()
+
                     // Check backend connection
                     await appState.connectionMonitor.checkBackend()
 

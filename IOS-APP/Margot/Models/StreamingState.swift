@@ -7,7 +7,11 @@ struct StreamingState: Equatable, Sendable {
     var images: [ImageAttachment] = []
     var searchImages: [SearchImage] = []
     var video: VideoAttachment? = nil
+    var toolCalls: [LiveToolCall] = []
+    var reasoningSegments: [ReasoningSegment] = []
     var isComplete: Bool = false
+    var isInterrupted: Bool = false
+    var doneReason: String? = nil
     var error: String? = nil
     var usageStats: UsageStats? = nil
 
@@ -73,8 +77,15 @@ struct StreamingState: Equatable, Sendable {
         video = newVideo
     }
 
-    mutating func complete(with usage: UsageStats? = nil) {
+    mutating func complete(with usage: UsageStats? = nil, reason: String? = nil) {
         usageStats = usage
+        doneReason = reason
+        isComplete = true
+        currentStatus = nil
+    }
+
+    mutating func interrupt() {
+        isInterrupted = true
         isComplete = true
         currentStatus = nil
     }
@@ -83,5 +94,66 @@ struct StreamingState: Equatable, Sendable {
         error = message
         isComplete = true
         currentStatus = nil
+    }
+
+    // MARK: - Trace Handlers
+
+    mutating func handleToolStart(_ payload: ToolStartPayload) {
+        let flattened = flattenInputFull(payload.inputFull)
+        let call = LiveToolCall(
+            id: payload.callId, step: payload.step,
+            toolName: payload.toolName, displayName: payload.displayName,
+            category: payload.category, inputSummary: payload.inputSummary,
+            inputFull: flattened, status: .running
+        )
+        toolCalls.append(call)
+    }
+
+    mutating func handleToolComplete(_ payload: ToolCompletePayload) {
+        guard let idx = toolCalls.firstIndex(where: { $0.id == payload.callId }) else { return }
+        toolCalls[idx].status = payload.status == "error" ? .error
+            : (payload.status == "timeout" ? .timeout : .success)
+        toolCalls[idx].durationMs = payload.durationMs
+        toolCalls[idx].outputSummary = payload.outputSummary
+    }
+
+    mutating func handleToolError(_ payload: ToolErrorPayload) {
+        guard let idx = toolCalls.firstIndex(where: { $0.id == payload.callId }) else { return }
+        toolCalls[idx].status = .error
+        toolCalls[idx].error = payload.error
+        toolCalls[idx].errorType = payload.errorType
+        toolCalls[idx].durationMs = payload.durationMs
+    }
+
+    mutating func handleReasoning(_ payload: ReasoningPayload) {
+        if let idx = reasoningSegments.firstIndex(where: { $0.step == payload.step }) {
+            reasoningSegments[idx].text = reasoningSegments[idx].text.isEmpty
+                ? payload.text
+                : reasoningSegments[idx].text + "\n" + payload.text
+            reasoningSegments[idx].isPartial = payload.isPartial
+        } else {
+            reasoningSegments.append(ReasoningSegment(
+                id: "reasoning-\(payload.step)",
+                step: payload.step,
+                text: payload.text,
+                isPartial: payload.isPartial
+            ))
+        }
+    }
+
+    mutating func handleStepStart(_ step: Int) {
+        // step_start events are parsed but no accumulation needed —
+        // step numbers are derived from tool calls and reasoning segments
+    }
+
+    mutating func handleStepComplete() {
+        // step_complete events are parsed but no accumulation needed
+    }
+
+    private func flattenInputFull(_ input: [String: AnyCodableValue]?) -> [String: String] {
+        guard let input else { return [:] }
+        return input.reduce(into: [:]) { result, pair in
+            result[pair.key] = pair.value.displayString
+        }
     }
 }
