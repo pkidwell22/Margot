@@ -983,7 +983,7 @@ function App() {
                       <div key={entry.traceId} className="trace-inline-container">
                         <TraceView
                           trace={entry.trace}
-                          compact={entry.trace.status === 'complete'}
+                          compact={false}
                           isItemExpanded={isTraceItemExpanded}
                           onItemExpandedChange={setTraceItemExpanded}
                         />
@@ -1086,6 +1086,9 @@ function App() {
           onRemoveQueuedSkill={removeQueuedSkill}
           onClearQueuedSkills={clearQueuedSkills}
           slashSkills={availableSkills}
+          conversationTokenCount={selectedConversationId
+            ? (conversations.find((c) => c.id === selectedConversationId)?.token_count ?? null)
+            : null}
         />
       </div>
       </>}

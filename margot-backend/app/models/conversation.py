@@ -70,6 +70,7 @@ class ConversationListItem(BaseModel):
     pin_order: Optional[int] = None
     last_message_at: datetime
     message_count: int
+    token_count: int = 0
     created_at: datetime
     conversation_type: ConversationType = ConversationType.MAIN
     status: Optional[str] = None

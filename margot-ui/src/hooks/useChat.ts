@@ -519,6 +519,7 @@ export const useChat = (options?: UseChatOptions) => {
         pin_order: null,
         last_message_at: now,
         message_count: 1,
+        token_count: 0,
         created_at: now,
         conversation_type: tempConversationType,
       };

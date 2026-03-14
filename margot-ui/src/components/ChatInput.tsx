@@ -42,6 +42,17 @@ interface ChatInputProps {
   onRemoveQueuedSkill?: (skillName: string) => void;
   onClearQueuedSkills?: () => void;
   slashSkills?: SkillSummary[];
+  conversationTokenCount?: number | null;
+}
+
+function formatTokenCount(tokenCount: number): string {
+  if (tokenCount >= 1_000_000) {
+    return `${(tokenCount / 1_000_000).toFixed(tokenCount >= 10_000_000 ? 0 : 1)}M tokens`;
+  }
+  if (tokenCount >= 1_000) {
+    return `${(tokenCount / 1_000).toFixed(tokenCount >= 10_000 ? 0 : 1)}k tokens`;
+  }
+  return `${tokenCount} tokens`;
 }
 
 // Truncate filename to max length
@@ -167,9 +178,11 @@ export const ChatInput = ({
   onRemoveQueuedSkill,
   onClearQueuedSkills,
   slashSkills = [],
+  conversationTokenCount,
 }: ChatInputProps) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const actualRef = inputRef || textareaRef;
+  const formRef = useRef<HTMLFormElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isFocused, setIsFocused] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -194,6 +207,18 @@ export const ChatInput = ({
   const [mentionFilter, setMentionFilter] = useState('');
   const [mentionStartIndex, setMentionStartIndex] = useState(-1);
   const mentionMenuRef = useRef<HTMLDivElement>(null);
+
+  const getFloatingMenuAnchor = () => {
+    const inputRect = actualRef.current?.getBoundingClientRect();
+    const formRect = formRef.current?.getBoundingClientRect();
+    if (!inputRect) return null;
+
+    return {
+      left: inputRect.left,
+      width: Math.min(400, inputRect.width),
+      bottom: window.innerHeight - (formRect?.top ?? inputRect.top) + 10,
+    };
+  };
 
   // Close menu when clicking outside
   useEffect(() => {
@@ -542,7 +567,7 @@ export const ChatInput = ({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="chat-input-form">
+    <form ref={formRef} onSubmit={handleSubmit} className="chat-input-form">
       {/* Hidden file input */}
       <input
         type="file"
@@ -839,15 +864,15 @@ export const ChatInput = ({
         document.body
       )}
       {/* Slash Command Menu */}
-      {slashMenuOpen && actualRef.current && createPortal(
+      {slashMenuOpen && actualRef.current && getFloatingMenuAnchor() && createPortal(
         <div
           className="slash-command-menu"
           ref={slashMenuRef}
           style={{
             position: 'fixed',
-            left: actualRef.current.getBoundingClientRect().left,
-            bottom: window.innerHeight - actualRef.current.getBoundingClientRect().top + 8,
-            width: Math.min(400, actualRef.current.getBoundingClientRect().width),
+            left: getFloatingMenuAnchor()!.left,
+            bottom: getFloatingMenuAnchor()!.bottom,
+            width: getFloatingMenuAnchor()!.width,
           }}
         >
           {filteredCommands.length === 0 ? (
@@ -881,15 +906,15 @@ export const ChatInput = ({
         document.body
       )}
       {/* @ Mention Menu */}
-      {mentionMenuOpen && actualRef.current && createPortal(
+      {mentionMenuOpen && actualRef.current && getFloatingMenuAnchor() && createPortal(
         <div
           className="mention-menu"
           ref={mentionMenuRef}
           style={{
             position: 'fixed',
-            left: actualRef.current.getBoundingClientRect().left,
-            bottom: window.innerHeight - actualRef.current.getBoundingClientRect().top + 8,
-            width: Math.min(300, actualRef.current.getBoundingClientRect().width),
+            left: getFloatingMenuAnchor()!.left,
+            bottom: getFloatingMenuAnchor()!.bottom,
+            width: Math.min(300, getFloatingMenuAnchor()!.width),
           }}
         >
           {filteredContacts.length === 0 ? (
@@ -1105,6 +1130,9 @@ export const ChatInput = ({
         )}
         <div className="chat-input-hint-outer">
           <span className="chat-input-hint">Shift+Enter for new line</span>
+          {typeof conversationTokenCount === 'number' ? (
+            <span className="chat-input-token-count">{formatTokenCount(conversationTokenCount)}</span>
+          ) : null}
         </div>
       </div>
     </form>

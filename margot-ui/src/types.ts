@@ -62,6 +62,7 @@ export interface Conversation {
   pin_order: number | null;
   last_message_at: string;
   message_count: number;
+  token_count: number;
   created_at: string;
   conversation_type: 'main' | 'coding' | 'image' | 'video' | 'research' | 'deep_research_v2';
 }

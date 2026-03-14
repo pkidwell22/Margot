@@ -34,29 +34,23 @@ export const TraceStep: React.FC<TraceStepProps> = ({
   isItemExpanded,
   onItemExpandedChange,
 }) => {
-  const stepItemId = `${traceId}:step:${step.step}`;
-  const persistedExpanded = isItemExpanded?.(stepItemId);
-  const [expanded, setExpanded] = useState(persistedExpanded ?? defaultExpanded);
+  const hasVisibleContent = Boolean(step.reasoning || step.toolCalls.length > 0);
+  const [expanded, setExpanded] = useState(hasVisibleContent || defaultExpanded);
   const [manualOverride, setManualOverride] = useState(false);
 
   useEffect(() => {
-    if (persistedExpanded != null) {
-      setExpanded(persistedExpanded);
-      return;
-    }
     if (!manualOverride) {
-      setExpanded(defaultExpanded || step.status === 'running');
+      setExpanded(hasVisibleContent || defaultExpanded || step.status === 'running');
     }
-  }, [defaultExpanded, manualOverride, persistedExpanded, step.status]);
+  }, [defaultExpanded, hasVisibleContent, manualOverride, step.status]);
 
   const toggleExpanded = useCallback(() => {
     setManualOverride(true);
     setExpanded((prev) => {
       const next = !prev;
-      onItemExpandedChange?.(stepItemId, next);
       return next;
     });
-  }, [onItemExpandedChange, stepItemId]);
+  }, []);
 
   const isExpanded = expanded;
   const motion = useCollapsibleMotion(isExpanded, [step.reasoning, step.toolCalls.length, step.status]);
