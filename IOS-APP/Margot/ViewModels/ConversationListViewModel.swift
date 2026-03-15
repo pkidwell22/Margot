@@ -11,6 +11,7 @@ final class ConversationListViewModel {
 
     private(set) var conversations: [Conversation] = []
     private(set) var isLoading = false
+    private(set) var isLoadingMore = false
     private(set) var hasMore = false
     private(set) var errorMessage: String?
 
@@ -47,7 +48,7 @@ final class ConversationListViewModel {
         self.settings = settings
     }
 
-    /// Load first page of conversations
+    /// Load all conversations: first page shown immediately, then remaining pages fetched eagerly
     func loadConversations() async {
         isLoading = true
         currentPage = 1
@@ -56,18 +57,21 @@ final class ConversationListViewModel {
         errorMessage = nil
 
         do {
-            let response = try await apiClient.listConversations(
+            async let regularResponse = apiClient.listConversations(
                 userId: settings?.userId ?? "default",
-                page: currentPage,
+                page: 1,
                 limit: pageSize,
                 cursor: nil
             )
+            async let pinnedItems = loadPinnedConversations()
 
-            conversations = response.conversations
+            let response = try await regularResponse
+            let pinned = await pinnedItems
+
+            conversations = mergedUnique(existing: response.conversations, incoming: pinned)
             hasMore = response.hasMore
             nextCursor = response.nextCursor
 
-            // Fallback if backend doesn't provide cursor tokens yet.
             if hasMore && nextCursor == nil {
                 paginationMode = .offset
             }
@@ -77,24 +81,20 @@ final class ConversationListViewModel {
         }
 
         isLoading = false
+
+        // Eagerly load all remaining history so every month section is available
+        await loadAllRemainingPages()
     }
 
-    /// Load more conversations (pagination)
-    func loadMoreIfNeeded(currentItem: Conversation?) async {
-        guard let item = currentItem,
-              hasMore,
-              !isLoading else { return }
-
-        // Load more when reaching last 3 items
-        let thresholdIndex = max(0, conversations.count - 3)
-        if let itemIndex = conversations.firstIndex(where: { $0.id == item.id }),
-           itemIndex >= thresholdIndex {
+    /// Fetch all remaining pages until history is complete
+    private func loadAllRemainingPages() async {
+        while hasMore {
             await loadMore()
         }
     }
 
     private func loadMore() async {
-        isLoading = true
+        isLoadingMore = true
 
         do {
             switch paginationMode {
@@ -129,7 +129,7 @@ final class ConversationListViewModel {
             errorMessage = error.localizedDescription
         }
 
-        isLoading = false
+        isLoadingMore = false
     }
 
     private func loadMoreOffset() async throws {
@@ -213,6 +213,22 @@ final class ConversationListViewModel {
 
     func clearError() {
         errorMessage = nil
+    }
+
+    /// Fetch all pinned conversations (non-fatal on failure)
+    private func loadPinnedConversations() async -> [Conversation] {
+        do {
+            let response = try await apiClient.listConversations(
+                userId: settings?.userId ?? "default",
+                page: 1,
+                limit: 100,
+                cursor: nil,
+                pinnedOnly: true
+            )
+            return response.conversations
+        } catch {
+            return []
+        }
     }
 
     /// Handle title update notification - refresh to show new title

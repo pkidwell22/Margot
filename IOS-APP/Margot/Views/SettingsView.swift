@@ -85,19 +85,6 @@ struct SettingsView: View {
 
                     SettingsSectionFooter(text: "Tailscale IP address of your Margot backend. Changes take effect immediately.")
 
-                    // MARK: - Memory Section
-                    SettingsSectionHeader(title: "MEMORY")
-
-                    SettingsCard {
-                        SettingsToggleRow(
-                            title: "AI Memory",
-                            subtitle: "Learn from past conversations",
-                            isOn: $memoryEnabled
-                        )
-                    }
-
-                    SettingsSectionFooter(text: "Memory helps Margot use past conversations as context.")
-
                     // MARK: - Skills Section
                     SettingsSectionHeader(title: "SKILLS")
 
@@ -106,9 +93,6 @@ struct SettingsView: View {
                             SkillsLibraryView(dismissToChat: dismissToChat)
                         } label: {
                             HStack {
-                                Image(systemName: "sparkles")
-                                    .foregroundStyle(.blue)
-                                    .frame(width: 24)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Skills Library")
                                         .font(.custom("BricolageGrotesque-Medium", size: 15))
@@ -130,9 +114,6 @@ struct SettingsView: View {
                             InjectionDebuggerView()
                         } label: {
                             HStack {
-                                Image(systemName: "stethoscope")
-                                    .foregroundStyle(.orange)
-                                    .frame(width: 24)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Injection Debugger")
                                         .font(.custom("BricolageGrotesque-Medium", size: 15))

@@ -27,7 +27,21 @@ struct ChatView: View {
 
             // Content
             VStack(spacing: 0) {
+                // Empty state (non-scrollable) or no connection
+                if viewModel.messages.isEmpty && viewModel.streamingState == nil {
+                    if !appState.connectionMonitor.isBackendReachable && !appState.connectionMonitor.isCheckingBackend {
+                        NoConnectionView(onRetry: {
+                            Haptics.light()
+                            Task { await appState.connectionMonitor.checkBackend(force: true) }
+                        })
+                        .frame(maxHeight: .infinity)
+                    } else {
+                        EmptyStateView()
+                    }
+                }
+
                 // Messages list
+                if !viewModel.messages.isEmpty || viewModel.streamingState != nil {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 0) {
@@ -69,18 +83,6 @@ struct ChatView: View {
                                 .disabled(viewModel.isLoadingOlderMessages)
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 8)
-                            }
-
-                            // Empty state or no connection view
-                            if viewModel.messages.isEmpty && viewModel.streamingState == nil {
-                                if !appState.connectionMonitor.isBackendReachable && !appState.connectionMonitor.isCheckingBackend {
-                                    NoConnectionView(onRetry: {
-                                        Haptics.light()
-                                        Task { await appState.connectionMonitor.checkBackend(force: true) }
-                                    })
-                                } else {
-                                    EmptyStateView(bottomInset: emptyStateBottomInset)
-                                }
                             }
 
                             // Messages
@@ -125,14 +127,21 @@ struct ChatView: View {
                         .padding(.top, 60) // Space for header
                     }
                     .scrollIndicators(.hidden) // Native iOS feel - no scroll indicators
-                    .scrollDisabled(viewModel.messages.isEmpty && viewModel.streamingState == nil) // Disable scroll on welcome screen
                     .scrollDismissesKeyboard(.interactively)
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 12).onChanged { _ in
+                            dismissKeyboard()
+                        }
+                    )
                     .onAppear {
                         scrollProxy = proxy
                     }
                     .onChange(of: viewModel.messages.count) { _, newCount in
                         if newCount == 0 {
-                            scrollToTop()
+                            // Defer to next run loop so layout settles before scrolling
+                            Task { @MainActor in
+                                scrollToTop()
+                            }
                         } else if !viewModel.isLoadingOlderMessages {
                             scrollToBottom()
                         }
@@ -150,6 +159,7 @@ struct ChatView: View {
                         scrollToBottom(animated: false, ensure: false)
                     }
                 }
+            }
             }
 
             // Header background + buttons
@@ -457,6 +467,10 @@ struct ChatView: View {
         scrollToBottom(animated: false, ensure: false)
     }
 
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
     private func scheduleAutoScroll(delay: TimeInterval, ensure: Bool) {
         pendingAutoScrollTask?.cancel()
         pendingAutoScrollTask = Task { @MainActor in
@@ -490,10 +504,6 @@ struct ChatView: View {
 
     private var bottomPadding: CGFloat {
         pendingAttachments.isEmpty ? 12 : 20
-    }
-
-    private var emptyStateBottomInset: CGFloat {
-        pendingAttachments.isEmpty ? 118 : 178
     }
 
     private var hasContent: Bool {
@@ -551,13 +561,6 @@ struct UploadProgressView: View {
 // MARK: - Supporting Views
 
 struct EmptyStateView: View {
-    let bottomInset: CGFloat
-
-    private var contentHeight: CGFloat {
-        let estimatedHeaderInset: CGFloat = 120
-        return max(280, UIScreen.main.bounds.height - bottomInset - estimatedHeaderInset)
-    }
-
     var body: some View {
         VStack(spacing: 16) {
             Spacer(minLength: 0)
@@ -570,16 +573,23 @@ struct EmptyStateView: View {
                 .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
             Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity)
-        .frame(minHeight: contentHeight)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+        .gesture(
+            DragGesture(minimumDistance: 20)
+                .onChanged { _ in
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
+        )
     }
 }
 
 struct ChatHeaderView: View {
     @Environment(ChatViewModel.self) private var viewModel
     @Environment(AppState.self) private var appState
-    @State private var showSettings = false
-    @State private var showScheduledTasks = false
 
     var body: some View {
         HStack {
@@ -603,35 +613,15 @@ struct ChatHeaderView: View {
 
             Spacer()
 
-            // Scheduled Tasks button
-            Button(action: { showScheduledTasks = true }) {
-                Image(systemName: "clock")
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-            }
-
-            // Settings button
-            Button(action: { showSettings = true }) {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-            }
-
             // New chat button
-            Button(action: { viewModel.newConversation() }) {
-                Image(systemName: "square.and.pencil")
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
+            Button(action: {
+                viewModel.newConversation()
+                appState.setCurrentConversation(nil)
+            }) {
+                Text("New Chat")
+                    .font(.custom("BricolageGrotesque-Medium", size: 15))
+                    .foregroundStyle(.white.opacity(0.7))
             }
-        }
-        .sheet(isPresented: $showSettings) {
-            SettingsView(dismissToChat: { showSettings = false })
-        }
-        .sheet(isPresented: $showScheduledTasks) {
-            ScheduledTasksView()
         }
     }
 }
@@ -734,6 +724,7 @@ struct NoConnectionView: View {
 
 struct AttachmentOptionsSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppSettings.self) private var appSettings
     @Binding var pendingAttachments: [PendingAttachment]
     @Binding var reasoningEnabled: Bool
     @Binding var lightResearchEnabled: Bool
@@ -820,7 +811,6 @@ struct AttachmentOptionsSheet: View {
 
                 VStack(spacing: 0) {
                     AttachmentToggleRow(
-                        iconName: "brain.head.profile",
                         title: "Reasoning",
                         subtitle: "Give Margot more time to think",
                         isOn: reasoningToggleBinding
@@ -829,7 +819,6 @@ struct AttachmentOptionsSheet: View {
                     AttachmentToggleDivider()
 
                     AttachmentToggleRow(
-                        iconName: "magnifyingglass",
                         title: "Light Research",
                         subtitle: "Quicker research across the web",
                         isOn: lightResearchToggleBinding
@@ -838,10 +827,58 @@ struct AttachmentOptionsSheet: View {
                     AttachmentToggleDivider()
 
                     AttachmentToggleRow(
-                        iconName: "microscope",
                         title: "Deep Research",
                         subtitle: "Slower, more thorough investigation",
                         isOn: deepResearchToggleBinding
+                    )
+                }
+                .background(Color(hex: "1f1f1f"))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Color(hex: "303030"), lineWidth: 1)
+                )
+
+                // Sub-agents section header
+                HStack {
+                    Text("SUB-AGENTS")
+                        .font(.system(size: 11, weight: .semibold))
+                        .tracking(0.88)
+                        .foregroundStyle(.white.opacity(0.35))
+                    Spacer()
+                }
+                .padding(.top, 4)
+
+                VStack(spacing: 0) {
+                    AttachmentToggleRow(
+                        title: "Image Generation",
+                        subtitle: "Create images with FLUX",
+                        isOn: Binding(
+                            get: { appSettings.useNanoBanana },
+                            set: { appSettings.useNanoBanana = $0 }
+                        )
+                    )
+
+                    AttachmentToggleDivider()
+
+                    AttachmentToggleRow(
+                        title: "Video Generation",
+                        subtitle: "Create videos with Veo",
+                        isOn: Binding(
+                            get: { appSettings.useVeo },
+                            set: { appSettings.useVeo = $0 }
+                        )
+                    )
+
+                    AttachmentToggleDivider()
+
+                    AttachmentToggleRow(
+                        title: "Browser Control",
+                        subtitle: "Automated web browsing",
+                        isOn: Binding(
+                            get: { appSettings.useBrowserControl },
+                            set: { appSettings.useBrowserControl = $0 }
+                        )
                     )
                 }
                 .background(Color(hex: "1f1f1f"))
@@ -894,7 +931,7 @@ struct AttachmentOptionsSheet: View {
         } message: {
             Text(alertMessage)
         }
-        .presentationDetents([.height(500)])
+        .presentationDetents([.height(780)])
         .presentationDragIndicator(.hidden)
         .preferredColorScheme(.dark)
     }
@@ -1022,7 +1059,7 @@ struct AttachmentActionTile: View {
 }
 
 struct AttachmentToggleRow: View {
-    let iconName: String
+    var iconName: String? = nil
     let title: String
     let subtitle: String
     @Binding var isOn: Bool
@@ -1039,10 +1076,12 @@ struct AttachmentToggleRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: iconName)
-                .font(.system(size: 22, weight: .regular))
-                .foregroundStyle(.white.opacity(0.82))
-                .frame(width: 28)
+            if let iconName {
+                Image(systemName: iconName)
+                    .font(.system(size: 22, weight: .regular))
+                    .foregroundStyle(.white.opacity(0.82))
+                    .frame(width: 28)
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -1071,7 +1110,7 @@ struct AttachmentToggleDivider: View {
         Rectangle()
             .fill(Color.white.opacity(0.07))
             .frame(height: 1)
-            .padding(.leading, 56)
+            .padding(.horizontal, 16)
     }
 }
 

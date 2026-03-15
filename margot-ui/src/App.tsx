@@ -13,7 +13,6 @@ import { TypingIndicator } from './components/TypingIndicator';
 import { Sidebar, SidebarPage } from './components/Sidebar';
 import { ScheduledTasksPage } from './components/ScheduledTasksPage';
 import { CodePage } from './components/CodePage';
-import { CodeSidebar } from './components/CodeSidebar';
 import { ConfigurationPage } from './components/ConfigurationPage';
 import { ConversationList, ConversationListHandle } from './components/ConversationList';
 import { ChatLibraryHeader, ChatLibraryHeaderHandle } from './components/ChatLibraryHeader';
@@ -92,11 +91,10 @@ function App() {
   // Chat hook with conversation update callback
   const handleConversationUpdate = useCallback((conversationId: string) => {
     logger.debug('[APP] Conversation update:', conversationId);
-    // Refresh conversation list to show new/updated conversation
-    loadConversations(true);
-    // Set as current conversation
+    // Keep sidebar state stable; useChat already updates the local conversation list.
+    // Only ensure the active conversation stays selected here.
     setCurrentId(conversationId);
-  }, [loadConversations, setCurrentId]);
+  }, [setCurrentId]);
 
   const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId, lightResearchProgress, deepResearchV2Progress, continueDeepResearchV2, traceEntries, hasMoreMessages, isLoadingOlderMessages, loadOlderMessages } = useChat({
     onConversationUpdate: handleConversationUpdate
@@ -141,6 +139,7 @@ function App() {
   const { status: browserStatus } = useBrowserConnection(controlMode === 'browser');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const latestTraceRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const chatLibraryHeaderRef = useRef<ChatLibraryHeaderHandle>(null);
   const conversationListRef = useRef<ConversationListHandle>(null);
@@ -170,8 +169,11 @@ function App() {
 
   // Page navigation
   const [currentPage, setCurrentPage] = useState<SidebarPage>('chat');
-  const [selectedCodeSessionId, setSelectedCodeSessionId] = useState(CODE_PROJECTS[0].sessions[0].id);
+  const [selectedCodeSessionId] = useState(CODE_PROJECTS[0].sessions[0].id);
   const isCodePage = currentPage === 'code';
+  const isTasksPage = currentPage === 'tasks';
+  const isConfigurationPage = currentPage === 'configuration';
+  const isChatSurfacePage = currentPage === 'chat' || currentPage === 'code';
 
   // Contacts
   const { contacts, addContact, removeContact, updateContact } = useContacts();
@@ -277,8 +279,17 @@ function App() {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  const scrollToBottom = (behavior: ScrollBehavior = 'smooth') => {
+    const container = messagesContainerRef.current;
+    if (!container) {
+      messagesEndRef.current?.scrollIntoView({ behavior });
+      return;
+    }
+
+    container.scrollTo({
+      top: container.scrollHeight,
+      behavior,
+    });
   };
 
   const handleScroll = useCallback(() => {
@@ -759,6 +770,52 @@ function App() {
   }, [messages]);
 
   useEffect(() => {
+    if (!isStreaming) return;
+
+    if (latestTraceRef.current) {
+      latestTraceRef.current.scrollIntoView({
+        behavior: 'auto',
+        block: 'end',
+      });
+    }
+
+    requestAnimationFrame(() => {
+      scrollToBottom('auto');
+    });
+  }, [isStreaming, traceEntries, toolStatus, statusInfo]);
+
+  useEffect(() => {
+    if (!isStreaming) return;
+
+    const container = messagesContainerRef.current;
+    if (!container || typeof MutationObserver === 'undefined') return;
+
+    let rafId: number | null = null;
+    const observer = new MutationObserver(() => {
+      if (rafId != null) {
+        cancelAnimationFrame(rafId);
+      }
+      rafId = requestAnimationFrame(() => {
+        scrollToBottom('auto');
+      });
+    });
+
+    observer.observe(container, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+    });
+
+    return () => {
+      observer.disconnect();
+      if (rafId != null) {
+        cancelAnimationFrame(rafId);
+      }
+    };
+  }, [isStreaming]);
+
+  useEffect(() => {
     const container = messagesContainerRef.current;
     if (container) {
       container.addEventListener('scroll', handleScroll);
@@ -795,6 +852,208 @@ function App() {
     setTitleBarStyle();
   }, []);
 
+  const chatSurface = <>
+    <div className="chat-header">
+      <div className="chat-header-left"></div>
+      <div className="chat-header-actions">
+        <button
+          className="header-new-chat"
+          onClick={handleNewChat}
+          title="New Chat (Cmd+N)"
+          aria-label="New Chat"
+        >
+          New Chat
+        </button>
+        <HeaderClock />
+        <HeaderToolsMenu
+          onContacts={() => setContactsPanelOpen(true)}
+          onSkills={() => setSkillsPanelOpen(true)}
+          onTeachMargotStart={handleTeachMargotStart}
+        />
+
+      </div>
+    </div>
+
+    <div 
+      ref={messagesContainerRef}
+      className="flex-1 overflow-y-auto px-6 py-4 messages-container"
+      style={{ scrollBehavior: 'smooth' }}
+    >
+      {messages.length === 0 ? (
+        <EmptyState onPromptClick={handlePromptClick} />
+      ) : (
+        <>
+          {hasMoreMessages && (
+            <div className="load-older-messages-row">
+              <button
+                type="button"
+                className="load-older-messages-btn"
+                onClick={handleLoadOlderMessages}
+                disabled={isLoadingOlderMessages}
+              >
+                {isLoadingOlderMessages ? 'Loading older messages...' : 'Load older messages'}
+              </button>
+            </div>
+          )}
+          {messages.map((message: Message, index: number) => {
+            const isSecondToLast = index === messages.length - 2;
+            const isLastUserMessage = message.role === 'user' &&
+              (index === messages.length - 1 || (isSecondToLast && messages[messages.length - 1]?.role === 'assistant'));
+            const showLightResearchAfter = lightResearchProgress.isActive && isLastUserMessage;
+            const hasTriggerIndex = deepResearchV2Progress.triggerMessageIndex != null;
+            const showDeepResearchV2After = deepResearchV2Progress.isActive && (
+              hasTriggerIndex
+                ? index === deepResearchV2Progress.triggerMessageIndex
+                : isLastUserMessage
+            );
+
+            return (
+              <React.Fragment key={index}>
+                <ChatMessage message={message} index={index} />
+                  {visibleTraceEntries
+                    .filter((entry) => entry.anchorMessageIndex === index)
+                    .map((entry, traceIndex, filteredEntries) => (
+                      <div
+                        key={entry.traceId}
+                        className="trace-inline-container"
+                        data-trace-id={entry.traceId}
+                        ref={traceIndex === filteredEntries.length - 1 ? latestTraceRef : null}
+                      >
+                        <TraceView
+                          trace={entry.trace}
+                          compact={false}
+                        isItemExpanded={isTraceItemExpanded}
+                        onItemExpandedChange={setTraceItemExpanded}
+                      />
+                    </div>
+                  ))}
+                {showLightResearchAfter && (
+                  <LightResearchProgress progress={lightResearchProgress} />
+                )}
+                {showDeepResearchV2After && (
+                  <DeepResearchV2Progress
+                    progress={deepResearchV2Progress}
+                    onContinueResearch={continueDeepResearchV2}
+                  />
+                )}
+              </React.Fragment>
+            );
+          })}
+          {isStreaming && !messages[messages.length - 1]?.content && !toolStatus && !statusInfo &&
+           !deepResearchV2Progress.isActive && !lightResearchProgress.isActive && (
+            <div className="flex justify-start">
+              <div className="message message-assistant">
+                <TypingIndicator />
+              </div>
+            </div>
+          )}
+          <div ref={messagesEndRef} />
+        </>
+      )}
+    </div>
+
+    {teachRecording.active && (
+      <div className="teach-recording-banner">
+        <span className="teach-recording-dot" />
+        <span className="teach-recording-text">
+          Recording: {teachRecording.flowName}
+          {teachEventCount > 0 && ` (${teachEventCount} events)`}
+        </span>
+        <button className="teach-recording-stop" onClick={handleTeachMargotStop} disabled={teachStopInFlight}>
+          {teachStopInFlight ? 'Stopping...' : 'Stop'}
+        </button>
+      </div>
+    )}
+
+    <div className="input-container">
+      {isStreaming && statusInfo && (
+        <div className="sse-status-container">
+          <LoadingIndicator
+            status={statusInfo.status}
+            detail={statusInfo.detail}
+          />
+        </div>
+      )}
+      <ChatInput
+        value={inputValue}
+        onChange={setInputValue}
+        onSubmit={handleSubmit}
+        disabled={isSearching || uploading}
+        placeholder={
+          controlMode === 'mac'
+            ? 'Tell me what to do on your Mac...'
+            : controlMode === 'browser'
+              ? 'Tell me what to do in Chrome...'
+              : isSearching
+                ? 'Searching...'
+                : uploading
+                  ? 'Uploading files...'
+                  : 'The work is mysterious and important...'
+        }
+        inputRef={inputRef}
+        voiceButton={
+          <VoiceInputButton
+            onTranscript={handleVoiceTranscript}
+            disabled={isStreaming || isSearching}
+          />
+        }
+        reasoningEnabled={reasoningEnabled}
+        onReasoningToggle={() => setReasoningEnabled(!reasoningEnabled)}
+        nanoBananaEnabled={nanoBananaEnabled}
+        onNanoBananaToggle={() => setNanoBananaEnabled(!nanoBananaEnabled)}
+        veoEnabled={veoEnabled}
+        onVeoToggle={() => setVeoEnabled(!veoEnabled)}
+        sora2Enabled={sora2Enabled}
+        onSora2Toggle={() => setSora2Enabled(!sora2Enabled)}
+        deepResearchEnabled={deepResearchEnabled}
+        onDeepResearchToggle={() => setDeepResearchEnabled(!deepResearchEnabled)}
+        deepResearchV2Active={deepResearchV2Enabled}
+        onDeepResearchV2Toggle={() => setDeepResearchV2Enabled(!deepResearchV2Enabled)}
+        onFilesSelected={uploadFiles}
+        attachments={attachments}
+        onRemoveAttachment={removeAttachment}
+        contacts={contacts}
+        controlMode={controlMode}
+        onControlModeChange={setControlMode}
+        browserConnected={browserStatus.connected}
+        queuedSkills={queuedSkills}
+        onQueueSkill={queueSkillForChat}
+        onRemoveQueuedSkill={removeQueuedSkill}
+        onClearQueuedSkills={clearQueuedSkills}
+        slashSkills={availableSkills}
+      />
+    </div>
+  </>;
+
+  const sidebarNav = (
+    <div className="sidebar-nav">
+      <button
+        className={`sidebar-nav-item ${currentPage === 'chat' ? 'active' : ''}`}
+        onClick={() => setCurrentPage('chat')}
+      >
+        <span>Chat</span>
+      </button>
+      <button
+        className={`sidebar-nav-item ${isCodePage ? 'active' : ''}`}
+        onClick={() => setCurrentPage('code')}
+      >
+        <span>Code</span>
+      </button>
+      <button
+        className={`sidebar-nav-item ${isTasksPage ? 'active' : ''}`}
+        onClick={() => setCurrentPage('tasks')}
+      >
+        <span>Scheduled Tasks</span>
+      </button>
+      <button
+        className={`sidebar-nav-item ${isConfigurationPage ? 'active' : ''}`}
+        onClick={() => setCurrentPage('configuration')}
+      >
+        <span>Configuration</span>
+      </button>
+    </div>
+  );
+
   return (
     <>
       {/* Window Drag Bar - Fixed at top for moving the window */}
@@ -810,45 +1069,9 @@ function App() {
         onToggle={handleSidebarToggle}
         onContentElement={setSidebarContentElement}
       >
-        {/* Conversation List - show search results if searching, otherwise show all */}
-        {isCodePage ? (
-          <CodeSidebar
-            currentPage={currentPage}
-            onPageChange={setCurrentPage}
-            projects={CODE_PROJECTS}
-            selectedSessionId={selectedCodeSessionId}
-            onSelectSession={setSelectedCodeSessionId}
-          />
-        ) : (
+        {isChatSurfacePage && (
           <ConversationList
-            navSlot={
-              <div className="sidebar-nav">
-                <button
-                  className={`sidebar-nav-item ${currentPage === 'chat' ? 'active' : ''}`}
-                  onClick={() => setCurrentPage('chat')}
-                >
-                  <span>Chat</span>
-                </button>
-                 <button
-                   className={`sidebar-nav-item ${isCodePage ? 'active' : ''}`}
-                   onClick={() => setCurrentPage('code')}
-                 >
-                  <span>Code</span>
-                </button>
-                <button
-                  className={`sidebar-nav-item ${currentPage === 'tasks' ? 'active' : ''}`}
-                  onClick={() => setCurrentPage('tasks')}
-                >
-                  <span>Scheduled Tasks</span>
-                </button>
-                <button
-                  className={`sidebar-nav-item ${currentPage === 'configuration' ? 'active' : ''}`}
-                  onClick={() => setCurrentPage('configuration')}
-                >
-                  <span>Configuration</span>
-                </button>
-              </div>
-            }
+            navSlot={sidebarNav}
             headerSlot={
               <ChatLibraryHeader
                 ref={chatLibraryHeaderRef}
@@ -879,6 +1102,7 @@ function App() {
             scrollParent={sidebarContentElement}
           />
         )}
+        {!isChatSurfacePage && <div className="sidebar-static-panel">{sidebarNav}</div>}
       </Sidebar>
 
       {/* Fixed Title Bar Controls - next to traffic lights */}
@@ -909,189 +1133,20 @@ function App() {
       {/* Main App Container */}
       <div className={`flex flex-col h-screen app-container ${sidebarOpen ? 'app-with-sidebar' : 'app-without-sidebar'}`} style={{ fontFamily: 'inherit' }}>
 
-        {currentPage === 'tasks' && <ScheduledTasksPage />}
+        {isTasksPage && <ScheduledTasksPage />}
 
-        {currentPage === 'code' && <CodePage selectedSessionId={selectedCodeSessionId} />}
+        {isConfigurationPage && <ConfigurationPage />}
 
-        {currentPage === 'configuration' && <ConfigurationPage />}
-
-        {currentPage === 'chat' && <>
-        {/* Header - just for new chat button */}
-        <div className="chat-header">
-          <div className="chat-header-left"></div>
-          <div className="chat-header-actions">
-            {/* New Chat Button */}
-            <button
-              className="header-new-chat"
-              onClick={handleNewChat}
-              title="New Chat (Cmd+N)"
-              aria-label="New Chat"
-            >
-              New Chat
-            </button>
-            {/* Digital Clock */}
-            <HeaderClock />
-            <HeaderToolsMenu
-              onContacts={() => setContactsPanelOpen(true)}
-              onSkills={() => setSkillsPanelOpen(true)}
-              onTeachMargotStart={handleTeachMargotStart}
-            />
-
-          </div>
-        </div>
-
-      {/* Messages Container */}
-      <div 
-        ref={messagesContainerRef}
-        className="flex-1 overflow-y-auto px-6 py-4 messages-container"
-        style={{ scrollBehavior: 'smooth' }}
-      >
-        {messages.length === 0 ? (
-          <EmptyState onPromptClick={handlePromptClick} />
-        ) : (
-          <>
-            {hasMoreMessages && (
-              <div className="load-older-messages-row">
-                <button
-                  type="button"
-                  className="load-older-messages-btn"
-                  onClick={handleLoadOlderMessages}
-                  disabled={isLoadingOlderMessages}
-                >
-                  {isLoadingOlderMessages ? 'Loading older messages...' : 'Load older messages'}
-                </button>
-              </div>
-            )}
-            {messages.map((message: Message, index: number) => {
-              const isSecondToLast = index === messages.length - 2;
-              const isLastUserMessage = message.role === 'user' &&
-                (index === messages.length - 1 || (isSecondToLast && messages[messages.length - 1]?.role === 'assistant'));
-              const showLightResearchAfter = lightResearchProgress.isActive && isLastUserMessage;
-              const hasTriggerIndex = deepResearchV2Progress.triggerMessageIndex != null;
-              const showDeepResearchV2After = deepResearchV2Progress.isActive && (
-                hasTriggerIndex
-                  ? index === deepResearchV2Progress.triggerMessageIndex
-                  : isLastUserMessage
-              );
-
-              return (
-                <React.Fragment key={index}>
-                  <ChatMessage message={message} index={index} />
-                  {visibleTraceEntries
-                    .filter((entry) => entry.anchorMessageIndex === index)
-                    .map((entry) => (
-                      <div key={entry.traceId} className="trace-inline-container">
-                        <TraceView
-                          trace={entry.trace}
-                          compact={false}
-                          isItemExpanded={isTraceItemExpanded}
-                          onItemExpandedChange={setTraceItemExpanded}
-                        />
-                      </div>
-                    ))}
-                  {showLightResearchAfter && (
-                    <LightResearchProgress progress={lightResearchProgress} />
-                  )}
-                  {showDeepResearchV2After && (
-                    <DeepResearchV2Progress
-                      progress={deepResearchV2Progress}
-                      onContinueResearch={continueDeepResearchV2}
-                    />
-                  )}
-                </React.Fragment>
-              );
-            })}
-            {isStreaming && !messages[messages.length - 1]?.content && !toolStatus && !statusInfo &&
-             !deepResearchV2Progress.isActive && !lightResearchProgress.isActive && (
-              <div className="flex justify-start">
-                <div className="message message-assistant">
-                  <TypingIndicator />
-                </div>
-              </div>
-            )}
-            <div ref={messagesEndRef} />
-          </>
+        {isChatSurfacePage && (
+          isCodePage ? (
+            <div className="code-workspace-shell">
+              <section className="code-pane code-pane-main code-chat-surface">
+                {chatSurface}
+              </section>
+              <CodePage selectedSessionId={selectedCodeSessionId} sidePanelsOnly />
+            </div>
+          ) : chatSurface
         )}
-      </div>
-
-      {/* Keep SSE status visible until assistant content starts streaming */}
-      {isStreaming && statusInfo && (
-        <div className="sse-status-container">
-          <LoadingIndicator
-            status={statusInfo.status}
-            detail={statusInfo.detail}
-          />
-        </div>
-      )}
-
-      {teachRecording.active && (
-        <div className="teach-recording-banner">
-          <span className="teach-recording-dot" />
-          <span className="teach-recording-text">
-            Recording: {teachRecording.flowName}
-            {teachEventCount > 0 && ` (${teachEventCount} events)`}
-          </span>
-          <button className="teach-recording-stop" onClick={handleTeachMargotStop} disabled={teachStopInFlight}>
-            {teachStopInFlight ? 'Stopping...' : 'Stop'}
-          </button>
-        </div>
-      )}
-
-      {/* Input Container */}
-      <div className="input-container">
-        <ChatInput
-          value={inputValue}
-          onChange={setInputValue}
-          onSubmit={handleSubmit}
-          disabled={isSearching || uploading}
-          placeholder={
-            controlMode === 'mac'
-              ? 'Tell me what to do on your Mac...'
-              : controlMode === 'browser'
-                ? 'Tell me what to do in Chrome...'
-                : isSearching
-                  ? 'Searching...'
-                  : uploading
-                    ? 'Uploading files...'
-                    : 'The work is mysterious and important...'
-          }
-          inputRef={inputRef}
-          voiceButton={
-            <VoiceInputButton
-              onTranscript={handleVoiceTranscript}
-              disabled={isStreaming || isSearching}
-            />
-          }
-          reasoningEnabled={reasoningEnabled}
-          onReasoningToggle={() => setReasoningEnabled(!reasoningEnabled)}
-          nanoBananaEnabled={nanoBananaEnabled}
-          onNanoBananaToggle={() => setNanoBananaEnabled(!nanoBananaEnabled)}
-          veoEnabled={veoEnabled}
-          onVeoToggle={() => setVeoEnabled(!veoEnabled)}
-          sora2Enabled={sora2Enabled}
-          onSora2Toggle={() => setSora2Enabled(!sora2Enabled)}
-          deepResearchEnabled={deepResearchEnabled}
-          onDeepResearchToggle={() => setDeepResearchEnabled(!deepResearchEnabled)}
-          deepResearchV2Active={deepResearchV2Enabled}
-          onDeepResearchV2Toggle={() => setDeepResearchV2Enabled(!deepResearchV2Enabled)}
-          onFilesSelected={uploadFiles}
-          attachments={attachments}
-          onRemoveAttachment={removeAttachment}
-          contacts={contacts}
-          controlMode={controlMode}
-          onControlModeChange={setControlMode}
-          browserConnected={browserStatus.connected}
-          queuedSkills={queuedSkills}
-          onQueueSkill={queueSkillForChat}
-          onRemoveQueuedSkill={removeQueuedSkill}
-          onClearQueuedSkills={clearQueuedSkills}
-          slashSkills={availableSkills}
-          conversationTokenCount={selectedConversationId
-            ? (conversations.find((c) => c.id === selectedConversationId)?.token_count ?? null)
-            : null}
-        />
-      </div>
-      </>}
       </div>
 
       {/* Modals */}

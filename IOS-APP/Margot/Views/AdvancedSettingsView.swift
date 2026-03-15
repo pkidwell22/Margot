@@ -7,44 +7,6 @@ struct AdvancedSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                // MARK: - Specialized Agents
-                AdvancedSectionHeader(title: "SPECIALIZED AGENTS")
-
-                AdvancedCard {
-                    AdvancedToggleRow(
-                        title: "Nano Banana",
-                        subtitle: "Image generation with FLUX",
-                        isOn: Binding(
-                            get: { settings.useNanoBanana },
-                            set: { settings.useNanoBanana = $0 }
-                        )
-                    )
-
-                    AdvancedDivider()
-
-                    AdvancedToggleRow(
-                        title: "Veo",
-                        subtitle: "Video generation with Google Veo",
-                        isOn: Binding(
-                            get: { settings.useVeo },
-                            set: { settings.useVeo = $0 }
-                        )
-                    )
-
-                    AdvancedDivider()
-
-                    AdvancedToggleRow(
-                        title: "Browser Control",
-                        subtitle: "Automated web browsing",
-                        isOn: Binding(
-                            get: { settings.useBrowserControl },
-                            set: { settings.useBrowserControl = $0 }
-                        )
-                    )
-                }
-
-                AdvancedSectionFooter(text: "Enable specialized AI agents for specific tasks. These may increase response time and API costs.")
-
                 // MARK: - Model Parameters
                 AdvancedSectionHeader(title: "MODEL PARAMETERS")
 

@@ -174,7 +174,8 @@ final class APIClient: ObservableObject {
         userId: String = "default",
         page: Int = 1,
         limit: Int = 20,
-        cursor: String? = nil
+        cursor: String? = nil,
+        pinnedOnly: Bool = false
     ) async throws -> ConversationListResponse {
         let resolvedUserId = await resolveSynchronizedUserId(candidate: userId)
 
@@ -193,6 +194,10 @@ final class APIClient: ObservableObject {
             queryItems.append(URLQueryItem(name: "cursor", value: cursor))
         } else {
             queryItems.append(URLQueryItem(name: "page", value: String(page)))
+        }
+
+        if pinnedOnly {
+            queryItems.append(URLQueryItem(name: "pinned_only", value: "true"))
         }
 
         components.queryItems = queryItems

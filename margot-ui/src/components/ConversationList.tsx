@@ -350,18 +350,6 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
       });
     }
 
-    if (grouped.yesterday.conversations.length > 0) {
-      pushGroup({
-        key: grouped.yesterday.key,
-        title: grouped.yesterday.label,
-        count: grouped.yesterday.conversations.length,
-        isAlwaysExpanded: false,
-        isExpanded: resolveSectionExpanded(grouped.yesterday.key, true),
-        accentColor: '#22c55e',
-        conversations: grouped.yesterday.conversations,
-      });
-    }
-
     if (shouldRenderLast7DaysSection) {
       pushGroup({
         key: grouped.last7Days.key,

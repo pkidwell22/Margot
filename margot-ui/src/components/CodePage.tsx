@@ -4,15 +4,101 @@ import { findCodeProjectAndSession } from './codeWorkspaceData';
 
 interface CodePageProps {
   selectedSessionId: string;
+  sidePanelsOnly?: boolean;
 }
 
-export function CodePage({ selectedSessionId }: CodePageProps) {
+export function CodePage({ selectedSessionId, sidePanelsOnly = false }: CodePageProps) {
   const { project, session } = useMemo(() => findCodeProjectAndSession(selectedSessionId), [selectedSessionId]);
   const [draft, setDraft] = useState('Refine the desktop code workspace layout and swap the chat library for project-based coding sessions.');
 
   useEffect(() => {
     setDraft(`Continue ${session.mode.toLowerCase()} work for ${session.title}.`);
   }, [session.mode, session.title]);
+
+  const sidePanels = (
+    <>
+      <section className="code-pane code-pane-review">
+        <div className="code-pane-toolbar">
+          <div className="code-tab-row">
+            <button type="button" className="code-tab active">Review</button>
+            <button type="button" className="code-tab-add" aria-label="Add review surface">
+              <Plus size={14} />
+            </button>
+          </div>
+          <div className="code-review-summary">{session.reviewSummary}</div>
+        </div>
+
+        <div className="code-review-body">
+          {session.changeCount === 0 ? (
+            <div className="code-review-empty">
+              <div className="code-review-empty-title">No changes yet</div>
+              <p className="code-review-empty-copy">Track, review, and undo changes in this project once the coding runtime lands.</p>
+              <button type="button" className="code-review-empty-btn">Create Git repository</button>
+            </div>
+          ) : (
+            <div className="code-review-list">
+              {session.focusFiles.map((file) => (
+                <div key={file} className="code-review-item">
+                  <span>{file}</span>
+                  <span className="code-review-delta">+{Math.max(1, file.length % 9)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="code-pane code-pane-files">
+        <div className="code-pane-toolbar">
+          <div>
+            <div className="code-pane-overline">Project files</div>
+            <div className="code-files-title-row">
+              <FolderTree size={15} />
+              <span>{project.name}</span>
+            </div>
+          </div>
+          <div className="code-files-branch">
+            <GitBranch size={13} />
+            <span>{session.branch}</span>
+          </div>
+        </div>
+
+        <div className="code-file-tree">
+          {project.tree.map((entry) => {
+            const normalizedEntry = entry.endsWith('/') ? entry.slice(0, -1) : entry;
+            const isActive = session.focusFiles.some((file) => file.endsWith(normalizedEntry));
+
+            return (
+              <div key={entry} className={`code-file-row ${isActive ? 'active' : ''}`}>
+                <span className="code-file-caret">&gt;</span>
+                <span>{entry}</span>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="code-file-focus-card">
+          <div className="code-file-focus-title">Focus files</div>
+          <div className="code-file-focus-list">
+            {session.focusFiles.map((file) => (
+              <span key={file} className="code-file-focus-chip">{file}</span>
+            ))}
+          </div>
+        </div>
+
+        <div className="code-file-footer">
+          <button type="button" className="code-toolbar-btn code-toolbar-btn-ghost">
+            <Share2 size={14} />
+            <span>Export context</span>
+          </button>
+        </div>
+      </section>
+    </>
+  );
+
+  if (sidePanelsOnly) {
+    return sidePanels;
+  }
 
   return (
     <div className="code-workspace-page">
@@ -76,82 +162,7 @@ export function CodePage({ selectedSessionId }: CodePageProps) {
           </div>
         </section>
 
-        <section className="code-pane code-pane-review">
-          <div className="code-pane-toolbar">
-            <div className="code-tab-row">
-              <button type="button" className="code-tab active">Review</button>
-              <button type="button" className="code-tab-add" aria-label="Add review surface">
-                <Plus size={14} />
-              </button>
-            </div>
-            <div className="code-review-summary">{session.reviewSummary}</div>
-          </div>
-
-          <div className="code-review-body">
-            {session.changeCount === 0 ? (
-              <div className="code-review-empty">
-                <div className="code-review-empty-title">No changes yet</div>
-                <p className="code-review-empty-copy">Track, review, and undo changes in this project once the coding runtime lands.</p>
-                <button type="button" className="code-review-empty-btn">Create Git repository</button>
-              </div>
-            ) : (
-              <div className="code-review-list">
-                {session.focusFiles.map((file) => (
-                  <div key={file} className="code-review-item">
-                    <span>{file}</span>
-                    <span className="code-review-delta">+{Math.max(1, file.length % 9)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
-
-        <section className="code-pane code-pane-files">
-          <div className="code-pane-toolbar">
-            <div>
-              <div className="code-pane-overline">Project files</div>
-              <div className="code-files-title-row">
-                <FolderTree size={15} />
-                <span>{project.name}</span>
-              </div>
-            </div>
-            <div className="code-files-branch">
-              <GitBranch size={13} />
-              <span>{session.branch}</span>
-            </div>
-          </div>
-
-          <div className="code-file-tree">
-            {project.tree.map((entry) => {
-              const normalizedEntry = entry.endsWith('/') ? entry.slice(0, -1) : entry;
-              const isActive = session.focusFiles.some((file) => file.endsWith(normalizedEntry));
-
-              return (
-                <div key={entry} className={`code-file-row ${isActive ? 'active' : ''}`}>
-                  <span className="code-file-caret">&gt;</span>
-                  <span>{entry}</span>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="code-file-focus-card">
-            <div className="code-file-focus-title">Focus files</div>
-            <div className="code-file-focus-list">
-              {session.focusFiles.map((file) => (
-                <span key={file} className="code-file-focus-chip">{file}</span>
-              ))}
-            </div>
-          </div>
-
-          <div className="code-file-footer">
-            <button type="button" className="code-toolbar-btn code-toolbar-btn-ghost">
-              <Share2 size={14} />
-              <span>Export context</span>
-            </button>
-          </div>
-        </section>
+        {sidePanels}
       </div>
     </div>
   );

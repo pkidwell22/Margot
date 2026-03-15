@@ -93,6 +93,7 @@ final class ChatViewModel {
         errorMessage = nil
         isUploading = false
         uploadProgress = nil
+        isLoadingHistory = false
         queuedSkills = []
         hasMoreMessages = false
         isLoadingOlderMessages = false
@@ -391,6 +392,13 @@ final class ChatViewModel {
             displayContent = "[Attached \(attachments.count) file\(attachments.count == 1 ? "" : "s")]"
         }
 
+        // Bail if cancelled (e.g. user tapped New Chat before we got here)
+        guard !Task.isCancelled else {
+            streamingState = nil
+            endBackgroundTaskIfNeeded()
+            return
+        }
+
         let userMessage = Message(
             id: UUID().uuidString,
             role: .user,
@@ -453,6 +461,9 @@ final class ChatViewModel {
 
         // Ensure background task is ended when streaming completes
         endBackgroundTaskIfNeeded()
+
+        // Don't finalize if cancelled — newConversation() already cleaned up
+        guard !Task.isCancelled else { return }
 
         // Finalize the streaming message
         if let state = streamingState {

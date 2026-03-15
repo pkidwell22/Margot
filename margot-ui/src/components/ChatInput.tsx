@@ -42,17 +42,6 @@ interface ChatInputProps {
   onRemoveQueuedSkill?: (skillName: string) => void;
   onClearQueuedSkills?: () => void;
   slashSkills?: SkillSummary[];
-  conversationTokenCount?: number | null;
-}
-
-function formatTokenCount(tokenCount: number): string {
-  if (tokenCount >= 1_000_000) {
-    return `${(tokenCount / 1_000_000).toFixed(tokenCount >= 10_000_000 ? 0 : 1)}M tokens`;
-  }
-  if (tokenCount >= 1_000) {
-    return `${(tokenCount / 1_000).toFixed(tokenCount >= 10_000 ? 0 : 1)}k tokens`;
-  }
-  return `${tokenCount} tokens`;
 }
 
 // Truncate filename to max length
@@ -178,7 +167,6 @@ export const ChatInput = ({
   onRemoveQueuedSkill,
   onClearQueuedSkills,
   slashSkills = [],
-  conversationTokenCount,
 }: ChatInputProps) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const actualRef = inputRef || textareaRef;
@@ -1130,9 +1118,6 @@ export const ChatInput = ({
         )}
         <div className="chat-input-hint-outer">
           <span className="chat-input-hint">Shift+Enter for new line</span>
-          {typeof conversationTokenCount === 'number' ? (
-            <span className="chat-input-token-count">{formatTokenCount(conversationTokenCount)}</span>
-          ) : null}
         </div>
       </div>
     </form>

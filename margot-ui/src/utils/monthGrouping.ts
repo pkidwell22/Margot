@@ -65,15 +65,12 @@ export function groupConversationsByTime(
   pinned.sort(sortPinnedConversations);
 
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const yesterday = new Date(today);
-  yesterday.setDate(yesterday.getDate() - 1);
 
   const sevenDaysAgo = new Date(now);
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
   sevenDaysAgo.setHours(0, 0, 0, 0);
 
   const todayConversations: Conversation[] = [];
-  const yesterdayConversations: Conversation[] = [];
   const last7DaysConversations: Conversation[] = [];
   const monthlyConversationMap = new Map<string, Conversation[]>();
 
@@ -82,11 +79,6 @@ export function groupConversationsByTime(
 
     if (date >= today) {
       todayConversations.push(conversation);
-      continue;
-    }
-
-    if (date >= yesterday) {
-      yesterdayConversations.push(conversation);
       continue;
     }
 
@@ -105,7 +97,6 @@ export function groupConversationsByTime(
   }
 
   todayConversations.sort(sortByRecency);
-  yesterdayConversations.sort(sortByRecency);
   last7DaysConversations.sort(sortByRecency);
 
   const monthGroups: MonthGroup[] = Array.from(monthlyConversationMap.entries())
@@ -128,13 +119,6 @@ export function groupConversationsByTime(
         key: 'today',
         label: 'Today',
         conversations: todayConversations,
-        isAlwaysExpanded: false,
-        defaultExpanded: true,
-      },
-      yesterday: {
-        key: 'yesterday',
-        label: 'Yesterday',
-        conversations: yesterdayConversations,
         isAlwaysExpanded: false,
         defaultExpanded: true,
       },

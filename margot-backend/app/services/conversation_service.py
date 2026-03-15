@@ -560,7 +560,6 @@ User: {user_msg.content[:200]}"""
                 pin_order=c.pin_order,
                 last_message_at=c.last_message_at,
                 message_count=c.message_count,
-                token_count=c.token_count,
                 created_at=c.created_at,
                 conversation_type=c.conversation_type,
                 status=self._derive_list_status(

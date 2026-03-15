@@ -12,6 +12,8 @@ struct SkillsLibraryView: View {
         Group {
             if viewModel.isLoading && viewModel.skills.isEmpty {
                 ProgressView("Loading skills...")
+                    .foregroundStyle(.white.opacity(0.5))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let error = viewModel.loadError, viewModel.skills.isEmpty {
                 ContentUnavailableView {
                     Label("Unable to Load", systemImage: "exclamationmark.triangle")
@@ -30,13 +32,130 @@ struct SkillsLibraryView: View {
                 skillsList
             }
         }
+        .background(Constants.UI.backgroundMain)
         .navigationTitle("Skills Library")
+        .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, prompt: "Search skills...")
         .task { await viewModel.loadSkills() }
         .refreshable { await viewModel.loadSkills() }
+        .toolbarBackground(Constants.UI.backgroundMain, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
     }
 
-    /// Inline banner shown when a refresh fails but stale data is still displayed.
+    // MARK: - Computed Properties
+
+    private var availableArchetypes: [String] {
+        viewModel.groupedSkills.map(\.archetype)
+    }
+
+    private var filteredGroups: [(archetype: String, skills: [SkillSummary])] {
+        viewModel.filteredSkills(filter: searchText)
+            .filter { archetypeFilter == nil || $0.archetype == archetypeFilter }
+    }
+
+    // MARK: - Skills List
+
+    @ViewBuilder
+    private var skillsList: some View {
+        let groups = filteredGroups
+        if groups.isEmpty {
+            ContentUnavailableView.search(text: searchText)
+        } else {
+            ScrollView {
+                VStack(spacing: 0) {
+                    refreshErrorBanner
+
+                    // Filter chips
+                    if availableArchetypes.count > 1 {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                FilterChip(label: "All", isSelected: archetypeFilter == nil) {
+                                    archetypeFilter = nil
+                                }
+                                ForEach(availableArchetypes, id: \.self) { archetype in
+                                    FilterChip(
+                                        label: archetypeDisplayName(archetype),
+                                        isSelected: archetypeFilter == archetype
+                                    ) {
+                                        archetypeFilter = archetype
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                        }
+                        .padding(.top, 16)
+                    }
+
+                    // Skill groups
+                    ForEach(groups, id: \.archetype) { group in
+                        // Section header
+                        HStack {
+                            Text(archetypeDisplayName(group.archetype).uppercased())
+                                .font(.system(size: 11, weight: .semibold))
+                                .tracking(0.88)
+                                .foregroundStyle(.white.opacity(0.35))
+                            Spacer()
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 24)
+                        .padding(.bottom, 8)
+
+                        // Card with all skills in this group
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(group.skills.enumerated()), id: \.element.id) { index, skill in
+                                NavigationLink {
+                                    SkillDetailView(skill: skill, dismissToChat: dismissToChat)
+                                } label: {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(skill.name)
+                                                .font(.custom("BricolageGrotesque-Medium", size: 15))
+                                                .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
+                                            Text(skill.description)
+                                                .font(.system(size: 12))
+                                                .foregroundStyle(.white.opacity(0.35))
+                                                .lineLimit(2)
+                                                .multilineTextAlignment(.leading)
+                                        }
+                                        Spacer()
+                                        if chatViewModel.queuedSkills.contains(where: { $0.name == skill.name }) {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .foregroundStyle(.green.opacity(0.8))
+                                                .font(.system(size: 14))
+                                        }
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundStyle(.white.opacity(0.3))
+                                    }
+                                }
+
+                                if index < group.skills.count - 1 {
+                                    Rectangle()
+                                        .fill(Color.white.opacity(0.06))
+                                        .frame(height: 1)
+                                        .padding(.vertical, 12)
+                                }
+                            }
+                        }
+                        .padding(16)
+                        .background(Color.white.opacity(0.03))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .strokeBorder(Color.white.opacity(0.06), lineWidth: 1)
+                        )
+                        .padding(.horizontal, 16)
+                    }
+
+                    Spacer(minLength: 24)
+                }
+            }
+        }
+    }
+
+    // MARK: - Refresh Error Banner
+
     @ViewBuilder
     private var refreshErrorBanner: some View {
         if let error = viewModel.loadError, !viewModel.skills.isEmpty {
@@ -54,95 +173,13 @@ struct SkillsLibraryView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.mini)
             }
-            .foregroundStyle(.secondary)
-            .padding(.horizontal)
+            .foregroundStyle(.white.opacity(0.5))
+            .padding(.horizontal, 16)
             .padding(.vertical, 8)
         }
     }
 
-    /// Derive available archetypes from FULL library (unfiltered)
-    private var availableArchetypes: [String] {
-        viewModel.groupedSkills.map(\.archetype)
-    }
-
-    /// Apply both search AND archetype filter
-    private var filteredGroups: [(archetype: String, skills: [SkillSummary])] {
-        viewModel.filteredSkills(filter: searchText)
-            .filter { archetypeFilter == nil || $0.archetype == archetypeFilter }
-    }
-
-    @ViewBuilder
-    private var skillsList: some View {
-        let groups = filteredGroups
-        if groups.isEmpty {
-            ContentUnavailableView.search(text: searchText)
-        } else {
-            List {
-                refreshErrorBanner
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-
-                // Filter chips row
-                if availableArchetypes.count > 1 {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            FilterChip(label: "All", isSelected: archetypeFilter == nil) {
-                                archetypeFilter = nil
-                            }
-                            ForEach(availableArchetypes, id: \.self) { archetype in
-                                FilterChip(
-                                    label: archetypeDisplayName(archetype),
-                                    isSelected: archetypeFilter == archetype
-                                ) {
-                                    archetypeFilter = archetype
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                    }
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                }
-
-                ForEach(groups, id: \.archetype) { group in
-                    Section(archetypeDisplayName(group.archetype)) {
-                        ForEach(group.skills) { skill in
-                            NavigationLink(value: skill) {
-                                SkillLibraryRow(
-                                    skill: skill,
-                                    slashLabel: realSlashLabel(for: skill),
-                                    isQueued: chatViewModel.queuedSkills.contains(where: { $0.name == skill.name })
-                                )
-                            }
-                            .swipeActions(edge: .trailing) {
-                                if !chatViewModel.queuedSkills.contains(where: { $0.name == skill.name }) {
-                                    Button {
-                                        chatViewModel.ensureSkillQueued(skill)
-                                    } label: {
-                                        Label("Use In Chat", systemImage: "text.badge.plus")
-                                    }
-                                    .tint(.blue)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .listStyle(.insetGrouped)
-            .navigationDestination(for: SkillSummary.self) { skill in
-                SkillDetailView(skill: skill, dismissToChat: dismissToChat)
-            }
-        }
-    }
-
-    /// Returns the first real slash command, or nil if the skill has none.
-    /// Does NOT fabricate a fallback from the skill name.
-    private func realSlashLabel(for skill: SkillSummary) -> String? {
-        guard let first = skill.slashCommands?.first?.trimmingCharacters(in: .whitespaces),
-              !first.isEmpty else { return nil }
-        let command = first.hasPrefix("/") ? String(first.dropFirst()) : first
-        return "/\(command)"
-    }
+    // MARK: - Helpers
 
     private func archetypeDisplayName(_ archetype: String) -> String {
         switch archetype {
@@ -154,57 +191,6 @@ struct SkillsLibraryView: View {
             return archetype
                 .replacingOccurrences(of: "_", with: " ")
                 .capitalized
-        }
-    }
-}
-
-// MARK: - SkillLibraryRow
-
-private struct SkillLibraryRow: View {
-    let skill: SkillSummary
-    let slashLabel: String?
-    let isQueued: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(skill.name)
-                    .font(.body)
-                Spacer()
-                if isQueued {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                        .font(.subheadline)
-                }
-            }
-            Text(skill.description)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-            HStack(spacing: 8) {
-                if let archetype = skill.archetype {
-                    Text(archetype)
-                        .font(.caption2)
-                        .foregroundStyle(archetypeTint(archetype))
-                }
-                Spacer()
-                if let slashLabel {
-                    Text(slashLabel)
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .monospaced()
-                }
-            }
-        }
-        .padding(.vertical, 2)
-    }
-
-    private func archetypeTint(_ archetype: String) -> Color {
-        switch archetype {
-        case "browser": return .purple
-        case "marketing": return .orange
-        case "email_labels": return .green
-        default: return .secondary
         }
     }
 }

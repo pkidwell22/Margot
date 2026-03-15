@@ -202,7 +202,6 @@ struct ChatInputBar: View {
                         .lineLimit(1...6)
                         .focused($isFocused)
                         .submitLabel(.send)
-                        .autocorrectionDisabled(true)
                         .onChange(of: isFocused) { _, focused in
                             onFocusChange(focused)
                         }
@@ -260,6 +259,8 @@ struct ChatInputBar: View {
         }
         .padding(.top, 8)
         .padding(.bottom, 16)
+        .contentShape(Rectangle())
+        .onTapGesture { isFocused = true }
         .background(Color.clear)
         .sheet(isPresented: $showAttachmentOptions) {
             AttachmentOptionsSheet(

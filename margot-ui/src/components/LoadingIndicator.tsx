@@ -1,5 +1,4 @@
 import React from 'react';
-
 interface LoadingIndicatorProps {
   status: string;
   detail: string;
@@ -23,12 +22,9 @@ export const LoadingIndicator: React.FC<LoadingIndicatorProps> = ({
 
   return (
     <div className="loading-indicator">
-      <div className="loading-spinner">
-        <div className="loading-spinner-ring"></div>
-      </div>
       <div className="loading-content">
-        <div className="loading-label">{config.label}</div>
-        {detail && <div className="loading-detail">{detail}</div>}
+        <span className="loading-label">{config.label}</span>
+        {detail && <span className="loading-detail">{detail}</span>}
       </div>
     </div>
   );

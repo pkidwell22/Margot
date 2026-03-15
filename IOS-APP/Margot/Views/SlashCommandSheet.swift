@@ -12,84 +12,72 @@ struct SlashCommandPopup: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if isEmpty {
-                HStack {
-                    Text("No matching commands")
-                        .font(.system(size: 14))
-                        .foregroundStyle(.white.opacity(Constants.UI.textMuted))
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-            } else {
-                ForEach(Array(groups.enumerated()), id: \.element.archetype) { groupIndex, group in
-                    // Archetype header
+        ScrollView {
+            VStack(spacing: 0) {
+                if isEmpty {
                     HStack {
-                        Text(archetypeDisplayName(group.archetype))
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.4))
-                            .textCase(.uppercase)
+                        Text("No matching commands")
+                            .font(.system(size: 14))
+                            .foregroundStyle(.white.opacity(Constants.UI.textMuted))
                         Spacer()
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, groupIndex == 0 ? 10 : 14)
-                    .padding(.bottom, 4)
+                    .padding(.vertical, 12)
+                } else {
+                    ForEach(Array(groups.enumerated()), id: \.element.archetype) { groupIndex, group in
+                        // Archetype header
+                        HStack {
+                            Text(archetypeDisplayName(group.archetype))
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.4))
+                                .textCase(.uppercase)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, groupIndex == 0 ? 10 : 14)
+                        .padding(.bottom, 4)
 
-                    // Skills in group
-                    ForEach(Array(group.skills.enumerated()), id: \.element.id) { skillIndex, skill in
-                        Button(action: {
-                            Haptics.light()
-                            onSelect(skill)
-                        }) {
-                            HStack {
-                                Text(skill.description)
-                                    .font(.system(size: 14))
-                                    .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
-                                    .lineLimit(1)
+                        // Skills in group
+                        ForEach(Array(group.skills.enumerated()), id: \.element.id) { skillIndex, skill in
+                            Button(action: {
+                                Haptics.light()
+                                onSelect(skill)
+                            }) {
+                                HStack {
+                                    Text("/\(slashLabel(skill).hasPrefix("/") ? String(slashLabel(skill).dropFirst()) : slashLabel(skill))")
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
 
-                                Spacer()
+                                    Spacer()
 
-                                if queuedSkillNames.contains(skill.name) {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(.white.opacity(0.82))
-                                        .padding(.trailing, 4)
+                                    if queuedSkillNames.contains(skill.name) {
+                                        Image(systemName: "checkmark")
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(.white.opacity(0.82))
+                                    }
                                 }
-
-                                Text(slashLabel(skill))
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(.white.opacity(Constants.UI.textMuted))
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 10)
                             }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(
-                                groupIndex == 0 && skillIndex == 0
-                                    ? Color.white.opacity(0.08)
-                                    : Color.clear
-                            )
                         }
 
-                        if skillIndex < group.skills.count - 1 {
-                            Divider()
-                                .background(Color.white.opacity(Constants.UI.borderSubtle))
+                        // Divider between groups
+                        if groupIndex < groups.count - 1 {
+                            Rectangle()
+                                .fill(Color.white.opacity(0.06))
+                                .frame(height: 1)
+                                .padding(.top, 4)
                         }
                     }
 
-                    // Divider between groups
-                    if groupIndex < groups.count - 1 {
-                        Rectangle()
-                            .fill(Color.white.opacity(0.06))
-                            .frame(height: 1)
-                            .padding(.top, 4)
-                    }
+                    Spacer()
+                        .frame(height: 6)
                 }
-
-                Spacer()
-                    .frame(height: 6)
             }
         }
-        .background(Color(hex: "282828").opacity(0.95))
+        .scrollIndicators(.hidden)
+        .frame(maxHeight: 280)
+        .background(Color(hex: "282828"))
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)

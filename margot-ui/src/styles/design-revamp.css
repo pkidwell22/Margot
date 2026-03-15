@@ -148,6 +148,10 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
   opacity: 1;
 }
 
+.sidebar-static-panel {
+  padding-top: 6px;
+}
+
 .code-sidebar-shell {
   display: flex;
   flex-direction: column;
@@ -378,6 +382,27 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
 
 .code-pane-main {
   background: transparent;
+}
+
+.code-chat-surface {
+  position: relative;
+  min-width: 0;
+}
+
+.code-chat-surface .chat-header {
+  padding-left: 28px;
+  padding-right: 28px;
+}
+
+.code-chat-surface .messages-container {
+  max-width: 760px;
+  padding-left: 28px;
+  padding-right: 28px;
+}
+
+.code-chat-surface .input-container {
+  width: min(900px, calc(100% - 56px));
+  margin-bottom: 24px;
 }
 
 .code-pane-review,
@@ -2572,6 +2597,7 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
   opacity: 0.78;
 }
 
+
 .chat-input-active-indicator {
   display: inline-flex;
   align-items: center;
@@ -2894,13 +2920,13 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
 .sse-status-container {
   display: flex;
   justify-content: flex-start;
-  width: min(980px, calc(100% - 40px));
-  align-self: center;
-  margin: 0 auto 8px;
-  padding: 0;
+  width: 100%;
+  margin: 0;
+  padding: 10px 16px 0;
   background: none;
   border: none;
   border-radius: 0;
+  box-sizing: border-box;
 }
 
 .trace-inline-container {
@@ -2921,26 +2947,36 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
 }
 
 .loading-indicator {
+  display: inline-flex;
+  align-items: center;
   background: none;
   border: none;
-  padding: 8px 0;
-  gap: 10px;
+  padding: 0;
+  gap: 8px;
+  max-width: min(720px, 100%);
 }
 
-.loading-spinner-ring {
-  border-color: rgba(255, 255, 255, 0.1);
-  border-top-color: rgba(255, 255, 255, 0.5);
+.loading-content {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
 }
 
 .loading-label {
   font-size: 13px;
   font-weight: 500;
   color: rgba(255, 255, 255, 0.6);
+  line-height: 1.2;
 }
 
 .loading-detail {
   font-size: 12px;
   color: rgba(255, 255, 255, 0.35);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
 }
 
 .teach-recording-banner {
