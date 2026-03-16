@@ -66,6 +66,15 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 
 ---
 
+## Current Product Snapshot (2026-03-15)
+
+- Desktop chat currently includes grouped chat history (`Pinned`, `Today`, `Last 7 Days`, month buckets), skill-first slash menu flows, inline reasoning/tool trace previews, and a `Code` tab that reuses the main chat surface while preserving `Review` and `Project files` side panes.
+- iOS currently includes slash skill queueing, Skills Library + Skill Detail, Injection Debugger, grouped conversation history with search, and tool/reasoning traces for standard sessions.
+- Scheduled tasks remain the only supported proactive automation surface; the heartbeat/watch subsystem is retired.
+- `token_count` still exists in the schema for conversation metrics, but it is not currently treated as an active surfaced product feature in desktop or iOS.
+
+---
+
 ## Core Agents
 
 ### 1. Coordinator Agent
@@ -205,7 +214,7 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 - **NEW**: Auto-updating conversation metadata (message count, timestamps)
 - **NEW**: Pinning support for important conversations
 - **NEW**: Preview text caching for quick list views
-- **NEW**: Token usage tracking per conversation
+- **NEW**: `token_count` retained as a conversation metric field in schema/service responses
 - **NEW**: Optimized indexes for chat history library
 
 **Schema**:
@@ -3455,7 +3464,7 @@ Tokens Saved: 27K tokens
 ### Database Tracking
 
 **Conversations Table Columns**:
-- `token_count`: Total tokens in conversation
+- `token_count`: Schema-level total token field for conversations
 - `tokens_saved`: Cumulative tokens saved via pruning/summarization
 - `context_pruned_count`: Number of times context was pruned
 
@@ -3483,7 +3492,7 @@ WHERE id = :conversation_id
 }
 ```
 
-**Per-Conversation Stats**: Available in conversation response:
+**Per-Conversation Stats**: Available in conversation response/schema:
 ```json
 {
  "id": "...",
@@ -3835,6 +3844,7 @@ logger.info(f"[CACHE] Cache hit: {cached_tokens}/{prompt_tokens} tokens ({hit_ra
 **Tables**:
 1. `conversations`: Conversation sessions ( Enhanced 2025-01-17)
  - Chat history metadata: is_pinned, last_message_at, message_count, token_count, preview_text
+ - `token_count` remains present in schema, but is not currently a surfaced desktop/iOS product metric
  - Auto-update trigger for metadata
  - Performance indexes for listing, pinning, and search
 2. `messages`: Message history
@@ -3991,6 +4001,7 @@ Total iterations: 2 tool calls + 1 response = 3 iterations
 6. Testing & Validation (ticket 011) - 2025-01-16
 7. Chat History Backend Schema Enhancements (chat-history-001) - 2025-01-17
  - Added conversation metadata (is_pinned, last_message_at, message_count, token_count, preview_text)
+ - `token_count` remains part of the schema but is not currently surfaced as an active desktop/iOS feature
  - Implemented auto-update trigger for metadata tracking
  - Created performance indexes for listing, pinning, and search
  - Added Pydantic schemas for conversation operations
@@ -5076,7 +5087,7 @@ gcloud_client = await asyncio.wait_for(get_google_cloud_client(), timeout=MCP_IN
 - **Conversation Management**
  - Sliding sidebar overlay with search
  - Pinned conversations section
- - Grouped by date (Today, Yesterday, This Week, etc.)
+ - Grouped by recency buckets (Pinned, Today, Last 7 Days, month groupings)
  - Highlighted search results
 
 - **Input Components**
