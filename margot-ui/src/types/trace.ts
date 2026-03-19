@@ -29,7 +29,8 @@ export type TraceEventType =
   | "step_complete"
   | "subagent_start"
   | "subagent_step"
-  | "subagent_complete";
+  | "subagent_complete"
+  | "fallback";
 
 // ---------------------------------------------------------------------------
 // Tool Categories (for icon mapping)
@@ -109,12 +110,20 @@ export interface SubagentTrace {
   factsCount?: number;
 }
 
+/** Info about a coordinator fallback event. */
+export interface FallbackInfo {
+  originalModel: string;
+  fallbackModel: string;
+  reason: string;
+}
+
 /** Full execution trace for one assistant turn. */
 export interface ExecutionTrace {
   traceId: string;
   steps: TraceStep[];
   subagents: SubagentTrace[];
   status: "running" | "complete" | "error";
+  fallbackInfo?: FallbackInfo;
 }
 
 export interface ConversationTraceEntry {

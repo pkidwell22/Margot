@@ -16,6 +16,11 @@ final class SSEClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let isActiveLock = OSAllocatedUnfairLock(initialState: false)
     private let stateLock = NSLock()
 
+    /// Non-200 status code being accumulated (nil = normal SSE mode)
+    private var pendingErrorStatus: Int?
+    /// Accumulated response body for non-200 responses
+    private var errorBodyData = Data()
+
     private var isActive: Bool {
         get { isActiveLock.withLock { $0 } }
         set { isActiveLock.withLock { $0 = newValue } }
@@ -37,6 +42,8 @@ final class SSEClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
 
             self.stateLock.withLock {
                 self.continuation = continuation
+                self.pendingErrorStatus = nil
+                self.errorBodyData = Data()
             }
             self.isActive = true
 
@@ -78,7 +85,16 @@ final class SSEClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     // MARK: - URLSessionDataDelegate
 
     nonisolated func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        guard isActive, let text = String(data: data, encoding: .utf8) else { return }
+        guard isActive else { return }
+
+        // If accumulating an error response body, don't parse as SSE
+        let isErrorMode = stateLock.withLock { pendingErrorStatus != nil }
+        if isErrorMode {
+            stateLock.withLock { errorBodyData.append(data) }
+            return
+        }
+
+        guard let text = String(data: data, encoding: .utf8) else { return }
 
         let events = stateLock.withLock {
             parser.parse(text)
@@ -119,6 +135,10 @@ final class SSEClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
                     return
                 }
                 continuation?.finish(throwing: error)
+            } else if let status = pendingErrorStatus {
+                // Non-200 response completed — throw with accumulated body
+                let bodyString = String(data: errorBodyData, encoding: .utf8) ?? ""
+                continuation?.finish(throwing: SSEError.httpErrorWithBody(status, bodyString))
             } else {
                 continuation?.finish()
             }
@@ -140,10 +160,12 @@ final class SSEClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         }
 
         if httpResponse.statusCode != 200 {
-            completionHandler(.cancel)
+            // Allow the response body through so we can read the error payload
             stateLock.withLock {
-                continuation?.finish(throwing: SSEError.httpError(httpResponse.statusCode))
+                pendingErrorStatus = httpResponse.statusCode
+                errorBodyData = Data()
             }
+            completionHandler(.allow)
             return
         }
 
@@ -155,6 +177,7 @@ enum SSEError: LocalizedError {
     case clientDeallocated
     case invalidResponse
     case httpError(Int)
+    case httpErrorWithBody(Int, String)
     case serverError(String)
     case connectionLost
 
@@ -165,6 +188,8 @@ enum SSEError: LocalizedError {
         case .invalidResponse:
             return "Invalid server response"
         case .httpError(let code):
+            return "Server error (\(code))"
+        case .httpErrorWithBody(let code, _):
             return "Server error (\(code))"
         case .serverError(let message):
             return message

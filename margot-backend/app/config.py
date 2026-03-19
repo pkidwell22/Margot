@@ -77,6 +77,14 @@ class Settings(BaseSettings):
     default_temperature: float = 0.3  # Lower = more deterministic tool calling
     default_max_tokens: int = 4096
 
+    # Model-agnostic coordinator (Phase 1)
+    coordinator_default_model: str = ""  # Empty = use coordinator_model (backward compat)
+    memory_extraction_model: str = ""  # Empty = use coordinator model
+    coordinator_allow_experimental: bool = False  # Gate experimental models from catalog listing
+
+    # Phase 2: Coordinator resilience
+    coordinator_fallback_enabled: bool = True  # Kill switch for fallback behavior
+
     # Research state backend ("memory" or future "redis")
     research_state_backend: str = "memory"
 

@@ -4,9 +4,122 @@ struct AdvancedSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppSettings.self) private var settings
 
+    @State private var catalogModels: [CoordinatorModelEntry] = []
+    @State private var catalogLoading = false
+    @State private var catalogError: String?
+
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
+                // MARK: - Coordinator Model
+                AdvancedSectionHeader(title: "COORDINATOR MODEL")
+
+                AdvancedCard {
+                    if catalogLoading {
+                        HStack {
+                            ProgressView()
+                                .tint(.white.opacity(0.4))
+                            Text("Loading models...")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.white.opacity(0.4))
+                        }
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.vertical, 8)
+                    } else if let error = catalogError {
+                        Text(error)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.red.opacity(0.7))
+                            .padding(.vertical, 4)
+                    } else {
+                        // Default option
+                        Button(action: {
+                            Haptics.light()
+                            settings.selectedCoordinatorModel = ""
+                        }) {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Default")
+                                        .font(.custom("BricolageGrotesque-Medium", size: 15))
+                                        .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
+                                    Text("Uses backend default coordinator")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(.white.opacity(0.35))
+                                }
+                                Spacer()
+                                if settings.selectedCoordinatorModel.isEmpty {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(.blue)
+                                }
+                            }
+                        }
+
+                        ForEach(catalogModels) { model in
+                            AdvancedDivider()
+
+                            Button(action: {
+                                Haptics.light()
+                                settings.selectedCoordinatorModel = model.id
+                            }) {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(spacing: 6) {
+                                            Text(model.displayName)
+                                                .font(.custom("BricolageGrotesque-Medium", size: 15))
+                                                .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
+
+                                            ForEach(model.badges, id: \.self) { badge in
+                                                Text(badge)
+                                                    .font(.system(size: 9, weight: .semibold))
+                                                    .textCase(.uppercase)
+                                                    .padding(.horizontal, 5)
+                                                    .padding(.vertical, 1)
+                                                    .background(badgeColor(for: badge).opacity(0.15))
+                                                    .foregroundStyle(badgeColor(for: badge))
+                                                    .clipShape(RoundedRectangle(cornerRadius: 3))
+                                            }
+                                        }
+
+                                        if let subtitle = model.subtitle, !subtitle.isEmpty {
+                                            Text(subtitle)
+                                                .font(.system(size: 12))
+                                                .foregroundStyle(.white.opacity(0.35))
+                                        }
+
+                                        if !model.warnings.isEmpty {
+                                            Text(model.warnings[0])
+                                                .font(.system(size: 10))
+                                                .foregroundStyle(.orange.opacity(0.7))
+                                        }
+                                    }
+                                    Spacer()
+                                    if settings.selectedCoordinatorModel == model.id {
+                                        Image(systemName: "checkmark")
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundStyle(.blue)
+                                    }
+                                }
+                            }
+                        }
+
+                        AdvancedDivider()
+
+                        AdvancedToggleRow(
+                            title: "Show Experimental",
+                            subtitle: "Include untested models",
+                            isOn: Binding(
+                                get: { settings.showExperimentalModels },
+                                set: {
+                                    settings.showExperimentalModels = $0
+                                    Task { await loadCatalog() }
+                                }
+                            )
+                        )
+                    }
+                }
+
+                AdvancedSectionFooter(text: "Experimental models are untested and may behave unpredictably. The default model is production-certified.")
+
                 // MARK: - Model Parameters
                 AdvancedSectionHeader(title: "MODEL PARAMETERS")
 
@@ -124,6 +237,33 @@ struct AdvancedSettingsView: View {
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .preferredColorScheme(.dark)
+        .task {
+            await loadCatalog()
+        }
+    }
+
+    private func loadCatalog() async {
+        catalogLoading = true
+        catalogError = nil
+        do {
+            let response = try await ModelCatalogClient.fetchCoordinatorModels(
+                baseURL: settings.serverBaseURL,
+                includeExperimental: settings.showExperimentalModels
+            )
+            catalogModels = response.models
+        } catch {
+            catalogError = "Failed to load models"
+        }
+        catalogLoading = false
+    }
+
+    private func badgeColor(for badge: String) -> Color {
+        switch badge.lowercased() {
+        case "certified": return .green
+        case "experimental": return .orange
+        case "reasoning": return .blue
+        default: return .gray
+        }
     }
 
     private func formatTokens(_ tokens: Int) -> String {
@@ -144,6 +284,7 @@ struct AdvancedSettingsView: View {
         Server: \(settings.serverBaseURL)
 
         Settings:
+        - Coordinator Model: \(settings.selectedCoordinatorModel.isEmpty ? "Default" : settings.selectedCoordinatorModel)
         - Memory: \(settings.enableMemory)
         - Reasoning: \(settings.enableReasoning)
         - Light Research: \(settings.useLightResearch)

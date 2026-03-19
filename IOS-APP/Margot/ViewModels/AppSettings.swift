@@ -57,6 +57,14 @@ final class AppSettings {
     @ObservationIgnored
     @AppStorage("useBrowserControl") var useBrowserControl = false
 
+    // MARK: - Coordinator Model Selection (Phase 3)
+
+    @ObservationIgnored
+    @AppStorage("selectedCoordinatorModel") var selectedCoordinatorModel: String = ""
+
+    @ObservationIgnored
+    @AppStorage("showExperimentalModels") var showExperimentalModels: Bool = false
+
     // MARK: - Model Parameters
 
     @ObservationIgnored

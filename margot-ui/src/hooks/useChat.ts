@@ -486,8 +486,6 @@ export const useChat = (options?: UseChatOptions) => {
     let activeConversationId = conversationId;  // Track conversation ID for this request
     const streamAbortController = new AbortController();
     let idleTimeoutHandle: number | null = null;
-    const STREAM_IDLE_TIMEOUT_MS = 0; // Disabled — rely on backend heartbeats to detect stalls
-
     const clearIdleTimeout = () => {
       if (idleTimeoutHandle != null) {
         window.clearTimeout(idleTimeoutHandle);

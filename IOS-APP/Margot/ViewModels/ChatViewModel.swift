@@ -422,6 +422,8 @@ final class ChatViewModel {
 
         let request = ChatRequest(
             messages: chatMessages,
+            model: settings?.selectedCoordinatorModel.isEmpty == false
+                ? settings?.selectedCoordinatorModel : nil,
             temperature: settings?.temperature ?? 0.3,
             maxTokens: settings?.maxTokens ?? 4096,
             userId: userId,
@@ -452,8 +454,16 @@ final class ChatViewModel {
             }
         } catch {
             if !Task.isCancelled {
-                streamingState?.fail(with: error.localizedDescription)
-                errorMessage = error.localizedDescription
+                // Handle unsupported coordinator model — parse error code specifically (Phase 3)
+                if case SSEError.httpErrorWithBody(400, let body) = error,
+                   Self.isUnsupportedModelError(body) {
+                    settings?.selectedCoordinatorModel = ""
+                    streamingState?.fail(with: "Selected model is no longer available. Reset to default.")
+                    errorMessage = "Selected model is no longer available. Reset to default."
+                } else {
+                    streamingState?.fail(with: error.localizedDescription)
+                    errorMessage = error.localizedDescription
+                }
             }
         }
 
@@ -471,6 +481,17 @@ final class ChatViewModel {
         }
 
         streamingState = nil
+    }
+
+    /// Check if a 400 response body contains the unsupported_coordinator_model error code.
+    private static func isUnsupportedModelError(_ body: String) -> Bool {
+        guard let data = body.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let error = json["error"] as? [String: Any],
+              let code = error["code"] as? String else {
+            return false
+        }
+        return code == "unsupported_coordinator_model"
     }
 
     private func makeOptimisticStreamingState(hasAttachments: Bool) -> StreamingState {

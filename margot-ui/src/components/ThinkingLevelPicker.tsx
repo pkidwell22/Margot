@@ -8,7 +8,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 
-export type ThinkingLevel = 'default' | 'low' | 'medium' | 'high' | 'xhigh';
+export type ThinkingLevel = 'default' | 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
 
 interface ThinkingLevelOption {
   id: ThinkingLevel;
@@ -18,14 +18,24 @@ interface ThinkingLevelOption {
 
 const THINKING_LEVELS: ThinkingLevelOption[] = [
   {
+    id: 'none',
+    display_name: 'Off',
+    subtitle: 'Reasoning disabled entirely',
+  },
+  {
     id: 'default',
     display_name: 'Default',
     subtitle: 'Uses the model\'s default reasoning depth',
   },
   {
+    id: 'minimal',
+    display_name: 'Minimal',
+    subtitle: 'Lightest reasoning — ~10% of token budget',
+  },
+  {
     id: 'low',
     display_name: 'Low',
-    subtitle: 'Minimal reasoning — fastest responses',
+    subtitle: 'Light reasoning — ~20% of token budget',
   },
   {
     id: 'medium',

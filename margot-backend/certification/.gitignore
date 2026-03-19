@@ -1,0 +1,4 @@
+# Certification reports contain model-specific scorecard data — keep local
+reports/*.json
+reports/*.md
+!reports/.gitkeep

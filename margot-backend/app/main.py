@@ -32,6 +32,7 @@ from app.routers import (
     recording,
     flows,
     scheduled_tasks,
+    models,
 )
 
 # Configure logging
@@ -489,6 +490,9 @@ app.include_router(
 app.include_router(
     scheduled_tasks.router, prefix="/api", tags=["scheduled-tasks"]
 )  # Scheduled tasks management
+app.include_router(
+    models.router, prefix="/api", tags=["models"]
+)  # Coordinator model catalog (Phase 3)
 
 
 # Log all registered routes for debugging

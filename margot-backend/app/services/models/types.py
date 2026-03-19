@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 Tier = Literal["certified", "fallback", "experimental", "unsupported"]
 ReasoningMode = Literal["none", "openrouter_reasoning"]
-ReasoningLevel = Literal["default", "none", "low", "medium", "high", "xhigh"]
+ReasoningLevel = Literal["default", "none", "minimal", "low", "medium", "high", "xhigh"]
 Reliability = Literal["high", "medium", "low", "untested"]
 LatencyClass = Literal["fast", "balanced", "slow"]
 CostClass = Literal["low", "medium", "high"]

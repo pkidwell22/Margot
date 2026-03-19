@@ -62,14 +62,31 @@ async def with_heartbeat(
     stream: AsyncGenerator[str, None], interval_seconds: float = 15.0
 ) -> AsyncGenerator[str, None]:
     iterator = stream.__aiter__()
+    next_task: asyncio.Task | None = None
 
-    while True:
-        try:
-            yield await asyncio.wait_for(iterator.__anext__(), timeout=interval_seconds)
-        except asyncio.TimeoutError:
-            yield emit_heartbeat()
-        except StopAsyncIteration:
-            break
+    try:
+        while True:
+            if next_task is None:
+                next_task = asyncio.create_task(iterator.__anext__())
+
+            done, _ = await asyncio.wait({next_task}, timeout=interval_seconds)
+
+            if done:
+                try:
+                    yield next_task.result()
+                except StopAsyncIteration:
+                    break
+                next_task = None
+            else:
+                # Timeout — emit heartbeat but keep the same task alive
+                yield emit_heartbeat()
+    finally:
+        if next_task is not None and not next_task.done():
+            next_task.cancel()
+            try:
+                await next_task
+            except (asyncio.CancelledError, StopAsyncIteration):
+                pass
 
 
 async def stream_sse_response(

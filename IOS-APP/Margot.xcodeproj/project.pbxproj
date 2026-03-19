@@ -61,6 +61,7 @@
 		001AAA001AAA0072 /* DraftManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0073 /* DraftManager.swift */; };
 		001AAA001AAA0074 /* Skill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0075 /* Skill.swift */; };
 		001AAA001AAA0076 /* SkillsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0077 /* SkillsService.swift */; };
+		001AAA001AAA0800 /* ModelCatalogClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0801 /* ModelCatalogClient.swift */; };
 		001AAA001AAA0078 /* SkillsViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0079 /* SkillsViewModel.swift */; };
 		001AAA001AAA0080 /* SkillsLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0081 /* SkillsLibraryView.swift */; };
 		001AAA001AAA0082 /* SkillDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0083 /* SkillDetailView.swift */; };
@@ -124,6 +125,7 @@
 		001AAA001AAA0073 /* DraftManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DraftManager.swift; sourceTree = "<group>"; };
 		001AAA001AAA0075 /* Skill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Skill.swift; sourceTree = "<group>"; };
 		001AAA001AAA0077 /* SkillsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillsService.swift; sourceTree = "<group>"; };
+		001AAA001AAA0801 /* ModelCatalogClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelCatalogClient.swift; sourceTree = "<group>"; };
 		001AAA001AAA0079 /* SkillsViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillsViewModel.swift; sourceTree = "<group>"; };
 		001AAA001AAA0081 /* SkillsLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillsLibraryView.swift; sourceTree = "<group>"; };
 		001AAA001AAA0083 /* SkillDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillDetailView.swift; sourceTree = "<group>"; };
@@ -209,6 +211,7 @@
 				001AAA001AAA006F /* NotificationReplyHandler.swift */,
 				001AAA001AAA0073 /* DraftManager.swift */,
 				001AAA001AAA0077 /* SkillsService.swift */,
+				001AAA001AAA0801 /* ModelCatalogClient.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -403,6 +406,7 @@
 				001AAA001AAA0072 /* DraftManager.swift in Sources */,
 				001AAA001AAA0074 /* Skill.swift in Sources */,
 				001AAA001AAA0076 /* SkillsService.swift in Sources */,
+				001AAA001AAA0800 /* ModelCatalogClient.swift in Sources */,
 				001AAA001AAA0078 /* SkillsViewModel.swift in Sources */,
 				001AAA001AAA0080 /* SkillsLibraryView.swift in Sources */,
 				001AAA001AAA0082 /* SkillDetailView.swift in Sources */,

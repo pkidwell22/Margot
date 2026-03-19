@@ -138,6 +138,17 @@ def record_trace_event(
             trace["status"] = "complete"
         return trace
 
+    if event == "fallback":
+        trace["fallbackInfo"] = {
+            "originalModel": data.get("original_model"),
+            "fallbackModel": data.get("fallback_model"),
+            "reason": data.get("reason"),
+            "failures": data.get("failures", []),
+            "step": data.get("step"),
+            "timestamp": ts,
+        }
+        return trace
+
     return trace
 
 
@@ -674,6 +685,8 @@ ERROR_PATTERNS = {
     "permission": ["permission denied", "access denied", "forbidden"],
     "validation": ["invalid", "validation", "schema", "required field"],
     "network": ["connection", "dns", "unreachable", "network"],
+    "server_error": ["500", "502", "503", "internal server error", "bad gateway", "service unavailable"],
+    "billing_error": ["insufficient credits", "402", "billing"],
 }
 
 

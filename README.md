@@ -1,6 +1,6 @@
 # Margot
 
-Margot is an AI assistant platform with a FastAPI backend, a React/Tauri desktop client, and a native SwiftUI iOS client. The current product centers on a Grok-powered coordinator, long-running tool workflows, chat history + memory, skills, browser automation, research modes, scheduled tasks, and media generation.
+Margot is an AI assistant platform with a FastAPI backend, a React/Tauri desktop client, and a native SwiftUI iOS client. The current product centers on a model-selectable coordinator, long-running tool workflows, chat history + memory, skills, browser automation, research modes, scheduled tasks, and media generation.
 
 ## Repo Layout
 
@@ -18,6 +18,7 @@ AGENTS.md         Detailed architecture and runtime reference
 - Inline reasoning + tool trace previews that stay visible during active workflows
 - Skill-first slash menu (`/`) and queued `Use In Chat` skill flow
 - Skills Library + Injection Debugger
+- Coordinator model picker with app-scoped persistence and backend-curated model catalog
 - Chat library grouped by recency (`Pinned`, `Today`, `Last 7 Days`, month buckets)
 - `Code` tab currently reuses the chat surface, while keeping `Review` and `Project files` side panes visible
 - Scheduled Tasks and Configuration pages
@@ -26,15 +27,26 @@ AGENTS.md         Detailed architecture and runtime reference
 - Native chat with SSE streaming and attachments
 - Slash skill queueing, Skills Library, Skill Detail, and Injection Debugger
 - Tool trace + reasoning trace support for standard sessions
+- Coordinator model selection in Advanced Settings using the same curated backend catalog
 - Scheduled Tasks and Settings surfaces
 - Conversation sidebar grouped by recency with search
 
 ### Backend
-- Coordinator agent using `x-ai/grok-4.1-fast` via OpenRouter
+- Model-agnostic coordinator runtime via OpenRouter with profile/capability resolution
+- Current default certified coordinator: `x-ai/grok-4.1-fast`
+- Current interactive coordinator resilience: pre-first-real-chunk failure classification, conservative retry/fallback, and provider model verification logs
 - Four-layer memory system (short-term, semantic, episodic, procedural)
 - Browser agent / browser lite tooling, Google Cloud, GitHub, file ops, search, Gmail, Drive, Sheets, Calendar, PageSpeed, TTS, image generation, video generation
 - Scheduled task executor with continuation slices, cancellation, and verification guardrails
 - Skills system with library/debug routes and optional generated-skill runtime
+
+## Coordinator Model Selection
+
+- Interactive chat now supports backend-curated coordinator model selection across desktop and iOS.
+- The backend exposes `/api/models/coordinator` and `/api/models/coordinator/{model_id}` as the source of truth for selectable models, tiers, warnings, and badges.
+- The coordinator runtime resolves the selected model through `ModelProfile` + `ModelCatalog` and executes through a normalized OpenRouter adapter.
+- The current catalog includes certified, fallback-assisted, and experimental tiers; scheduled tasks intentionally remain pinned to the default certified Grok path.
+- The interactive coordinator also includes a conservative resilience layer: pre-first-chunk failure classification, one retry for clearly transient failures, and fallback to the default certified coordinator for selected retryable model-attributable failures.
 
 ## Core Modes
 
@@ -105,6 +117,7 @@ Feature flags worth knowing:
 - `WORKER_MODE=off`
 - `ENABLE_SKILLS_V2=false`
 - `ENABLE_GENERATED_SKILLS=false`
+- `COORDINATOR_FALLBACK_ENABLED=true`
 
 ## Important API Routes
 
@@ -112,6 +125,8 @@ Feature flags worth knowing:
 |---|---|---|
 | `GET` | `/api/health` | Health check |
 | `POST` | `/api/chat/completions` | Main chat endpoint |
+| `GET` | `/api/models/coordinator` | Curated coordinator model catalog |
+| `GET` | `/api/models/coordinator/{model_id}` | Coordinator model detail |
 | `GET` | `/api/conversations` | Conversation list |
 | `GET` | `/api/conversations/{id}` | Conversation detail |
 | `GET` | `/api/chat/conversations` | Legacy compatibility route |
@@ -133,8 +148,7 @@ Feature flags worth knowing:
 ## More Documentation
 
 - `AGENTS.md` - architecture, runtime, tools, and historical notes
-- `margot-backend/README.md` - backend setup and operational notes
-- `margot-ui/README.md` - desktop frontend notes
+- `Ide-of-March-sprint/agnostic-coordinator/` - planning and rollout docs for the model-agnostic coordinator work
 
 ## License
 

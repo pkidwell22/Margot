@@ -17,6 +17,9 @@ interface ChatInputProps {
   placeholder?: string;
   inputRef?: React.RefObject<HTMLTextAreaElement | null>;
   voiceButton?: ReactNode;
+  modelPicker?: ReactNode;
+  thinkingLevelPicker?: ReactNode;
+  webProviderPicker?: ReactNode;
   reasoningEnabled?: boolean;
   onReasoningToggle?: () => void;
   nanoBananaEnabled?: boolean;
@@ -143,6 +146,9 @@ export const ChatInput = ({
   placeholder = 'The work is mysterious and important...',
   inputRef,
   voiceButton,
+  modelPicker,
+  thinkingLevelPicker,
+  webProviderPicker,
   reasoningEnabled = false,
   onReasoningToggle,
   nanoBananaEnabled = false,
@@ -1116,9 +1122,25 @@ export const ChatInput = ({
             )}
           </div>
         )}
-        <div className="chat-input-hint-outer">
-          <span className="chat-input-hint">Shift+Enter for new line</span>
-        </div>
+        {(modelPicker || thinkingLevelPicker || webProviderPicker) && (
+          <div className="chat-input-bottom-bar">
+            {modelPicker && (
+              <div className="chat-input-model-slot">
+                {modelPicker}
+              </div>
+            )}
+            {thinkingLevelPicker && (
+              <div className="chat-input-model-slot">
+                {thinkingLevelPicker}
+              </div>
+            )}
+            {webProviderPicker && (
+              <div className="chat-input-model-slot">
+                {webProviderPicker}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </form>
   );

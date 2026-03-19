@@ -169,6 +169,16 @@ export function useTrace() {
           }
           break;
         }
+
+        // ----- Fallback -----
+        case 'fallback': {
+          current.fallbackInfo = {
+            originalModel: data.original_model,
+            fallbackModel: data.fallback_model,
+            reason: data.reason,
+          };
+          break;
+        }
       }
 
       traceRef.current = current;
@@ -179,6 +189,36 @@ export function useTrace() {
   const resetTrace = useCallback(() => {
     setTrace(null);
     traceRef.current = null;
+  }, []);
+
+  /** Finalize trace on stream error — mark running tools/steps as errored. */
+  const finalizeTrace = useCallback(() => {
+    setTrace(prev => {
+      if (!prev || prev.status === 'complete') return prev;
+      const updated = structuredClone(prev);
+      const now = new Date().toISOString();
+      for (const step of updated.steps) {
+        for (const tool of step.toolCalls) {
+          if (tool.status === 'running' || tool.status === 'pending') {
+            tool.status = 'error';
+            tool.error = 'Stream ended before tool completed';
+            tool.completedAt = now;
+          }
+        }
+        if (step.status === 'running') {
+          step.status = 'complete';
+          step.completedAt = now;
+        }
+      }
+      for (const agent of updated.subagents) {
+        if (agent.status === 'running') {
+          agent.status = 'error';
+        }
+      }
+      updated.status = 'complete';
+      traceRef.current = updated;
+      return updated;
+    });
   }, []);
 
   const restoreTrace = useCallback((nextTrace: ExecutionTrace | null) => {
@@ -209,6 +249,7 @@ export function useTrace() {
     traceSummary,
     handleTraceEvent,
     resetTrace,
+    finalizeTrace,
     restoreTrace,
     /** Whether trace events have been received for the current turn */
     hasTrace: trace !== null,

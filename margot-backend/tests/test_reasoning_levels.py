@@ -132,18 +132,54 @@ class TestReasoningLevelTypes:
 
 
 class TestProductionProfileFlags:
-    def test_grok_supports_reasoning_levels(self):
-        assert PROFILES["x-ai/grok-4.1-fast"].supports_reasoning_levels is True
+    # Models with effort-level support (per OpenRouter docs)
+    EFFORT_LEVEL_MODELS = {
+        "x-ai/grok-4.1-fast",       # Grok: effort directly
+        "anthropic/claude-sonnet-4.6",  # Anthropic: effort → max_tokens
+        "google/gemini-3.1-pro-preview-customtools",  # Gemini 3: effort → thinkingLevel
+        "openai/gpt-5.4",           # GPT-5 series: effort directly
+    }
 
-    def test_claude_does_not_support_reasoning_levels(self):
-        assert PROFILES["anthropic/claude-sonnet-4.6"].supports_reasoning_levels is False
+    # Models with reasoning toggle (enabled/disabled) but not effort levels
+    TOGGLE_ONLY_MODELS = {
+        "z-ai/glm-5",
+        "minimax/minimax-m2.5",
+        "minimax/minimax-m2.7",
+        "moonshotai/kimi-k2.5",
+        "xiaomi/mimo-v2-pro",
+        "xiaomi/mimo-v2-omni",
+    }
 
-    def test_all_non_grok_profiles_no_reasoning_levels(self):
-        for model_id, profile in PROFILES.items():
-            if model_id == "x-ai/grok-4.1-fast":
-                continue
+    def test_effort_level_models_have_levels_and_toggle(self):
+        for model_id in self.EFFORT_LEVEL_MODELS:
+            profile = PROFILES[model_id]
+            assert profile.supports_reasoning_levels is True, (
+                f"{model_id} should have supports_reasoning_levels=True"
+            )
+            assert profile.supports_reasoning_toggle is True, (
+                f"{model_id} should have supports_reasoning_toggle=True"
+            )
+            assert profile.reasoning_mode == "openrouter_reasoning", (
+                f"{model_id} should have reasoning_mode='openrouter_reasoning'"
+            )
+
+    def test_toggle_only_models_have_toggle_but_no_levels(self):
+        for model_id in self.TOGGLE_ONLY_MODELS:
+            profile = PROFILES[model_id]
+            assert profile.supports_reasoning_toggle is True, (
+                f"{model_id} should have supports_reasoning_toggle=True"
+            )
             assert profile.supports_reasoning_levels is False, (
                 f"{model_id} should not have supports_reasoning_levels=True"
+            )
+            assert profile.reasoning_mode == "openrouter_reasoning", (
+                f"{model_id} should have reasoning_mode='openrouter_reasoning'"
+            )
+
+    def test_all_profiles_have_reasoning_mode(self):
+        for model_id, profile in PROFILES.items():
+            assert profile.reasoning_mode == "openrouter_reasoning", (
+                f"{model_id} should have reasoning_mode='openrouter_reasoning'"
             )
 
 
@@ -210,7 +246,7 @@ class TestCatalogReasoningLevel:
 
     def test_all_valid_levels_accepted(self):
         cat = self._catalog()
-        for level in ("default", "none", "low", "medium", "high", "xhigh"):
+        for level in ("default", "none", "minimal", "low", "medium", "high", "xhigh"):
             rc = cat.build_runtime_config("x-ai/grok-4.1-fast", reasoning_level=level)
             expected = level if level != "default" else "default"
             assert rc.reasoning_level == expected
@@ -239,6 +275,12 @@ class TestAdapterReasoningLevels:
             _grok_profile(), reasoning_enabled=False, reasoning_level="medium"
         )
         assert body == {"reasoning": {"effort": "medium"}}
+
+    def test_level_minimal_produces_effort(self):
+        body = OpenRouterChatAdapter._build_extra_body(
+            _grok_profile(), reasoning_enabled=False, reasoning_level="minimal"
+        )
+        assert body == {"reasoning": {"effort": "minimal"}}
 
     def test_level_xhigh_produces_effort(self):
         body = OpenRouterChatAdapter._build_extra_body(

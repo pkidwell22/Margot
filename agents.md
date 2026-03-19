@@ -66,12 +66,39 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 
 ---
 
-## Current Product Snapshot (2026-03-15)
+## Current Product Snapshot (2026-03-18)
 
 - Desktop chat currently includes grouped chat history (`Pinned`, `Today`, `Last 7 Days`, month buckets), skill-first slash menu flows, inline reasoning/tool trace previews, and a `Code` tab that reuses the main chat surface while preserving `Review` and `Project files` side panes.
 - iOS currently includes slash skill queueing, Skills Library + Skill Detail, Injection Debugger, grouped conversation history with search, and tool/reasoning traces for standard sessions.
+- Desktop and iOS now both support app-scoped coordinator model selection from a backend-curated catalog, with experimental models behind explicit debug toggles.
+- Interactive chat now runs through the model-agnostic coordinator path: `request.model` -> `ModelCatalog` -> `CoordinatorRuntimeConfig` -> `OpenRouterChatAdapter`.
+- The coordinator has a conservative resilience layer for interactive chat only: pre-first-real-chunk failure classification, one retry for transient transport failures, and fallback to the default certified coordinator for selected retryable/model-attributable failures.
+- Current promoted coordinator tiers in code: certified = Grok 4.1 Fast, Claude Sonnet 4.6, Gemini 3.1 Pro Preview CustomTools; fallback = GPT-5.4, GLM-5, Minimax M2.5, Kimi K2.5. DeepSeek V3.2 Speciale was removed from the active coordinator catalog after certification/provider-path incompatibility.
 - Scheduled tasks remain the only supported proactive automation surface; the heartbeat/watch subsystem is retired.
+- Scheduled tasks intentionally remain pinned to the default certified Grok path rather than participating in app-scoped model selection.
 - `token_count` still exists in the schema for conversation metrics, but it is not currently treated as an active surfaced product feature in desktop or iOS.
+
+---
+
+## Model-Agnostic Coordinator Status (2026-03-18)
+
+- Interactive coordinator chat now supports backend-curated model selection on desktop and iOS.
+- Current runtime path is:
+ - `request.model`
+ - `ModelCatalog.resolve()` / `build_runtime_config()`
+ - `OpenRouterChatAdapter`
+ - normalized chunk/result handling in `app/routers/chat.py`
+- Current promoted coordinator tiers in `app/services/models/profiles.py`:
+ - **Certified**: `x-ai/grok-4.1-fast`, `anthropic/claude-sonnet-4.6`, `google/gemini-3.1-pro-preview-customtools`
+ - **Fallback**: `openai/gpt-5.4`, `z-ai/glm-5`, `minimax/minimax-m2.5`, `minimax/minimax-m2.7`, `moonshotai/kimi-k2.5`, `xiaomi/mimo-v2-pro`, `xiaomi/mimo-v2-omni`
+ - DeepSeek V3.2 Speciale is not part of the active coordinator catalog on this branch.
+- Interactive chat has a conservative resilience layer:
+ - classify failures before first real chunk,
+ - retry once for selected transient transport/provider failures,
+ - fallback once to the default certified coordinator for selected model-attributable failures,
+ - surface fallback/debug metadata in done events and desktop trace UI.
+- Non-streaming completion normalization now preserves `finish_reason` when returned by the provider.
+- Scheduled tasks are intentionally out of scope for model selection and continue to use the default certified Grok coordinator.
 
 ---
 
@@ -79,9 +106,18 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 
 ### 1. Coordinator Agent
 
-**Model**: xAI Grok 4.1 Fast (via OpenRouter) - `x-ai/grok-4.1-fast`
+**Runtime**: Model-selectable OpenRouter coordinator with profile-based capability resolution
+
+**Default certified model**: xAI Grok 4.1 Fast (via OpenRouter) - `x-ai/grok-4.1-fast`
 
 **Purpose**: Primary orchestrator and decision-maker for the entire system.
+
+**Current coordinator model policy**:
+- Interactive chat can request a backend-curated coordinator model.
+- `ModelCatalog` resolves the selected model into a `ModelProfile`.
+- `OpenRouterChatAdapter` normalizes streaming/non-streaming outputs into Margot-native chunk/result shapes.
+- A conservative resilience wrapper handles pre-first-real-chunk retry/fallback behavior for interactive chat only.
+- Scheduled tasks do not use user-selected coordinator models and remain on the default certified Grok path.
 
 **Key Specifications**:
 - Context window: 2,000,000 tokens (12x larger than previous - virtually unlimited conversations)
@@ -97,7 +133,7 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 - Execute ReAct loop for multi-step reasoning and tool use
 - Assemble context from all memory layers
 - Maintain conversation flow and coherence
-- Handle tool calling with automatic retry logic
+- Handle tool calling with normalized provider/model behavior and conservative pre-stream retry/fallback guardrails for interactive chat
 
 **Configuration**:
 - Max tool iterations: 30 (prevents infinite loops while allowing very complex multi-step workflows)

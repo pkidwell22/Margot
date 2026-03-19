@@ -5,6 +5,10 @@ import {
   reconnectGmailSlot,
   type GmailSlot,
 } from '../services/googleCloudConnectionsApi';
+import {
+  fetchCoordinatorModels,
+  type CatalogResponse,
+} from '../services/modelCatalogApi';
 import { logger } from '../utils/logger';
 
 type EnvEntry = {
@@ -20,7 +24,7 @@ type EnvGroup = {
 type ConfigSection = {
   id: string;
   title: string;
-  kind: 'env' | 'email' | 'directories';
+  kind: 'env' | 'email' | 'directories' | 'models';
   entries?: EnvEntry[];
 };
 
@@ -279,6 +283,11 @@ export function ConfigurationPage() {
 
   const sections = useMemo<ConfigSection[]>(
     () => [
+      {
+        id: 'openrouter-models',
+        title: 'OpenRouter Models',
+        kind: 'models' as const,
+      },
       ...FRONTEND_ENV_GROUPS.map((group) => ({
         id: `env-${group.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
         title: group.title,
@@ -325,6 +334,9 @@ export function ConfigurationPage() {
   const [emailConnectionState, setEmailConnectionState] = useState<Record<GmailSlot, EmailConnectionUiState>>(
     INITIAL_EMAIL_CONNECTION_STATE,
   );
+  const [modelCatalog, setModelCatalog] = useState<CatalogResponse | null>(null);
+  const [modelCatalogLoading, setModelCatalogLoading] = useState(false);
+  const [modelCatalogError, setModelCatalogError] = useState<string | null>(null);
 
   const activeSection = sections.find((section) => section.id === activeSectionId) || sections[0];
   const pinnedSectionSet = useMemo(() => new Set(pinnedSectionIds), [pinnedSectionIds]);
@@ -601,6 +613,35 @@ export function ConfigurationPage() {
   }, [menuOpen]);
 
   useEffect(() => {
+    if (activeSectionId !== 'openrouter-models' || modelCatalog) {
+      return;
+    }
+
+    let cancelled = false;
+    setModelCatalogLoading(true);
+    setModelCatalogError(null);
+
+    fetchCoordinatorModels(true)
+      .then((data) => {
+        if (!cancelled) {
+          setModelCatalog(data);
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setModelCatalogError(error instanceof Error ? error.message : 'Failed to load models');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setModelCatalogLoading(false);
+        }
+      });
+
+    return () => { cancelled = true; };
+  }, [activeSectionId, modelCatalog]);
+
+  useEffect(() => {
     return () => {
       const controllers = oauthAbortControllersRef.current;
       (Object.keys(controllers) as GmailSlot[]).forEach((slot) => {
@@ -813,6 +854,75 @@ export function ConfigurationPage() {
                           Remove
                         </button>
                       </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeSection?.kind === 'models' && (
+          <div className="cp-active-panel">
+            <div className="cp-env-group-card cp-env-group-card-single">
+              <div className="cp-panel-subsection-header">
+                <div>
+                  <h3 className="cp-env-group-title">OpenRouter Models</h3>
+                  <p className="cp-panel-subsection-note">
+                    All coordinator models routed through OpenRouter. Tier, latency, and cost reflect certification results.
+                  </p>
+                </div>
+                {modelCatalog && (
+                  <div className="cp-panel-actions">
+                    <span className="cp-models-count">{modelCatalog.models.length} models</span>
+                  </div>
+                )}
+              </div>
+
+              {modelCatalogLoading && (
+                <div className="cp-models-loading">Loading model catalog...</div>
+              )}
+
+              {modelCatalogError && (
+                <div className="cp-models-error">{modelCatalogError}</div>
+              )}
+
+              {modelCatalog && (
+                <div className="cp-models-list">
+                  {modelCatalog.models.map((model) => (
+                    <div key={model.id} className="cp-model-row">
+                      <div className="cp-model-info">
+                        <div className="cp-model-name-row">
+                          <span className="cp-model-name">{model.display_name}</span>
+                          {model.badges.map((badge) => (
+                            <span
+                              key={badge}
+                              className={`cp-model-badge ${badge.toLowerCase()}`}
+                            >
+                              {badge.toLowerCase()}
+                            </span>
+                          ))}
+                          {model.is_default && (
+                            <span className="cp-model-badge default">default</span>
+                          )}
+                        </div>
+                        {model.subtitle && (
+                          <div className="cp-model-subtitle">{model.subtitle}</div>
+                        )}
+                        <div className="cp-model-meta">
+                          <span className="cp-model-id">{model.id}</span>
+                          <span className="cp-model-chip">{model.latency_class}</span>
+                          <span className="cp-model-chip">{model.cost_class} cost</span>
+                          <span className="cp-model-chip">{model.tier}</span>
+                        </div>
+                      </div>
+                      {model.warnings.length > 0 && (
+                        <div className="cp-model-warnings">
+                          {model.warnings.map((w, i) => (
+                            <span key={i} className="cp-model-warning">{w}</span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

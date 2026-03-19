@@ -1468,12 +1468,24 @@ class TaskExecutor:
         """
         from app.services.llm_service import get_llm_service
         from app.services.coordinator_prompts import build_system_prompt
+        from app.services.models.catalog import get_model_catalog
         from app.routers.chat import (
             initialize_tools_cache,
             execute_tool_call,
             prepare_skills_for_request,
             handle_read_skill,
         )
+
+        # Enforce allowed_runtimes policy — only models explicitly approved
+        # for scheduled tasks can execute them (AGNOSTIC-403).
+        catalog = get_model_catalog()
+        default_profile = catalog.get_default_profile()
+        if "scheduled_task" not in default_profile.allowed_runtimes:
+            raise RuntimeError(
+                f"Model '{default_profile.model_id}' (tier={default_profile.tier}) "
+                f"is not permitted for scheduled tasks. "
+                f"allowed_runtimes={default_profile.allowed_runtimes}"
+            )
 
         llm = get_llm_service()
 

@@ -37,6 +37,20 @@ export const TraceView: React.FC<TraceViewProps> = ({
       data-status={trace.status}
       data-compact={compact}
     >
+      {trace.fallbackInfo && (
+        <div data-slot="fallback-banner" style={{
+          padding: '6px 10px',
+          marginBottom: '8px',
+          borderRadius: '6px',
+          backgroundColor: 'rgba(245, 158, 11, 0.12)',
+          border: '1px solid rgba(245, 158, 11, 0.25)',
+          color: 'rgb(217, 119, 6)',
+          fontSize: '12px',
+          lineHeight: '1.4',
+        }}>
+          Switched from {trace.fallbackInfo.originalModel} → {trace.fallbackInfo.fallbackModel}: {trace.fallbackInfo.reason}
+        </div>
+      )}
       {trace.steps.map((step, index) => (
         <TraceStep
           key={step.step}
