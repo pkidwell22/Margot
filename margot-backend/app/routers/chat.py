@@ -545,8 +545,9 @@ class ChatRequest(BaseModel):
         None  # Google Cloud connection ID (uses default if None)
     )
     enable_reasoning: bool = (
-        False  # Enable reasoning mode for Grok (shows chain-of-thought)
+        False  # Enable reasoning mode (capability-gated per model profile)
     )
+    reasoning_level: Optional[str] = None  # "default"|"none"|"low"|"medium"|"high"|"xhigh"
     # Nano Banana image generation
     use_nano_banana: bool = False  # When true, route to ImageService instead of Grok
     image_resolution: Optional[str] = "2K"  # 1080p, 2K, or 4K
@@ -628,11 +629,41 @@ async def stream_with_tool_calling(
     user_id: Optional[str] = None,
     connection_id: Optional[str] = None,
     enable_reasoning: bool = False,
+    reasoning_level: Optional[str] = None,
     request_context: Optional[ChatRequestContext] = None,
     # --- LOBSTER3-002: per-turn trace linkage ---
     user_message_id: Optional[str] = None,
 ) -> AsyncGenerator[str, None]:
     """Stream response with intelligent tool routing via meta-router and ReAct loop."""
+    # Resolve model profile and build runtime config via catalog
+    from app.services.models import get_model_catalog
+    from app.services.models.adapters import get_openrouter_adapter
+    from app.services.models.resilience import (
+        stream_with_resilience,
+        ResilienceOutcome,
+    )
+
+    catalog = get_model_catalog()
+    runtime_config = catalog.build_runtime_config(
+        model, reasoning_enabled=enable_reasoning, reasoning_level=reasoning_level
+    )
+    adapter = get_openrouter_adapter()
+
+    # Phase 2: Enable fallback for interactive chat path only
+    if settings.coordinator_fallback_enabled:
+        runtime_config.allow_fallbacks = True
+        runtime_config.fallback_mode = "safe"
+        runtime_config.fallback_target_model = catalog.get_default_profile().model_id
+
+    # Track resilience outcome across iterations
+    resilience_outcome: ResilienceOutcome | None = None
+
+    logger.info(
+        f"[MODEL] Resolved: requested={model or '(default)'} "
+        f"→ effective={runtime_config.effective_chat_model} "
+        f"(tier={runtime_config.selected_profile.tier})"
+    )
+
     # Track complete assistant response for saving to database
     complete_assistant_response = ""
     # Trace ID for interactive reasoning traces
@@ -643,6 +674,7 @@ async def stream_with_tool_calling(
     # Track token usage across all iterations
     total_prompt_tokens = 0
     total_completion_tokens = 0
+    served_model: Optional[str] = None  # Actual model from OpenRouter provider metadata
     iteration = -1
 
     try:
@@ -732,21 +764,21 @@ async def stream_with_tool_calling(
 
             try:
                 async with get_db_session() as db:
-                    message_metadata: Optional[Dict[str, Any]] = None
+                    # Always include model so AGNOSTIC-205 model-switch
+                    # detection can compare across turns.
+                    message_metadata: Dict[str, Any] = {
+                        "model": runtime_config.effective_chat_model,
+                    }
                     if collected_search_images:
-                        message_metadata = {"searchImages": collected_search_images}
+                        message_metadata["searchImages"] = collected_search_images
                         logger.info(
                             f"[MEMORY] Saving {len(collected_search_images)} search images with response"
                         )
 
                     if persisted_trace and persisted_trace.get("steps"):
-                        if message_metadata is None:
-                            message_metadata = {}
                         message_metadata["trace"] = persisted_trace
 
                     if interrupted:
-                        if message_metadata is None:
-                            message_metadata = {}
                         message_metadata["streamInterrupted"] = True
                         if interruption_reason:
                             message_metadata["streamInterruptionReason"] = (
@@ -901,23 +933,36 @@ async def stream_with_tool_calling(
                             f"[CONTEXT] Failed to update conversation metrics: {e}"
                         )
 
-            # Stream LLM completion
+            # Stream LLM completion via resilient adapter wrapper
             finish_reason = None
             first_chunk_received = False
-            async for chunk in llm_service.stream_completion_with_tools(
+            adapter_start = time.time()
+            preflight_ms = (adapter_start - request_start) * 1000
+            logger.info(f"[PERF] preflight_to_adapter_ms: {preflight_ms:.1f}ms")
+            resilient_stream, resilience_outcome = await stream_with_resilience(
+                adapter=adapter,
                 messages=messages,
-                model=model,
-                temperature=temperature,
-                max_tokens=max_tokens,
+                runtime_config=runtime_config,
+                catalog=catalog,
                 tools=tools_to_use if tools_to_use else None,
                 tool_choice=current_tool_choice,
-                reasoning_enabled=enable_reasoning,
-            ):
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+            async for chunk in resilient_stream:
                 chunk_count += 1
 
                 # Log first token time (CRITICAL METRIC)
                 if not first_chunk_received:
+                    first_token_ms = (time.time() - adapter_start) * 1000
+                    send_to_first_ms = (time.time() - request_start) * 1000
                     log_timing("[FIRST_TOKEN] RECEIVED from OpenRouter")
+                    logger.info(
+                        f"[PERF] First token via adapter: {first_token_ms:.1f}ms"
+                    )
+                    logger.info(
+                        f"[PERF] send_to_first_token_ms: {send_to_first_ms:.1f}ms model={runtime_config.effective_chat_model}"
+                    )
                     first_chunk_received = True
 
                 if chunk_count <= 3:
@@ -925,38 +970,44 @@ async def stream_with_tool_calling(
                         f"[CHUNK] Chunk #{chunk_count} received from OpenRouter"
                     )
 
-                delta = chunk.choices[0].delta
-                finish_reason = chunk.choices[0].finish_reason
+                finish_reason = chunk.finish_reason
 
-                # Capture usage from final chunk (with stream_options.include_usage)
                 # Debug: Log chunk structure on final chunks
                 if finish_reason:
-                    logger.debug(f"[CHUNK_DEBUG] Final chunk: {chunk}")
-                    logger.debug(
-                        f"[CHUNK_DEBUG] Final chunk attrs: {[a for a in dir(chunk) if not a.startswith('_')]}"
-                    )
-                    logger.debug(
-                        f"[CHUNK_DEBUG] Has usage attr: {hasattr(chunk, 'usage')}"
-                    )
-                    if hasattr(chunk, "usage"):
-                        logger.debug(f"[CHUNK_DEBUG] Usage value: {chunk.usage}")
-                    # Check for x_openrouter field (OpenRouter-specific)
-                    if hasattr(chunk, "x_openrouter"):
-                        logger.debug(
-                            f"[CHUNK_DEBUG] x_openrouter: {chunk.x_openrouter}"
-                        )
+                    logger.debug(f"[CHUNK_DEBUG] Final normalized chunk: finish_reason={finish_reason}")
+                    logger.debug(f"[CHUNK_DEBUG] Usage: {chunk.usage}")
+                    logger.debug(f"[CHUNK_DEBUG] Provider metadata: {chunk.provider_metadata}")
 
-                if hasattr(chunk, "usage") and chunk.usage:
-                    total_prompt_tokens += chunk.usage.prompt_tokens or 0
-                    total_completion_tokens += chunk.usage.completion_tokens or 0
+                # Provider model verification: detect OpenRouter rerouting
+                if chunk.provider_metadata:
+                    xor = chunk.provider_metadata.get("x_openrouter") or {}
+                    _served = None
+                    if hasattr(xor, "model"):
+                        _served = xor.model
+                    elif isinstance(xor, dict):
+                        _served = xor.get("model")
+                    if _served:
+                        served_model = _served
+                        if _served != runtime_config.effective_chat_model:
+                            logger.warning(
+                                f"[MODEL_VERIFY] Requested={runtime_config.effective_chat_model} "
+                                f"but OpenRouter served={_served}"
+                            )
+
+                # Capture usage from final chunk (normalized dict access)
+                if chunk.usage:
+                    total_prompt_tokens += chunk.usage.get("prompt_tokens", 0)
+                    total_completion_tokens += chunk.usage.get("completion_tokens", 0)
                     logger.info(
-                        f"[USAGE] Captured: prompt={chunk.usage.prompt_tokens}, completion={chunk.usage.completion_tokens}"
+                        f"[USAGE] model={runtime_config.effective_chat_model} "
+                        f"prompt={chunk.usage.get('prompt_tokens', 0)}, "
+                        f"completion={chunk.usage.get('completion_tokens', 0)}"
                     )
 
-                # Handle tool calls (accumulate in buffer)
-                if delta.tool_calls:
-                    for tool_call in delta.tool_calls:
-                        index = tool_call.index
+                # Handle tool calls (accumulate in buffer) — normalized dict access
+                if chunk.tool_call_deltas:
+                    for tc_delta in chunk.tool_call_deltas:
+                        index = tc_delta["index"]
                         if index not in tool_call_buffer:
                             tool_call_buffer[index] = {
                                 "id": "",
@@ -964,20 +1015,17 @@ async def stream_with_tool_calling(
                             }
 
                         # Accumulate tool call data
-                        if tool_call.id:
-                            tool_call_buffer[index]["id"] = tool_call.id
-                        if tool_call.function:
-                            if tool_call.function.name:
-                                tool_call_buffer[index]["function"]["name"] = (
-                                    tool_call.function.name
-                                )
-                            if tool_call.function.arguments:
-                                tool_call_buffer[index]["function"]["arguments"] += (
-                                    tool_call.function.arguments
-                                )
+                        if tc_delta.get("id"):
+                            tool_call_buffer[index]["id"] = tc_delta["id"]
+                        func = tc_delta.get("function")
+                        if func:
+                            if func.get("name"):
+                                tool_call_buffer[index]["function"]["name"] = func["name"]
+                            if func.get("arguments"):
+                                tool_call_buffer[index]["function"]["arguments"] += func["arguments"]
 
                 # Handle regular content (stream to user)
-                elif delta.content:
+                elif chunk.content_delta:
                     content_count += 1
                     if content_count == 1:
                         logger.debug(f"\n[RESPONSE] MODEL GENERATING RESPONSE...")
@@ -985,11 +1033,11 @@ async def stream_with_tool_calling(
                         yield emit_status("generating", "Writing response...")
                     if content_count <= 5:
                         logger.info(
-                            f"[CONTENT] Content #{content_count}: {delta.content[:30]}..."
+                            f"[CONTENT] Content #{content_count}: {chunk.content_delta[:30]}..."
                         )
                     # Accumulate complete response
-                    complete_assistant_response += delta.content
-                    yield emit_content_chunk(delta.content)
+                    complete_assistant_response += chunk.content_delta
+                    yield emit_content_chunk(chunk.content_delta)
 
                 # Check finish reason
                 if finish_reason == "tool_calls":
@@ -1168,18 +1216,38 @@ async def stream_with_tool_calling(
                                 logger.error(
                                     f"[REACT] Failed to parse tool arguments: {e}"
                                 )
+                                logger.warning(
+                                    "[TOOL_FAILURE] type=malformed_arguments model_attributable=True "
+                                    "model=%s iteration=%d tool=%s error=%s",
+                                    runtime_config.effective_chat_model,
+                                    iteration + 1,
+                                    function_name,
+                                    str(e)[:200],
+                                )
                                 results.append(
                                     {
                                         "success": False,
                                         "content": f"JSON parsing error: {str(e)}",
+                                        "_failure_type": "malformed_arguments",
+                                        "_model_attributable": True,
                                     }
                                 )
                             except Exception as e:
                                 logger.error(f"[REACT] Tool execution error: {e}")
+                                logger.warning(
+                                    "[TOOL_FAILURE] type=execution_error model_attributable=False "
+                                    "model=%s iteration=%d tool=%s error=%s",
+                                    runtime_config.effective_chat_model,
+                                    iteration + 1,
+                                    function_name,
+                                    str(e)[:200],
+                                )
                                 results.append(
                                     {
                                         "success": False,
                                         "content": f"Error executing {function_name}: {str(e)}",
+                                        "_failure_type": "execution_error",
+                                        "_model_attributable": False,
                                     }
                                 )
 
@@ -1211,6 +1279,8 @@ async def stream_with_tool_calling(
                                             result.get("content", "Unknown error")
                                         )[:500],
                                         "error_type": "tool_failure",
+                                        "failure_type": result.get("_failure_type", "unknown"),
+                                        "model_attributable": result.get("_model_attributable", False),
                                         "duration_ms": per_tool_ms,
                                         "recoverable": False,
                                     },
@@ -1632,20 +1702,58 @@ async def stream_with_tool_calling(
             if title_sse:
                 yield title_sse
 
+        # AGNOSTIC-205: Model-switch detection (backend debug only)
+        # Check if the conversation previously used a different model
+        if messages:
+            for msg in reversed(messages):
+                if msg.get("role") == "assistant" and isinstance(msg.get("metadata"), dict):
+                    prev_model = msg["metadata"].get("model")
+                    if prev_model and prev_model != runtime_config.effective_chat_model:
+                        logger.warning(
+                            "[CACHE] Model switch detected: %s -> %s (expect cache miss)",
+                            prev_model,
+                            runtime_config.effective_chat_model,
+                        )
+                    break
+
         # Send completion signal with usage stats
         done_event: Dict[str, Any] = {
             "type": "done",
             "reason": "completed",
             "timestamp": datetime.now(timezone.utc).isoformat(),
+            "model": runtime_config.effective_chat_model,
         }
+        if served_model and served_model != runtime_config.effective_chat_model:
+            done_event["served_model"] = served_model
         if total_prompt_tokens > 0 or total_completion_tokens > 0:
             done_event["usage"] = {
                 "prompt_tokens": total_prompt_tokens,
                 "completion_tokens": total_completion_tokens,
             }
             logger.info(
-                f"[DONE] Sending usage: prompt={total_prompt_tokens}, completion={total_completion_tokens}"
+                f"[DONE] model={runtime_config.effective_chat_model} "
+                f"usage: prompt={total_prompt_tokens}, completion={total_completion_tokens}"
             )
+        # Phase 2: Enrich done event with resilience metadata
+        if resilience_outcome is not None:
+            if resilience_outcome.was_fallback:
+                done_event["was_fallback"] = True
+                done_event["fallback_reason"] = resilience_outcome.fallback_reason
+                done_event["original_model"] = resilience_outcome.original_model
+                done_event["fallback_model"] = resilience_outcome.fallback_model
+            if resilience_outcome.was_retry:
+                done_event["was_retry"] = True
+                done_event["retry_count"] = resilience_outcome.retry_count
+        # Phase 2: Emit fallback trace event
+        if resilience_outcome is not None and resilience_outcome.was_fallback:
+            if sse := emit_persisted_trace("fallback", {
+                "step": iteration + 1,
+                "original_model": resilience_outcome.original_model,
+                "fallback_model": resilience_outcome.fallback_model,
+                "reason": resilience_outcome.fallback_reason,
+                "failures": [f.error_type for f in resilience_outcome.failures],
+            }):
+                yield sse
         yield f"data: {json.dumps(done_event)}\n\n"
 
     except asyncio.CancelledError:
@@ -1755,7 +1863,7 @@ async def inject_memory_context(
                     text(
                         "UPDATE messages "
                         "SET metadata = COALESCE(metadata, '{}'::jsonb) "
-                        "|| :new_meta::jsonb "
+                        "|| CAST(:new_meta AS jsonb) "
                         "WHERE id = :msg_id"
                     ),
                     {
@@ -2699,6 +2807,26 @@ Write the essay:"""
         )
 
     # ROUTE 5: Standard Grok 4.1 Chat (existing flow)
+
+    # Log and validate coordinator model selection (Phase 3/4)
+    logger.info(
+        f"[MODEL] Requested model: {request.model or '(default)'}"
+    )
+    if request.model is not None:
+        from app.services.models import get_model_catalog as _get_catalog
+        try:
+            _get_catalog().resolve(request.model)
+        except KeyError:
+            from fastapi.responses import JSONResponse
+            return JSONResponse(
+                status_code=400,
+                content={"error": {
+                    "code": "unsupported_coordinator_model",
+                    "message": "The selected coordinator model is not available.",
+                    "model": request.model,
+                }},
+            )
+
     t_route5_start = time.time()
     # Convert Pydantic models to dicts
     messages = [msg.model_dump() for msg in request.messages]
@@ -2964,6 +3092,7 @@ Write the essay:"""
                     user_id=request.user_id,
                     connection_id=request.connection_id,
                     enable_reasoning=request.enable_reasoning,
+                    reasoning_level=request.reasoning_level,
                     request_context=request_context,
                     user_message_id=user_msg_id,
                 )
@@ -2975,6 +3104,17 @@ Write the essay:"""
         return response
     else:
         # Non-streaming path - use meta-router for tool selection
+        from app.services.models import get_model_catalog
+        from app.services.models.adapters import get_openrouter_adapter
+
+        ns_catalog = get_model_catalog()
+        ns_runtime_config = ns_catalog.build_runtime_config(
+            request.model,
+            reasoning_enabled=request.enable_reasoning,
+            reasoning_level=request.reasoning_level,
+        )
+        ns_adapter = get_openrouter_adapter()
+
         user_query = messages[-1]["content"] if messages else ""
         conversation_history = messages[:-1]
 
@@ -2986,26 +3126,32 @@ Write the essay:"""
         logger.info(
             f"Available tools: {len(tools_to_use)} tools | tool_choice: {tool_choice_param}"
         )
-        logger.info(
-            f"Available tools: {len(tools_to_use)} tools | tool_choice: {tool_choice_param}"
-        )
 
-        # Non-streaming response with tool support
-        result = await llm_service.get_completion(
+        # Non-streaming response via normalized adapter
+        ns_result = await ns_adapter.complete(
             messages=messages,
-            model=request.model,
-            temperature=request.temperature,
-            max_tokens=request.max_tokens,
+            profile=ns_runtime_config.selected_profile,
+            runtime_config=ns_runtime_config,
             tools=tools_to_use if tools_to_use else None,
             tool_choice=tool_choice_param,
+            temperature=request.temperature,
+            max_tokens=request.max_tokens,
         )
 
-        # Handle tool calls in non-streaming mode
+        # Convert NormalizedLLMResult to dict for downstream compatibility
+        result = {
+            "content": ns_result.content,
+            "model": ns_result.provider_metadata.get("model") if ns_result.provider_metadata else None,
+            "usage": ns_result.usage,
+            "tool_calls": ns_result.tool_calls,
+        }
+
+        # Handle tool calls in non-streaming mode — normalized dict access
         last_browser_evidence: Optional[Dict[str, Any]] = None
-        if "tool_calls" in result and result["tool_calls"]:
+        if result["tool_calls"]:
             for tool_call in result["tool_calls"]:
-                function_name = tool_call.function.name
-                arguments = json.loads(tool_call.function.arguments)
+                function_name = tool_call["function"]["name"]
+                arguments = json.loads(tool_call["function"]["arguments"])
 
                 # Skills V2: Intercept read_skill tool
                 if function_name == "read_skill" and request_context:
@@ -3022,7 +3168,7 @@ Write the essay:"""
                         request_context=request_context,
                         source="coordinator",
                         conversation_id=_trace_conv_id,
-                        tool_call_id=tool_call.id,
+                        tool_call_id=tool_call["id"],
                         user_message_id=user_msg_id,
                     )
 
@@ -3040,11 +3186,11 @@ Write the essay:"""
                         "content": "",  # Empty string for Kimi API compatibility
                         "tool_calls": [
                             {
-                                "id": tool_call.id,
+                                "id": tool_call["id"],
                                 "type": "function",
                                 "function": {
                                     "name": function_name,
-                                    "arguments": tool_call.function.arguments,
+                                    "arguments": tool_call["function"]["arguments"],
                                 },
                             }
                         ],
@@ -3055,21 +3201,27 @@ Write the essay:"""
                 messages.append(
                     {
                         "role": "tool",
-                        "tool_call_id": tool_call.id,
+                        "tool_call_id": tool_call["id"],
                         "content": tool_result["content"],
                     }
                 )
 
-            # Get final response with tool results
-            # Use "auto" after tool execution - we already have fresh data
-            result = await llm_service.get_completion(
+            # Get final response with tool results via adapter
+            ns_final = await ns_adapter.complete(
                 messages=messages,
-                model=request.model,
-                temperature=request.temperature,
-                max_tokens=request.max_tokens,
+                profile=ns_runtime_config.selected_profile,
+                runtime_config=ns_runtime_config,
                 tools=[SEARCH_TOOL],
                 tool_choice="auto",
+                temperature=request.temperature,
+                max_tokens=request.max_tokens,
             )
+            result = {
+                "content": ns_final.content,
+                "model": ns_final.provider_metadata.get("model") if ns_final.provider_metadata else None,
+                "usage": ns_final.usage,
+                "tool_calls": ns_final.tool_calls,
+            }
 
         if last_browser_evidence:
             evidence_line = _build_browser_evidence_report(last_browser_evidence)

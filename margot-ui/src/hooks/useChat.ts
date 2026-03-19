@@ -11,6 +11,7 @@ import {
   openStreamConnection,
   getDeepResearchContinueUrl,
   getDeepResearchStreamUrl,
+  UnsupportedModelError,
 } from '../utils/chatStreamTransport';
 import { splitSSEBuffer, parseSSELine, classifyEvent } from '../utils/chatEventParser';
 import { useTrace } from './useTrace';
@@ -110,6 +111,8 @@ function mapStoredMessages(messages: StoredConversationMessage[]): Message[] {
 
 export interface UseChatOptions {
   onConversationUpdate?: (conversationId: string) => void;
+  selectedModel?: string | null;
+  onModelReset?: () => void;
 }
 
 export interface StatusInfo {
@@ -322,7 +325,7 @@ export const useChat = (options?: UseChatOptions) => {
   const setStreamingConversationId = useConversationStore((state) => state.setStreamingConversationId);
 
   // Interactive reasoning trace state
-  const { trace, traceSummary, handleTraceEvent, resetTrace, restoreTrace, hasTrace, isTracing } = useTrace();
+  const { trace, traceSummary, handleTraceEvent, resetTrace, finalizeTrace, restoreTrace, hasTrace, isTracing } = useTrace();
   const [traceEntries, setTraceEntries] = useState<ConversationTraceEntry[]>([]);
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [olderMessagesCursor, setOlderMessagesCursor] = useState<string | null>(null);
@@ -343,7 +346,7 @@ export const useChat = (options?: UseChatOptions) => {
   if (userIdRef.current === null) {
     userIdRef.current = getUserId();
   }
-  const { onConversationUpdate } = options || {};
+  const { onConversationUpdate, selectedModel, onModelReset } = options || {};
 
   // Persist light research progress to localStorage when it changes
   useEffect(() => {
@@ -427,7 +430,8 @@ export const useChat = (options?: UseChatOptions) => {
     useDeepResearchV2: boolean = false,  // Route to Deep Research V2 orchestrator (Part 3)
     useSora2: boolean = false,  // Route to Sora 2 video generation
     attachmentRefs?: Array<{ id: string; filename: string; mimeType: string }>,  // File references for server-side resolution
-    manualSkillNames?: string[]
+    manualSkillNames?: string[],
+    reasoningLevel?: string,  // "default"|"none"|"low"|"medium"|"high"|"xhigh"
   ) => {
     logger.debug('[STREAM] ========== sendMessage called ==========');
     logger.debug('[STREAM] Content:', content);
@@ -482,7 +486,7 @@ export const useChat = (options?: UseChatOptions) => {
     let activeConversationId = conversationId;  // Track conversation ID for this request
     const streamAbortController = new AbortController();
     let idleTimeoutHandle: number | null = null;
-    const STREAM_IDLE_TIMEOUT_MS = 30000;
+    const STREAM_IDLE_TIMEOUT_MS = 0; // Disabled — rely on backend heartbeats to detect stalls
 
     const clearIdleTimeout = () => {
       if (idleTimeoutHandle != null) {
@@ -492,11 +496,10 @@ export const useChat = (options?: UseChatOptions) => {
     };
 
     const resetIdleTimeout = () => {
-      clearIdleTimeout();
-      idleTimeoutHandle = window.setTimeout(() => {
-        logger.error('[STREAM] Idle timeout reached, aborting stalled stream');
-        streamAbortController.abort(new Error('Stream idle timeout'));
-      }, STREAM_IDLE_TIMEOUT_MS);
+      // No-op: idle timeout disabled. Backend heartbeats (15s) keep the
+      // SSE connection alive. If the backend dies, the reader will get
+      // an error or done=true naturally. Fixed timeouts kill legitimate
+      // slow tool calls (PageSpeed, GA4 reports, etc.).
     };
 
     // Generate client-side UUID for new conversations (instant sidebar appearance)
@@ -579,7 +582,10 @@ export const useChat = (options?: UseChatOptions) => {
         attachedImageData,
         attachmentRefs,
         manualSkillNames,
+        model: selectedModel || undefined,
+        reasoningLevel,
       });
+      logger.debug('[STREAM] Model:', selectedModel || '(default)');
       logger.debug('[STREAM] Reasoning enabled:', enableReasoning);
       logger.debug('[STREAM] Nano Banana enabled:', useNanoBanana);
       logger.debug('[STREAM] Deep Research enabled:', useDeepResearch);
@@ -1350,6 +1356,12 @@ export const useChat = (options?: UseChatOptions) => {
         logger.debug('[STREAM] Reader lock released');
       }
     } catch (error) {
+      // Handle unsupported coordinator model — reset to default (Phase 3)
+      if (error instanceof UnsupportedModelError) {
+        logger.warn('[STREAM] Unsupported model, resetting to default:', error.model);
+        onModelReset?.();
+      }
+
       logger.error('[STREAM] [ERROR] Chat error:', error);
       logger.error('[STREAM] Error type:', typeof error);
       logger.error('[STREAM] Error constructor:', error?.constructor?.name);
@@ -1360,7 +1372,9 @@ export const useChat = (options?: UseChatOptions) => {
 
       // Determine error message with more detail
       let errorMessage = 'Unknown error';
-        if (error instanceof Error) {
+        if (error instanceof UnsupportedModelError) {
+          errorMessage = 'The selected model is no longer available. Resetting to default.';
+        } else if (error instanceof Error) {
           errorMessage = error.message;
         if (error.name === 'AbortError' || errorMessage === 'Stream idle timeout') {
           errorMessage = 'The response stalled before it finished. Please retry.';
@@ -1371,6 +1385,8 @@ export const useChat = (options?: UseChatOptions) => {
         errorMessage = String(error);
       }
 
+      // Finalize any running trace entries so they stop animating
+      finalizeTrace();
       // Clear status on error
       setStreamState('failed');
       setToolStatus(null);
@@ -1379,6 +1395,8 @@ export const useChat = (options?: UseChatOptions) => {
       updateMessages(updateWithError(messagesRef.current, errorMessage));
     } finally {
       clearIdleTimeout();
+      // Finalize any trace entries still marked running (missed step_complete events)
+      finalizeTrace();
       logger.debug('[STREAM] Resetting stream state to idle');
       setStreamState('idle');
       setStreamingConversationId(null);

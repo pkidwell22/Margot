@@ -34,6 +34,8 @@ export interface StreamRequestOptions {
   attachedImageData?: string[];
   attachmentRefs?: AttachmentRef[];
   manualSkillNames?: string[];
+  model?: string;
+  reasoningLevel?: string;
 }
 
 /**
@@ -60,6 +62,7 @@ export function buildRequestBody(opts: StreamRequestOptions): Record<string, unk
     attachedImageData,
     attachmentRefs,
     manualSkillNames,
+    model,
   } = opts;
 
   // Build outbound messages, attaching refs to the last user message
@@ -89,6 +92,14 @@ export function buildRequestBody(opts: StreamRequestOptions): Record<string, unk
     use_sora2: useSora2,
     conversation_id: conversationId,
   };
+
+  if (model) {
+    body.model = model;
+  }
+
+  if (opts.reasoningLevel && opts.reasoningLevel !== 'default') {
+    body.reasoning_level = opts.reasoningLevel;
+  }
 
   if (manualSkillNames && manualSkillNames.length > 0) {
     body.manual_skill_names = manualSkillNames;
@@ -126,6 +137,17 @@ export function buildRequestBody(opts: StreamRequestOptions): Record<string, unk
 }
 
 /**
+ * Error thrown when the backend rejects a coordinator model selection.
+ * Callers should catch this specifically to reset the model to default.
+ */
+export class UnsupportedModelError extends Error {
+  constructor(public model: string) {
+    super(`Unsupported coordinator model: ${model}`);
+    this.name = 'UnsupportedModelError';
+  }
+}
+
+/**
  * Opens a streaming fetch connection and returns the response.
  * Caller is responsible for reading the body stream.
  */
@@ -143,6 +165,20 @@ export async function openStreamConnection(
 
   if (!response.ok) {
     const errorText = await response.text();
+
+    // Detect unsupported coordinator model (Phase 3)
+    if (response.status === 400) {
+      try {
+        const errorBody = JSON.parse(errorText);
+        if (errorBody?.error?.code === 'unsupported_coordinator_model') {
+          throw new UnsupportedModelError(errorBody.error.model || 'unknown');
+        }
+      } catch (e) {
+        if (e instanceof UnsupportedModelError) throw e;
+        // JSON parse failed — fall through to generic error
+      }
+    }
+
     throw new Error(`HTTP error! status: ${response.status} - ${errorText}`);
   }
 

@@ -41,6 +41,11 @@ import { SkillsPanel } from './components/skills/SkillsPanel';
 import { recordingApi, RecordingStopResponse } from './services/recordingApi';
 import { FlowPreviewModal } from './components/skills/FlowPreviewModal';
 import { skillsApi, SkillSummary } from './services/skillsApi';
+import { loadSelectedModel, saveSelectedModel } from './services/modelSettings';
+import { ModelPicker } from './components/ModelPicker';
+import { fetchCoordinatorModels, getCachedModelEntry } from './services/modelCatalogApi';
+import { WebProviderPicker, loadProvider, saveProvider } from './components/WebProviderPicker';
+import { ThinkingLevelPicker, loadThinkingLevel, saveThinkingLevel, type ThinkingLevel } from './components/ThinkingLevelPicker';
 
 const USE_REST_RECORDING = String(import.meta.env.VITE_USE_REST_RECORDING ?? 'true').toLowerCase() !== 'false';
 
@@ -88,6 +93,27 @@ function App() {
     reorderPinnedConversations,
   } = useConversationStore();
 
+  // Coordinator model selection (Phase 3)
+  const [selectedModel, setSelectedModel] = useState<string | null>(() => loadSelectedModel());
+  // Web provider selection (dummy for now)
+  const [selectedWebProvider, setSelectedWebProvider] = useState<string>(() => loadProvider());
+  // Thinking level selection
+  const [selectedThinkingLevel, setSelectedThinkingLevel] = useState<ThinkingLevel>(() => loadThinkingLevel());
+  // Catalog state for reasoning level capability (eagerly fetched on mount)
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
+  useEffect(() => {
+    fetchCoordinatorModels(false).then(() => setCatalogLoaded(true)).catch(() => {});
+  }, []);
+  // Derive levelsSupported reactively from catalog + selected model
+  const levelsSupported = catalogLoaded
+    ? (getCachedModelEntry(selectedModel)?.reasoning?.levels_supported ?? false)
+    : false;
+  // Ref-based reset callback so useChat can call it without circular deps
+  const modelResetRef = useRef<() => void>(() => {
+    saveSelectedModel(null);
+    setSelectedModel(null);
+  });
+
   // Chat hook with conversation update callback
   const handleConversationUpdate = useCallback((conversationId: string) => {
     logger.debug('[APP] Conversation update:', conversationId);
@@ -96,8 +122,14 @@ function App() {
     setCurrentId(conversationId);
   }, [setCurrentId]);
 
+  const handleModelReset = useCallback(() => {
+    modelResetRef.current();
+  }, []);
+
   const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId, lightResearchProgress, deepResearchV2Progress, continueDeepResearchV2, traceEntries, hasMoreMessages, isLoadingOlderMessages, loadOlderMessages } = useChat({
-    onConversationUpdate: handleConversationUpdate
+    onConversationUpdate: handleConversationUpdate,
+    selectedModel,
+    onModelReset: handleModelReset,
   });
 
   const {
@@ -127,6 +159,7 @@ function App() {
       });
     },
   });
+
   const [reasoningEnabled, setReasoningEnabled] = useState(false);
   const [nanoBananaEnabled, setNanoBananaEnabled] = useState(false);
   const [veoEnabled, setVeoEnabled] = useState(false);
@@ -148,6 +181,15 @@ function App() {
 
   // Toast notifications
   const { showToast } = useToast();
+
+  // Wire showToast into model reset callback now that it's available
+  useEffect(() => {
+    modelResetRef.current = () => {
+      saveSelectedModel(null);
+      setSelectedModel(null);
+      showToast('warning', 'Selected model is no longer available. Reset to default.');
+    };
+  }, [showToast]);
 
   // Sidebar state with localStorage persistence
   const [sidebarOpen, setSidebarOpen] = useLocalStorage('sidebar-open', true);
@@ -371,6 +413,7 @@ function App() {
         sora2Enabled,
         attachmentRefs,
         queuedSkills.map((skill) => skill.name),
+        selectedThinkingLevel,
       );
       clearDraft();
 
@@ -401,7 +444,7 @@ function App() {
         setQueuedSkills([]);
       }
     }
-  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, nanoBananaEnabled, deepResearchEnabled, deepResearchV2Enabled, controlMode, getAttachmentsForMessage, clearAttachments, queuedSkills, veoEnabled, sora2Enabled, clearDraft]);
+  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, nanoBananaEnabled, deepResearchEnabled, deepResearchV2Enabled, controlMode, getAttachmentsForMessage, clearAttachments, queuedSkills, veoEnabled, sora2Enabled, clearDraft, selectedThinkingLevel]);
 
   const queueSkillForChat = useCallback((skill: SkillSummary) => {
     const alreadyQueued = queuedSkills.some((queued) => queued.name === skill.name);
@@ -975,6 +1018,34 @@ function App() {
         </div>
       )}
       <ChatInput
+        modelPicker={
+          <ModelPicker
+            selectedModel={selectedModel}
+            onModelChange={(id) => {
+              saveSelectedModel(id);
+              setSelectedModel(id);
+            }}
+          />
+        }
+        thinkingLevelPicker={
+          <ThinkingLevelPicker
+            selectedLevel={selectedThinkingLevel}
+            onLevelChange={(level) => {
+              saveThinkingLevel(level);
+              setSelectedThinkingLevel(level);
+            }}
+            levelsSupported={levelsSupported}
+          />
+        }
+        webProviderPicker={
+          <WebProviderPicker
+            selectedProvider={selectedWebProvider}
+            onProviderChange={(id) => {
+              saveProvider(id);
+              setSelectedWebProvider(id);
+            }}
+          />
+        }
         value={inputValue}
         onChange={setInputValue}
         onSubmit={handleSubmit}
