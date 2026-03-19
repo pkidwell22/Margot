@@ -95,7 +95,7 @@ function App() {
 
   // Coordinator model selection (Phase 3)
   const [selectedModel, setSelectedModel] = useState<string | null>(() => loadSelectedModel());
-  // Web provider selection (dummy for now)
+  // Web provider selection
   const [selectedWebProvider, setSelectedWebProvider] = useState<string>(() => loadProvider());
   // Thinking level selection
   const [selectedThinkingLevel, setSelectedThinkingLevel] = useState<ThinkingLevel>(() => loadThinkingLevel());
@@ -276,6 +276,19 @@ function App() {
     loadAvailableSkills();
   }, [loadAvailableSkills]);
 
+  // Restore web provider from conversation metadata (shared helper)
+  const restoreWebProvider = useCallback((conversationId: string) => {
+    const conv = conversations.find((c) => c.id === conversationId);
+    const savedProvider = conv?.metadata?.internet_provider as string | undefined;
+    if (savedProvider && (savedProvider === 'brave' || savedProvider === 'firecrawl')) {
+      saveProvider(savedProvider);
+      setSelectedWebProvider(savedProvider);
+    } else {
+      saveProvider('brave');
+      setSelectedWebProvider('brave');
+    }
+  }, [conversations]);
+
   useEffect(() => {
     if (!currentId || conversations.length === 0 || restoredConversationRef.current === currentId) {
       return;
@@ -288,7 +301,8 @@ function App() {
 
     restoredConversationRef.current = currentId;
     loadConversation(currentId);
-  }, [currentId, conversations, loadConversation]);
+    restoreWebProvider(currentId);
+  }, [currentId, conversations, loadConversation, restoreWebProvider]);
 
   // Show error toast when conversation error occurs
   useEffect(() => {
@@ -414,6 +428,7 @@ function App() {
         attachmentRefs,
         queuedSkills.map((skill) => skill.name),
         selectedThinkingLevel,
+        selectedWebProvider,
       );
       clearDraft();
 
@@ -444,7 +459,7 @@ function App() {
         setQueuedSkills([]);
       }
     }
-  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, nanoBananaEnabled, deepResearchEnabled, deepResearchV2Enabled, controlMode, getAttachmentsForMessage, clearAttachments, queuedSkills, veoEnabled, sora2Enabled, clearDraft, selectedThinkingLevel]);
+  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, nanoBananaEnabled, deepResearchEnabled, deepResearchV2Enabled, controlMode, getAttachmentsForMessage, clearAttachments, queuedSkills, veoEnabled, sora2Enabled, clearDraft, selectedThinkingLevel, selectedWebProvider]);
 
   const queueSkillForChat = useCallback((skill: SkillSummary) => {
     const alreadyQueued = queuedSkills.some((queued) => queued.name === skill.name);
@@ -508,11 +523,10 @@ function App() {
   const handleSelectConversation = useCallback((conversationId: string) => {
     logger.debug('[APP] Selecting conversation:', conversationId);
     restoredConversationRef.current = conversationId;
-    // Set current conversation
     setCurrentId(conversationId);
-    // Load conversation messages
     loadConversation(conversationId);
-  }, [setCurrentId, loadConversation]);
+    restoreWebProvider(conversationId);
+  }, [setCurrentId, loadConversation, restoreWebProvider]);
 
   const handleTeachMargotStart = useCallback(async (skillName: string) => {
     if (isStreaming) {

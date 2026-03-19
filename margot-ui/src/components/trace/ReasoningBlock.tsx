@@ -18,6 +18,8 @@ interface ReasoningBlockProps {
   itemId?: string;
   isExpanded?: boolean;
   onExpandedChange?: (itemId: string, expanded: boolean) => void;
+  source?: 'provider' | 'synthetic';
+  running?: boolean;
 }
 
 
@@ -27,6 +29,8 @@ export const ReasoningBlock: React.FC<ReasoningBlockProps> = ({
   itemId,
   isExpanded,
   onExpandedChange,
+  source,
+  running = false,
 }) => {
   const [expanded, setExpanded] = useState(isExpanded ?? defaultExpanded);
   const toggle = () => setExpanded(prev => {
@@ -57,28 +61,32 @@ export const ReasoningBlock: React.FC<ReasoningBlockProps> = ({
     return { title: previewTitle, entries: unique };
   }, [text]);
 
-  const hasDetails = entries.length > 1;
-  const motion = useCollapsibleMotion(expanded && hasDetails, [entries.length, text]);
+  const canExpand = entries.length > 0;
+  const motion = useCollapsibleMotion(expanded && canExpand, [entries.length, text]);
 
   return (
     <div
       data-component="reasoning"
+      data-source={source || 'synthetic'}
+      data-running={running}
       data-expanded={expanded}
       aria-expanded={expanded}
       onClick={() => {
-        if (hasDetails) toggle();
+        if (canExpand) toggle();
       }}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
-        if ((e.key === 'Enter' || e.key === ' ') && hasDetails) toggle();
+        if ((e.key === 'Enter' || e.key === ' ') && canExpand) toggle();
       }}
-      title={hasDetails ? (expanded ? 'Click to collapse' : 'Click to expand reasoning') : undefined}
+      title={canExpand ? (expanded ? 'Click to collapse' : 'Click to expand reasoning') : undefined}
     >
       <div data-slot="reasoning-preview">
-        <span data-slot="reasoning-label">Reasoning</span>
+        <span data-slot="reasoning-label" data-source={source || 'synthetic'}>
+          {source === 'provider' ? 'Reasoning' : 'Coordinator Trace'}
+        </span>
         <span data-slot="reasoning-title">{title}</span>
-        <span data-slot="reasoning-chevron" data-visible={hasDetails} aria-hidden="true">
+        <span data-slot="reasoning-chevron" data-visible={canExpand} aria-hidden="true">
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
             <path d="M4 5.5 7 8.5l3-3" />
           </svg>
@@ -86,15 +94,15 @@ export const ReasoningBlock: React.FC<ReasoningBlockProps> = ({
       </div>
 
       <div
-        ref={motion.shellRef}
-        data-slot="reasoning-shell"
-        data-expanded={expanded && hasDetails}
-        style={motion.shellStyle}
-      >
+          ref={motion.shellRef}
+          data-slot="reasoning-shell"
+          data-expanded={expanded && canExpand}
+          style={motion.shellStyle}
+        >
         <div
           ref={motion.bodyRef}
           data-slot="reasoning-body"
-          data-expanded={expanded && hasDetails}
+          data-expanded={expanded && canExpand}
           style={motion.bodyStyle}
         >
           <div data-slot="reasoning-full">

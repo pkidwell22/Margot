@@ -78,6 +78,41 @@ export function useTrace() {
           break;
         }
 
+        // ----- Provider reasoning -----
+        case 'provider_reasoning': {
+          const lastStep = current.steps[current.steps.length - 1];
+          if (lastStep) {
+            const pr = lastStep.providerReasoning || {
+              text: '', details: [], isPartial: true,
+            };
+
+            if (data.text) {
+              pr.text = appendInlineReasoning(pr.text || undefined, data.text);
+            }
+
+            if (data.details) {
+              pr.details = [...pr.details, ...data.details];
+              for (const d of data.details as Array<Record<string, any>>) {
+                const dtype = d.type || '';
+                if (dtype === 'reasoning.text' && d.text) {
+                  pr.text = appendInlineReasoning(pr.text || undefined, d.text);
+                } else if (dtype === 'reasoning.summary' && d.summary) {
+                  pr.text = appendReasoning(pr.text || undefined, d.summary);
+                }
+              }
+            }
+
+            if (data.has_opaque) {
+              pr.hasOpaque = true;
+            }
+            if (data.is_partial !== undefined) {
+              pr.isPartial = data.is_partial;
+            }
+            lastStep.providerReasoning = pr;
+          }
+          break;
+        }
+
         // ----- Tool lifecycle -----
         case 'tool_start': {
           const step = current.steps[current.steps.length - 1];
@@ -266,6 +301,18 @@ function appendReasoning(existing: string | undefined, next: string): string {
   if (!incoming || current.includes(incoming)) return current;
 
   return `${current}\n${incoming}`;
+}
+
+function appendInlineReasoning(existing: string | undefined, next: string): string {
+  const current = existing || '';
+  const incoming = next || '';
+
+  if (!current) return incoming.trim();
+  if (!incoming.trim()) return current;
+  if (current.includes(incoming)) return current;
+
+  const needsSpace = !/\s$/.test(current) && !/^\s/.test(incoming);
+  return `${current}${needsSpace ? ' ' : ''}${incoming}`;
 }
 
 

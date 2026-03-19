@@ -541,7 +541,6 @@ export const ChatInput = ({
     sora2Enabled ||
     deepResearchEnabled ||
     deepResearchV2Active ||
-    reasoningEnabled ||
     controlMode !== 'none';
 
   const showStatusRow = hasStatusIndicators;
@@ -1093,12 +1092,6 @@ export const ChatInput = ({
               <span className="chat-input-active-indicator chat-input-deep-research-indicator" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                 <Microscope size={12} />
                 Deep Research
-              </span>
-            )}
-            {reasoningEnabled && (
-              <span className="chat-input-active-indicator chat-input-reasoning-indicator" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <Link size={12} />
-                Reasoning
               </span>
             )}
             {controlMode === 'mac' && (

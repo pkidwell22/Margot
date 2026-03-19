@@ -17,12 +17,12 @@ const WEB_PROVIDERS: WebProvider[] = [
   {
     id: 'firecrawl',
     display_name: 'Firecrawl',
-    subtitle: 'Deep scraping and structured extraction',
+    subtitle: 'Web search and page fetching',
   },
   {
     id: 'brave',
     display_name: 'Brave Search',
-    subtitle: 'Privacy-focused web search API',
+    subtitle: 'Web search only (no page fetching)',
   },
 ];
 
@@ -30,9 +30,9 @@ const STORAGE_KEY = 'margot_selected_web_provider';
 
 function loadProvider(): string {
   try {
-    return localStorage.getItem(STORAGE_KEY) || 'firecrawl';
+    return localStorage.getItem(STORAGE_KEY) || 'brave';
   } catch {
-    return 'firecrawl';
+    return 'brave';
   }
 }
 

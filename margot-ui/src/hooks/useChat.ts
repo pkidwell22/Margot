@@ -69,7 +69,60 @@ function hydrateConversationTraceEntries(messages: StoredConversationMessage[]):
     }
   }
 
+  // Repair: for traces persisted before the backend extracted text from
+  // reasoning.text/reasoning.summary detail objects, replay the extraction
+  // so restored traces show readable reasoning instead of "redacted" notices.
+  for (const entry of traceEntries) {
+    for (const step of entry.trace.steps) {
+      const pr = step.providerReasoning;
+      if (pr && !pr.text && pr.details?.length) {
+        let extracted = '';
+        for (const d of pr.details) {
+          if (d.type === 'reasoning.text' && d.text) {
+            extracted = extracted ? `${extracted} ${d.text}` : d.text;
+          } else if (d.type === 'reasoning.summary' && d.summary) {
+            extracted = extracted ? `${extracted}\n${d.summary}` : d.summary;
+          }
+        }
+        if (extracted) {
+          pr.text = extracted;
+        }
+      }
+
+      if (pr?.text) {
+        pr.text = repairLegacyReasoningFormatting(pr.text);
+      }
+    }
+  }
+
   return traceEntries;
+}
+
+function repairLegacyReasoningFormatting(text: string): string {
+  const raw = text || '';
+  if (!raw.includes('\n')) return raw;
+
+  const lines = raw.split('\n');
+  const nonEmptyLines = lines.filter(line => line.trim().length > 0);
+  if (nonEmptyLines.length < 8) return raw;
+
+  const shortLineCount = nonEmptyLines.filter(line => {
+    const trimmed = line.trim();
+    const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
+    return wordCount <= 3 && trimmed.length <= 24;
+  }).length;
+
+  const shortLineRatio = shortLineCount / nonEmptyLines.length;
+  if (shortLineRatio < 0.7) return raw;
+
+  return nonEmptyLines
+    .map(line => line.trim())
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+([.,!?;:])/g, '$1')
+    .replace(/([("'])\s+/g, '$1')
+    .replace(/\s+([)"])/g, '$1')
+    .trim();
 }
 
 function mapStoredMessages(messages: StoredConversationMessage[]): Message[] {
@@ -432,6 +485,7 @@ export const useChat = (options?: UseChatOptions) => {
     attachmentRefs?: Array<{ id: string; filename: string; mimeType: string }>,  // File references for server-side resolution
     manualSkillNames?: string[],
     reasoningLevel?: string,  // "default"|"none"|"low"|"medium"|"high"|"xhigh"
+    internetProvider?: string,  // "firecrawl"|"brave"
   ) => {
     logger.debug('[STREAM] ========== sendMessage called ==========');
     logger.debug('[STREAM] Content:', content);
@@ -582,6 +636,7 @@ export const useChat = (options?: UseChatOptions) => {
         manualSkillNames,
         model: selectedModel || undefined,
         reasoningLevel,
+        internetProvider,
       });
       logger.debug('[STREAM] Model:', selectedModel || '(default)');
       logger.debug('[STREAM] Reasoning enabled:', enableReasoning);

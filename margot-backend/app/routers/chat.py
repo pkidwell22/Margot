@@ -131,6 +131,7 @@ class ChatRequestContext:
     skills_read: List[str] = field(default_factory=list)
     partitioned_skills: Optional[Any] = None  # PartitionedSkills when Skills V2 enabled
     skill_context: str = ""
+    internet_provider: str = "brave"  # "firecrawl" | "brave"
 
 
 async def prepare_skills_for_request(
@@ -577,6 +578,8 @@ class ChatRequest(BaseModel):
     sora_size: Optional[str] = "1920x1080"  # Best quality: 1920x1080 (1080p)
     sora_seconds: int = 10  # Video length in seconds
     sora_use_pro: bool = False  # Use sora-2 (faster, ~$3/video vs $5 for pro)
+    # Web search provider selection
+    internet_provider: Optional[str] = None  # "firecrawl" | "brave"
 
 
 def resolve_attachment_content(
@@ -617,6 +620,39 @@ def resolve_attachment_content(
         )
 
     return "".join(parts)
+
+
+def build_tool_turn_assistant_msg(
+    tool_calls_list: list[dict],
+    iter_reasoning_text: str,
+    iter_reasoning_details: list[dict],
+) -> dict:
+    """Build one assistant message for a tool-turn iteration.
+
+    Combines all tool_calls into a single message and attaches
+    provider reasoning using docs-aligned fields only.
+    """
+    assistant_msg: dict = {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+            {
+                "id": tc["id"],
+                "type": "function",
+                "function": {
+                    "name": tc["function"]["name"],
+                    "arguments": tc["function"]["arguments"],
+                },
+            }
+            for tc in tool_calls_list
+        ],
+    }
+    # Preserve provider reasoning using docs-aligned fields only
+    if iter_reasoning_details:
+        assistant_msg["reasoning_details"] = iter_reasoning_details
+    elif iter_reasoning_text:
+        assistant_msg["reasoning"] = iter_reasoning_text
+    return assistant_msg
 
 
 async def stream_with_tool_calling(
@@ -860,6 +896,10 @@ async def stream_with_tool_calling(
             tool_call_buffer = {}
             chunk_count = 0
             content_count = 0
+            has_provider_reasoning = False
+            iter_reasoning_text = ""
+            iter_reasoning_details = []
+            iter_reasoning_opaque = None
 
             # Determine tool_choice for this iteration
             if iteration == 0:
@@ -1003,6 +1043,56 @@ async def stream_with_tool_calling(
                         f"prompt={chunk.usage.get('prompt_tokens', 0)}, "
                         f"completion={chunk.usage.get('completion_tokens', 0)}"
                     )
+
+                # Emit provider reasoning via trace pipeline
+                if chunk.reasoning_text:
+                    has_provider_reasoning = True
+                    try:
+                        if sse := emit_persisted_trace(
+                            "provider_reasoning",
+                            {
+                                "step": iteration + 1,
+                                "text": chunk.reasoning_text,
+                                "is_partial": True,
+                            },
+                        ):
+                            yield sse
+                    except Exception as e:
+                        logger.warning(f"[TRACE] provider_reasoning emission failed: {e}")
+
+                if chunk.reasoning_details:
+                    has_provider_reasoning = True
+                    try:
+                        if sse := emit_persisted_trace(
+                            "provider_reasoning",
+                            {
+                                "step": iteration + 1,
+                                "details": chunk.reasoning_details,
+                                "is_partial": True,
+                            },
+                        ):
+                            yield sse
+                    except Exception as e:
+                        logger.warning(f"[TRACE] provider_reasoning details emission failed: {e}")
+
+                if chunk.reasoning_opaque:
+                    has_provider_reasoning = True
+                    if iter_reasoning_opaque is None:
+                        iter_reasoning_opaque = chunk.reasoning_opaque
+                    try:
+                        if sse := emit_persisted_trace(
+                            "provider_reasoning",
+                            {"step": iteration + 1, "has_opaque": True, "is_partial": True},
+                        ):
+                            yield sse
+                    except Exception as e:
+                        logger.warning(f"[TRACE] provider_reasoning opaque emission failed: {e}")
+
+                # Accumulate reasoning for tool-turn preservation
+                if chunk.reasoning_text:
+                    iter_reasoning_text += chunk.reasoning_text
+                if chunk.reasoning_details:
+                    iter_reasoning_details.extend(chunk.reasoning_details)
 
                 # Handle tool calls (accumulate in buffer) — normalized dict access
                 if chunk.tool_call_deltas:
@@ -1358,12 +1448,17 @@ async def stream_with_tool_calling(
                         duration=execution_duration,
                     )
 
-                    # Add tool calls and results to messages
+                    # Build one assistant message for the whole iteration's model output
+                    assistant_msg = build_tool_turn_assistant_msg(
+                        tool_calls_list, iter_reasoning_text, iter_reasoning_details
+                    )
+                    messages.append(assistant_msg)
+
+                    # Process and append individual tool results
                     for index, (tool_call, result) in enumerate(
                         zip(tool_calls_list, results)
                     ):
                         function_name = tool_call["function"]["name"]
-                        arguments_str = tool_call["function"]["arguments"]
 
                         if function_name == "browser_control":
                             browser_control_executed = True
@@ -1398,24 +1493,6 @@ async def stream_with_tool_calling(
                             )
                             # Collect for saving to database
                             collected_search_images.extend(result["searchImages"])
-
-                        # Add assistant message with tool call
-                        messages.append(
-                            {
-                                "role": "assistant",
-                                "content": "",
-                                "tool_calls": [
-                                    {
-                                        "id": tool_call["id"],
-                                        "type": "function",
-                                        "function": {
-                                            "name": function_name,
-                                            "arguments": arguments_str,
-                                        },
-                                    }
-                                ],
-                            }
-                        )
 
                         # Summarize large tool results to reduce context bloat
                         tool_content = result["content"]
@@ -1479,6 +1556,18 @@ async def stream_with_tool_calling(
                     logger.debug(f"\n[WARNING] MODEL HIT TOKEN LIMIT")
                     logger.warning(f"[REACT] LLM hit max_tokens limit")
                     break
+
+            # Finalize provider reasoning for this iteration (after stream completes)
+            if has_provider_reasoning:
+                try:
+                    if sse := emit_persisted_trace(
+                        "provider_reasoning",
+                        {"step": iteration + 1, "is_partial": False},
+                    ):
+                        yield sse
+                except Exception as e:
+                    logger.warning(f"[TRACE] provider_reasoning finalize failed: {e}")
+                has_provider_reasoning = False
 
             # Check if we should exit ReAct loop
             if finish_reason == "stop":
@@ -2871,6 +2960,9 @@ Write the essay:"""
             skill_context = skill_context or auto_skill_context
     logger.info(f"[TIMING] skills_prep: {(time.time() - t_start) * 1000:.1f}ms")
 
+    # Wire internet provider from request to context
+    request_context.internet_provider = request.internet_provider or "brave"
+
     user_msg_id = None  # LOBSTER3-002: captured for consulted_procedure_ids persistence
     if request.user_id:
         try:
@@ -2917,6 +3009,25 @@ Write the essay:"""
                 logger.info(
                     f"[TIMING] conversation_create_get: {(time.time() - t_start) * 1000:.1f}ms"
                 )
+
+                # Persist internet_provider in conversation metadata
+                if request.internet_provider:
+                    from sqlalchemy import text as sa_text
+
+                    await db.execute(
+                        sa_text(
+                            "UPDATE conversations "
+                            "SET metadata = COALESCE(metadata, '{}'::jsonb) "
+                            "|| CAST(:new_meta AS jsonb) "
+                            "WHERE id = CAST(:conv_id AS uuid)"
+                        ),
+                        {
+                            "conv_id": str(conv_id),
+                            "new_meta": json.dumps(
+                                {"internet_provider": request.internet_provider}
+                            ),
+                        },
+                    )
 
                 # Store user message (ALWAYS persist when user_id provided)
                 t_start = time.time()

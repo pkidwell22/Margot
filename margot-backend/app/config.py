@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     # Firecrawl Configuration
     firecrawl_api_key: str = ""
 
+    # Brave Search Configuration
+    brave_search_api_key: str = ""
+    brave_search_enabled: bool = False  # Kill switch — falls back to Firecrawl when False
+
     # GitHub Configuration
     github_token: str = ""
 

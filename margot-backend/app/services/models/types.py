@@ -88,6 +88,9 @@ class NormalizedLLMChunk:
     finish_reason: str | None = None
     usage: dict[str, Any] | None = None
     provider_metadata: dict[str, Any] | None = None
+    reasoning_text: str | None = None
+    reasoning_details: list[dict] | None = None
+    reasoning_opaque: str | None = None
 
 
 @dataclass
@@ -99,3 +102,6 @@ class NormalizedLLMResult:
     finish_reason: str | None = None
     usage: dict[str, Any] = field(default_factory=dict)
     provider_metadata: dict[str, Any] = field(default_factory=dict)
+    reasoning_text: str | None = None
+    reasoning_details: list[dict] | None = None
+    reasoning_opaque: str | None = None

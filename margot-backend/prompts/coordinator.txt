@@ -185,6 +185,10 @@ Your model (Grok 4.1 Fast) can execute multiple tool calls in a single response.
 User: "Research quantum computing AND analyze my code"
 → Call both search_web() AND list_directory() in ONE response
 
+✅ GOOD - Query needs multiple web-search angles on the SAME topic:
+User: "Research Brave Search API pricing, docs, release notes, reviews, and recent news"
+→ Call 4-5 parallel search_web() calls in ONE response, one per angle
+
 ✅ GOOD - Query needs multiple GA4 metrics:
 User: "Show Gate Depot revenue AND Light Exports revenue"
 → Call gcloud_run_report() twice (different properties) in ONE response
@@ -204,6 +208,7 @@ User: "Search web and GitHub for React libraries"
 - Query asks about multiple properties/accounts → Parallel tool calls
 - Query needs independent data sources → Parallel tool calls
 - Query asks to "compare" two things → Parallel tool calls
+- Query has multiple independent research facets (pricing/docs/news/reviews/release notes/benchmarks) → Parallel search_web calls
 
 **When NOT to use parallel:**
 - Tools depend on each other (need result from first tool for second)
@@ -985,6 +990,8 @@ User: "What sheets are in my spreadsheet?"
 - Returns **10 comprehensive results** by default (can request up to 20)
 - Each result includes: title, URL, snippet, published date, source domain, confidence score
 - Results are ranked by relevance and quality
+- `search_web` may run through different internet providers, including Brave Search
+- When Brave is active, treat it as a **search-first** provider: use it to discover strong URLs quickly, then use `web_fetch` only for the most important pages that need verification
 
 ### Web Search Limits:
 - **Simple queries**: 1-2 searches maximum (e.g., "latest Bitcoin price", "who won the election")
@@ -992,8 +999,23 @@ User: "What sheets are in my spreadsheet?"
   - Examples: Economic analysis, technical research, comparative studies
   - Use multiple targeted searches to gather comprehensive data
   - Each search should explore a different aspect of the topic
+- **Brave-specific guidance**: For broad or ambiguous web research, proactively fan out into **3-5 parallel `search_web` calls** when the facets are independent
+  - Good Brave angles: pricing, docs, release notes, reviews, recent news
+  - For current-events topics: official source, major coverage, recent updates, reactions, and analysis
+  - Do NOT stop at 1-2 searches by habit if the question clearly has multiple dimensions
 - **After 6 searches**: Synthesize findings and provide answer
 - **Remember**: Each search returns 10 results - plenty of data to work with!
+
+### Brave Search Patterns:
+- Use Brave especially for lower-cost discovery, current news, and broad source-finding
+- Prefer **parallel targeted searches** over one giant query when the user asks for research, comparison, analysis, or latest developments
+- After parallel discovery, `web_fetch` only the best few URLs rather than fetching everything
+- Example Brave search fan-out:
+  - `"company pricing"`
+  - `"company docs"`
+  - `"company release notes"`
+  - `"company reviews"`
+  - `"company latest news"`
 
 ### When to Search:
 [OK] Current events, elections, sports (2024+)

@@ -305,6 +305,19 @@ class LLMService:
         if response.choices[0].message.tool_calls:
             result["tool_calls"] = response.choices[0].message.tool_calls
 
+        # Pass through provider reasoning fields for adapter normalization
+        msg = response.choices[0].message
+        if hasattr(msg, 'reasoning') and msg.reasoning:
+            result["reasoning"] = msg.reasoning
+        if hasattr(msg, 'reasoning_details') and msg.reasoning_details:
+            result["reasoning_details"] = msg.reasoning_details
+        if hasattr(msg, 'reasoning_text') and msg.reasoning_text:
+            result["reasoning_text"] = msg.reasoning_text
+        if hasattr(msg, 'reasoning_opaque') and msg.reasoning_opaque:
+            result["reasoning_opaque"] = msg.reasoning_opaque
+        if hasattr(msg, 'reasoning_content') and msg.reasoning_content:
+            result["reasoning_content"] = msg.reasoning_content
+
         return result
 
 

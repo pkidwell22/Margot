@@ -36,6 +36,7 @@ export interface StreamRequestOptions {
   manualSkillNames?: string[];
   model?: string;
   reasoningLevel?: string;
+  internetProvider?: string;
 }
 
 /**
@@ -99,6 +100,10 @@ export function buildRequestBody(opts: StreamRequestOptions): Record<string, unk
 
   if (opts.reasoningLevel && opts.reasoningLevel !== 'default') {
     body.reasoning_level = opts.reasoningLevel;
+  }
+
+  if (opts.internetProvider) {
+    body.internet_provider = opts.internetProvider;
   }
 
   if (manualSkillNames && manualSkillNames.length > 0) {

@@ -34,7 +34,16 @@ export const TraceStep: React.FC<TraceStepProps> = ({
   isItemExpanded,
   onItemExpandedChange,
 }) => {
-  const hasVisibleContent = Boolean(step.reasoning || step.toolCalls.length > 0);
+  // Readable provider reasoning = has displayable text (not just opaque/encrypted metadata)
+  const hasReadableProviderReasoning = Boolean(step.providerReasoning?.text);
+  // Any provider reasoning content (including opaque-only) — used for visibility checks
+  const hasAnyProviderReasoning = Boolean(
+    step.providerReasoning?.text || step.providerReasoning?.details?.length || step.providerReasoning?.hasOpaque
+  );
+  const hasVisibleContent = Boolean(
+    step.reasoning || hasAnyProviderReasoning || step.toolCalls.length > 0
+  );
+  const showRunningReasoning = step.status === 'running' && isLast;
   const [expanded, setExpanded] = useState(hasVisibleContent || defaultExpanded);
   const [manualOverride, setManualOverride] = useState(false);
 
@@ -53,7 +62,7 @@ export const TraceStep: React.FC<TraceStepProps> = ({
   }, []);
 
   const isExpanded = expanded;
-  const motion = useCollapsibleMotion(isExpanded, [step.reasoning, step.toolCalls.length, step.status]);
+  const motion = useCollapsibleMotion(isExpanded, [step.reasoning, step.providerReasoning?.text, step.toolCalls.length, step.status]);
 
   const toolCount = step.toolCalls.length;
   const totalMs = step.toolCalls.reduce((sum, t) => sum + (t.durationMs || 0), 0);
@@ -86,9 +95,6 @@ export const TraceStep: React.FC<TraceStepProps> = ({
           </span>
         )}
 
-        <span data-slot="step-chevron" data-expanded={isExpanded}>
-          ›
-        </span>
       </div>
 
       <div
@@ -104,11 +110,42 @@ export const TraceStep: React.FC<TraceStepProps> = ({
           style={motion.bodyStyle}
         >
           <div data-slot="step-content">
-          {/* Reasoning block (if model provided thinking) */}
-          {step.reasoning && (
+          {/* Provider reasoning — native model thinking (shown first when available) */}
+          {step.providerReasoning?.text && (
+            <ReasoningBlock
+              text={step.providerReasoning.text}
+              defaultExpanded={step.status === 'running'}
+              source="provider"
+              running={showRunningReasoning}
+              itemId={`${traceId}:step:${step.step}:provider-reasoning`}
+              isExpanded={isItemExpanded?.(`${traceId}:step:${step.step}:provider-reasoning`)}
+              onExpandedChange={onItemExpandedChange}
+            />
+          )}
+
+          {/* Encrypted/opaque-only notice */}
+          {!step.providerReasoning?.text && (
+            step.providerReasoning?.details?.some(d => d.type === 'reasoning.encrypted') ||
+            step.providerReasoning?.hasOpaque
+          ) && (
+            <div data-component="reasoning" data-source="provider" data-encrypted="true">
+              <div data-slot="reasoning-preview">
+                <span data-slot="reasoning-label" data-source="provider">Reasoning</span>
+                <span data-slot="reasoning-title" style={{ opacity: 0.5, fontStyle: 'italic' }}>
+                  Model reasoning was redacted by the provider
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Synthetic trace reasoning — only hide when readable provider reasoning exists.
+              Opaque-only provider reasoning still allows synthetic fallback. */}
+          {!hasReadableProviderReasoning && step.reasoning && (
             <ReasoningBlock
               text={step.reasoning}
               defaultExpanded={false}
+              source="synthetic"
+              running={showRunningReasoning}
               itemId={`${traceId}:step:${step.step}:reasoning`}
               isExpanded={isItemExpanded?.(`${traceId}:step:${step.step}:reasoning`)}
               onExpandedChange={onItemExpandedChange}

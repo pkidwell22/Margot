@@ -64,6 +64,7 @@ export interface Conversation {
   message_count: number;
   created_at: string;
   conversation_type: 'main' | 'coding' | 'image' | 'video' | 'research' | 'deep_research_v2';
+  metadata?: Record<string, unknown>;
 }
 
 export interface ConversationListResponse {

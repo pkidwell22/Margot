@@ -1374,7 +1374,7 @@ async def _execute_tool_call_impl(
             ),
         }
 
-    # Route to Firecrawl for web search
+    # Route to appropriate search provider for web search
     if function_name == "search_web":
         query = arguments.get("query")
         if not query:
@@ -1384,13 +1384,67 @@ async def _execute_tool_call_impl(
             }
         num_results = arguments.get("num_results", 10)
 
-        logger.info(
-            f"[WEB] Firecrawl tool call: search_web(query='{query}', num_results={num_results})"
+        # Determine provider from request context
+        provider_name = (
+            request_context.internet_provider if request_context else "firecrawl"
         )
 
-        # Execute search with metadata and images
-        result = await search_service.search_web(
-            query, num_results, include_metadata=True, include_images=True, max_images=3
+        # Kill switch: if Brave disabled, fall back to Firecrawl
+        if provider_name == "brave" and not settings.brave_search_enabled:
+            logger.warning(
+                "[SEARCH] brave_disabled_fallback query=%s falling_back_to=firecrawl",
+                query[:50],
+            )
+            provider_name = "firecrawl"
+
+        logger.info(
+            "[SEARCH] provider=%s query=%s num_results=%d",
+            provider_name,
+            query[:80],
+            num_results,
+        )
+
+        # Execute search via provider router
+        import time as _time
+
+        from app.services.search.router import get_search_provider
+
+        provider = get_search_provider(provider_name)
+
+        t_search_start = _time.time()
+        try:
+            if provider_name == "firecrawl":
+                # Firecrawl supports extra kwargs
+                result = await provider.search_web(
+                    query,
+                    num_results,
+                    include_metadata=True,
+                    include_images=True,
+                    max_images=3,
+                )
+            else:
+                result = await provider.search_web(query, num_results)
+        except Exception as e:
+            elapsed_ms = (_time.time() - t_search_start) * 1000
+            logger.error(
+                "[SEARCH] provider=%s error=%s latency_ms=%.0f query=%s",
+                provider_name,
+                str(e)[:200],
+                elapsed_ms,
+                query[:80],
+            )
+            return {
+                "success": False,
+                "content": f"Search failed: {str(e)[:200]}",
+            }
+
+        elapsed_ms = (_time.time() - t_search_start) * 1000
+        logger.info(
+            "[SEARCH] provider=%s results=%d latency_ms=%.0f query=%s",
+            provider_name,
+            len(result.get("results", [])),
+            elapsed_ms,
+            query[:80],
         )
 
         if result["success"]:

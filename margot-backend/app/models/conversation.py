@@ -73,6 +73,7 @@ class ConversationListItem(BaseModel):
     created_at: datetime
     conversation_type: ConversationType = ConversationType.MAIN
     status: Optional[str] = None
+    metadata: Optional[dict] = None
 
     model_config = ConfigDict(from_attributes=True)
 

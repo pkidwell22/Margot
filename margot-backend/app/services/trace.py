@@ -83,6 +83,39 @@ def record_trace_event(
             step["reasoningPartial"] = bool(data.get("is_partial", False))
         return trace
 
+    if event == "provider_reasoning":
+        step = _find_step(trace, data.get("step")) or _last_step(trace)
+        if step is not None:
+            pr = step.get("providerReasoning") or {
+                "text": "",
+                "details": [],
+                "isPartial": True,
+                "hasOpaque": False,
+            }
+            if data.get("text"):
+                pr["text"] = _append_inline_reasoning(pr.get("text"), data["text"])
+            if data.get("details"):
+                pr["details"].extend(data["details"])
+                # Extract readable text from detail objects so the persisted
+                # trace matches what the frontend builds during live streaming
+                # (useTrace.ts provider_reasoning handler).
+                for d in data["details"]:
+                    if isinstance(d, dict):
+                        dtype = d.get("type", "")
+                        if dtype == "reasoning.text" and d.get("text"):
+                            pr["text"] = _append_inline_reasoning(
+                                pr.get("text"), d["text"]
+                            )
+                        elif dtype == "reasoning.summary" and d.get("summary"):
+                            pr["text"] = _append_reasoning(
+                                pr.get("text"), d["summary"]
+                            )
+            if data.get("has_opaque"):
+                pr["hasOpaque"] = True
+            pr["isPartial"] = bool(data.get("is_partial", True))
+            step["providerReasoning"] = pr
+        return trace
+
     if event == "tool_start":
         step = _find_step(trace, data.get("step")) or _last_step(trace)
         if step is not None:
@@ -181,6 +214,19 @@ def _append_reasoning(existing: Optional[str], next_text: str) -> str:
     if not incoming or incoming in current:
         return current
     return f"{current}\n{incoming}"
+
+
+def _append_inline_reasoning(existing: Optional[str], next_text: str) -> str:
+    current = existing or ""
+    incoming = next_text or ""
+
+    if not current:
+        return incoming.strip()
+    if not incoming.strip() or incoming in current:
+        return current
+
+    needs_space = not current[-1].isspace() and not incoming[0].isspace()
+    return f"{current}{' ' if needs_space else ''}{incoming}"
 
 
 def summarize_user_intent(query: str, max_len: int = 160) -> str:
@@ -685,7 +731,14 @@ ERROR_PATTERNS = {
     "permission": ["permission denied", "access denied", "forbidden"],
     "validation": ["invalid", "validation", "schema", "required field"],
     "network": ["connection", "dns", "unreachable", "network"],
-    "server_error": ["500", "502", "503", "internal server error", "bad gateway", "service unavailable"],
+    "server_error": [
+        "500",
+        "502",
+        "503",
+        "internal server error",
+        "bad gateway",
+        "service unavailable",
+    ],
     "billing_error": ["insufficient credits", "402", "billing"],
 }
 

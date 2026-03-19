@@ -22,6 +22,7 @@ export interface TraceEvent {
 export type TraceEventType =
   | "step_start"
   | "reasoning"
+  | "provider_reasoning"
   | "tool_start"
   | "tool_progress"
   | "tool_complete"
@@ -80,11 +81,20 @@ export interface ToolTrace {
   parallelGroup?: string | null;
 }
 
+/** Accumulated provider reasoning for a single step. */
+export interface ProviderReasoningState {
+  text: string;
+  details: Array<Record<string, any>>;
+  isPartial: boolean;
+  hasOpaque?: boolean;
+}
+
 /** State for one ReAct iteration (step). */
 export interface TraceStep {
   step: number;
   reasoning?: string;
   reasoningPartial?: boolean;
+  providerReasoning?: ProviderReasoningState;
   toolCalls: ToolTrace[];
   status: "running" | "complete";
   startedAt: string;

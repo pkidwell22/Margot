@@ -568,6 +568,7 @@ User: {user_msg.content[:200]}"""
                     last_message_role=latest_message_map.get(c.id, (None, {}))[0],
                     last_message_meta=latest_message_map.get(c.id, (None, {}))[1],
                 ),
+                metadata=c.meta or {},
             )
             for c in conversations
         ]

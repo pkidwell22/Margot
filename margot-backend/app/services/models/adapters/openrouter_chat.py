@@ -190,11 +190,60 @@ class OpenRouterChatAdapter(BaseLLMAdapter):
             }
             if hasattr(chunk.usage, "total_tokens") and chunk.usage.total_tokens:
                 usage["total_tokens"] = chunk.usage.total_tokens
+            # Extract reasoning_tokens from usage
+            rt = getattr(chunk.usage, 'reasoning_tokens', None)
+            if rt is not None:
+                usage["reasoning_tokens"] = rt
+            else:
+                ctd = getattr(chunk.usage, 'completion_tokens_details', None)
+                if ctd:
+                    rt2 = getattr(ctd, 'reasoning_tokens', None) if not isinstance(ctd, dict) else ctd.get('reasoning_tokens')
+                    if rt2 is not None:
+                        usage["reasoning_tokens"] = rt2
 
         # Provider metadata (OpenRouter-specific)
         provider_metadata = None
         if hasattr(chunk, "x_openrouter") and chunk.x_openrouter:
             provider_metadata = {"x_openrouter": chunk.x_openrouter}
+
+        # Extract provider reasoning — priority: details first, plain text fallback
+        reasoning_text = None
+        reasoning_details = None
+        reasoning_opaque = None
+
+        if choice and delta:
+            if hasattr(delta, 'reasoning_details') and delta.reasoning_details:
+                reasoning_details = []
+                for detail in delta.reasoning_details:
+                    if isinstance(detail, dict):
+                        # Already a dict — preserve raw, don't filter
+                        reasoning_details.append(detail)
+                    else:
+                        # SDK object — extract known attributes
+                        d = {}
+                        for attr in ('type', 'text', 'summary', 'data', 'signature', 'encrypted', 'id', 'index', 'format'):
+                            val = getattr(detail, attr, None)
+                            if val is not None:
+                                d[attr] = val
+                        if d:
+                            reasoning_details.append(d)
+            elif hasattr(delta, 'reasoning') and delta.reasoning:
+                reasoning_text = delta.reasoning
+
+            # Compat: reasoning_text (Copilot/OpenAI-compatible field)
+            if reasoning_text is None and reasoning_details is None:
+                rt = getattr(delta, 'reasoning_text', None)
+                if rt:
+                    reasoning_text = rt
+
+            # Compat: reasoning_content (interleaved model format, string only)
+            if reasoning_text is None and reasoning_details is None:
+                rc = getattr(delta, 'reasoning_content', None)
+                if rc and isinstance(rc, str):
+                    reasoning_text = rc
+
+            # Opaque continuity token (always capture independently)
+            reasoning_opaque = getattr(delta, 'reasoning_opaque', None) or None
 
         return NormalizedLLMChunk(
             content_delta=content_delta,
@@ -202,6 +251,9 @@ class OpenRouterChatAdapter(BaseLLMAdapter):
             finish_reason=finish_reason,
             usage=usage,
             provider_metadata=provider_metadata,
+            reasoning_text=reasoning_text,
+            reasoning_details=reasoning_details,
+            reasoning_opaque=reasoning_opaque,
         )
 
     @staticmethod
@@ -228,10 +280,51 @@ class OpenRouterChatAdapter(BaseLLMAdapter):
                     # Already a dict
                     tool_calls.append(tc)
 
+        # Normalize provider reasoning — same priority rule as streaming
+        reasoning_text = None
+        reasoning_details = None
+        reasoning_opaque = None
+        raw_details = result.get("reasoning_details")
+        if raw_details:
+            reasoning_details = []
+            for detail in raw_details:
+                if isinstance(detail, dict):
+                    # Already a dict — preserve raw, don't filter
+                    reasoning_details.append(detail)
+                else:
+                    # SDK object — extract known attributes
+                    d = {}
+                    for attr in ('type', 'text', 'summary', 'data', 'signature', 'encrypted', 'id', 'index', 'format'):
+                        val = getattr(detail, attr, None)
+                        if val is not None:
+                            d[attr] = val
+                    if d:
+                        reasoning_details.append(d)
+        elif result.get("reasoning"):
+            reasoning_text = result["reasoning"]
+
+        # Compat: reasoning_text (Copilot/OpenAI-compatible field)
+        if reasoning_text is None and reasoning_details is None:
+            rt = result.get("reasoning_text")
+            if rt:
+                reasoning_text = rt
+
+        # Compat: reasoning_content (interleaved model format, string only)
+        if reasoning_text is None and reasoning_details is None:
+            rc = result.get("reasoning_content")
+            if rc and isinstance(rc, str):
+                reasoning_text = rc
+
+        # Opaque continuity token
+        reasoning_opaque = result.get("reasoning_opaque") or None
+
         return NormalizedLLMResult(
             content=result.get("content"),
             tool_calls=tool_calls,
             finish_reason=result.get("finish_reason"),
             usage=result.get("usage", {}),
             provider_metadata={"model": result.get("model")},
+            reasoning_text=reasoning_text,
+            reasoning_details=reasoning_details,
+            reasoning_opaque=reasoning_opaque,
         )
