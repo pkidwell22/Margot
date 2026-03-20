@@ -1,69 +1,95 @@
 # Margot
 
-Margot is an AI assistant platform with a FastAPI backend, a React/Tauri desktop client, and a native SwiftUI iOS client. The current product centers on a model-selectable coordinator, chat-scoped internet provider selection, inline reasoning/tool traces, long-running tool workflows, chat history + memory, skills, browser automation, research modes, scheduled tasks, and media generation.
+Margot is an AI assistant platform with three active clients:
 
-## Repo Layout
+- `margot-backend/` - FastAPI backend, tool/runtime orchestration, workers, prompts, migrations, tests
+- `margot-ui/` - React + TypeScript desktop/web client (also runs inside Tauri)
+- `IOS-APP/` - Native SwiftUI iOS client
 
-```
-margot-backend/   FastAPI backend, agents, tools, prompts, DB migrations, workers
-margot-ui/        React + TypeScript desktop app (runs in browser or Tauri shell)
-IOS-APP/          Native iOS app (SwiftUI)
-AGENTS.md         Detailed architecture and runtime reference
-```
+The current product centers on a model-selectable coordinator, chat-scoped internet provider selection, inline reasoning/tool traces, context laundering for large tool payloads, browser automation, research modes, scheduled tasks, skills, media generation, and multi-connection Google Cloud tooling.
 
 ## Current Product Surface
 
-### Desktop
-- Main chat experience with streaming assistant responses
-- Unified inline reasoning + tool trace previews that stay visible during active workflows
-- Skill-first slash menu (`/`) and queued `Use In Chat` skill flow
-- Skills Library + Injection Debugger
-- Coordinator model picker with app-scoped persistence and backend-curated model catalog
-- Chat-scoped internet provider picker (`Firecrawl` or `Brave Search`) next to model selection
-- Chat library grouped by recency (`Pinned`, `Today`, `Last 7 Days`, month buckets)
-- Assistant message footer now shows relative timestamp plus the responding model label
-- `Code` tab currently reuses the chat surface, while keeping `Review` and `Project files` side panes visible
-- Scheduled Tasks and Configuration pages
+### Desktop (`margot-ui/`)
 
-### iOS
-- Native chat with SSE streaming and attachments
-- Slash skill queueing, Skills Library, Skill Detail, and Injection Debugger
-- Tool trace + reasoning trace support for standard sessions
-- Coordinator model selection in Advanced Settings using the same curated backend catalog
-- Scheduled Tasks and Settings surfaces
-- Conversation sidebar grouped by recency with search
+- Streaming chat with inline reasoning + tool trace surfaces
+- Coordinator model picker backed by the backend model catalog
+- Chat-scoped internet provider picker (`brave` or `firecrawl`)
+- Skill-first slash menu, Skills Library, and injection/debug tooling
+- Chat history grouped by recency (`Pinned`, `Today`, `Last 7 Days`, month buckets)
+- Scheduled Tasks page and configuration/admin-facing surfaces
+- Image/video/chat rendering for markdown, traces, uploads, and Vega-Lite content
 
-### Backend
-- Model-agnostic coordinator runtime via OpenRouter with profile/capability resolution
-- Current default certified coordinator: `x-ai/grok-4.1-fast`
-- Current interactive coordinator resilience: pre-first-real-chunk failure classification, conservative retry/fallback, and provider model verification logs
-- Search-provider routing for chat-scoped internet provider selection:
-  - `firecrawl` for search + fetch parity
-  - `brave` for lower-cost `web_search` in standard chat
-  - `web_fetch`, Light Research V2, and Deep Research V2 remain Firecrawl-backed in v1
-- Four-layer memory system (short-term, semantic, episodic, procedural)
-- Browser agent / browser lite tooling, Google Cloud, GitHub, file ops, search, Gmail, Drive, Sheets, Calendar, PageSpeed, TTS, image generation, video generation
-- Scheduled task executor with continuation slices, cancellation, and verification guardrails
-- Skills system with library/debug routes and optional generated-skill runtime
+### iOS (`IOS-APP/`)
 
-## Coordinator Model Selection
+- Native SwiftUI chat with SSE streaming, attachments, and grouped conversation history
+- Tool trace summary/feed for standard chat sessions
+- Skills Library, slash-skill queueing, and injection/debug surfaces
+- Coordinator model selection and default internet-provider persistence
+- Scheduled Tasks UI and advanced settings for reasoning/media/browser toggles
 
-- Interactive chat now supports backend-curated coordinator model selection across desktop and iOS.
-- The backend exposes `/api/models/coordinator` and `/api/models/coordinator/{model_id}` as the source of truth for selectable models, tiers, warnings, and badges.
-- The coordinator runtime resolves the selected model through `ModelProfile` + `ModelCatalog` and executes through a normalized OpenRouter adapter.
-- The current catalog includes certified, fallback-assisted, and experimental tiers; scheduled tasks intentionally remain pinned to the default certified Grok path.
-- The interactive coordinator also includes a conservative resilience layer: pre-first-chunk failure classification, one retry for clearly transient failures, and fallback to the default certified coordinator for selected retryable model-attributable failures.
+### Backend (`margot-backend/`)
 
-## Core Modes
+- Model-agnostic OpenRouter coordinator with curated model catalog and runtime capability resolution
+- Default certified coordinator: `x-ai/grok-4.1-fast`
+- Interactive chat resilience: pre-first-real-chunk failure classification, retry, and fallback handling
+- Chat-scoped internet provider routing:
+  - `brave` for lower-cost `web_search`
+  - `firecrawl` for search/fetch parity, `web_fetch`, and research runtimes
+- Context laundering service for tool outputs before LLM reinjection
+- Memory system (short-term, semantic, episodic, procedural)
+- Browser automation, Google Cloud, GitHub, file ops, search, media generation, skills, and scheduled tasks
+
+## Architecture Highlights
+
+### Coordinator Runtime
+
+- Interactive chat resolves `request.model` through `ModelCatalog` and `ModelProfile`
+- `OpenRouterChatAdapter` normalizes streaming and non-streaming completions
+- Certified coordinator models in `margot-backend/app/services/models/profiles.py`:
+  - `x-ai/grok-4.1-fast`
+  - `anthropic/claude-sonnet-4.6`
+  - `google/gemini-3.1-pro-preview-customtools`
+- Fallback models include `openai/gpt-5.4`, `z-ai/glm-5`, `minimax/minimax-m2.5`, `minimax/minimax-m2.7`, `moonshotai/kimi-k2.5`, `xiaomi/mimo-v2-pro`, and `xiaomi/mimo-v2-omni`
+
+### Context Laundering
+
+- Large tool payloads are processed by `margot-backend/app/services/context_launderer.py` before being appended back into LLM context
+- Integrated across:
+  - streaming chat
+  - non-streaming chat
+  - scheduled task executor
+  - legacy deep research
+  - Deep Research V2
+- Modes currently used: `raw`, `summary`, `truncated`, `already_processed`
+- Helper-model contract uses `settings.fast_model` (default `openai/gpt-4o-mini`)
+- Admin visibility: `GET /api/admin/launderer-stats`
+
+### Research Tiers
 
 | Mode | Purpose |
 |---|---|
 | Standard chat | Fast general assistant with tools |
-| Light Research V2 | Faster structured research pass |
-| Deep Research V2 | Multi-agent premium research |
-| Browser Control | Agentic browser automation |
-| Nano Banana | Image generation / edit / blend |
-| Veo 3.1 | Video generation |
+| Light Research | Faster subtopic-based research pipeline |
+| Deep Research V2 | 4-agent premium research with cross-pollination |
+
+Deep Research V2 keeps a dedicated worker-compression path for search-heavy results and marks those payloads as already processed so they are not re-summarized by the shared launderer.
+
+### Scheduled Tasks
+
+- Scheduled tasks are the canonical proactive automation surface
+- Legacy heartbeat/watch runtime is retired
+- Executor supports continuations, cooperative cancellation, verification guardrails, and runtime skill injection
+- Scheduled tasks intentionally remain pinned to the default certified Grok coordinator path rather than user-selected chat models
+
+## Repo Layout
+
+```text
+margot-backend/   FastAPI backend, agents, tools, prompts, DB migrations, workers
+margot-ui/        React + TypeScript desktop/web client
+IOS-APP/          Native SwiftUI iOS client
+agents.md         Current architecture and runtime reference
+```
 
 ## Quick Start
 
@@ -87,7 +113,7 @@ npm install
 npm run dev
 ```
 
-### Desktop Tauri Shell
+### Tauri Shell
 
 ```bash
 cd margot-ui
@@ -112,52 +138,56 @@ POSTGRES_PASSWORD=...
 ```
 
 Common optional integrations:
+
 - `OPENAI_API_KEY` - embeddings
-- `FIRECRAWL_API_KEY` - web search / scraping
-- `BRAVE_SEARCH_API_KEY` - Brave Search web discovery
-- `BRAVE_SEARCH_ENABLED=true` - enable Brave search routing
+- `FIRECRAWL_API_KEY` - Firecrawl-backed web search/scraping
+- `BRAVE_SEARCH_API_KEY` - Brave Search discovery
+- `BRAVE_SEARCH_ENABLED=true` - enable Brave provider routing
 - `GOOGLE_AI_STUDIO_API_KEY` - image + video generation
 - `ELEVENLABS_API_KEY` - TTS
 - `GITHUB_TOKEN` - GitHub tooling
 
-Feature flags worth knowing:
-- `TASK_EXECUTOR_ENABLED=false`
-- `WORKER_MODE=off`
+Notable feature flags/config toggles:
+
+- `COORDINATOR_FALLBACK_ENABLED=true`
 - `ENABLE_SKILLS_V2=false`
 - `ENABLE_GENERATED_SKILLS=false`
-- `COORDINATOR_FALLBACK_ENABLED=true`
+- `TASK_EXECUTOR_ENABLED=false`
+- `CONTEXT_LAUNDERER_ENABLED=true`
+- `CONTEXT_LAUNDERER_COORDINATOR_ENABLED=true`
+- `CONTEXT_LAUNDERER_TASK_EXECUTOR_ENABLED=true`
+- `CONTEXT_LAUNDERER_RESEARCH_ENABLED=true`
 
-## Important API Routes
+## Important Routes
 
 | Method | Route | Purpose |
 |---|---|---|
 | `GET` | `/api/health` | Health check |
-| `POST` | `/api/chat/stream` | Main streaming chat endpoint |
-| `POST` | `/api/chat/completions` | Main chat endpoint |
-| `GET` | `/api/models/coordinator` | Curated coordinator model catalog |
+| `POST` | `/api/chat/stream` | Main streaming chat |
+| `POST` | `/api/chat/completions` | Main non-streaming chat |
+| `GET` | `/api/models/coordinator` | Coordinator model catalog |
 | `GET` | `/api/models/coordinator/{model_id}` | Coordinator model detail |
 | `GET` | `/api/conversations` | Conversation list |
 | `GET` | `/api/conversations/{id}` | Conversation detail |
-| `GET` | `/api/chat/conversations` | Legacy compatibility route |
-| `POST` | `/api/files/upload` | File uploads |
+| `GET` | `/api/chat/conversations` | Legacy compatibility conversation route |
+| `POST` | `/api/files/upload` | File upload |
 | `GET` | `/api/skills` | Skill list |
-| `GET` | `/api/skills/{skill_name}` | Skill detail |
-| `POST` | `/api/skills/debug-partition` | Injection debugger backend |
-| `GET` | `/api/scheduled-tasks` | List scheduled tasks |
 | `POST` | `/api/scheduled-tasks` | Create scheduled task |
+| `GET` | `/api/admin/launderer-stats` | Context laundering metrics |
 | `POST` | `/api/images/generate` | Image generation |
-| `POST` | `/api/deep-research-v2/start` | Deep research |
+| `POST` | `/api/deep-research-v2/start` | Deep Research V2 |
 
-## Notes
+## Current Notes
 
-- Scheduled tasks are the canonical proactive automation path. The legacy heartbeat/watch subsystem is retired.
-- Google Cloud tooling runs through the backend-local runtime; a separate Cloud Run MCP service is not required by the current code path.
-- The old Freya coding subagent is not part of the active runtime anymore.
+- Google Cloud tooling runs from a backend-local runtime; a separate Cloud Run MCP service is not required by the active code path.
+- The old Freya coding subagent is not part of the active runtime.
+- `tool_summarizer.py` still exists as a compatibility shim, but the canonical tool-result reinjection path is now `context_launderer.py`.
+- `token_count` still exists in conversation schema/service responses, but it is not an active surfaced UI feature.
 
 ## More Documentation
 
-- `AGENTS.md` - architecture, runtime, tools, and historical notes
-- `Ide-of-March-sprint/agnostic-coordinator/` - planning and rollout docs for the model-agnostic coordinator work
+- `agents.md` - current architecture, runtime surfaces, and active subsystem notes
+- `Ide-of-March-sprint/` - planning docs for active branch workstreams
 
 ## License
 
