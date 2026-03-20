@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 
-export const TRACE_OPEN_MS = 240;
-export const TRACE_CLOSE_MS = 200;
+export const TRACE_OPEN_MS = 140;
+export const TRACE_CLOSE_MS = 120;
 
 
-export function useHeldValue(active: boolean, holdMs: number = 220): boolean {
+export function useHeldValue(active: boolean, holdMs: number = 80): boolean {
   const [held, setHeld] = useState(active);
 
   useEffect(() => {
@@ -27,8 +27,8 @@ export function useDeferredContent(expanded: boolean, unmountDelayMs: number = T
 
   useEffect(() => {
     if (expanded) {
-      const frame = requestAnimationFrame(() => setReady(true));
-      return () => cancelAnimationFrame(frame);
+      setReady(true);
+      return;
     }
 
     const timer = window.setTimeout(() => setReady(false), unmountDelayMs);

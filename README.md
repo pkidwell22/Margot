@@ -1,6 +1,6 @@
 # Margot
 
-Margot is an AI assistant platform with a FastAPI backend, a React/Tauri desktop client, and a native SwiftUI iOS client. The current product centers on a model-selectable coordinator, long-running tool workflows, chat history + memory, skills, browser automation, research modes, scheduled tasks, and media generation.
+Margot is an AI assistant platform with a FastAPI backend, a React/Tauri desktop client, and a native SwiftUI iOS client. The current product centers on a model-selectable coordinator, chat-scoped internet provider selection, inline reasoning/tool traces, long-running tool workflows, chat history + memory, skills, browser automation, research modes, scheduled tasks, and media generation.
 
 ## Repo Layout
 
@@ -15,11 +15,13 @@ AGENTS.md         Detailed architecture and runtime reference
 
 ### Desktop
 - Main chat experience with streaming assistant responses
-- Inline reasoning + tool trace previews that stay visible during active workflows
+- Unified inline reasoning + tool trace previews that stay visible during active workflows
 - Skill-first slash menu (`/`) and queued `Use In Chat` skill flow
 - Skills Library + Injection Debugger
 - Coordinator model picker with app-scoped persistence and backend-curated model catalog
+- Chat-scoped internet provider picker (`Firecrawl` or `Brave Search`) next to model selection
 - Chat library grouped by recency (`Pinned`, `Today`, `Last 7 Days`, month buckets)
+- Assistant message footer now shows relative timestamp plus the responding model label
 - `Code` tab currently reuses the chat surface, while keeping `Review` and `Project files` side panes visible
 - Scheduled Tasks and Configuration pages
 
@@ -35,6 +37,10 @@ AGENTS.md         Detailed architecture and runtime reference
 - Model-agnostic coordinator runtime via OpenRouter with profile/capability resolution
 - Current default certified coordinator: `x-ai/grok-4.1-fast`
 - Current interactive coordinator resilience: pre-first-real-chunk failure classification, conservative retry/fallback, and provider model verification logs
+- Search-provider routing for chat-scoped internet provider selection:
+  - `firecrawl` for search + fetch parity
+  - `brave` for lower-cost `web_search` in standard chat
+  - `web_fetch`, Light Research V2, and Deep Research V2 remain Firecrawl-backed in v1
 - Four-layer memory system (short-term, semantic, episodic, procedural)
 - Browser agent / browser lite tooling, Google Cloud, GitHub, file ops, search, Gmail, Drive, Sheets, Calendar, PageSpeed, TTS, image generation, video generation
 - Scheduled task executor with continuation slices, cancellation, and verification guardrails
@@ -108,6 +114,8 @@ POSTGRES_PASSWORD=...
 Common optional integrations:
 - `OPENAI_API_KEY` - embeddings
 - `FIRECRAWL_API_KEY` - web search / scraping
+- `BRAVE_SEARCH_API_KEY` - Brave Search web discovery
+- `BRAVE_SEARCH_ENABLED=true` - enable Brave search routing
 - `GOOGLE_AI_STUDIO_API_KEY` - image + video generation
 - `ELEVENLABS_API_KEY` - TTS
 - `GITHUB_TOKEN` - GitHub tooling
@@ -124,6 +132,7 @@ Feature flags worth knowing:
 | Method | Route | Purpose |
 |---|---|---|
 | `GET` | `/api/health` | Health check |
+| `POST` | `/api/chat/stream` | Main streaming chat endpoint |
 | `POST` | `/api/chat/completions` | Main chat endpoint |
 | `GET` | `/api/models/coordinator` | Curated coordinator model catalog |
 | `GET` | `/api/models/coordinator/{model_id}` | Coordinator model detail |

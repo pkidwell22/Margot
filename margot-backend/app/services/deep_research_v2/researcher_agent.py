@@ -536,13 +536,17 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
                     f"{metrics['chars_saved']:,} chars saved"
                 )
 
+            # Mark as already-processed so the context launderer skips re-summarization
+            from app.services.context_launderer import mark_as_processed
+
             # Return in same format as input
             if isinstance(result, list):
-                return compressed_items
+                marked = {"data": compressed_items}
+                return mark_as_processed(marked)
             else:
                 result["data"] = compressed_items
                 result["compressed"] = True
-                return result
+                return mark_as_processed(result)
 
         except Exception as e:
             logger.warning(
@@ -670,17 +674,22 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
                     }
                     messages.append(assistant_message)
 
-                    # Add tool results
-                    for tr in tool_results:
-                        result_str = json.dumps(tr["result"], default=str)
-                        if len(result_str) > 15000:
-                            result_str = result_str[:15000] + "... [truncated]"
+                    # Add tool results (processed through context launderer)
+                    from app.services.context_launderer import get_context_launderer
 
+                    _v2_cl = get_context_launderer()
+                    for tr in tool_results:
+                        _v2_laundered = await _v2_cl.process_for_llm(
+                            tool_name=tr["name"],
+                            raw_result=tr["result"],
+                            source_context="deep_research_v2",
+                            max_output_chars=15000,
+                        )
                         messages.append(
                             {
                                 "role": "tool",
                                 "tool_call_id": tr["tool_call_id"],
-                                "content": result_str,
+                                "content": _v2_laundered.content,
                             }
                         )
 
@@ -1213,13 +1222,21 @@ Perform 1-3 additional searches to explore connections, then output your cross-r
                     }
                     messages.append(assistant_message)
 
+                    from app.services.context_launderer import get_context_launderer
+
+                    _xref_cl = get_context_launderer()
                     for tr in tool_results:
-                        result_str = json.dumps(tr["result"], default=str)[:10000]
+                        _xref_laundered = await _xref_cl.process_for_llm(
+                            tool_name=tr["name"],
+                            raw_result=tr["result"],
+                            source_context="deep_research_v2",
+                            max_output_chars=10000,
+                        )
                         messages.append(
                             {
                                 "role": "tool",
                                 "tool_call_id": tr["tool_call_id"],
-                                "content": result_str,
+                                "content": _xref_laundered.content,
                             }
                         )
                 else:

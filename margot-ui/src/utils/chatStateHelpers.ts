@@ -124,6 +124,13 @@ export function updateWithError(
   }));
 }
 
+export function updateAssistantModel(
+  messages: Message[],
+  model: string,
+): Message[] {
+  return updateLastAssistantMessage(messages, () => ({ model }));
+}
+
 /**
  * Updates the last assistant message to show a search/loading state.
  */

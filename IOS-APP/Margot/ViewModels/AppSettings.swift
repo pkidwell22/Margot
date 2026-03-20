@@ -20,6 +20,15 @@ final class AppSettings {
 
     init() {
         normalizeUserIdentity()
+        migrateReasoningSettings()
+    }
+
+    /// Migrate boolean-only reasoning to level-based. If the old toggle was
+    /// on but no level was ever set, bump the level to "default".
+    private func migrateReasoningSettings() {
+        if enableReasoning && selectedReasoningLevel == "none" {
+            selectedReasoningLevel = "default"
+        }
     }
 
     private func normalizeUserIdentity() {
@@ -36,6 +45,9 @@ final class AppSettings {
 
     @ObservationIgnored
     @AppStorage("enableReasoning") var enableReasoning = false
+
+    @ObservationIgnored
+    @AppStorage("selectedReasoningLevel") var selectedReasoningLevel: String = "none"
 
     @ObservationIgnored
     @AppStorage("enableMemory") var enableMemory = true
@@ -56,6 +68,11 @@ final class AppSettings {
 
     @ObservationIgnored
     @AppStorage("useBrowserControl") var useBrowserControl = false
+
+    // MARK: - Internet Provider
+
+    @ObservationIgnored
+    @AppStorage("defaultInternetProvider") var defaultInternetProvider: String = "brave"
 
     // MARK: - Coordinator Model Selection (Phase 3)
 

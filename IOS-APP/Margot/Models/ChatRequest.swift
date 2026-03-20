@@ -10,6 +10,7 @@ struct ChatRequest: Codable, Sendable {
     var conversationId: String? = nil
     var enableMemory: Bool = true
     var enableReasoning: Bool = false
+    var reasoningLevel: String? = nil
     // Research modes
     var useLightResearch: Bool = false
     var useDeepResearchV2: Bool = false
@@ -18,6 +19,7 @@ struct ChatRequest: Codable, Sendable {
     var useVeo: Bool = false
     var useBrowserControl: Bool = false
     var manualSkillNames: [String]? = nil
+    var internetProvider: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case messages, model, temperature, stream
@@ -26,12 +28,14 @@ struct ChatRequest: Codable, Sendable {
         case conversationId = "conversation_id"
         case enableMemory = "enable_memory"
         case enableReasoning = "enable_reasoning"
+        case reasoningLevel = "reasoning_level"
         case useLightResearch = "use_light_research"
         case useDeepResearchV2 = "use_deep_research_v2"
         case useNanoBanana = "use_nano_banana"
         case useVeo = "use_veo"
         case useBrowserControl = "use_browser_control"
         case manualSkillNames = "manual_skill_names"
+        case internetProvider = "internet_provider"
     }
 }
 

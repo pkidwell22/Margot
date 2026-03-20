@@ -9,6 +9,7 @@ enum TraceEventPayload: Equatable, Sendable {
     case toolError(ToolErrorPayload)
     case stepComplete(step: Int)
     case reasoning(ReasoningPayload)
+    case providerReasoning(ProviderReasoningPayload)
     case stepStart(step: Int)
     case unhandled
 }
@@ -26,11 +27,28 @@ struct ReasoningPayload: Codable, Equatable, Sendable {
     }
 }
 
+struct ProviderReasoningPayload: Codable, Equatable, Sendable {
+    let step: Int?
+    let text: String?
+    let details: [RawJSON]?
+    let hasOpaque: Bool?
+    let isPartial: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case step, text, details
+        case hasOpaque = "has_opaque"
+        case isPartial = "is_partial"
+    }
+}
+
 struct ReasoningSegment: Identifiable, Equatable, Sendable {
     let id: String  // "reasoning-{step}"
     let step: Int
     var text: String
     var isPartial: Bool
+    var providerText: String = ""
+    var hasOpaque: Bool = false
+    var providerUnlocked: Bool = false
 }
 
 struct ToolStartPayload: Codable, Equatable, Sendable {
@@ -241,6 +259,8 @@ struct TraceStep: Codable, Equatable, Sendable {
     let status: String?
     let reasoning: String?
     let reasoningPartial: Bool?
+    let providerReasoningText: String?
+    let hasOpaqueReasoning: Bool?
 }
 
 struct PersistedToolCall: Codable, Equatable, Sendable {
@@ -337,13 +357,13 @@ struct SkillMatchReason: Codable, Sendable {
 
 enum DisplayTraceItem: Identifiable {
     case stepHeader(step: Int, toolCount: Int, durationMs: Int)
-    case reasoning(id: String, step: Int, text: String)
+    case reasoning(id: String, step: Int, text: String, questionTitle: String?, hasOpaque: Bool)
     case toolCall(DisplayToolCall)
 
     var id: String {
         switch self {
         case .stepHeader(let step, _, _): return "step-header-\(step)"
-        case .reasoning(let id, _, _): return id
+        case .reasoning(let id, _, _, _, _): return id
         case .toolCall(let call): return call.id
         }
     }
@@ -354,8 +374,13 @@ enum DisplayTraceItem: Identifiable {
 extension MessageTrace {
     var hasReasoning: Bool {
         (steps ?? []).contains { step in
-            guard let r = step.reasoning else { return false }
-            return !r.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if let r = step.reasoning, !r.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return true
+            }
+            if let pr = step.providerReasoningText, !pr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return true
+            }
+            return step.hasOpaqueReasoning == true
         }
     }
 
@@ -368,12 +393,28 @@ extension MessageTrace {
             let durationMs = (step.toolCalls ?? []).compactMap(\.durationMs).reduce(0, +)
             items.append(.stepHeader(step: stepNum, toolCount: toolCount, durationMs: durationMs))
 
-            if let reasoning = step.reasoning,
+            // Prefer provider reasoning text (upgrade-in-place result), fall back to synthetic
+            let displayText = step.providerReasoningText ?? step.reasoning
+            let hasOpaque = step.hasOpaqueReasoning ?? false
+
+            if let reasoning = displayText,
                !reasoning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let questionTitle = ReasoningHelpers.extractQuestion(from: step.reasoning ?? reasoning)
                 items.append(.reasoning(
                     id: "reasoning-\(stepNum)",
                     step: stepNum,
-                    text: reasoning
+                    text: reasoning,
+                    questionTitle: questionTitle,
+                    hasOpaque: hasOpaque
+                ))
+            } else if hasOpaque {
+                // Opaque-only: show notice even if no readable text
+                items.append(.reasoning(
+                    id: "reasoning-\(stepNum)",
+                    step: stepNum,
+                    text: "",
+                    questionTitle: nil,
+                    hasOpaque: true
                 ))
             }
             for tc in step.toolCalls ?? [] {

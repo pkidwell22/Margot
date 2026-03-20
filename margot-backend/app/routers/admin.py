@@ -116,6 +116,31 @@ async def get_memory_stats():
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Context Launderer observability (CLO-005)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+@router.get("/launderer-stats")
+async def get_launderer_stats():
+    """Return context launderer process-lifetime metrics."""
+    from app.services.context_launderer import get_context_launderer
+
+    cl = get_context_launderer()
+    metrics = cl.get_metrics()
+
+    return {
+        **metrics,
+        "config": {
+            "global_enabled": settings.context_launderer_enabled,
+            "coordinator_enabled": settings.context_launderer_coordinator_enabled,
+            "task_executor_enabled": settings.context_launderer_task_executor_enabled,
+            "research_enabled": settings.context_launderer_research_enabled,
+        },
+        "timestamp": datetime.utcnow().isoformat(),
+    }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Admin auth dependency
 # ─────────────────────────────────────────────────────────────────────────────
 

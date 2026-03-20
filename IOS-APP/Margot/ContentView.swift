@@ -12,4 +12,5 @@ struct ContentView: View {
         .environment(ChatViewModel())
         .environment(AppState())
         .environment(AppSettings())
+        .environment(ModelCatalogService())
 }

@@ -21,7 +21,7 @@ enum SSEEvent: Equatable, Sendable {
     case titleUpdate(conversationId: String, title: String)
 
     // Stream complete
-    case done(usage: UsageStats?, reason: String?)
+    case done(usage: UsageStats?, reason: String?, model: String?)
 
     // Error occurred
     case error(message: String)
@@ -77,6 +77,7 @@ struct SSEEventRaw: Codable, Sendable {
     // Done
     let usage: UsageStats?
     let reason: String?
+    let model: String?
     // Error
     let message: String?
     let error: String?
@@ -86,7 +87,7 @@ struct SSEEventRaw: Codable, Sendable {
     let traceDataRaw: RawJSON?
 
     enum CodingKeys: String, CodingKey {
-        case type, content, status, detail, timestamp
+        case type, content, status, detail, timestamp, model
         case images, video, title, usage, reason, message, error
         case searchImagesSnake = "search_images"
         case searchImagesCamel = "searchImages"
@@ -126,7 +127,7 @@ struct SSEEventRaw: Codable, Sendable {
             )
 
         case "done":
-            return .done(usage: usage, reason: reason)
+            return .done(usage: usage, reason: reason, model: model)
 
         case "error":
             return .error(message: message ?? error ?? "Unknown error")
@@ -162,6 +163,8 @@ struct SSEEventRaw: Codable, Sendable {
             return .stepComplete(step: rawData?.decode(StepData.self)?.step ?? 0)
         case "reasoning":
             if let p = rawData?.decode(ReasoningPayload.self) { return .reasoning(p) }
+        case "provider_reasoning":
+            if let p = rawData?.decode(ProviderReasoningPayload.self) { return .providerReasoning(p) }
         case "step_start":
             struct StepStartData: Codable { let step: Int? }
             return .stepStart(step: rawData?.decode(StepStartData.self)?.step ?? 0)

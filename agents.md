@@ -66,13 +66,18 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
 
 ---
 
-## Current Product Snapshot (2026-03-18)
+## Current Product Snapshot (2026-03-19)
 
-- Desktop chat currently includes grouped chat history (`Pinned`, `Today`, `Last 7 Days`, month buckets), skill-first slash menu flows, inline reasoning/tool trace previews, and a `Code` tab that reuses the main chat surface while preserving `Review` and `Project files` side panes.
+- Desktop chat currently includes grouped chat history (`Pinned`, `Today`, `Last 7 Days`, month buckets), skill-first slash menu flows, a unified inline reasoning/tool trace UI, chat-scoped internet provider selection, and a `Code` tab that reuses the main chat surface while preserving `Review` and `Project files` side panes.
 - iOS currently includes slash skill queueing, Skills Library + Skill Detail, Injection Debugger, grouped conversation history with search, and tool/reasoning traces for standard sessions.
 - Desktop and iOS now both support app-scoped coordinator model selection from a backend-curated catalog, with experimental models behind explicit debug toggles.
 - Interactive chat now runs through the model-agnostic coordinator path: `request.model` -> `ModelCatalog` -> `CoordinatorRuntimeConfig` -> `OpenRouterChatAdapter`.
 - The coordinator has a conservative resilience layer for interactive chat only: pre-first-real-chunk failure classification, one retry for transient transport failures, and fallback to the default certified coordinator for selected retryable/model-attributable failures.
+- Standard desktop chat now supports chat-scoped internet provider selection:
+ - `firecrawl` remains the default and powers search + fetch behavior,
+ - `brave` routes `web_search` through Brave Search for lower-cost discovery,
+ - `web_fetch`, Light Research V2, and Deep Research V2 remain Firecrawl-backed in v1.
+- Desktop assistant message footers now show both relative timestamp and responding model label.
 - Current promoted coordinator tiers in code: certified = Grok 4.1 Fast, Claude Sonnet 4.6, Gemini 3.1 Pro Preview CustomTools; fallback = GPT-5.4, GLM-5, Minimax M2.5, Kimi K2.5. DeepSeek V3.2 Speciale was removed from the active coordinator catalog after certification/provider-path incompatibility.
 - Scheduled tasks remain the only supported proactive automation surface; the heartbeat/watch subsystem is retired.
 - Scheduled tasks intentionally remain pinned to the default certified Grok path rather than participating in app-scoped model selection.
@@ -157,8 +162,9 @@ Margot is an intelligent AI desktop assistant built on a multi-agent architectur
  - Tool selection and usage
  - Conversation history utilization
  - Default property handling (Google Cloud)
- - Web search vs local file prioritization
- - Calculation and data synthesis
+  - Web search vs local file prioritization
+  - Brave-specific parallel search fan-out for multi-angle web research
+  - Calculation and data synthesis
 
 **Tool Selection Strategy** (LOBSTER-01):
 1. **Tier 1 - Purpose-built tools first** (Google Cloud, GitHub, Desktop Commander file tools, research/image/video tools)

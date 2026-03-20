@@ -47,6 +47,9 @@ final class ChatViewModel {
     /// Skills queued for the next message
     var queuedSkills: [SkillSummary] = []
 
+    /// Conversation-scoped internet provider (e.g. "brave", "firecrawl")
+    var internetProvider: String = "brave"
+
     // MARK: - Dependencies
 
     private let apiClient = APIClient.shared
@@ -95,6 +98,7 @@ final class ChatViewModel {
         uploadProgress = nil
         isLoadingHistory = false
         queuedSkills = []
+        internetProvider = settings?.defaultInternetProvider ?? "brave"
         hasMoreMessages = false
         isLoadingOlderMessages = false
         nextMessageCursor = nil
@@ -125,6 +129,14 @@ final class ChatViewModel {
         isLoadingOlderMessages = false
         nextMessageCursor = nil
         scrollAnchorAfterPrepend = nil
+
+        // Restore conversation-scoped provider from saved metadata
+        if let savedProvider = conversation.metadata?.internetProvider,
+           savedProvider == "brave" || savedProvider == "firecrawl" {
+            internetProvider = savedProvider
+        } else {
+            internetProvider = settings?.defaultInternetProvider ?? "brave"
+        }
 
         do {
             let response = try await apiClient.getConversationMessages(
@@ -420,6 +432,24 @@ final class ChatViewModel {
             ))
         }
 
+        // Derive reasoning settings from reasoning level
+        let level = settings?.selectedReasoningLevel ?? "none"
+        let derivedEnableReasoning: Bool
+        let derivedReasoningLevel: String?
+
+        switch level {
+        case "none":
+            derivedEnableReasoning = false
+            derivedReasoningLevel = nil
+        case "default":
+            derivedEnableReasoning = true
+            derivedReasoningLevel = nil
+        default:
+            derivedEnableReasoning = true
+            derivedReasoningLevel = level
+        }
+
+        let provider = internetProvider.isEmpty ? nil : internetProvider
         let request = ChatRequest(
             messages: chatMessages,
             model: settings?.selectedCoordinatorModel.isEmpty == false
@@ -429,13 +459,15 @@ final class ChatViewModel {
             userId: userId,
             conversationId: conversationId,
             enableMemory: settings?.enableMemory ?? true,
-            enableReasoning: settings?.enableReasoning ?? false,
+            enableReasoning: derivedEnableReasoning,
+            reasoningLevel: derivedReasoningLevel,
             useLightResearch: settings?.useLightResearch ?? false,
             useDeepResearchV2: settings?.useDeepResearch ?? false,
             useNanoBanana: settings?.useNanoBanana ?? false,
             useVeo: settings?.useVeo ?? false,
             useBrowserControl: settings?.useBrowserControl ?? false,
-            manualSkillNames: manualSkillNames.isEmpty ? nil : manualSkillNames
+            manualSkillNames: manualSkillNames.isEmpty ? nil : manualSkillNames,
+            internetProvider: provider
         )
 
         await streamResponse(request: request)
@@ -549,12 +581,12 @@ final class ChatViewModel {
                 userInfo: ["conversationId": conversationId ?? "", "title": title]
             )
 
-        case .done(let usage, let reason):
+        case .done(let usage, let reason, let model):
             if let usage = usage {
                 Logger.chat.info("Usage stats: prompt=\(usage.promptTokens ?? 0), completion=\(usage.completionTokens ?? 0)")
             }
             lastUsageStats = usage
-            streamingState?.complete(with: usage, reason: reason)
+            streamingState?.complete(with: usage, reason: reason, model: model)
 
             // Interpret the reason: completed or nil = success, anything else = abnormal
             if let reason = reason, reason != "completed" {
@@ -584,6 +616,7 @@ final class ChatViewModel {
             case .toolError(let p): streamingState?.handleToolError(p)
             case .stepComplete: streamingState?.handleStepComplete()
             case .reasoning(let p): streamingState?.handleReasoning(p)
+            case .providerReasoning(let p): streamingState?.handleProviderReasoning(p)
             case .stepStart(let step): streamingState?.handleStepStart(step)
             case .unhandled: break
             }
@@ -628,7 +661,8 @@ final class ChatViewModel {
             : nil
 
         var metadata: MessageMetadata? = nil
-        if hasMedia || hasInterruption || hasTrace {
+        let hasModel = state.modelId != nil
+        if hasMedia || hasInterruption || hasTrace || hasModel {
             metadata = MessageMetadata(
                 images: state.images.isEmpty ? nil : state.images,
                 searchImages: state.searchImages.isEmpty ? nil : state.searchImages,
@@ -636,7 +670,8 @@ final class ChatViewModel {
                 files: nil,
                 streamInterrupted: hasInterruption ? true : nil,
                 streamInterruptionReason: interruptionReason,
-                trace: clientTrace
+                trace: clientTrace,
+                model: state.modelId
             )
         }
 
@@ -681,15 +716,23 @@ final class ChatViewModel {
                 )
             }
 
-            let reasoningText = reasoning.first(where: { $0.step == stepNum })?.text
-            let reasoningIsPartial = reasoning.first(where: { $0.step == stepNum })?.isPartial
+            let seg = reasoning.first(where: { $0.step == stepNum })
+            let reasoningText = seg?.text
+            let reasoningIsPartial = seg?.isPartial
+
+            // Persist provider reasoning if it passed meaningful threshold
+            let providerText: String? = seg?.providerUnlocked == true && !(seg?.providerText.isEmpty ?? true)
+                ? seg?.providerText : nil
+            let hasOpaque: Bool? = seg?.hasOpaque == true ? true : nil
 
             return TraceStep(
                 step: stepNum,
                 toolCalls: persisted.isEmpty ? nil : persisted,
                 status: "complete",
                 reasoning: reasoningText,
-                reasoningPartial: reasoningIsPartial
+                reasoningPartial: reasoningIsPartial,
+                providerReasoningText: providerText,
+                hasOpaqueReasoning: hasOpaque
             )
         }
 

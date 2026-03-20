@@ -20,6 +20,8 @@ import { ToolIcon } from './ToolIcon';
 import { ToolOutput } from './ToolOutput';
 import { StatusIndicator } from './StatusIndicator';
 import { useCollapsibleMotion, useDeferredContent, useHeldValue } from './motion';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 
 interface ToolCallCardProps {
@@ -63,7 +65,7 @@ export const ToolCallCard: React.FC<ToolCallCardProps> = ({
   }, [itemId, onExpandedChange]);
 
   const durationStr = tool.durationMs != null ? formatDuration(tool.durationMs) : null;
-  const detailRows = formatInputRows(tool.inputFull);
+  const detailRows = formatInputRows(tool.toolName, tool.inputFull);
   const trigger = formatTrigger(tool);
   const running = useHeldValue(tool.status === 'running' || tool.status === 'pending');
   const motion = useCollapsibleMotion(expanded, [tool.status, tool.outputFull, tool.error, detailRows.length]);
@@ -72,6 +74,7 @@ export const ToolCallCard: React.FC<ToolCallCardProps> = ({
   return (
     <div
       data-component="tool-card"
+      data-tool-name={tool.toolName}
       data-status={tool.status}
       data-running={running}
       data-category={tool.category}
@@ -89,9 +92,11 @@ export const ToolCallCard: React.FC<ToolCallCardProps> = ({
           if (e.key === 'Enter' || e.key === ' ') toggle();
         }}
       >
-        <span data-slot="trigger-icon">
-          <ToolIcon category={tool.category} />
-        </span>
+        {tool.category !== 'search' && tool.category !== 'analytics' && tool.category !== 'email' && (
+          <span data-slot="trigger-icon">
+            <ToolIcon category={tool.category} />
+          </span>
+        )}
 
         <span data-slot="trigger-name">
           {trigger.title}
@@ -127,7 +132,7 @@ export const ToolCallCard: React.FC<ToolCallCardProps> = ({
           </span>
         )}
 
-        <StatusIndicator status={tool.status} />
+        {tool.status !== 'success' && <StatusIndicator status={tool.status} />}
 
         <span data-slot="trigger-chevron" aria-hidden="true">
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -151,7 +156,7 @@ export const ToolCallCard: React.FC<ToolCallCardProps> = ({
           <div data-slot="detail">
             {detailReady && (
               <>
-                <div data-slot="detail-section">
+                <div data-slot="detail-section" data-role="input">
                   <div data-slot="detail-label">Input</div>
                   {detailRows.length > 0 ? (
                     <div data-slot="detail-content">
@@ -159,7 +164,15 @@ export const ToolCallCard: React.FC<ToolCallCardProps> = ({
                         {detailRows.map(({ key, value }) => (
                           <div key={key} data-slot="kv-row">
                             <div data-slot="kv-key">{formatKeyLabel(key)}</div>
-                            <div data-slot="kv-value">{value}</div>
+                            <div data-slot="kv-value" data-key={key.toLowerCase()}>
+                              {shouldRenderMarkdownValue(tool, key, value) ? (
+                                <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                                  {value}
+                                </ReactMarkdown>
+                              ) : (
+                                value
+                              )}
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -229,6 +242,18 @@ function formatTrigger(tool: ToolTrace): {
   args: string[];
 } {
   const input = tool.inputFull || {};
+  if (tool.category === 'email') {
+    const recipient = formatEmailRecipient(input.to);
+    const subject = typeof input.subject === 'string' && input.subject.trim() ? input.subject.trim() : null;
+
+    return {
+      title: tool.displayName,
+      subtitle: subject ? shorten(subject, 72) : null,
+      context: recipient,
+      args: [],
+    };
+  }
+
   const subtitle = firstString(
     input.query,
     input.prompt,
@@ -244,14 +269,21 @@ function formatTrigger(tool: ToolTrace): {
       : null;
 
   return {
-    title: `Called \`${tool.displayName}\``,
+    title: tool.displayName,
     subtitle: subtitle ? shorten(subtitle, 72) : null,
     context,
     args: formatTriggerArgs(input),
   };
 }
 
-function formatInputRows(inputFull: Record<string, unknown>): Array<{ key: string; value: string }> {
+function formatInputRows(toolName: string, inputFull: Record<string, unknown>): Array<{ key: string; value: string }> {
+  if (toolName === 'gcloud_run_ga4_report' || toolName === 'gcloud_run_realtime_report') {
+    return formatAnalyticsInputRows(inputFull);
+  }
+  if (toolName === 'gmail_send_message' || toolName === 'gmail_reply_message') {
+    return formatEmailInputRows(inputFull);
+  }
+
   return Object.entries(inputFull || {})
     .filter(([, value]) => value !== undefined && value !== null && value !== '')
     .slice(0, 8)
@@ -277,16 +309,158 @@ function formatKeyLabel(key: string): string {
 }
 
 function formatTriggerArgs(input: Record<string, unknown>): string[] {
+  const analyticsArgs = formatAnalyticsTriggerArgs(input);
+  if (analyticsArgs.length > 0) {
+    return analyticsArgs;
+  }
+
+  const emailArgs = formatEmailTriggerArgs(input);
+  if (emailArgs.length > 0) {
+    return emailArgs;
+  }
+
   const skip = new Set(['description', 'query', 'url', 'filePath', 'path', 'pattern', 'name', 'prompt', 'command']);
   return Object.entries(input)
     .filter(([key, value]) => !skip.has(key) && value !== undefined && value !== null && value !== '')
     .flatMap(([key, value]) => {
+      if (key === 'num_results' && typeof value === 'number') {
+        return [`${value} ${value === 1 ? 'Result' : 'Results'}`];
+      }
       if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
         return [`${key}=${String(value)}`];
       }
       return [];
     })
     .slice(0, 3);
+}
+
+function formatAnalyticsInputRows(input: Record<string, unknown>): Array<{ key: string; value: string }> {
+  const rows: Array<{ key: string; value: string }> = [];
+
+  const dateRange = formatAnalyticsDateRange(input.start_date, input.end_date);
+  if (dateRange) rows.push({ key: 'Date Range', value: dateRange });
+
+  if (input.metrics) rows.push({ key: 'Metrics', value: formatValue(input.metrics) });
+  if (input.dimensions) rows.push({ key: 'Dimensions', value: formatValue(input.dimensions) });
+  if (input.property_id != null && input.property_id !== '') {
+    rows.push({ key: 'Property', value: String(input.property_id) });
+  }
+
+  return rows.length > 0
+    ? rows
+    : Object.entries(input || {})
+      .filter(([, value]) => value !== undefined && value !== null && value !== '')
+      .slice(0, 8)
+      .map(([key, value]) => ({ key, value: formatValue(value) }));
+}
+
+function formatAnalyticsTriggerArgs(input: Record<string, unknown>): string[] {
+  const args: string[] = [];
+  const dateRange = formatAnalyticsDateRange(input.start_date, input.end_date, true);
+  if (dateRange) args.push(dateRange);
+
+  const metricsCount = countListItems(input.metrics);
+  if (metricsCount) args.push(`${metricsCount} ${metricsCount === 1 ? 'Metric' : 'Metrics'}`);
+
+  return args.slice(0, 3);
+}
+
+function formatAnalyticsDateRange(start: unknown, end: unknown, compact = false): string | null {
+  if (typeof start !== 'string' || typeof end !== 'string' || !start || !end) return null;
+
+  const startDate = new Date(`${start}T00:00:00`);
+  const endDate = new Date(`${end}T00:00:00`);
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) return compact ? `${start} to ${end}` : `${start} to ${end}`;
+
+  const sameYear = startDate.getFullYear() === endDate.getFullYear();
+  const startLabel = startDate.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  });
+  const endLabel = endDate.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+
+  return compact ? `${startLabel}-${endLabel}` : `${startLabel} to ${endLabel}`;
+}
+
+function countListItems(value: unknown): number {
+  if (Array.isArray(value)) return value.length;
+  if (typeof value === 'string') return value.split(',').map(item => item.trim()).filter(Boolean).length;
+  return 0;
+}
+
+function formatEmailInputRows(input: Record<string, unknown>): Array<{ key: string; value: string }> {
+  const rows: Array<{ key: string; value: string }> = [];
+
+  if (input.to) rows.push({ key: 'To', value: formatValue(input.to) });
+  if (input.subject) rows.push({ key: 'Subject', value: formatValue(input.subject) });
+  if (input.message_id) rows.push({ key: 'Message', value: formatValue(input.message_id) });
+  if (input.thread_id) rows.push({ key: 'Thread', value: formatValue(input.thread_id) });
+  if (input.body) rows.push({ key: 'Body', value: shortenMultiline(formatValue(input.body), 420) });
+
+  return rows.length > 0
+    ? rows
+    : Object.entries(input || {})
+      .filter(([, value]) => value !== undefined && value !== null && value !== '')
+      .slice(0, 8)
+      .map(([key, value]) => ({ key, value: formatValue(value) }));
+}
+
+function formatEmailTriggerArgs(input: Record<string, unknown>): string[] {
+  const args: string[] = [];
+
+  const recipient = formatEmailRecipient(input.to);
+  if (recipient) {
+    args.push(shorten(recipient, 28));
+  }
+
+  if (typeof input.subject === 'string' && input.subject.trim()) {
+    args.push(shorten(input.subject.trim(), 44));
+  }
+
+  return args.slice(0, 2);
+}
+
+function shortenMultiline(value: string, max: number): string {
+  const normalized = value.replace(/\s+/g, ' ').trim();
+  return shorten(normalized, max);
+}
+
+function shouldRenderMarkdownValue(tool: ToolTrace, key: string, value: string): boolean {
+  const normalizedKey = key.toLowerCase();
+  if (tool.category === 'email' && normalizedKey === 'body') {
+    return true;
+  }
+
+  if (value.length < 24) return false;
+
+  const hasMarkdownSignals =
+    value.includes('## ') ||
+    value.includes('### ') ||
+    /(^|\n)[-*]\s+/.test(value) ||
+    /\*\*[^*]+\*\*/.test(value) ||
+    /(^|\n)\d+\.\s+/.test(value);
+
+  return hasMarkdownSignals;
+}
+
+function formatEmailRecipient(value: unknown): string | null {
+  if (typeof value === 'string' && value.trim()) {
+    return stripEmailDecorators(value.trim());
+  }
+  if (Array.isArray(value)) {
+    const first = value.find(item => typeof item === 'string' && item.trim()) as string | undefined;
+    return first ? stripEmailDecorators(first.trim()) : null;
+  }
+  return null;
+}
+
+function stripEmailDecorators(value: string): string {
+  return value.replace(/^\[+|\]+$/g, '').replace(/^'+|'+$/g, '').replace(/^"+|"+$/g, '');
 }
 
 function firstString(...values: unknown[]): string | null {

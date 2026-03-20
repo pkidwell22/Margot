@@ -2212,8 +2212,11 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
 }
 
 .message-content .markdown-h1 {
-  font-size: 1.25rem;
-  margin: 12px 0 4px;
+  font-size: 1.4rem;
+  font-weight: 700;
+  margin: 20px 0 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  padding-bottom: 6px;
 }
 
 .message-content .markdown-h1:first-child {
@@ -2221,13 +2224,23 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
 }
 
 .message-content .markdown-h2 {
-  font-size: 1.1rem;
-  margin: 10px 0 4px;
+  font-size: 1.2rem;
+  font-weight: 600;
+  margin: 18px 0 8px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.message-content .markdown-h2:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
 }
 
 .message-content .markdown-h3 {
-  font-size: 1rem;
-  margin: 8px 0 2px;
+  font-size: 1.05rem;
+  font-weight: 600;
+  margin: 14px 0 6px;
 }
 
 .message a,

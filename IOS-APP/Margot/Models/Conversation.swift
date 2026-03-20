@@ -11,6 +11,7 @@ struct Conversation: Codable, Identifiable, Equatable, Sendable {
     let isPinned: Bool
     let pinOrder: Int?
     let conversationType: String
+    let metadata: ConversationMetadata?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -23,6 +24,7 @@ struct Conversation: Codable, Identifiable, Equatable, Sendable {
         case isPinned = "is_pinned"
         case pinOrder = "pin_order"
         case conversationType = "conversation_type"
+        case metadata
     }
 
     init(from decoder: Decoder) throws {
@@ -38,6 +40,15 @@ struct Conversation: Codable, Identifiable, Equatable, Sendable {
         isPinned = try container.decode(Bool.self, forKey: .isPinned)
         pinOrder = try container.decodeIfPresent(Int.self, forKey: .pinOrder)
         conversationType = try container.decodeIfPresent(String.self, forKey: .conversationType) ?? "main"
+        metadata = try container.decodeIfPresent(ConversationMetadata.self, forKey: .metadata)
+    }
+}
+
+struct ConversationMetadata: Codable, Equatable, Sendable {
+    let internetProvider: String?
+
+    enum CodingKeys: String, CodingKey {
+        case internetProvider = "internet_provider"
     }
 }
 

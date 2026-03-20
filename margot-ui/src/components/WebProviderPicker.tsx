@@ -1,7 +1,6 @@
 /**
- * WebProviderPicker — compact dropdown for selecting the web search provider.
- *
- * Dummy for now (no backend wiring). Mirrors the ModelPicker pattern.
+ * WebProviderPicker — compact dropdown for selecting the chat-scoped
+ * internet/search provider. Mirrors the ModelPicker pattern.
  */
 
 import React, { useState, useRef, useEffect } from 'react';

@@ -14,6 +14,7 @@ struct StreamingState: Equatable, Sendable {
     var doneReason: String? = nil
     var error: String? = nil
     var usageStats: UsageStats? = nil
+    var modelId: String? = nil
 
     /// True until first content or status event received from backend
     /// Used for background task protection - don't cancel stream during initialization
@@ -77,9 +78,10 @@ struct StreamingState: Equatable, Sendable {
         video = newVideo
     }
 
-    mutating func complete(with usage: UsageStats? = nil, reason: String? = nil) {
+    mutating func complete(with usage: UsageStats? = nil, reason: String? = nil, model: String? = nil) {
         usageStats = usage
         doneReason = reason
+        if let model { modelId = model }
         isComplete = true
         currentStatus = nil
     }
@@ -138,6 +140,75 @@ struct StreamingState: Equatable, Sendable {
                 text: payload.text,
                 isPartial: payload.isPartial
             ))
+        }
+    }
+
+    mutating func handleProviderReasoning(_ payload: ProviderReasoningPayload) {
+        let step = payload.step ?? 0
+
+        // Find or create segment for this step
+        if let idx = reasoningSegments.firstIndex(where: { $0.step == step }) {
+            // Append text from payload.text
+            if let text = payload.text, !text.isEmpty {
+                if reasoningSegments[idx].providerText.isEmpty {
+                    reasoningSegments[idx].providerText = text
+                } else {
+                    reasoningSegments[idx].providerText += text
+                }
+            }
+
+            // Append text from detail objects
+            appendDetailText(from: payload.details, to: &reasoningSegments[idx].providerText)
+
+            if payload.hasOpaque == true {
+                reasoningSegments[idx].hasOpaque = true
+            }
+
+            // Check if provider reasoning passes meaningful threshold
+            if !reasoningSegments[idx].providerUnlocked {
+                reasoningSegments[idx].providerUnlocked = ReasoningHelpers.isMeaningfulProviderReasoning(
+                    reasoningSegments[idx].providerText
+                )
+            }
+        } else {
+            // Create new segment
+            var providerText = payload.text ?? ""
+            appendDetailText(from: payload.details, to: &providerText)
+
+            var seg = ReasoningSegment(
+                id: "reasoning-\(step)",
+                step: step,
+                text: "",
+                isPartial: payload.isPartial ?? true
+            )
+            seg.providerText = providerText
+            seg.hasOpaque = payload.hasOpaque ?? false
+            seg.providerUnlocked = ReasoningHelpers.isMeaningfulProviderReasoning(providerText)
+            reasoningSegments.append(seg)
+        }
+    }
+
+    /// Extract "text" and "summary" string fields from provider reasoning detail objects.
+    /// Decodes as [String: AnyCodableValue] to handle mixed-type detail payloads.
+    private func appendDetailText(from details: [RawJSON]?, to target: inout String) {
+        guard let details else { return }
+        for detail in details {
+            guard let detailObj = detail.decode([String: AnyCodableValue].self) else { continue }
+
+            if case .string(let reasoningText) = detailObj["text"], !reasoningText.isEmpty {
+                if target.isEmpty {
+                    target = reasoningText
+                } else {
+                    target += reasoningText
+                }
+            }
+            if case .string(let summary) = detailObj["summary"], !summary.isEmpty {
+                if target.isEmpty {
+                    target = summary
+                } else {
+                    target += "\n" + summary
+                }
+            }
         }
     }
 

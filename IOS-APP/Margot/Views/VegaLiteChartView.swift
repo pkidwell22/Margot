@@ -205,15 +205,15 @@ struct VegaLiteWebView: UIViewRepresentable {
             return spec
         }
 
-        // Set default mark color to brandGreen (#22c55e)
+        // Set default mark color to neutral white (matches axis labels)
         if var mark = json["mark"] as? [String: Any] {
             if mark["color"] == nil {
-                mark["color"] = "#22c55e"
+                mark["color"] = "rgba(255,255,255,0.7)"
                 json["mark"] = mark
             }
         } else if let markType = json["mark"] as? String {
             // Convert string mark to object with color
-            json["mark"] = ["type": markType, "color": "#22c55e"]
+            json["mark"] = ["type": markType, "color": "rgba(255,255,255,0.7)"]
         }
 
         // Set background to transparent

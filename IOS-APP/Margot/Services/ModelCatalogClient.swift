@@ -14,6 +14,17 @@ struct CoordinatorModelEntry: Codable, Identifiable, Sendable {
     let isDefault: Bool
     let selectionPolicy: SelectionPolicy
     let recommendedFor: [String]
+    let reasoning: Reasoning?
+
+    struct Reasoning: Codable, Sendable {
+        let supported: Bool
+        let levelsSupported: Bool
+
+        enum CodingKeys: String, CodingKey {
+            case supported
+            case levelsSupported = "levels_supported"
+        }
+    }
 
     struct SelectionPolicy: Codable, Sendable {
         let allowed: Bool
@@ -34,6 +45,7 @@ struct CoordinatorModelEntry: Codable, Identifiable, Sendable {
         case isDefault = "is_default"
         case selectionPolicy = "selection_policy"
         case recommendedFor = "recommended_for"
+        case reasoning
     }
 }
 

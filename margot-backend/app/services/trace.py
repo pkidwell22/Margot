@@ -107,9 +107,7 @@ def record_trace_event(
                                 pr.get("text"), d["text"]
                             )
                         elif dtype == "reasoning.summary" and d.get("summary"):
-                            pr["text"] = _append_reasoning(
-                                pr.get("text"), d["summary"]
-                            )
+                            pr["text"] = _append_reasoning(pr.get("text"), d["summary"])
             if data.get("has_opaque"):
                 pr["hasOpaque"] = True
             pr["isPartial"] = bool(data.get("is_partial", True))
@@ -207,7 +205,7 @@ def _find_tool(trace: Dict[str, Any], call_id: Any) -> Optional[Dict[str, Any]]:
 
 def _append_reasoning(existing: Optional[str], next_text: str) -> str:
     current = (existing or "").strip()
-    incoming = (next_text or "").strip()
+    incoming = _repair_reasoning_formatting((next_text or "").strip())
 
     if not current:
         return incoming
@@ -218,7 +216,7 @@ def _append_reasoning(existing: Optional[str], next_text: str) -> str:
 
 def _append_inline_reasoning(existing: Optional[str], next_text: str) -> str:
     current = existing or ""
-    incoming = next_text or ""
+    incoming = _repair_reasoning_formatting(next_text or "")
 
     if not current:
         return incoming.strip()
@@ -227,6 +225,56 @@ def _append_inline_reasoning(existing: Optional[str], next_text: str) -> str:
 
     needs_space = not current[-1].isspace() and not incoming[0].isspace()
     return f"{current}{' ' if needs_space else ''}{incoming}"
+
+
+def _repair_reasoning_formatting(text: str) -> str:
+    """Collapse pathological token-per-line reasoning into readable prose."""
+    raw = text or ""
+    if "\n" not in raw:
+        return raw
+
+    lines = raw.split("\n")
+    non_empty_lines = [line for line in lines if line.strip()]
+    if len(non_empty_lines) < 8:
+        return raw
+
+    short_line_count = 0
+    for line in non_empty_lines:
+        trimmed = line.strip()
+        word_count = len([word for word in trimmed.split() if word])
+        if word_count <= 3 and len(trimmed) <= 24:
+            short_line_count += 1
+
+    short_line_ratio = short_line_count / len(non_empty_lines)
+    if short_line_ratio < 0.7:
+        return raw
+
+    return (
+        " ".join(line.strip() for line in non_empty_lines)
+        .replace("\u2019", "'")
+        .replace("\u2018", "'")
+        .replace("\u2013", "-")
+        .replace("\u2014", "-")
+        .replace("\u2212", "-")
+        .replace("\u2011", "-")
+        .replace("\u00a0", " ")
+        .replace("\xad", "")
+        .replace("\ufeff", "")
+        .replace("\u200b", "")
+        .replace("\u2060", "")
+        .replace("\u2009", " ")
+        .replace("\u200a", " ")
+        .replace("\u202f", " ")
+        .replace("\u2002", " ")
+        .replace("\u2003", " ")
+        .replace("\u2004", " ")
+        .replace("\u2005", " ")
+        .replace("\u2006", " ")
+        .replace("\u2007", " ")
+        .replace("\u2008", " ")
+        .replace("\u2000", " ")
+        .replace("\u2001", " ")
+    ).strip()
 
 
 def summarize_user_intent(query: str, max_len: int = 160) -> str:

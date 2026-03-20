@@ -1969,11 +1969,26 @@ class TaskExecutor:
                             pending_file_paths.remove(normalized_path)
                             verified_file_writes += 1
 
+                # Process through context launderer (replaces hard [:10000] truncation)
+                from app.services.context_launderer import get_context_launderer
+
+                _te_cl = get_context_launderer()
+                _te_launderer_input = (
+                    outcome["result"]
+                    if outcome["result"] is not None
+                    else result_content_for_context
+                )
+                _te_laundered = await _te_cl.process_for_llm(
+                    tool_name=tool_name,
+                    raw_result=_te_launderer_input,
+                    source_context="task_executor",
+                    max_output_chars=10000,
+                )
                 messages.append(
                     {
                         "role": "tool",
                         "tool_call_id": outcome["tool_call_id"],
-                        "content": result_content_for_context[:10000],
+                        "content": _te_laundered.content,
                     }
                 )
                 slice_tool_calls += 1

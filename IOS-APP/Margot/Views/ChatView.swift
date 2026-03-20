@@ -6,6 +6,7 @@ struct ChatView: View {
     @Environment(ChatViewModel.self) private var viewModel
     @Environment(AppState.self) private var appState
     @Environment(AppSettings.self) private var settings
+    @Environment(ModelCatalogService.self) private var modelCatalog
 
     @State private var inputText = ""
     @State private var pendingAttachments: [PendingAttachment] = []
@@ -281,16 +282,32 @@ struct ChatView: View {
                     text: $inputText,
                     pendingAttachments: $pendingAttachments,
                     isStreaming: viewModel.isStreaming || viewModel.isUploading,
-                    reasoningEnabled: settings.enableReasoning,
+                    reasoningEnabled: settings.selectedReasoningLevel != "none",
                     lightResearchEnabled: settings.useLightResearch,
                     deepResearchEnabled: settings.useDeepResearch,
+                    internetProvider: viewModel.internetProvider,
                     currentStatus: viewModel.streamingState?.currentStatus,
                     queuedSkills: viewModel.queuedSkills,
                     onRemoveQueuedSkill: { viewModel.removeQueuedSkill(name: $0) },
                     onClearQueue: { viewModel.clearQueuedSkills() },
-                    onSetReasoning: { settings.enableReasoning = $0 },
+                    onSetReasoning: { enabled in
+                        settings.enableReasoning = enabled
+                        settings.selectedReasoningLevel = enabled ? "default" : "none"
+                    },
                     onSetLightResearch: setLightResearch,
                     onSetDeepResearch: setDeepResearch,
+                    onSetInternetProvider: { viewModel.internetProvider = $0 },
+                    models: modelCatalog.models,
+                    selectedModelId: settings.selectedCoordinatorModel,
+                    defaultModelId: modelCatalog.defaultModelId,
+                    selectedReasoningLevel: settings.selectedReasoningLevel,
+                    reasoningLevelsSupported: modelCatalog.supportsReasoningLevels(for: settings.selectedCoordinatorModel),
+                    reasoningSupported: modelCatalog.supportsReasoning(for: settings.selectedCoordinatorModel),
+                    onSelectModel: { settings.selectedCoordinatorModel = $0 },
+                    onSelectReasoningLevel: { level in
+                        settings.selectedReasoningLevel = level
+                        settings.enableReasoning = level != "none"
+                    },
                     onSend: sendMessage,
                     onStop: { viewModel.cancelStream() },
                     onFocusChange: { isFocused in
@@ -363,6 +380,10 @@ struct ChatView: View {
                 deepResearchEnabled: Binding(
                     get: { settings.useDeepResearch },
                     set: { setDeepResearch($0) }
+                ),
+                internetProvider: Binding(
+                    get: { viewModel.internetProvider },
+                    set: { viewModel.internetProvider = $0 }
                 )
             )
         }
@@ -725,10 +746,12 @@ struct NoConnectionView: View {
 struct AttachmentOptionsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppSettings.self) private var appSettings
+    @Environment(ModelCatalogService.self) private var modelCatalog
     @Binding var pendingAttachments: [PendingAttachment]
     @Binding var reasoningEnabled: Bool
     @Binding var lightResearchEnabled: Bool
     @Binding var deepResearchEnabled: Bool
+    @Binding var internetProvider: String
 
     @State private var showPhotoPicker = false
     @State private var showDocumentPicker = false
@@ -736,6 +759,7 @@ struct AttachmentOptionsSheet: View {
     @State private var showAlert = false
     @State private var alertMessage = ""
     @State private var localReasoningEnabled = false
+    @State private var localReasoningLevel = "none"
     @State private var localLightResearchEnabled = false
     @State private var localDeepResearchEnabled = false
 
@@ -810,13 +834,27 @@ struct AttachmentOptionsSheet: View {
                 }
 
                 VStack(spacing: 0) {
-                    AttachmentToggleRow(
-                        title: "Reasoning",
-                        subtitle: "Give Margot more time to think",
-                        isOn: reasoningToggleBinding
-                    )
+                    if modelCatalog.supportsReasoning(for: appSettings.selectedCoordinatorModel) {
+                        if modelCatalog.supportsReasoningLevels(for: appSettings.selectedCoordinatorModel) {
+                            ReasoningLevelPickerRow(
+                                selectedLevel: $localReasoningLevel,
+                                onChange: { newLevel in
+                                    appSettings.selectedReasoningLevel = newLevel
+                                    let enabled = newLevel != "none"
+                                    localReasoningEnabled = enabled
+                                    reasoningEnabled = enabled
+                                }
+                            )
+                        } else {
+                            AttachmentToggleRow(
+                                title: "Reasoning",
+                                subtitle: "Give Margot more time to think",
+                                isOn: reasoningToggleBinding
+                            )
+                        }
 
-                    AttachmentToggleDivider()
+                        AttachmentToggleDivider()
+                    }
 
                     AttachmentToggleRow(
                         title: "Light Research",
@@ -831,6 +869,38 @@ struct AttachmentOptionsSheet: View {
                         subtitle: "Slower, more thorough investigation",
                         isOn: deepResearchToggleBinding
                     )
+                }
+                .background(Color(hex: "1f1f1f"))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Color(hex: "303030"), lineWidth: 1)
+                )
+
+                // Web search provider picker
+                VStack(spacing: 0) {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Web Search")
+                                .font(.custom("BricolageGrotesque-Medium", size: 16))
+                                .foregroundStyle(.white.opacity(0.92))
+
+                            Text("Provider for web searches")
+                                .font(.custom("BricolageGrotesque-Regular", size: 12))
+                                .foregroundStyle(.white.opacity(0.42))
+                        }
+
+                        Spacer()
+
+                        Picker("", selection: $internetProvider) {
+                            Text("Brave").tag("brave")
+                            Text("Firecrawl").tag("firecrawl")
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 180)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 18)
                 }
                 .background(Color(hex: "1f1f1f"))
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -895,6 +965,7 @@ struct AttachmentOptionsSheet: View {
         .background(Color(hex: "151515"))
         .onAppear {
             localReasoningEnabled = reasoningEnabled
+            localReasoningLevel = appSettings.selectedReasoningLevel
             localLightResearchEnabled = lightResearchEnabled
             localDeepResearchEnabled = deepResearchEnabled
         }
@@ -942,6 +1013,9 @@ struct AttachmentOptionsSheet: View {
             set: { newValue in
                 localReasoningEnabled = newValue
                 reasoningEnabled = newValue
+                let level = newValue ? "default" : "none"
+                localReasoningLevel = level
+                appSettings.selectedReasoningLevel = level
             }
         )
     }
@@ -1114,9 +1188,64 @@ struct AttachmentToggleDivider: View {
     }
 }
 
+struct ReasoningLevelPickerRow: View {
+    @Binding var selectedLevel: String
+    let onChange: (String) -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Reasoning Level")
+                    .font(.custom("BricolageGrotesque-Medium", size: 16))
+                    .foregroundStyle(.white.opacity(0.92))
+                Text("Control depth of AI thinking")
+                    .font(.custom("BricolageGrotesque-Regular", size: 12))
+                    .foregroundStyle(.white.opacity(0.42))
+            }
+
+            Spacer()
+
+            Menu {
+                ForEach(ReasoningLevelConfig.allLevels, id: \.self) { level in
+                    Button {
+                        Haptics.light()
+                        selectedLevel = level
+                        onChange(level)
+                    } label: {
+                        if level == selectedLevel {
+                            Label(
+                                ReasoningLevelConfig.displayName(for: level),
+                                systemImage: "checkmark"
+                            )
+                        } else {
+                            Text(ReasoningLevelConfig.displayName(for: level))
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(ReasoningLevelConfig.displayName(for: selectedLevel))
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 10))
+                }
+                .font(.custom("BricolageGrotesque-Medium", size: 14))
+                .foregroundStyle(.white.opacity(0.7))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color.white.opacity(0.08))
+                .clipShape(Capsule())
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 18)
+        .contentShape(Rectangle())
+    }
+}
+
 #Preview {
     ChatView()
         .environment(ChatViewModel())
         .environment(AppState())
         .environment(AppSettings())
+        .environment(ModelCatalogService())
 }

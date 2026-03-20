@@ -84,6 +84,8 @@ export interface ToolTrace {
 /** Accumulated provider reasoning for a single step. */
 export interface ProviderReasoningState {
   text: string;
+  displayText?: string;
+  unlocked?: boolean;
   details: Array<Record<string, any>>;
   isPartial: boolean;
   hasOpaque?: boolean;

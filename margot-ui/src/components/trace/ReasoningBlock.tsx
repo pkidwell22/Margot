@@ -14,6 +14,7 @@ import { useCollapsibleMotion } from './motion';
 
 interface ReasoningBlockProps {
   text: string;
+  titleOverride?: string;
   defaultExpanded?: boolean;
   itemId?: string;
   isExpanded?: boolean;
@@ -25,6 +26,7 @@ interface ReasoningBlockProps {
 
 export const ReasoningBlock: React.FC<ReasoningBlockProps> = ({
   text,
+  titleOverride,
   defaultExpanded = false,
   itemId,
   isExpanded,
@@ -47,22 +49,13 @@ export const ReasoningBlock: React.FC<ReasoningBlockProps> = ({
     }
   }, [isExpanded]);
 
-  const { title, entries } = useMemo(() => {
-    const normalized = text
-      .replace(/\*\*(.+?)\*\*/g, '$1')
-      .split('\n')
-      .map(line => line.trim())
-      .filter(Boolean);
+  const { title, sections } = useMemo(() => {
+    return formatReasoningContent(text, titleOverride);
+  }, [text, titleOverride]);
+  const showLabel = !title.startsWith('Thinking ');
 
-    const cleaned = normalized.map((line) => line.replace(/^[A-Za-z ]+:\s*/, '').trim());
-    const unique = cleaned.filter((line, index) => line && cleaned.indexOf(line) === index);
-    const previewTitle = unique[unique.length - 1] || text.slice(0, 80);
-
-    return { title: previewTitle, entries: unique };
-  }, [text]);
-
-  const canExpand = entries.length > 0;
-  const motion = useCollapsibleMotion(expanded && canExpand, [entries.length, text]);
+  const canExpand = sections.length > 0;
+  const motion = useCollapsibleMotion(expanded && canExpand, [sections.length, text]);
 
   return (
     <div
@@ -83,7 +76,7 @@ export const ReasoningBlock: React.FC<ReasoningBlockProps> = ({
     >
       <div data-slot="reasoning-preview">
         <span data-slot="reasoning-label" data-source={source || 'synthetic'}>
-          {source === 'provider' ? 'Reasoning' : 'Coordinator Trace'}
+          {showLabel ? 'Reasoning' : ''}
         </span>
         <span data-slot="reasoning-title">{title}</span>
         <span data-slot="reasoning-chevron" data-visible={canExpand} aria-hidden="true">
@@ -106,17 +99,117 @@ export const ReasoningBlock: React.FC<ReasoningBlockProps> = ({
           style={motion.bodyStyle}
         >
           <div data-slot="reasoning-full">
-            {entries.map((entry, index) => (
-              <div key={`${entry}-${index}`} data-slot="reasoning-row">
-                <div data-slot="reasoning-row-value">{entry}</div>
-              </div>
-            ))}
+            {sections.map((section, index) => {
+              if (section.type === 'heading') {
+                return <div key={`h-${index}`} data-slot="reasoning-heading">{section.text}</div>;
+              }
+              if (section.type === 'list') {
+                return (
+                  <ul key={`l-${index}`} data-slot="reasoning-list">
+                    {section.items.map((item, itemIndex) => (
+                      <li key={`li-${index}-${itemIndex}`} data-slot="reasoning-list-item">{item}</li>
+                    ))}
+                  </ul>
+                );
+              }
+              return <div key={`p-${index}`} data-slot="reasoning-line">{section.text}</div>;
+            })}
           </div>
         </div>
       </div>
     </div>
   );
 };
+
+
+type ReasoningSection =
+  | { type: 'heading'; text: string }
+  | { type: 'line'; text: string }
+  | { type: 'list'; items: string[] };
+
+function formatReasoningContent(text: string, titleOverride?: string): { title: string; sections: ReasoningSection[] } {
+  const cleaned = cleanReasoningText(text);
+  const fallbackTitle = cleaned.split('\n').map(line => line.trim()).find(Boolean) || cleaned;
+  const sections = buildReasoningSections(cleaned);
+
+  return {
+    title: titleOverride ? `Thinking "${titleOverride}"` : `Thinking ${normalizeTitle(fallbackTitle)}`,
+    sections,
+  };
+}
+
+function cleanReasoningText(text: string): string {
+  return text
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/\s*(#{2,6})\s*/g, '\n$1 ')
+    .replace(/^([A-Za-z][A-Za-z ]+):\s*(?=[A-Z"'])/gm, '$1\n')
+    .replace(/\s+-\s+/g, '\n- ')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .split('\n')
+    .map(line => line.trimRight())
+    .filter((line, index, arr) => {
+      if (!line.trim()) return false;
+      if (/^[.\-–—,;:]+$/.test(line)) return false;
+      if (/^[a-z]$/.test(line)) return false;
+      return arr.indexOf(line) === index;
+    })
+    .join('\n');
+}
+
+function buildReasoningSections(text: string): ReasoningSection[] {
+  const lines = text
+    .split('\n')
+    .map(line => line.trim())
+    .filter(Boolean);
+
+  const sections: ReasoningSection[] = [];
+  let currentList: string[] = [];
+
+  const flushList = () => {
+    if (currentList.length > 0) {
+      sections.push({ type: 'list', items: currentList });
+      currentList = [];
+    }
+  };
+
+  for (const line of lines) {
+    if (line.startsWith('## ')) {
+      flushList();
+      sections.push({ type: 'heading', text: line.replace(/^##\s+/, '') });
+      continue;
+    }
+
+    const bullet = line.match(/^[-*]\s+(.+)/);
+    if (bullet) {
+      currentList.push(bullet[1].trim());
+      continue;
+    }
+
+    flushList();
+    sections.push({ type: 'line', text: line });
+  }
+
+  flushList();
+  return sections;
+}
+
+function normalizeSentence(text: string): string {
+  return text
+    .replace(/^['"`]+|['"`]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/\s+([.,!?;:])/g, '$1')
+    .trim();
+}
+
+function normalizeTitle(text: string): string {
+  const sentence = normalizeSentence(text)
+    .replace(/^first,?\s+/i, '')
+    .replace(/^now,?\s+/i, '')
+    .replace(/^so,?\s+/i, '');
+
+  return sentence.length > 120 ? `${sentence.slice(0, 117).trim()}...` : sentence;
+}
 
 
 export default ReasoningBlock;

@@ -49,6 +49,47 @@ struct StatusBadge: View {
     }
 }
 
+// MARK: - Shimmer Text Modifier (matches desktop LoadingIndicator)
+
+struct ShimmerTextModifier: ViewModifier {
+    @State private var phase: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(.clear)
+            .overlay {
+                LinearGradient(
+                    stops: [
+                        .init(color: .white.opacity(0.58), location: 0),
+                        .init(color: .white.opacity(0.98), location: 0.35),
+                        .init(color: .white, location: 0.5),
+                        .init(color: .white.opacity(0.98), location: 0.65),
+                        .init(color: .white.opacity(0.58), location: 1),
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(width: 600)
+                .offset(x: -300 + phase * 600)
+                .mask { content }
+            }
+            .onAppear {
+                withAnimation(
+                    .linear(duration: 1.8)
+                    .repeatForever(autoreverses: false)
+                ) {
+                    phase = 1
+                }
+            }
+    }
+}
+
+extension View {
+    func shimmerText() -> some View {
+        modifier(ShimmerTextModifier())
+    }
+}
+
 struct SpinningRing: View {
     @State private var rotation: Double = 0
 

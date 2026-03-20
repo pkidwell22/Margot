@@ -34,14 +34,16 @@ export const TraceStep: React.FC<TraceStepProps> = ({
   isItemExpanded,
   onItemExpandedChange,
 }) => {
-  // Readable provider reasoning = has displayable text (not just opaque/encrypted metadata)
-  const hasReadableProviderReasoning = Boolean(step.providerReasoning?.text);
-  // Any provider reasoning content (including opaque-only) — used for visibility checks
+  const providerDisplayText = step.providerReasoning?.displayText || null;
+  const reasoningDisplayText = providerDisplayText || step.reasoning || '';
+  const reasoningSource = providerDisplayText ? 'provider' : 'synthetic';
+  const reasoningTitle = extractReasoningQuestion(step.reasoning || step.providerReasoning?.text || reasoningDisplayText);
+  const hasReadableReasoning = Boolean(reasoningDisplayText);
   const hasAnyProviderReasoning = Boolean(
-    step.providerReasoning?.text || step.providerReasoning?.details?.length || step.providerReasoning?.hasOpaque
+    providerDisplayText || step.providerReasoning?.text || step.providerReasoning?.details?.length || step.providerReasoning?.hasOpaque
   );
   const hasVisibleContent = Boolean(
-    step.reasoning || hasAnyProviderReasoning || step.toolCalls.length > 0
+    hasReadableReasoning || hasAnyProviderReasoning || step.toolCalls.length > 0
   );
   const showRunningReasoning = step.status === 'running' && isLast;
   const [expanded, setExpanded] = useState(hasVisibleContent || defaultExpanded);
@@ -62,7 +64,7 @@ export const TraceStep: React.FC<TraceStepProps> = ({
   }, []);
 
   const isExpanded = expanded;
-  const motion = useCollapsibleMotion(isExpanded, [step.reasoning, step.providerReasoning?.text, step.toolCalls.length, step.status]);
+  const motion = useCollapsibleMotion(isExpanded, [reasoningDisplayText, reasoningSource, step.toolCalls.length, step.status]);
 
   const toolCount = step.toolCalls.length;
   const totalMs = step.toolCalls.reduce((sum, t) => sum + (t.durationMs || 0), 0);
@@ -110,21 +112,22 @@ export const TraceStep: React.FC<TraceStepProps> = ({
           style={motion.bodyStyle}
         >
           <div data-slot="step-content">
-          {/* Provider reasoning — native model thinking (shown first when available) */}
-          {step.providerReasoning?.text && (
+          {/* Unified reasoning card: start with coordinator trace, then upgrade in place to provider reasoning */}
+          {hasReadableReasoning && (
             <ReasoningBlock
-              text={step.providerReasoning.text}
+              text={reasoningDisplayText}
+              titleOverride={reasoningTitle}
               defaultExpanded={step.status === 'running'}
-              source="provider"
+              source={reasoningSource}
               running={showRunningReasoning}
-              itemId={`${traceId}:step:${step.step}:provider-reasoning`}
-              isExpanded={isItemExpanded?.(`${traceId}:step:${step.step}:provider-reasoning`)}
+              itemId={`${traceId}:step:${step.step}:reasoning`}
+              isExpanded={isItemExpanded?.(`${traceId}:step:${step.step}:reasoning`)}
               onExpandedChange={onItemExpandedChange}
             />
           )}
 
           {/* Encrypted/opaque-only notice */}
-          {!step.providerReasoning?.text && (
+          {!hasReadableReasoning && (
             step.providerReasoning?.details?.some(d => d.type === 'reasoning.encrypted') ||
             step.providerReasoning?.hasOpaque
           ) && (
@@ -136,20 +139,6 @@ export const TraceStep: React.FC<TraceStepProps> = ({
                 </span>
               </div>
             </div>
-          )}
-
-          {/* Synthetic trace reasoning — only hide when readable provider reasoning exists.
-              Opaque-only provider reasoning still allows synthetic fallback. */}
-          {!hasReadableProviderReasoning && step.reasoning && (
-            <ReasoningBlock
-              text={step.reasoning}
-              defaultExpanded={false}
-              source="synthetic"
-              running={showRunningReasoning}
-              itemId={`${traceId}:step:${step.step}:reasoning`}
-              isExpanded={isItemExpanded?.(`${traceId}:step:${step.step}:reasoning`)}
-              onExpandedChange={onItemExpandedChange}
-            />
           )}
 
           {/* Tool call cards */}
@@ -179,6 +168,31 @@ export const TraceStep: React.FC<TraceStepProps> = ({
 function formatMs(ms: number): string {
   if (ms < 1000) return `${ms}ms`;
   return `${(ms / 1000).toFixed(1)}s`;
+}
+
+function extractReasoningQuestion(text: string): string | undefined {
+  const source = text || '';
+  const normalized = source.replace(/\s+/g, ' ').trim();
+
+  const colonQuestionMatches = [...normalized.matchAll(/:\s*([^.!?]{8,180}\?)/g)];
+  const colonQuestion = colonQuestionMatches.at(-1)?.[1]?.trim();
+  if (colonQuestion) {
+    return colonQuestion;
+  }
+
+  const quotedMatches = [...normalized.matchAll(/["'`“]([^"'`”]{8,180}\?)["'`”]/g)];
+  const quotedQuestion = quotedMatches.at(-1)?.[1]?.trim();
+  if (quotedQuestion) {
+    return quotedQuestion;
+  }
+
+  const questionMatches = [...normalized.matchAll(/([^.!\n]{8,180}\?)/g)];
+  const lastQuestion = questionMatches.at(-1)?.[1]?.trim();
+  if (lastQuestion) {
+    return lastQuestion;
+  }
+
+  return undefined;
 }
 
 

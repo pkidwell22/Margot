@@ -22,7 +22,7 @@ class BaseLLMAdapter(ABC):
     """
 
     @abstractmethod
-    async def stream_with_tools(
+    def stream_with_tools(
         self,
         *,
         messages: list[dict],

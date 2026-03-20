@@ -23,6 +23,7 @@ import {
   updateWithSearchImages,
   updateWithError,
   updateWithSearchState,
+  updateAssistantModel,
   resolveConversationType,
 } from '../utils/chatStateHelpers';
 import type { ConversationTraceEntry, ExecutionTrace } from '../types/trace';
@@ -91,6 +92,11 @@ function hydrateConversationTraceEntries(messages: StoredConversationMessage[]):
 
       if (pr?.text) {
         pr.text = repairLegacyReasoningFormatting(pr.text);
+        const displayText = getMeaningfulProviderReasoning(pr.text, pr.unlocked === true);
+        if (displayText) {
+          pr.displayText = displayText;
+          pr.unlocked = true;
+        }
       }
     }
   }
@@ -122,7 +128,30 @@ function repairLegacyReasoningFormatting(text: string): string {
     .replace(/\s+([.,!?;:])/g, '$1')
     .replace(/([("'])\s+/g, '$1')
     .replace(/\s+([)"])/g, '$1')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u2013\u2014\u2212\u2011]/g, '-')
+    .replace(/[\u00a0\u2000-\u200b\u202f\u2060\ufeff]/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
+}
+
+function getMeaningfulProviderReasoning(text: string | undefined, unlocked = false): string | null {
+  const normalized = repairLegacyReasoningFormatting(text || '').trim();
+  if (!normalized) return null;
+
+  const stripped = normalized.replace(/^['"`]+|['"`]+$/g, '').trim();
+  const wordCount = stripped.split(/\s+/).filter(Boolean).length;
+
+  if (unlocked) {
+    if (wordCount < 2 && stripped.length < 10) return null;
+    return stripped;
+  }
+
+  if (stripped.endsWith('?') && wordCount <= 12) return null;
+  if (wordCount < 7 && stripped.length < 40) return null;
+  if (!/[.!?]/.test(stripped) && wordCount < 10) return null;
+
+  return stripped;
 }
 
 function mapStoredMessages(messages: StoredConversationMessage[]): Message[] {
@@ -137,6 +166,7 @@ function mapStoredMessages(messages: StoredConversationMessage[]): Message[] {
         role: msg.role as 'user' | 'assistant',
         content: msg.content,
         timestamp: new Date(msg.timestamp),
+        model: typeof msg.metadata?.model === 'string' ? msg.metadata.model : undefined,
       };
 
       if (msg.metadata?.streamInterrupted) {
@@ -1320,6 +1350,9 @@ export const useChat = (options?: UseChatOptions) => {
                 // Handle done event
                 if (parsed.type === 'done') {
                   logger.debug('[STREAM] [DONE] Stream complete signal received');
+                  if (typeof parsed.model === 'string' && parsed.model) {
+                    updateMessages(updateAssistantModel(messagesRef.current, parsed.model));
+                  }
                   if (parsed.reason === 'failed') {
                     setStreamState('failed');
                   } else {

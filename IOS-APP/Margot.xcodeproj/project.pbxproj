@@ -62,12 +62,17 @@
 		001AAA001AAA0074 /* Skill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0075 /* Skill.swift */; };
 		001AAA001AAA0076 /* SkillsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0077 /* SkillsService.swift */; };
 		001AAA001AAA0800 /* ModelCatalogClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0801 /* ModelCatalogClient.swift */; };
+		001AAA001AAA0802 /* ModelCatalogService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0803 /* ModelCatalogService.swift */; };
 		001AAA001AAA0078 /* SkillsViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0079 /* SkillsViewModel.swift */; };
 		001AAA001AAA0080 /* SkillsLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0081 /* SkillsLibraryView.swift */; };
 		001AAA001AAA0082 /* SkillDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0083 /* SkillDetailView.swift */; };
 		001AAA001AAA0084 /* TraceModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0085 /* TraceModels.swift */; };
 		001AAA001AAA0086 /* ToolTraceFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0087 /* ToolTraceFeed.swift */; };
 		001AAA001AAA0088 /* InjectionDebuggerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0089 /* InjectionDebuggerView.swift */; };
+		001AAA001AAA0900 /* ModelDisplayNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0901 /* ModelDisplayNames.swift */; };
+		001AAA001AAA0902 /* DateFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0903 /* DateFormatting.swift */; };
+		001AAA001AAA0904 /* ReasoningHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0905 /* ReasoningHelpers.swift */; };
+		001AAA001AAA0906 /* ToolDetailFormatters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 001AAA001AAA0907 /* ToolDetailFormatters.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -126,12 +131,17 @@
 		001AAA001AAA0075 /* Skill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Skill.swift; sourceTree = "<group>"; };
 		001AAA001AAA0077 /* SkillsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillsService.swift; sourceTree = "<group>"; };
 		001AAA001AAA0801 /* ModelCatalogClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelCatalogClient.swift; sourceTree = "<group>"; };
+		001AAA001AAA0803 /* ModelCatalogService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelCatalogService.swift; sourceTree = "<group>"; };
 		001AAA001AAA0079 /* SkillsViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillsViewModel.swift; sourceTree = "<group>"; };
 		001AAA001AAA0081 /* SkillsLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillsLibraryView.swift; sourceTree = "<group>"; };
 		001AAA001AAA0083 /* SkillDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillDetailView.swift; sourceTree = "<group>"; };
 		001AAA001AAA0085 /* TraceModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TraceModels.swift; sourceTree = "<group>"; };
 		001AAA001AAA0087 /* ToolTraceFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolTraceFeed.swift; sourceTree = "<group>"; };
 		001AAA001AAA0089 /* InjectionDebuggerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InjectionDebuggerView.swift; sourceTree = "<group>"; };
+		001AAA001AAA0901 /* ModelDisplayNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelDisplayNames.swift; sourceTree = "<group>"; };
+		001AAA001AAA0903 /* DateFormatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DateFormatting.swift; sourceTree = "<group>"; };
+		001AAA001AAA0905 /* ReasoningHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReasoningHelpers.swift; sourceTree = "<group>"; };
+		001AAA001AAA0907 /* ToolDetailFormatters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolDetailFormatters.swift; sourceTree = "<group>"; };
 		001AAA001AAA0100 /* Margot.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Margot.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -212,6 +222,7 @@
 				001AAA001AAA0073 /* DraftManager.swift */,
 				001AAA001AAA0077 /* SkillsService.swift */,
 				001AAA001AAA0801 /* ModelCatalogClient.swift */,
+				001AAA001AAA0803 /* ModelCatalogService.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -252,6 +263,7 @@
 				001AAA001AAA0083 /* SkillDetailView.swift */,
 				001AAA001AAA0087 /* ToolTraceFeed.swift */,
 				001AAA001AAA0089 /* InjectionDebuggerView.swift */,
+				001AAA001AAA0907 /* ToolDetailFormatters.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -264,6 +276,9 @@
 				001AAA001AAA003F /* Haptics.swift */,
 				001AAA001AAA0053 /* VegaLiteDetector.swift */,
 				001AAA001AAA0057 /* Logger+Margot.swift */,
+				001AAA001AAA0901 /* ModelDisplayNames.swift */,
+				001AAA001AAA0903 /* DateFormatting.swift */,
+				001AAA001AAA0905 /* ReasoningHelpers.swift */,
 			);
 			path = Utilities;
 			sourceTree = "<group>";
@@ -407,12 +422,17 @@
 				001AAA001AAA0074 /* Skill.swift in Sources */,
 				001AAA001AAA0076 /* SkillsService.swift in Sources */,
 				001AAA001AAA0800 /* ModelCatalogClient.swift in Sources */,
+				001AAA001AAA0802 /* ModelCatalogService.swift in Sources */,
 				001AAA001AAA0078 /* SkillsViewModel.swift in Sources */,
 				001AAA001AAA0080 /* SkillsLibraryView.swift in Sources */,
 				001AAA001AAA0082 /* SkillDetailView.swift in Sources */,
 				001AAA001AAA0084 /* TraceModels.swift in Sources */,
 				001AAA001AAA0086 /* ToolTraceFeed.swift in Sources */,
 				001AAA001AAA0088 /* InjectionDebuggerView.swift in Sources */,
+				001AAA001AAA0900 /* ModelDisplayNames.swift in Sources */,
+				001AAA001AAA0902 /* DateFormatting.swift in Sources */,
+				001AAA001AAA0904 /* ReasoningHelpers.swift in Sources */,
+				001AAA001AAA0906 /* ToolDetailFormatters.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

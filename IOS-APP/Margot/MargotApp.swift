@@ -11,6 +11,7 @@ struct MargotApp: App {
     @State private var notificationManager = NotificationManager.shared
     @State private var webSocketManager = WebSocketManager.shared
     @State private var replyHandler = NotificationReplyHandler.shared
+    @State private var modelCatalogService = ModelCatalogService()
 
     var body: some Scene {
         WindowGroup {
@@ -21,6 +22,7 @@ struct MargotApp: App {
                 .environment(notificationManager)
                 .environment(webSocketManager)
                 .environment(replyHandler)
+                .environment(modelCatalogService)
                 .preferredColorScheme(.dark)
                 .task {
                     // Bind settings to chat view model for dynamic reading
@@ -31,6 +33,9 @@ struct MargotApp: App {
 
                     // Check backend connection
                     await appState.connectionMonitor.checkBackend()
+
+                    // Fetch model catalog
+                    await modelCatalogService.fetchIfNeeded(baseURL: appSettings.serverBaseURL)
 
                     // Notifications: register categories every launch, check auth
                     notificationManager.registerCategories()

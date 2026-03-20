@@ -206,6 +206,12 @@ class Settings(BaseSettings):
     skill_coordinator_low_threshold: int = 60
     skill_inject_budget_tokens: int = 3000  # Token budget for auto-injected skills
 
+    # Context Launderer (CLO) — tool result processing before LLM context
+    context_launderer_enabled: bool = True
+    context_launderer_coordinator_enabled: bool = True
+    context_launderer_task_executor_enabled: bool = True
+    context_launderer_research_enabled: bool = True
+
     # DCR: Google Tool Runtime Configuration
     google_tool_runtime_mode: str = "subprocess"  # subprocess | direct | shadow
     google_tool_fallback_enabled: bool = (

@@ -87,7 +87,7 @@ export function useTrace() {
             };
 
             if (data.text) {
-              pr.text = appendInlineReasoning(pr.text || undefined, data.text);
+              pr.text = appendInlineReasoning(pr.text || undefined, normalizeReasoningText(data.text));
             }
 
             if (data.details) {
@@ -95,9 +95,9 @@ export function useTrace() {
               for (const d of data.details as Array<Record<string, any>>) {
                 const dtype = d.type || '';
                 if (dtype === 'reasoning.text' && d.text) {
-                  pr.text = appendInlineReasoning(pr.text || undefined, d.text);
+                  pr.text = appendInlineReasoning(pr.text || undefined, normalizeReasoningText(d.text));
                 } else if (dtype === 'reasoning.summary' && d.summary) {
-                  pr.text = appendReasoning(pr.text || undefined, d.summary);
+                  pr.text = appendReasoning(pr.text || undefined, normalizeReasoningText(d.summary));
                 }
               }
             }
@@ -107,6 +107,11 @@ export function useTrace() {
             }
             if (data.is_partial !== undefined) {
               pr.isPartial = data.is_partial;
+            }
+            const displayText = getMeaningfulProviderReasoning(pr.text, pr.unlocked === true);
+            if (displayText) {
+              pr.displayText = displayText;
+              pr.unlocked = true;
             }
             lastStep.providerReasoning = pr;
           }
@@ -295,7 +300,7 @@ export function useTrace() {
 
 function appendReasoning(existing: string | undefined, next: string): string {
   const current = (existing || '').trim();
-  const incoming = (next || '').trim();
+  const incoming = normalizeReasoningText(next).trim();
 
   if (!current) return incoming;
   if (!incoming || current.includes(incoming)) return current;
@@ -305,7 +310,7 @@ function appendReasoning(existing: string | undefined, next: string): string {
 
 function appendInlineReasoning(existing: string | undefined, next: string): string {
   const current = existing || '';
-  const incoming = next || '';
+  const incoming = normalizeReasoningText(next);
 
   if (!current) return incoming.trim();
   if (!incoming.trim()) return current;
@@ -313,6 +318,56 @@ function appendInlineReasoning(existing: string | undefined, next: string): stri
 
   const needsSpace = !/\s$/.test(current) && !/^\s/.test(incoming);
   return `${current}${needsSpace ? ' ' : ''}${incoming}`;
+}
+
+function normalizeReasoningText(text: string): string {
+  const raw = text || '';
+  if (!raw.includes('\n')) return raw;
+
+  const lines = raw.split('\n');
+  const nonEmptyLines = lines.filter(line => line.trim().length > 0);
+  if (nonEmptyLines.length < 8) return raw;
+
+  const shortLineCount = nonEmptyLines.filter(line => {
+    const trimmed = line.trim();
+    const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
+    return wordCount <= 3 && trimmed.length <= 24;
+  }).length;
+
+  const shortLineRatio = shortLineCount / nonEmptyLines.length;
+  if (shortLineRatio < 0.7) return raw;
+
+  return nonEmptyLines
+    .map(line => line.trim())
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+([.,!?;:])/g, '$1')
+    .replace(/([("'])\s+/g, '$1')
+    .replace(/\s+([)"])/g, '$1')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u2013\u2014\u2212\u2011]/g, '-')
+    .replace(/[\u00a0\u2000-\u200b\u202f\u2060\ufeff]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function getMeaningfulProviderReasoning(text: string | undefined, unlocked = false): string | null {
+  const normalized = normalizeReasoningText(text || '').trim();
+  if (!normalized) return null;
+
+  const stripped = normalized.replace(/^['"`]+|['"`]+$/g, '').trim();
+  const wordCount = stripped.split(/\s+/).filter(Boolean).length;
+
+  if (unlocked) {
+    if (wordCount < 2 && stripped.length < 10) return null;
+    return stripped;
+  }
+
+  if (stripped.endsWith('?') && wordCount <= 12) return null;
+  if (wordCount < 7 && stripped.length < 40) return null;
+  if (!/[.!?]/.test(stripped) && wordCount < 10) return null;
+
+  return stripped;
 }
 
 

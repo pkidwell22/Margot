@@ -7,6 +7,8 @@ NormalizedLLMChunk / NormalizedLLMResult shapes.
 
 from __future__ import annotations
 
+# pyright: reportIncompatibleMethodOverride=false, reportPossiblyUnboundVariable=false
+
 import logging
 from typing import Any, AsyncGenerator
 
@@ -19,6 +21,39 @@ from ..types import (
 from .base import BaseLLMAdapter
 
 logger = logging.getLogger(__name__)
+
+
+def _normalize_reasoning_text(value: Any) -> str | None:
+    """Flatten provider reasoning payloads into a readable string.
+
+    Some providers emit reasoning as plain strings, while others may use lists
+    of text parts or dict-like payloads. Normalize these into one compact text
+    block so downstream trace rendering does not end up with token-per-line or
+    object-shaped reasoning artifacts.
+    """
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        parts: list[str] = []
+        for item in value:
+            normalized = _normalize_reasoning_text(item)
+            if normalized:
+                parts.append(normalized)
+        return " ".join(part.strip() for part in parts if part and part.strip()) or None
+    if isinstance(value, dict):
+        for key in ("text", "summary", "content", "value"):
+            normalized = _normalize_reasoning_text(value.get(key))
+            if normalized:
+                return normalized
+        return None
+
+    for attr in ("text", "summary", "content", "value"):
+        normalized = _normalize_reasoning_text(getattr(value, attr, None))
+        if normalized:
+            return normalized
+    return None
 
 
 class OpenRouterChatAdapter(BaseLLMAdapter):
@@ -38,7 +73,7 @@ class OpenRouterChatAdapter(BaseLLMAdapter):
         self._debug = debug
         self._debug_last_raw_event: Any = None
 
-    async def stream_with_tools(
+    async def stream_with_tools(  # pyright: ignore[reportIncompatibleMethodOverride]
         self,
         *,
         messages: list[dict],
@@ -154,13 +189,13 @@ class OpenRouterChatAdapter(BaseLLMAdapter):
         Single-pass, no copies of large data.
         """
         choice = chunk.choices[0] if chunk.choices else None
+        delta: Any | None = choice.delta if choice else None
 
         content_delta = None
         tool_call_deltas: list[dict] = []
         finish_reason = None
 
         if choice:
-            delta = choice.delta
             finish_reason = choice.finish_reason
 
             if delta and delta.content:
@@ -191,13 +226,17 @@ class OpenRouterChatAdapter(BaseLLMAdapter):
             if hasattr(chunk.usage, "total_tokens") and chunk.usage.total_tokens:
                 usage["total_tokens"] = chunk.usage.total_tokens
             # Extract reasoning_tokens from usage
-            rt = getattr(chunk.usage, 'reasoning_tokens', None)
+            rt = getattr(chunk.usage, "reasoning_tokens", None)
             if rt is not None:
                 usage["reasoning_tokens"] = rt
             else:
-                ctd = getattr(chunk.usage, 'completion_tokens_details', None)
+                ctd = getattr(chunk.usage, "completion_tokens_details", None)
                 if ctd:
-                    rt2 = getattr(ctd, 'reasoning_tokens', None) if not isinstance(ctd, dict) else ctd.get('reasoning_tokens')
+                    rt2 = (
+                        getattr(ctd, "reasoning_tokens", None)
+                        if not isinstance(ctd, dict)
+                        else ctd.get("reasoning_tokens")
+                    )
                     if rt2 is not None:
                         usage["reasoning_tokens"] = rt2
 
@@ -211,8 +250,8 @@ class OpenRouterChatAdapter(BaseLLMAdapter):
         reasoning_details = None
         reasoning_opaque = None
 
-        if choice and delta:
-            if hasattr(delta, 'reasoning_details') and delta.reasoning_details:
+        if choice and delta is not None:
+            if hasattr(delta, "reasoning_details") and delta.reasoning_details:
                 reasoning_details = []
                 for detail in delta.reasoning_details:
                     if isinstance(detail, dict):
@@ -221,29 +260,39 @@ class OpenRouterChatAdapter(BaseLLMAdapter):
                     else:
                         # SDK object — extract known attributes
                         d = {}
-                        for attr in ('type', 'text', 'summary', 'data', 'signature', 'encrypted', 'id', 'index', 'format'):
+                        for attr in (
+                            "type",
+                            "text",
+                            "summary",
+                            "data",
+                            "signature",
+                            "encrypted",
+                            "id",
+                            "index",
+                            "format",
+                        ):
                             val = getattr(detail, attr, None)
                             if val is not None:
                                 d[attr] = val
                         if d:
                             reasoning_details.append(d)
-            elif hasattr(delta, 'reasoning') and delta.reasoning:
+            elif hasattr(delta, "reasoning") and delta.reasoning:
                 reasoning_text = delta.reasoning
 
             # Compat: reasoning_text (Copilot/OpenAI-compatible field)
             if reasoning_text is None and reasoning_details is None:
-                rt = getattr(delta, 'reasoning_text', None)
+                rt = getattr(delta, "reasoning_text", None)
                 if rt:
-                    reasoning_text = rt
+                    reasoning_text = _normalize_reasoning_text(rt)
 
             # Compat: reasoning_content (interleaved model format, string only)
             if reasoning_text is None and reasoning_details is None:
-                rc = getattr(delta, 'reasoning_content', None)
-                if rc and isinstance(rc, str):
-                    reasoning_text = rc
+                rc = getattr(delta, "reasoning_content", None)
+                if rc:
+                    reasoning_text = _normalize_reasoning_text(rc)
 
             # Opaque continuity token (always capture independently)
-            reasoning_opaque = getattr(delta, 'reasoning_opaque', None) or None
+            reasoning_opaque = getattr(delta, "reasoning_opaque", None) or None
 
         return NormalizedLLMChunk(
             content_delta=content_delta,
@@ -268,14 +317,16 @@ class OpenRouterChatAdapter(BaseLLMAdapter):
             for tc in result["tool_calls"]:
                 # OpenAI tool call objects -> dicts
                 if hasattr(tc, "id"):
-                    tool_calls.append({
-                        "id": tc.id,
-                        "type": getattr(tc, "type", "function"),
-                        "function": {
-                            "name": tc.function.name,
-                            "arguments": tc.function.arguments,
-                        },
-                    })
+                    tool_calls.append(
+                        {
+                            "id": tc.id,
+                            "type": getattr(tc, "type", "function"),
+                            "function": {
+                                "name": tc.function.name,
+                                "arguments": tc.function.arguments,
+                            },
+                        }
+                    )
                 else:
                     # Already a dict
                     tool_calls.append(tc)
@@ -294,7 +345,17 @@ class OpenRouterChatAdapter(BaseLLMAdapter):
                 else:
                     # SDK object — extract known attributes
                     d = {}
-                    for attr in ('type', 'text', 'summary', 'data', 'signature', 'encrypted', 'id', 'index', 'format'):
+                    for attr in (
+                        "type",
+                        "text",
+                        "summary",
+                        "data",
+                        "signature",
+                        "encrypted",
+                        "id",
+                        "index",
+                        "format",
+                    ):
                         val = getattr(detail, attr, None)
                         if val is not None:
                             d[attr] = val
@@ -307,13 +368,13 @@ class OpenRouterChatAdapter(BaseLLMAdapter):
         if reasoning_text is None and reasoning_details is None:
             rt = result.get("reasoning_text")
             if rt:
-                reasoning_text = rt
+                reasoning_text = _normalize_reasoning_text(rt)
 
         # Compat: reasoning_content (interleaved model format, string only)
         if reasoning_text is None and reasoning_details is None:
             rc = result.get("reasoning_content")
-            if rc and isinstance(rc, str):
-                reasoning_text = rc
+            if rc:
+                reasoning_text = _normalize_reasoning_text(rc)
 
         # Opaque continuity token
         reasoning_opaque = result.get("reasoning_opaque") or None

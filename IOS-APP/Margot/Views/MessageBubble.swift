@@ -94,6 +94,23 @@ struct MessageBubble: View {
                     .foregroundStyle(.white.opacity(0.58))
                     .padding(.top, 10)
             }
+
+            // Assistant message footer: timestamp + model label
+            if !isUser {
+                HStack(spacing: 6) {
+                    if let date = message.createdAt {
+                        Text(date.relativeFormatted)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white.opacity(0.3))
+                    }
+                    if let modelId = message.modelId {
+                        Text(ModelDisplayNames.format(modelId))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white.opacity(0.25))
+                    }
+                }
+                .padding(.top, 4)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -219,13 +236,22 @@ struct CodeBlockView<Content: View>: View {
         self.content = content()
     }
 
+    private var isShell: Bool {
+        guard let lang = language?.lowercased() else { return false }
+        return ["bash", "shell", "sh", "zsh"].contains(lang)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: true) {
-                content
-                    .textSelection(.enabled)
-                    .padding(16)
-                    .fixedSize(horizontal: true, vertical: false)
+            if isShell {
+                shellCodeContent
+            } else {
+                ScrollView(.horizontal, showsIndicators: true) {
+                    content
+                        .textSelection(.enabled)
+                        .padding(16)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
             }
 
             HStack(spacing: 8) {
@@ -242,12 +268,80 @@ struct CodeBlockView<Content: View>: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
-        .background(Color(hex: "171717"))
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color.white.opacity(0.08), lineWidth: 1)
-        )
+        .background(Color.clear)
+    }
+
+    /// Renders shell code with # comments as bold white section headers
+    private var shellCodeContent: some View {
+        let sections = Self.parseShellSections(code)
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
+                if let header = section.header {
+                    Text(header)
+                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.white)
+                        .padding(.top, index == 0 ? 16 : 12)
+                        .padding(.horizontal, 16)
+                }
+                if !section.code.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: true) {
+                        Text(section.code)
+                            .font(.system(size: 13, design: .monospaced))
+                            .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .textSelection(.enabled)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, section.header != nil ? 4 : 16)
+                }
+            }
+            .padding(.bottom, 8)
+        }
+    }
+
+    private struct ShellSection {
+        let header: String?
+        let code: String
+    }
+
+    private static func parseShellSections(_ code: String) -> [ShellSection] {
+        let lines = code.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        var sections: [ShellSection] = []
+        var currentLines: [String] = []
+        var currentHeader: String? = nil
+
+        for line in lines {
+            if let range = line.range(of: #"^#\s+(.+)"#, options: .regularExpression) {
+                // Save previous section
+                if currentHeader != nil || !currentLines.isEmpty {
+                    sections.append(ShellSection(
+                        header: currentHeader,
+                        code: currentLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                    ))
+                }
+                // Extract header text without #
+                let fullMatch = String(line[range])
+                currentHeader = String(fullMatch.drop(while: { $0 == "#" || $0 == " " }))
+                // Take only after first "# "
+                if let hashSpace = line.range(of: "# ") {
+                    currentHeader = String(line[hashSpace.upperBound...])
+                }
+                currentLines = []
+            } else {
+                currentLines.append(line)
+            }
+        }
+
+        // Save last section
+        if currentHeader != nil || !currentLines.isEmpty {
+            sections.append(ShellSection(
+                header: currentHeader,
+                code: currentLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            ))
+        }
+
+        return sections
     }
 }
 
@@ -268,11 +362,7 @@ private struct CodeBlockCopyButton: View {
                         .font(.system(size: 11, weight: .semibold))
                 }
             }
-            .foregroundStyle(copied ? Color.brandGreen : Color.white.opacity(0.5))
-            .padding(.horizontal, copied ? 8 : 6)
-            .padding(.vertical, 4)
-            .background(Color.white.opacity(copied ? 0.08 : 0.04))
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .foregroundStyle(copied ? Color.brandGreen : Color.white.opacity(0.35))
         }
         .buttonStyle(.plain)
     }
@@ -643,8 +733,8 @@ extension MarkdownUI.Theme {
             .code {
                 FontFamilyVariant(.monospaced)
                 FontSize(13)
-                BackgroundColor(Color.clear)
-                ForegroundColor(.brandGreen)
+                BackgroundColor(Color.white.opacity(0.08))
+                ForegroundColor(.white.opacity(0.9))
             }
             .codeBlock { config in
                 let code = config.content.trimmingCharacters(in: .newlines)
@@ -660,21 +750,89 @@ extension MarkdownUI.Theme {
                 }
             }
             .link {
-                ForegroundColor(.brandGreen)
+                ForegroundColor(.white.opacity(0.9))
+            }
+            .blockquote { config in
+                config.label
+                    .markdownMargin(top: 8, bottom: 8)
+                    .padding(.leading, 12)
+                    .overlay(alignment: .leading) {
+                        Rectangle()
+                            .fill(Color.white.opacity(0.2))
+                            .frame(width: 3)
+                    }
+                    .markdownTextStyle {
+                        ForegroundColor(.white.opacity(0.8))
+                        FontStyle(.italic)
+                    }
+            }
+            .heading1 { config in
+                config.label
+                    .markdownMargin(top: 20, bottom: 8)
+                    .markdownTextStyle {
+                        FontFamily(.custom("BricolageGrotesque-SemiBold"))
+                        FontSize(24)
+                        ForegroundColor(.white.opacity(0.95))
+                    }
+            }
+            .heading2 { config in
+                config.label
+                    .markdownMargin(top: 18, bottom: 6)
+                    .markdownTextStyle {
+                        FontFamily(.custom("BricolageGrotesque-SemiBold"))
+                        FontSize(20)
+                        ForegroundColor(.white.opacity(0.92))
+                    }
+            }
+            .heading3 { config in
+                config.label
+                    .markdownMargin(top: 16, bottom: 4)
+                    .markdownTextStyle {
+                        FontFamily(.custom("BricolageGrotesque-SemiBold"))
+                        FontSize(17)
+                        ForegroundColor(.white.opacity(0.9))
+                    }
+            }
+            .heading4 { config in
+                config.label
+                    .markdownMargin(top: 14, bottom: 4)
+                    .markdownTextStyle {
+                        FontFamily(.custom("BricolageGrotesque-SemiBold"))
+                        FontSize(15)
+                        ForegroundColor(.white.opacity(0.85))
+                    }
+            }
+            .heading5 { config in
+                config.label
+                    .markdownMargin(top: 12, bottom: 4)
+                    .markdownTextStyle {
+                        FontFamily(.custom("BricolageGrotesque-Medium"))
+                        FontSize(14)
+                        ForegroundColor(.white.opacity(0.8))
+                    }
+            }
+            .heading6 { config in
+                config.label
+                    .markdownMargin(top: 12, bottom: 4)
+                    .markdownTextStyle {
+                        FontFamily(.custom("BricolageGrotesque-Medium"))
+                        FontSize(13)
+                        ForegroundColor(.white.opacity(0.7))
+                        FontWeight(.semibold)
+                    }
             }
             .strong {
                 FontFamily(.custom("BricolageGrotesque-SemiBold"))
             }
-            // Horizontal scrolling for tables to prevent truncation
+            // Tables - fit within available width, center if narrow
             .table { config in
-                ScrollView(.horizontal, showsIndicators: true) {
-                    config.label
-                        .markdownTableBorderStyle(
-                            .init(color: Color.white.opacity(0.2))
-                        )
-                }
-                .background(Color.white.opacity(0.03))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                config.label
+                    .markdownTableBorderStyle(
+                        .init(color: Color.white.opacity(0.2))
+                    )
+                    .frame(maxWidth: .infinity)
+                    .background(Color.white.opacity(0.03))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
             }
             .tableCell { config in
                 config.label
@@ -684,7 +842,7 @@ extension MarkdownUI.Theme {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .frame(minWidth: 80, alignment: config.column == 0 ? .leading : .trailing)
+                    .frame(maxWidth: .infinity, alignment: config.column == 0 ? .leading : .center)
             }
     }
 }

@@ -7,15 +7,44 @@ private func formatDuration(_ ms: Int) -> String {
     return String(format: "%.1fs", Double(ms) / 1000.0)
 }
 
-private struct TraceCardStyle: ViewModifier {
+// MARK: - Timeline Connector
+
+private struct TimelineConnector: View {
+    var body: some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.06))
+            .frame(width: 1, height: 6)
+            .padding(.leading, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - Shimmer Modifier
+
+private struct ShimmerModifier: ViewModifier {
+    @State private var phase: CGFloat = -200
+
     func body(content: Content) -> some View {
         content
-            .background(Color.white.opacity(0.025))
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.055), lineWidth: 0.5)
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: .white.opacity(0.12), location: 0.5),
+                        .init(color: .clear, location: 1)
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(width: 80)
+                .offset(x: phase)
+                .mask(content)
             )
+            .onAppear {
+                withAnimation(.linear(duration: 1.8).repeatForever(autoreverses: false)) {
+                    phase = 200
+                }
+            }
     }
 }
 
@@ -37,9 +66,23 @@ struct ToolTraceFeed: View {
             let durationMs = stepTools.compactMap(\.durationMs).reduce(0, +)
             items.append(.stepHeader(step: step, toolCount: stepTools.count, durationMs: durationMs))
 
-            if let seg = reasoningSegments.first(where: { $0.step == step }),
-               !seg.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                items.append(.reasoning(id: seg.id, step: seg.step, text: seg.text))
+            if let seg = reasoningSegments.first(where: { $0.step == step }) {
+                // Upgrade-in-place: prefer provider text when meaningful, else synthetic
+                let displayText = seg.providerUnlocked && !seg.providerText.isEmpty
+                    ? seg.providerText : seg.text
+                let questionTitle = ReasoningHelpers.extractQuestion(from: seg.text.isEmpty ? seg.providerText : seg.text)
+
+                if !displayText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    items.append(.reasoning(
+                        id: seg.id, step: seg.step, text: displayText,
+                        questionTitle: questionTitle, hasOpaque: seg.hasOpaque
+                    ))
+                } else if seg.hasOpaque {
+                    items.append(.reasoning(
+                        id: seg.id, step: seg.step, text: "",
+                        questionTitle: nil, hasOpaque: true
+                    ))
+                }
             }
             for call in stepTools {
                 items.append(.toolCall(call.asDisplay))
@@ -65,19 +108,28 @@ struct ToolTraceFeed: View {
                 Text("+\(hiddenCount) more")
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.3))
-                    .padding(.leading, 16)
+                    .padding(.leading, 30)
                     .padding(.bottom, 2)
             }
 
-            ForEach(visibleItems) { item in
-                switch item {
-                case .stepHeader(let step, let toolCount, let durationMs):
-                    StepHeaderRow(step: step, toolCount: toolCount, durationMs: durationMs, isFirst: step == (visibleItems.compactMap { if case .stepHeader(let s, _, _) = $0 { return s } else { return nil } }.first ?? step))
-                case .reasoning(_, _, let text):
-                    ReasoningRow(text: text)
-                case .toolCall(let call):
-                    ToolTraceRow(call: call, isLive: true)
+            ForEach(Array(visibleItems.enumerated()), id: \.element.id) { index, item in
+                // Timeline connector between step groups (before step headers, except first)
+                if case .stepHeader = item, index > 0 {
+                    TimelineConnector()
+                        .padding(.leading, 14)
                 }
+
+                Group {
+                    switch item {
+                    case .stepHeader(let step, let toolCount, let durationMs):
+                        StepHeaderRow(step: step, toolCount: toolCount, durationMs: durationMs, isFirst: step == (visibleItems.compactMap { if case .stepHeader(let s, _, _) = $0 { return s } else { return nil } }.first ?? step))
+                    case .reasoning(_, _, let text, let questionTitle, let hasOpaque):
+                        ReasoningRow(text: text, questionTitle: questionTitle, hasOpaque: hasOpaque)
+                    case .toolCall(let call):
+                        ToolTraceRow(call: call, isLive: true)
+                    }
+                }
+                .padding(.leading, 14)
             }
         }
         .padding(.horizontal, 16)
@@ -133,7 +185,6 @@ struct ToolTraceSummary: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .modifier(TraceCardStyle())
             }
             .buttonStyle(.plain)
 
@@ -141,15 +192,23 @@ struct ToolTraceSummary: View {
             if isExpanded {
                 VStack(alignment: .leading, spacing: 4) {
                     let items = trace.displayItems
-                    ForEach(items) { item in
-                        switch item {
-                        case .stepHeader(let step, let toolCount, let durationMs):
-                            StepHeaderRow(step: step, toolCount: toolCount, durationMs: durationMs, isFirst: item.id == items.first?.id)
-                        case .reasoning(_, _, let text):
-                            ReasoningRow(text: text)
-                        case .toolCall(let call):
-                            ToolTraceRow(call: call, isLive: false)
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        if case .stepHeader = item, index > 0 {
+                            TimelineConnector()
+                                .padding(.leading, 14)
                         }
+
+                        Group {
+                            switch item {
+                            case .stepHeader(let step, let toolCount, let durationMs):
+                                StepHeaderRow(step: step, toolCount: toolCount, durationMs: durationMs, isFirst: item.id == items.first?.id)
+                            case .reasoning(_, _, let text, let questionTitle, let hasOpaque):
+                                ReasoningRow(text: text, questionTitle: questionTitle, hasOpaque: hasOpaque)
+                            case .toolCall(let call):
+                                ToolTraceRow(call: call, isLive: false)
+                            }
+                        }
+                        .padding(.leading, 14)
                     }
                 }
                 .transition(.opacity)
@@ -173,7 +232,7 @@ struct StepHeaderRow: View {
             Text("STEP \(step)")
                 .font(.system(size: 10, weight: .medium))
                 .tracking(0.4)
-                .foregroundStyle(.white.opacity(0.3))
+                .foregroundStyle(.white.opacity(0.35))
 
             if toolCount > 0 || durationMs > 0 {
                 let parts = [
@@ -184,7 +243,7 @@ struct StepHeaderRow: View {
                 Text(parts.joined(separator: " \u{00B7} "))
                     .font(.system(size: 10))
                     .monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.22))
+                    .foregroundStyle(.white.opacity(0.25))
             }
 
             Spacer()
@@ -200,23 +259,79 @@ struct StepHeaderRow: View {
 
 struct ReasoningRow: View {
     let text: String
+    var questionTitle: String? = nil
+    var hasOpaque: Bool = false
+    @State private var isExpanded = false
+
+    private var hasContent: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var headerText: String {
+        if let q = questionTitle {
+            let truncated = q.count > 60 ? String(q.prefix(57)) + "..." : q
+            return "Thinking \"\(truncated)\""
+        }
+        return "Reasoning"
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text("Reasoning")
-                .font(.system(size: 9, weight: .medium))
-                .foregroundStyle(.white.opacity(0.2))
+        VStack(alignment: .leading, spacing: 0) {
+            // Trigger row — always visible
+            Button {
+                guard hasContent || hasOpaque else { return }
+                withAnimation(Constants.Animation.standard) {
+                    isExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(headerText)
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.28))
+                        .lineLimit(1)
 
-            Text(text)
-                .font(.system(size: 12))
-                .foregroundStyle(.white.opacity(0.5))
-                .lineLimit(3)
-                .truncationMode(.head)
+                    Spacer(minLength: 4)
+
+                    if hasContent || hasOpaque {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.2))
+                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+            }
+            .buttonStyle(.plain)
+
+            // Expanded content
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 3) {
+                    if hasContent {
+                        Text(text)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.white.opacity(0.5))
+                    }
+
+                    if hasOpaque && !hasContent {
+                        Text("Model reasoning was redacted by the provider")
+                            .font(.system(size: 11))
+                            .italic()
+                            .foregroundStyle(.white.opacity(0.35))
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 6)
+                .transition(.opacity)
+            }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(TraceCardStyle())
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(Color.white.opacity(0.08))
+                .frame(width: 1)
+                .padding(.vertical, 7)
+        }
     }
 }
 
@@ -226,6 +341,8 @@ struct ToolTraceRow: View {
     let call: DisplayToolCall
     let isLive: Bool
     @State private var isExpanded = false
+
+    private static let hiddenIconCategories: Set<String> = ["search", "analytics", "email"]
 
     private var isCompleted: Bool {
         call.status != .running
@@ -241,13 +358,23 @@ struct ToolTraceRow: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    ToolCategoryIcon(category: call.category)
-                        .frame(width: 14)
+                    if !Self.hiddenIconCategories.contains(call.category) {
+                        ToolCategoryIcon(category: call.category)
+                            .frame(width: 14)
+                    }
 
-                    Text(call.displayName)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.65))
-                        .lineLimit(1)
+                    if call.status == .running {
+                        Text(call.displayName)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.72))
+                            .lineLimit(1)
+                            .modifier(ShimmerModifier())
+                    } else {
+                        Text(call.displayName)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.72))
+                            .lineLimit(1)
+                    }
 
                     if !call.inputSummary.isEmpty {
                         Text("\u{00B7}")
@@ -256,7 +383,7 @@ struct ToolTraceRow: View {
 
                         Text(call.inputSummary)
                             .font(.system(size: 11))
-                            .foregroundStyle(.white.opacity(0.35))
+                            .foregroundStyle(.white.opacity(0.46))
                             .lineLimit(1)
                     }
 
@@ -269,27 +396,27 @@ struct ToolTraceRow: View {
                             .foregroundStyle(.white.opacity(0.25))
                     }
 
-                    // Status indicator
-                    Group {
-                        switch call.status {
-                        case .running:
-                            SpinningRing()
-                                .frame(width: 10, height: 10)
-                        case .success:
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 8, weight: .bold))
-                                .foregroundStyle(.green.opacity(0.65))
-                        case .error:
-                            Image(systemName: "xmark")
-                                .font(.system(size: 8, weight: .bold))
-                                .foregroundStyle(.red.opacity(0.65))
-                        case .timeout:
-                            Image(systemName: "clock")
-                                .font(.system(size: 8))
-                                .foregroundStyle(.orange.opacity(0.65))
+                    // Status indicator — only shown for running/error/timeout (success implied by duration)
+                    if call.status != .success {
+                        Group {
+                            switch call.status {
+                            case .running:
+                                SpinningRing()
+                                    .frame(width: 10, height: 10)
+                            case .error:
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 8, weight: .bold))
+                                    .foregroundStyle(.red.opacity(0.65))
+                            case .timeout:
+                                Image(systemName: "clock")
+                                    .font(.system(size: 8))
+                                    .foregroundStyle(.orange.opacity(0.65))
+                            default:
+                                EmptyView()
+                            }
                         }
+                        .frame(width: 12)
                     }
-                    .frame(width: 12)
 
                     if isCompleted {
                         Image(systemName: "chevron.right")
@@ -299,97 +426,27 @@ struct ToolTraceRow: View {
                     }
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 7)
+                .padding(.vertical, 6)
             }
             .buttonStyle(.plain)
             .disabled(!isCompleted)
 
             // Expanded detail
             if isExpanded && isCompleted {
-                VStack(alignment: .leading, spacing: 0) {
-                    // Input section — KV pairs inside a contained box
-                    if !call.inputDetail.isEmpty {
-                        Text("Input")
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.2))
-                            .padding(.top, 8)
-                            .padding(.bottom, 4)
-
-                        VStack(alignment: .leading, spacing: 0) {
-                            let sortedKeys = Array(call.inputDetail.keys.sorted().prefix(5))
-                            ForEach(Array(sortedKeys.enumerated()), id: \.offset) { index, key in
-                                HStack(alignment: .top, spacing: 0) {
-                                    Text(key.replacingOccurrences(of: "_", with: " ").uppercased())
-                                        .font(.system(size: 9, weight: .medium))
-                                        .foregroundStyle(.white.opacity(0.3))
-                                        .frame(width: 80, alignment: .leading)
-                                        .padding(.leading, 10)
-
-                                    Text(call.inputDetail[key] ?? "")
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(.white.opacity(0.6))
-                                        .lineLimit(3)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.trailing, 10)
-                                }
-                                .padding(.vertical, 7)
-
-                                if index < sortedKeys.count - 1 {
-                                    Divider()
-                                        .overlay(Color.white.opacity(0.04))
-                                }
-                            }
-                        }
-                        .background(Color.white.opacity(0.025))
-                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.04), lineWidth: 0.5)
-                        )
-                    }
-
-                    // Error section — only shown for errors
-                    if let error = call.error, !error.isEmpty {
-                        Text("Error")
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(.red.opacity(0.35))
-                            .padding(.top, 8)
-                            .padding(.bottom, 4)
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            if let errorType = call.errorType, !errorType.isEmpty {
-                                Text(errorType)
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(.red.opacity(0.6))
-                            }
-                            Text(error)
-                                .font(.system(size: 12))
-                                .foregroundStyle(.red.opacity(0.5))
-                                .lineLimit(4)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.red.opacity(0.03))
-                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    }
-
-                    // Duration footer
-                    if let ms = call.durationMs {
-                        Text("Duration: \(formatDuration(ms))")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.white.opacity(0.2))
-                            .padding(.top, 6)
-                    }
-                }
-                .padding(.horizontal, 10)
-                .padding(.bottom, 8)
-                .padding(.top, 2)
-                .transition(.opacity)
+                ToolDetailInputView(call: call)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 8)
+                    .padding(.top, 2)
+                    .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(TraceCardStyle())
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(Color.white.opacity(0.08))
+                .frame(width: 1)
+                .padding(.vertical, 7)
+        }
     }
 }
 

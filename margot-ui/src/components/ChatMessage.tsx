@@ -70,6 +70,35 @@ const ResearchImage = memo(({ src, alt, onDoubleClick }: { src?: string; alt?: s
   );
 }, (prevProps, nextProps) => prevProps.src === nextProps.src && prevProps.onDoubleClick === nextProps.onDoubleClick);
 
+const MODEL_DISPLAY_NAMES: Record<string, string> = {
+  'x-ai/grok-4.1-fast': 'Grok 4.1 Fast',
+  'x-ai/grok-4.1-fast:free': 'Grok 4.1 Fast',
+  'x-ai/grok-4': 'Grok 4',
+  'anthropic/claude-sonnet-4.6': 'Claude Sonnet 4.6',
+  'anthropic/claude-opus-4.1': 'Claude Opus 4.1',
+  'openai/gpt-5.4': 'GPT-5.4',
+  'google/gemini-3.1-pro-preview-customtools': 'Gemini 3.1 Pro',
+  'google/gemini-3-flash-preview': 'Gemini 3 Flash',
+  'google/gemini-2.5-flash': 'Gemini 2.5 Flash',
+  'moonshotai/kimi-k2.5': 'Kimi K2.5',
+  'z-ai/glm-5': 'GLM-5',
+  'minimax/minimax-m2.5': 'MiniMax M2.5',
+  'minimax/minimax-m2.7': 'MiniMax M2.7',
+};
+
+function formatModelDisplayName(model: string): string {
+  const normalized = model.trim();
+  if (!normalized) return '';
+  if (MODEL_DISPLAY_NAMES[normalized]) return MODEL_DISPLAY_NAMES[normalized];
+
+  const tail = normalized.split('/').pop() || normalized;
+  return tail
+    .split(/[-_:]+/)
+    .filter(Boolean)
+    .map(part => (/^[a-z]$/i.test(part) ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1)))
+    .join(' ');
+}
+
 // Highlight file names and commands in plain code blocks
 const highlightCodeElements = (text: string): (string | React.ReactElement)[] => {
   // Combined pattern for file names and pip commands
@@ -466,6 +495,59 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
 
                   // Syntax highlighted code block (with language specified)
                   if (language) {
+                    const isShell = ['bash', 'shell', 'sh', 'zsh'].includes(language);
+
+                    // For shell code blocks, split # comments into section headers
+                    if (isShell) {
+                      const lines = codeString.split('\n');
+                      const sections: { header?: string; lines: string[] }[] = [];
+
+                      for (const line of lines) {
+                        const commentMatch = line.match(/^#\s+(.+)/);
+                        if (commentMatch) {
+                          sections.push({ header: commentMatch[1], lines: [] });
+                        } else {
+                          if (sections.length === 0) {
+                            sections.push({ lines: [] });
+                          }
+                          sections[sections.length - 1].lines.push(line);
+                        }
+                      }
+
+                      return (
+                        <div className="code-block-wrapper">
+                          <div style={{ padding: '16px' }}>
+                            {sections.map((section, i) => (
+                              <React.Fragment key={i}>
+                                {section.header && (
+                                  <div className="code-section-header">{section.header}</div>
+                                )}
+                                {section.lines.some(l => l.trim()) && (
+                                  <SyntaxHighlighter
+                                    style={oneDark}
+                                    language={language}
+                                    PreTag="div"
+                                    customStyle={{
+                                      background: 'transparent',
+                                      padding: 0,
+                                      margin: 0,
+                                      fontSize: '13px',
+                                      lineHeight: '1.6',
+                                      fontFamily: "'SF Mono', Monaco, Menlo, 'Courier New', monospace",
+                                    }}
+                                    codeTagProps={{ style: { background: 'transparent' } }}
+                                  >
+                                    {section.lines.join('\n').trim()}
+                                  </SyntaxHighlighter>
+                                )}
+                              </React.Fragment>
+                            ))}
+                          </div>
+                          <CodeBlockCopyButton code={codeString} />
+                        </div>
+                      );
+                    }
+
                     return (
                       <div className="code-block-wrapper">
                         <SyntaxHighlighter
@@ -528,6 +610,11 @@ export const ChatMessage = ({ message, index }: ChatMessageProps) => {
         {message.timestamp && (
           <span className="message-timestamp">
             {formatTimestamp(message.timestamp)}
+          </span>
+        )}
+        {message.model && (
+          <span className="message-timestamp message-model-label">
+            {formatModelDisplayName(message.model)}
           </span>
         )}
       </div>

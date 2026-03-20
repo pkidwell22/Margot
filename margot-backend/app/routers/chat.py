@@ -1494,28 +1494,38 @@ async def stream_with_tool_calling(
                             # Collect for saving to database
                             collected_search_images.extend(result["searchImages"])
 
-                        # Summarize large tool results to reduce context bloat
+                        # Process tool result through context launderer
+                        from app.services.context_launderer import (
+                            get_context_launderer,
+                            ProcessingMode,
+                        )
+
+                        _cl = get_context_launderer()
                         tool_content = result["content"]
                         _was_summarized = False
+
+                        # Try to parse JSON for richer tool-aware summaries;
+                        # fall back to raw string so plain-text results are
+                        # laundered too (not just JSON payloads).
                         if isinstance(result, dict) and result.get("success"):
-                            # Try to parse as JSON and summarize if needed
                             try:
                                 result_data = (
                                     json.loads(tool_content)
                                     if isinstance(tool_content, str)
                                     else result
                                 )
-                                tool_content = (
-                                    await tool_summarizer.summarize_if_needed(
-                                        function_name, result_data
-                                    )
-                                )
-                                _was_summarized = tool_content != result["content"]
                             except (json.JSONDecodeError, TypeError):
-                                # Not JSON or already a string - use as-is
-                                pass
+                                result_data = tool_content
 
-                        # LOBSTER3-001: Update trace with summarizer info
+                            laundered = await _cl.process_for_llm(
+                                tool_name=function_name,
+                                raw_result=result_data,
+                                source_context="coordinator",
+                            )
+                            tool_content = laundered.content
+                            _was_summarized = laundered.mode != ProcessingMode.RAW
+
+                        # Update trace with launderer info
                         if _was_summarized and tool_call.get("id"):
                             try:
                                 from app.services.learning.trace_emitter import (
@@ -1526,7 +1536,11 @@ async def stream_with_tool_calling(
                                 _tid = get_trace_id(tool_call["id"])
                                 if _tid:
                                     await update_trace_summarizer_fields(
-                                        _tid, was_summarized=True
+                                        _tid,
+                                        was_summarized=True,
+                                        processing_mode=laundered.mode.value,
+                                        original_chars=laundered.original_size_chars,
+                                        laundered_chars=laundered.laundered_size_chars,
                                     )
                             except Exception:
                                 pass  # best-effort
@@ -3308,12 +3322,60 @@ Write the essay:"""
                     }
                 )
 
+                # Process tool result through context launderer (fixes non-streaming gap)
+                from app.services.context_launderer import (
+                    get_context_launderer,
+                    ProcessingMode,
+                )
+
+                _ns_cl = get_context_launderer()
+                _ns_tool_content = tool_result["content"]
+
+                if isinstance(tool_result, dict) and tool_result.get("success"):
+                    # Try JSON parse for richer summaries; fall back to raw
+                    # string so plain-text results are laundered too.
+                    try:
+                        _ns_result_data = (
+                            json.loads(_ns_tool_content)
+                            if isinstance(_ns_tool_content, str)
+                            else tool_result
+                        )
+                    except (json.JSONDecodeError, TypeError):
+                        _ns_result_data = _ns_tool_content
+
+                    _ns_laundered = await _ns_cl.process_for_llm(
+                        tool_name=function_name,
+                        raw_result=_ns_result_data,
+                        source_context="coordinator",
+                    )
+                    _ns_tool_content = _ns_laundered.content
+
+                    # Update trace with launderer info
+                    if _ns_laundered.mode != ProcessingMode.RAW and tool_call.get("id"):
+                        try:
+                            from app.services.learning.trace_emitter import (
+                                get_trace_id,
+                                update_trace_summarizer_fields,
+                            )
+
+                            _ns_tid = get_trace_id(tool_call["id"])
+                            if _ns_tid:
+                                await update_trace_summarizer_fields(
+                                    _ns_tid,
+                                    was_summarized=True,
+                                    processing_mode=_ns_laundered.mode.value,
+                                    original_chars=_ns_laundered.original_size_chars,
+                                    laundered_chars=_ns_laundered.laundered_size_chars,
+                                )
+                        except Exception:
+                            pass
+
                 # Add tool response
                 messages.append(
                     {
                         "role": "tool",
                         "tool_call_id": tool_call["id"],
-                        "content": tool_result["content"],
+                        "content": _ns_tool_content,
                     }
                 )
 

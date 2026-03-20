@@ -74,6 +74,7 @@ extension Message {
     var isUser: Bool { role == .user }
     var isAssistant: Bool { role == .assistant }
     var isInterrupted: Bool { metadata?.streamInterrupted == true }
+    var modelId: String? { metadata?.model }
 
     /// Check if message has images (from search or generation)
     var hasImages: Bool {
@@ -103,9 +104,10 @@ struct MessageMetadata: Codable, Equatable, Sendable {
     let streamInterrupted: Bool?
     let streamInterruptionReason: String?
     let trace: MessageTrace?
+    let model: String?
 
     enum CodingKeys: String, CodingKey {
-        case images, video, files, trace
+        case images, video, files, trace, model
         case streamInterrupted
         case streamInterruptionReason
         // Backend may send as "searchImages" (camelCase) or "search_images" (snake_case)
@@ -120,7 +122,8 @@ struct MessageMetadata: Codable, Equatable, Sendable {
         files: [FileAttachment]? = nil,
         streamInterrupted: Bool? = nil,
         streamInterruptionReason: String? = nil,
-        trace: MessageTrace? = nil
+        trace: MessageTrace? = nil,
+        model: String? = nil
     ) {
         self.images = images
         self.searchImages = searchImages
@@ -129,6 +132,7 @@ struct MessageMetadata: Codable, Equatable, Sendable {
         self.streamInterrupted = streamInterrupted
         self.streamInterruptionReason = streamInterruptionReason
         self.trace = trace
+        self.model = model
     }
 
     init(from decoder: Decoder) throws {
@@ -139,6 +143,7 @@ struct MessageMetadata: Codable, Equatable, Sendable {
         streamInterrupted = try container.decodeIfPresent(Bool.self, forKey: .streamInterrupted)
         streamInterruptionReason = try container.decodeIfPresent(String.self, forKey: .streamInterruptionReason)
         trace = try container.decodeIfPresent(MessageTrace.self, forKey: .trace)
+        model = try container.decodeIfPresent(String.self, forKey: .model)
 
         // Try camelCase first (what backend saves), then snake_case
         if let camel = try container.decodeIfPresent([SearchImage].self, forKey: .searchImagesCamel) {
@@ -157,5 +162,6 @@ struct MessageMetadata: Codable, Equatable, Sendable {
         try container.encodeIfPresent(streamInterrupted, forKey: .streamInterrupted)
         try container.encodeIfPresent(streamInterruptionReason, forKey: .streamInterruptionReason)
         try container.encodeIfPresent(trace, forKey: .trace)
+        try container.encodeIfPresent(model, forKey: .model)
     }
 }

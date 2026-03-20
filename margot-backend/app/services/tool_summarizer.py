@@ -289,8 +289,8 @@ Tool Result:
         """
         Summarize tool result if it exceeds threshold, otherwise return as JSON.
 
-        Optimized to serialize only once, reusing the serialized string for
-        both threshold checking and return value.
+        Backward-compat shim: delegates to ContextLaunderer.process_for_llm()
+        and returns the same string format callers expect.
 
         Args:
             tool_name: Name of the tool
@@ -299,33 +299,15 @@ Tool Result:
         Returns:
             Either summary (str) or original result (JSON str)
         """
-        # Single serialization for both threshold check and potential return
-        try:
-            result_str = json.dumps(result)
-        except (TypeError, ValueError) as e:
-            logger.warning(f"Failed to serialize result for {tool_name}: {e}")
-            return str(result)[:5000]
+        from app.services.context_launderer import get_context_launderer
 
-        threshold = self.thresholds.get(tool_name, self.thresholds["default"])
-
-        if len(result_str) > threshold:
-            logger.info(
-                f"Tool result {tool_name} exceeds threshold ({len(result_str)} > {threshold} chars)"
-            )
-            # Summarize large result using pre-serialized string
-            try:
-                summary = await self._summarize_from_string(tool_name, result_str)
-                return f"[SUMMARIZED] {summary}"
-            except Exception as e:
-                # Fallback to truncated JSON if summarization fails
-                logger.error(f"Summarization failed, using truncated fallback: {e}")
-                return (
-                    result_str[:5000]
-                    + "\n\n... (truncated due to size, summarization failed)"
-                )
-        else:
-            # Small result - return pre-serialized string
-            return result_str
+        launderer = get_context_launderer(self.llm_service)
+        laundered = await launderer.process_for_llm(
+            tool_name=tool_name,
+            raw_result=result,
+            source_context="coordinator",
+        )
+        return laundered.content
 
     async def _summarize_from_string(
         self,

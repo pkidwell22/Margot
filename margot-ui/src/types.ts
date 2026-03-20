@@ -38,6 +38,7 @@ export interface SearchImage {
 export interface Message {
   role: 'user' | 'assistant';
   content: string;
+  model?: string;
   interrupted?: boolean;
   interruptionReason?: string;
   searchResults?: SearchResult[];
