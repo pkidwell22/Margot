@@ -3,7 +3,7 @@
  *
  * Visual states:
  *   pending  → gray dot
- *   running  → white pulsing dot
+ *   running  → white dot
  *   success  → green checkmark
  *   error    → red X
  *   timeout  → amber clock
@@ -40,14 +40,7 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
       return (
         <span data-slot="status-dot" data-status="running">
           <svg width={px} height={px} viewBox="0 0 14 14">
-            <circle cx="7" cy="7" r="3" fill="rgba(255,255,255,0.92)" opacity="1">
-              <animate
-                attributeName="opacity"
-                values="1;0.4;1"
-                dur="1.5s"
-                repeatCount="indefinite"
-              />
-            </circle>
+            <circle cx="7" cy="7" r="3" fill="rgba(255,255,255,0.92)" opacity="1" />
           </svg>
         </span>
       );

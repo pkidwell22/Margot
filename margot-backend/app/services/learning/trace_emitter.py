@@ -385,6 +385,7 @@ async def update_trace_summarizer_fields(
     was_summarized: bool,
     preserved_fields: dict | None = None,
     processing_mode: str | None = None,
+    processing_strategy: str | None = None,
     original_chars: int | None = None,
     laundered_chars: int | None = None,
 ) -> None:
@@ -399,10 +400,17 @@ async def update_trace_summarizer_fields(
     only pass was_summarized continue to work unchanged.
     """
     # Merge new CL metadata into preserved_fields if provided
-    if processing_mode is not None or original_chars is not None or laundered_chars is not None:
+    if (
+        processing_mode is not None
+        or processing_strategy is not None
+        or original_chars is not None
+        or laundered_chars is not None
+    ):
         preserved_fields = preserved_fields or {}
         if processing_mode is not None:
             preserved_fields["processing_mode"] = processing_mode
+        if processing_strategy is not None:
+            preserved_fields["processing_strategy"] = processing_strategy
         if original_chars is not None:
             preserved_fields["original_chars"] = original_chars
         if laundered_chars is not None:

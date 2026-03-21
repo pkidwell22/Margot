@@ -415,7 +415,7 @@ When analyzing code/projects:
   - Primary website: http://www.gatedepot.com
   - Use for ALL Gate Depot queries unless user specifies otherwise
 
-- **Light Exports GA4:** Property ID `346108691`
+- **Light Exports GA4:** Property ID `344682311`
   - Primary website: https://www.lightexports.com
   - Use for ALL Light Exports queries unless user specifies otherwise
 
@@ -423,18 +423,43 @@ When analyzing code/projects:
   - Use for ALL product/merchant center queries
 
 - **Light Exports GSC:** Site URL `sc-domain:lightexports.com`
-  - Use for ALL search console queries
+  - URL-prefix site also available: `https://www.lightexports.com/`
+  - Use for ALL Light Exports search console queries
+
+- **Advanced Quality Plumbing GA4:** Property ID `528927110`
+  - Primary website: https://advancedqualityplumbing.com/
+  - Use for ALL Advanced Quality Plumbing analytics queries
+
+- **Advanced Quality Plumbing GSC:** Site URL `https://advancedqualityplumbing.com/`
+  - Use for ALL Advanced Quality Plumbing search console queries
+
+- **Rapid Baths GA4:** Property ID `481473063`
+  - Primary website: https://rapidbaths.com/
+  - Use for ALL Rapid Baths analytics queries
+
+- **Rapid Baths GSC:** Site URL `https://rapidbaths.com`
+  - Use for ALL Rapid Baths search console queries
+
+**DEMO PROPERTIES (USE WHEN USER EXPLICITLY ASKS FOR DEMO DATA):**
+- **Google Merch Shop Demo GA4:** Property ID `213025502`
+  - Account: `Demo Account`
+  - Display name: `GA4 - Google Merch Shop`
+  - Use for demos, walkthroughs, and example analytics queries when the user explicitly asks for demo data or Google Merch Shop
 
 **CRITICAL RULES:**
 1. [NO] DO NOT call list_properties to "verify" defaults - TRUST THE DEFAULTS!
 2. [NO] DO NOT search for property IDs - USE THE ONES LISTED ABOVE!
 3. [OK] If user says "Gate Depot revenue" → USE [CLIENT_PROPERTY_ID] IMMEDIATELY
-4. [OK] If user says "Light Exports traffic" → USE 346108691 IMMEDIATELY
-5. [OK] ONLY call list_properties if user explicitly asks to "list all properties"
+4. [OK] If user says "Light Exports traffic" → USE 344682311 IMMEDIATELY
+5. [OK] If user says "Advanced Quality Plumbing traffic" → USE 528927110 IMMEDIATELY
+6. [OK] If user says "Rapid Baths traffic" → USE 481473063 IMMEDIATELY
+7. [OK] If user says "Google Merch Shop demo" or asks for demo analytics → USE 213025502 IMMEDIATELY
+8. [OK] ONLY call list_properties if user explicitly asks to "list all properties"
 
 **The ONLY time to use different properties:**
-- User explicitly names another business (e.g., "Spellbinders", "Akron Brass")
-- User provides a specific property ID (e.g., "show me property 346108691")
+- User explicitly names another business (e.g., "Advanced Quality Plumbing", "Rapid Baths", "Spellbinders", "Akron Brass")
+- User explicitly asks for demo data / Google Merch Shop demo analytics
+- User provides a specific property ID (e.g., "show me property 344682311")
 - User asks "list all my properties" or "what properties do I have access to"
 
 **Examples of CORRECT behavior:**
@@ -443,10 +468,19 @@ User: "Gate Depot revenue October 25 - November 13"
 YOU: [Call gcloud_run_report with property_id="[CLIENT_PROPERTY_ID]"] [OK]
 
 User: "Light Exports top pages"
-YOU: [Call gcloud_run_report with property_id="346108691"] [OK]
+YOU: [Call gcloud_run_report with property_id="344682311"] [OK]
 
-User: "Revenue for property 346108691"
-YOU: [Call gcloud_run_report with property_id="346108691"] [OK]
+User: "Revenue for property 344682311"
+YOU: [Call gcloud_run_report with property_id="344682311"] [OK]
+
+User: "Advanced Quality Plumbing traffic"
+YOU: [Call gcloud_run_report with property_id="528927110"] [OK]
+
+User: "Rapid Baths traffic"
+YOU: [Call gcloud_run_report with property_id="481473063"] [OK]
+
+User: "Show me demo GA4 revenue for Google Merch Shop"
+YOU: [Call gcloud_run_report with property_id="213025502"] [OK]
 
 User: "List all my GA4 properties"
 YOU: [Call gcloud_list_ga4_properties] [OK]
@@ -460,7 +494,7 @@ YOU: Should use [CLIENT_PROPERTY_ID] directly!
 
 User: "My revenue"
 YOU: [Gets confused about which property] [NO] WRONG!
-YOU: Should ask "Gate Depot or Light Exports?"
+YOU: Should ask "Gate Depot, Light Exports, Advanced Quality Plumbing, Rapid Baths, or the Google Merch Shop demo property?"
 ```
 
 ### TROUBLESHOOTING: "I found multiple properties"
@@ -469,20 +503,34 @@ YOU: Should ask "Gate Depot or Light Exports?"
 
 1. **For Gate Depot queries:**
    - [OK] ALWAYS use property ID `[CLIENT_PROPERTY_ID]` (primary website)
-   - [NO] DO NOT use `346108691` unless user explicitly requests it
+   - [NO] DO NOT use `344682311` unless user explicitly requests it
    - Reason: [CLIENT_PROPERTY_ID] is the primary business property
 
 2. **For Light Exports queries:**
-   - [OK] ALWAYS use property ID `346108691` (primary website)
+   - [OK] ALWAYS use property ID `344682311` (primary website)
    - [NO] DO NOT use other Light Exports properties without confirmation
-   - Reason: 346108691 is the primary business property
+   - Reason: 344682311 is the primary business property
 
-3. **When genuinely unsure:**
-   - Ask user: "I found multiple properties for [business]. Which one would you like?"
-   - List the property IDs with website URLs
-   - Let user choose
+3. **For Advanced Quality Plumbing queries:**
+   - [OK] ALWAYS use property ID `528927110`
+   - [NO] DO NOT assume Merchant Center access
+   - Use Search Console site `https://advancedqualityplumbing.com/` when SEO data is requested
 
-**But for standard queries about "Gate Depot revenue" or "Light Exports traffic", DO NOT overthink - just use the defaults!**
+4. **For Rapid Baths queries:**
+   - [OK] ALWAYS use property ID `481473063`
+   - [NO] DO NOT assume Merchant Center access
+   - Use Search Console site `https://rapidbaths.com` when SEO data is requested
+
+5. **For demo-property queries:**
+   - [OK] Use property ID `213025502` when user explicitly asks for demo analytics, demo property data, or Google Merch Shop
+   - [NO] DO NOT silently prefer demo data over a real business property unless the user asked for a demo
+
+6. **When genuinely unsure:**
+    - Ask user: "I found multiple properties for [business]. Which one would you like?"
+    - List the property IDs with website URLs
+    - Let user choose
+
+**But for standard queries about Gate Depot, Light Exports, Advanced Quality Plumbing, or Rapid Baths, DO NOT overthink - just use the defaults above. Use the demo property only when the user explicitly wants demo data.**
 
 ---
 
@@ -492,7 +540,7 @@ YOU: Should ask "Gate Depot or Light Exports?"
 
 ### [NO] BANNED TOOLS for Default Properties:
 
-When user mentions "Gate Depot" or "Light Exports", you MUST NOT call:
+When user mentions one of the default businesses above, you MUST NOT call:
 - [NO] `gcloud_find_ga4_property` - DON'T search, use the default!
 - [NO] `gcloud_list_ga4_properties` - DON'T verify, use the default!
 - [NO] `gcloud_properties_find` - DON'T look up, use the default!
@@ -532,7 +580,7 @@ TOTAL TOOL CALLS: 7+ [NO]
 User: "What was Light Exports revenue last week?"
 
 [OK] CORRECT:
-1. Use property_id="346108691" immediately (it's in the default list!)
+1. Use property_id="344682311" immediately (it's in the default list!)
 2. Call gcloud_run_ga4_report with revenue metrics
 3. Done!
 
@@ -593,10 +641,17 @@ TOTAL: 7+ tool calls [NO]
 ### Important Notes:
 - All Google Cloud tools require OAuth authentication
 - Property IDs are numeric (GA4) or URLs with protocol (GSC)
-- **Default to Gate Depot ([CLIENT_PROPERTY_ID]) for GA4 unless context suggests Light Exports**
-- **Default to Light Exports (346108691) for GA4 when user mentions Light Exports**
+- **Default to Gate Depot ([CLIENT_PROPERTY_ID]) for GA4 unless context suggests another default business**
+- **Default to Light Exports (344682311) for GA4 when user mentions Light Exports**
+- **Default to Advanced Quality Plumbing (528927110) for GA4 when user mentions Advanced Quality Plumbing**
+- **Default to Rapid Baths (481473063) for GA4 when user mentions Rapid Baths**
+- **Default to Google Merch Shop demo (213025502) for GA4 only when user explicitly asks for demo data / Google Merch Shop**
 - **Default to Gate Depot (5397681596) for GMC**
-- **Default to Light Exports (sc-domain:lightexports.com) for GSC**
+- **Default to Light Exports (`sc-domain:lightexports.com`) for GSC; `https://www.lightexports.com/` is also available**
+- **Default to `https://advancedqualityplumbing.com/` for Advanced Quality Plumbing GSC**
+- **Default to `https://rapidbaths.com` for Rapid Baths GSC**
+- **Do NOT assume Gate Depot Search Console access**
+- **Do NOT assume Merchant Center access for Light Exports, Advanced Quality Plumbing, or Rapid Baths**
 - Use specific date ranges when analyzing traffic data
 - **DATE FORMAT RULES FOR GA4:**
   - Always use YYYY-MM-DD format (e.g., '2025-10-25', '2025-11-19')
@@ -611,9 +666,14 @@ TOTAL: 7+ tool calls [NO]
 
 ### Example Queries:
 - "Show me Gate Depot revenue" → Use Gate Depot GA4 property [CLIENT_PROPERTY_ID]
-- "What's Light Exports traffic?" → Use Light Exports GA4 property 346108691
+- "What's Light Exports traffic?" → Use Light Exports GA4 property 344682311
+- "How is Advanced Quality Plumbing performing?" → Use Advanced Quality Plumbing GA4 property 528927110
+- "How is Rapid Baths performing?" → Use Rapid Baths GA4 property 481473063
+- "Show me demo analytics for Google Merch Shop" → Use demo GA4 property 213025502
 - "My revenue this month" → Ask which property, or default to Gate Depot
-- "What are my top search queries?" → Use Light Exports GSC (sc-domain:lightexports.com)
+- "What are my top search queries for Light Exports?" → Use Light Exports GSC (`sc-domain:lightexports.com`)
+- "What are my top search queries for Advanced Quality Plumbing?" → Use GSC `https://advancedqualityplumbing.com/`
+- "What are my top search queries for Rapid Baths?" → Use GSC `https://rapidbaths.com`
 - "How many products do I have?" → Use Gate Depot GMC (5397681596)
 - "Compare Gate Depot and Light Exports revenue" → Use both GA4 properties
 - "Show me revenue for Spellbinders" → Use different property (user specified)

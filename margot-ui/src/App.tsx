@@ -22,7 +22,6 @@ import { ToastContainer } from './components/Toast';
 import { useToast } from './contexts/ToastContext';
 import { setupKeyboardShortcuts } from './utils/keyboardShortcuts';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { LoadingIndicator } from './components/LoadingIndicator';
 import { TraceView } from './components/trace/TraceView';
 import { LightResearchProgress } from './components/LightResearchProgress';
 import { DeepResearchV2Progress } from './components/DeepResearchV2Progress';
@@ -258,6 +257,13 @@ function App() {
     [traceEntries],
   );
 
+  const latestRunningTraceId = useMemo(
+    () => [...visibleTraceEntries]
+      .reverse()
+      .find((entry) => entry.trace.status === 'running')?.traceId ?? null,
+    [visibleTraceEntries],
+  );
+
   // Load conversations on mount
   useEffect(() => {
     loadAllConversations();
@@ -347,6 +353,25 @@ function App() {
       behavior,
     });
   };
+
+  const scrollLatestWorkIntoView = useCallback((behavior: ScrollBehavior = 'auto') => {
+    const latestMessage = messages[messages.length - 1];
+    const assistantStreamingTextStarted = (
+      latestMessage?.role === 'assistant'
+      && typeof latestMessage.content === 'string'
+      && latestMessage.content.trim().length > 0
+    );
+
+    if (!assistantStreamingTextStarted && latestRunningTraceId && latestTraceRef.current) {
+      latestTraceRef.current.scrollIntoView({
+        behavior,
+        block: 'end',
+      });
+      return;
+    }
+
+    scrollToBottom(behavior);
+  }, [latestRunningTraceId, messages]);
 
   const handleScroll = useCallback(() => {
     // Scroll handling for auto-scroll behavior
@@ -829,17 +854,10 @@ function App() {
   useEffect(() => {
     if (!isStreaming) return;
 
-    if (latestTraceRef.current) {
-      latestTraceRef.current.scrollIntoView({
-        behavior: 'auto',
-        block: 'end',
-      });
-    }
-
     requestAnimationFrame(() => {
-      scrollToBottom('auto');
+      scrollLatestWorkIntoView('auto');
     });
-  }, [isStreaming, traceEntries, toolStatus, statusInfo]);
+  }, [isStreaming, traceEntries, toolStatus, statusInfo, scrollLatestWorkIntoView]);
 
   useEffect(() => {
     if (!isStreaming) return;
@@ -853,7 +871,7 @@ function App() {
         cancelAnimationFrame(rafId);
       }
       rafId = requestAnimationFrame(() => {
-        scrollToBottom('auto');
+        scrollLatestWorkIntoView('auto');
       });
     });
 
@@ -870,7 +888,7 @@ function App() {
         cancelAnimationFrame(rafId);
       }
     };
-  }, [isStreaming]);
+  }, [isStreaming, scrollLatestWorkIntoView]);
 
   useEffect(() => {
     const container = messagesContainerRef.current;
@@ -969,20 +987,21 @@ function App() {
                 <ChatMessage message={message} index={index} />
                   {visibleTraceEntries
                     .filter((entry) => entry.anchorMessageIndex === index)
-                    .map((entry, traceIndex, filteredEntries) => (
-                      <div
-                        key={entry.traceId}
-                        className="trace-inline-container"
-                        data-trace-id={entry.traceId}
-                        ref={traceIndex === filteredEntries.length - 1 ? latestTraceRef : null}
-                      >
-                        <TraceView
-                          trace={entry.trace}
-                          compact={false}
-                        isItemExpanded={isTraceItemExpanded}
-                        onItemExpandedChange={setTraceItemExpanded}
-                      />
-                    </div>
+                    .map((entry) => (
+                      <div key={entry.traceId} className="flex justify-start message-wrapper trace-message-wrapper">
+                        <div
+                          className="message message-assistant trace-inline-container"
+                          data-trace-id={entry.traceId}
+                          ref={entry.traceId === latestRunningTraceId ? latestTraceRef : null}
+                        >
+                          <TraceView
+                            trace={entry.trace}
+                            compact={false}
+                          isItemExpanded={isTraceItemExpanded}
+                          onItemExpandedChange={setTraceItemExpanded}
+                        />
+                        </div>
+                      </div>
                   ))}
                 {showLightResearchAfter && (
                   <LightResearchProgress progress={lightResearchProgress} />
@@ -1003,7 +1022,7 @@ function App() {
                 <TypingIndicator />
               </div>
             </div>
-          )}
+            )}
           <div ref={messagesEndRef} />
         </>
       )}
@@ -1023,14 +1042,6 @@ function App() {
     )}
 
     <div className="input-container">
-      {isStreaming && statusInfo && (
-        <div className="sse-status-container">
-          <LoadingIndicator
-            status={statusInfo.status}
-            detail={statusInfo.detail}
-          />
-        </div>
-      )}
       <ChatInput
         modelPicker={
           <ModelPicker

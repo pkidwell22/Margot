@@ -68,6 +68,7 @@ export const ToolCallCard: React.FC<ToolCallCardProps> = ({
   const detailRows = formatInputRows(tool.toolName, tool.inputFull);
   const trigger = formatTrigger(tool);
   const running = useHeldValue(tool.status === 'running' || tool.status === 'pending');
+  const showTriggerIcon = shouldShowTriggerIcon(tool);
   const motion = useCollapsibleMotion(expanded, [tool.status, tool.outputFull, tool.error, detailRows.length]);
   const detailReady = useDeferredContent(expanded);
 
@@ -92,7 +93,7 @@ export const ToolCallCard: React.FC<ToolCallCardProps> = ({
           if (e.key === 'Enter' || e.key === ' ') toggle();
         }}
       >
-        {tool.category !== 'search' && tool.category !== 'analytics' && tool.category !== 'email' && (
+        {showTriggerIcon && (
           <span data-slot="trigger-icon">
             <ToolIcon category={tool.category} />
           </span>
@@ -108,22 +109,38 @@ export const ToolCallCard: React.FC<ToolCallCardProps> = ({
           </span>
         )}
 
-        {trigger.args.map((arg) => (
-          <span key={arg} data-slot="trigger-tool">
-            {arg}
-          </span>
-        ))}
-
         {!trigger.subtitle && trigger.args.length === 0 && (
           <span data-slot="trigger-summary" title={tool.displayName}>
             {tool.displayName}
           </span>
         )}
 
-        {trigger.context && (
-          <span data-slot="trigger-context" title={trigger.context}>
-            {trigger.context}
+        {!trigger.subtitle && trigger.args.length > 0 && (
+          <span data-slot="trigger-summary" data-empty="true" aria-hidden="true" />
+        )}
+
+        {(trigger.args.length > 0 || trigger.context) && (
+          <span data-slot="trigger-meta">
+            {trigger.args.length > 0 && (
+              <span data-slot="trigger-tool-group">
+                {trigger.args.map((arg) => (
+                  <span key={arg} data-slot="trigger-tool">
+                    {arg}
+                  </span>
+                ))}
+              </span>
+            )}
+
+            {trigger.context && (
+              <span data-slot="trigger-context" title={trigger.context}>
+                {trigger.context}
+              </span>
+            )}
           </span>
+        )}
+
+        {trigger.args.length === 0 && !trigger.context && (
+          <span data-slot="trigger-meta" data-empty="true" aria-hidden="true" />
         )}
 
         {durationStr && (
@@ -132,7 +149,13 @@ export const ToolCallCard: React.FC<ToolCallCardProps> = ({
           </span>
         )}
 
-        {tool.status !== 'success' && <StatusIndicator status={tool.status} />}
+        {!durationStr && (
+          <span data-slot="trigger-duration" data-empty="true" aria-hidden="true" />
+        )}
+
+        {tool.status !== 'success' && tool.status !== 'running' && tool.status !== 'pending' && (
+          <StatusIndicator status={tool.status} />
+        )}
 
         <span data-slot="trigger-chevron" aria-hidden="true">
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -269,11 +292,27 @@ function formatTrigger(tool: ToolTrace): {
       : null;
 
   return {
-    title: tool.displayName,
+    title: normalizeDisplayName(tool.toolName, tool.displayName),
     subtitle: subtitle ? shorten(subtitle, 72) : null,
     context,
     args: formatTriggerArgs(input),
   };
+}
+
+function shouldShowTriggerIcon(tool: ToolTrace): boolean {
+  if (tool.toolName.startsWith('gcloud_')) return false;
+
+  return tool.category !== 'search'
+    && tool.category !== 'analytics'
+    && tool.category !== 'email'
+    && tool.category !== 'file';
+}
+
+function normalizeDisplayName(toolName: string, displayName: string): string {
+  if (toolName.startsWith('gcloud_')) {
+    return displayName.replace(/^Gcloud\s+/i, '');
+  }
+  return displayName;
 }
 
 function formatInputRows(toolName: string, inputFull: Record<string, unknown>): Array<{ key: string; value: string }> {

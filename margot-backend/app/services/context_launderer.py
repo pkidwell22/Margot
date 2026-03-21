@@ -15,6 +15,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
@@ -55,6 +57,7 @@ class LaunderedResult:
     laundered_size_chars: int
     tool_name: str
     source_context: Optional[str] = None
+    strategy: Optional[str] = None
     error: Optional[str] = None
 
 
@@ -70,7 +73,9 @@ def mark_as_processed(result_dict: dict) -> dict:
 
 
 def _is_already_processed(raw_result: Any) -> bool:
-    return isinstance(raw_result, dict) and raw_result.get(ALREADY_LAUNDERED_KEY) is True
+    return (
+        isinstance(raw_result, dict) and raw_result.get(ALREADY_LAUNDERED_KEY) is True
+    )
 
 
 def _serialize(raw_result: Any, *, strip_marker: bool = False) -> str:
@@ -83,13 +88,65 @@ def _serialize(raw_result: Any, *, strip_marker: bool = False) -> str:
     """
     if isinstance(raw_result, str):
         return raw_result
-    if strip_marker and isinstance(raw_result, dict) and ALREADY_LAUNDERED_KEY in raw_result:
+    if (
+        strip_marker
+        and isinstance(raw_result, dict)
+        and ALREADY_LAUNDERED_KEY in raw_result
+    ):
         # Shallow copy to avoid mutating the caller's dict
         raw_result = {k: v for k, v in raw_result.items() if k != ALREADY_LAUNDERED_KEY}
     try:
         return json.dumps(raw_result, default=str)
     except (TypeError, ValueError):
         return str(raw_result)
+
+
+def _extract_search_result_items(raw_result: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw_result, dict):
+        return []
+    results = raw_result.get("results")
+    if not isinstance(results, list):
+        return []
+    return [item for item in results if isinstance(item, dict)]
+
+
+def _host_from_url(url: str) -> str:
+    match = re.match(r"https?://([^/]+)", url or "")
+    if not match:
+        return ""
+    return match.group(1).removeprefix("www.")
+
+
+def _summarize_search_results_structured(raw_result: Any) -> Optional[str]:
+    items = _extract_search_result_items(raw_result)
+    if not items:
+        return None
+
+    domains: list[str] = []
+    bullets: list[str] = []
+    for item in items[:5]:
+        title = str(item.get("title") or "Untitled").strip()
+        snippet = str(item.get("snippet") or item.get("description") or "").strip()
+        url = str(item.get("url") or "").strip()
+        domain = _host_from_url(url)
+        if domain and domain not in domains:
+            domains.append(domain)
+
+        if snippet:
+            snippet = re.sub(r"\s+", " ", snippet)
+            snippet = snippet[:180].rstrip()
+        line = f"- {title}"
+        if domain:
+            line += f" ({domain})"
+        if snippet:
+            line += f": {snippet}"
+        bullets.append(line)
+
+    summary_lines = [f"Found {len(items)} search results."]
+    if domains:
+        summary_lines.append(f"Top sources: {', '.join(domains[:5])}.")
+    summary_lines.extend(bullets)
+    return "\n".join(summary_lines)
 
 
 def _source_enabled(source_context: Optional[str]) -> bool:
@@ -148,6 +205,8 @@ class ContextLaunderer:
             "total_original_chars": 0,
             "total_laundered_chars": 0,
             "helper_model_failures": 0,
+            "total_laundering_ms": 0.0,
+            "avg_laundering_ms": 0.0,
             "process_start_time": datetime.utcnow().isoformat(),
         }
 
@@ -155,6 +214,7 @@ class ContextLaunderer:
     def llm_service(self):
         if self._llm_service is None:
             from app.services.llm_service import get_llm_service
+
             self._llm_service = get_llm_service()
         return self._llm_service
 
@@ -162,17 +222,53 @@ class ContextLaunderer:
         """Return a copy of global process-lifetime metrics."""
         return dict(self._global_metrics)
 
-    async def _record_metrics(self, result: LaunderedResult) -> None:
+    async def _record_metrics(self, result: LaunderedResult, elapsed_ms: float) -> None:
         async with self._metrics_lock:
             m = self._global_metrics
             m["total_processed"] += 1
             m["mode_distribution"][result.mode.value] += 1
             m["total_original_chars"] += result.original_size_chars
             m["total_laundered_chars"] += result.laundered_size_chars
+            m["total_laundering_ms"] += elapsed_ms
+            m["avg_laundering_ms"] = (
+                m["total_laundering_ms"] / m["total_processed"]
+                if m["total_processed"]
+                else 0.0
+            )
 
     async def _record_failure(self) -> None:
         async with self._metrics_lock:
             self._global_metrics["helper_model_failures"] += 1
+
+    async def _finalize_result(
+        self,
+        result: LaunderedResult,
+        start_time: float,
+        note: Optional[str] = None,
+    ) -> LaunderedResult:
+        elapsed_ms = (time.perf_counter() - start_time) * 1000
+        await self._record_metrics(result, elapsed_ms)
+
+        chars_saved = result.original_size_chars - result.laundered_size_chars
+        saved_pct = (
+            (chars_saved / result.original_size_chars) * 100
+            if result.original_size_chars > 0
+            else 0.0
+        )
+        logger.info(
+            "[CL][PERF] tool=%s source=%s mode=%s strategy=%s elapsed_ms=%.1f original_chars=%d final_chars=%d chars_saved=%d saved_pct=%.1f%s",
+            result.tool_name,
+            result.source_context or "unknown",
+            result.mode.value,
+            result.strategy or "unknown",
+            elapsed_ms,
+            result.original_size_chars,
+            result.laundered_size_chars,
+            chars_saved,
+            saved_pct,
+            f" note={note}" if note else "",
+        )
+        return result
 
     # -------------------------------------------------------------------
     # Entry point
@@ -195,6 +291,8 @@ class ContextLaunderer:
             preserve_exact: Skip all processing, return as-is.
             max_output_chars: Override default truncation ceiling. None = per-tool default.
         """
+        start_time = time.perf_counter()
+
         # --- preserve_exact bypass ---
         if preserve_exact:
             content = _serialize(raw_result)
@@ -205,9 +303,11 @@ class ContextLaunderer:
                 laundered_size_chars=len(content),
                 tool_name=tool_name,
                 source_context=source_context,
+                strategy="preserve_exact",
             )
-            await self._record_metrics(result)
-            return result
+            return await self._finalize_result(
+                result, start_time, note="preserve_exact"
+            )
 
         # --- already-processed detection ---
         if _is_already_processed(raw_result):
@@ -222,12 +322,16 @@ class ContextLaunderer:
                 laundered_size_chars=len(content),
                 tool_name=tool_name,
                 source_context=source_context,
+                strategy="already_processed",
             )
-            await self._record_metrics(result)
-            return result
+            return await self._finalize_result(
+                result, start_time, note="already_processed"
+            )
 
         # --- global / per-source kill switch ---
-        if not settings.context_launderer_enabled or not _source_enabled(source_context):
+        if not settings.context_launderer_enabled or not _source_enabled(
+            source_context
+        ):
             content = _serialize(raw_result)
             original_size = len(content)
             if max_output_chars and len(content) > max_output_chars:
@@ -249,9 +353,9 @@ class ContextLaunderer:
                 laundered_size_chars=len(content),
                 tool_name=tool_name,
                 source_context=source_context,
+                strategy="disabled",
             )
-            await self._record_metrics(result)
-            return result
+            return await self._finalize_result(result, start_time, note="disabled")
 
         # --- serialize and measure ---
         serialized = _serialize(raw_result)
@@ -274,16 +378,37 @@ class ContextLaunderer:
                 laundered_size_chars=len(content),
                 tool_name=tool_name,
                 source_context=source_context,
+                strategy="pass_through",
             )
-            await self._record_metrics(result)
-            logger.info(
-                "[CL] %s %s: %d chars (below threshold %d)",
-                tool_name, mode.value, original_size, threshold,
+            return await self._finalize_result(
+                result,
+                start_time,
+                note=f"below_threshold={threshold}",
             )
-            return result
 
         # --- Large result: summarize via LLM ---
         try:
+            if tool_name == "search_web":
+                structured_summary = _summarize_search_results_structured(raw_result)
+                if structured_summary:
+                    content = f"[SUMMARIZED] {structured_summary}"
+                    if max_output_chars and len(content) > max_output_chars:
+                        content = content[:max_output_chars] + "... [truncated]"
+                    result = LaunderedResult(
+                        content=content,
+                        mode=ProcessingMode.SUMMARY,
+                        original_size_chars=original_size,
+                        laundered_size_chars=len(content),
+                        tool_name=tool_name,
+                        source_context=source_context,
+                        strategy="structured_search_extract",
+                    )
+                    return await self._finalize_result(
+                        result,
+                        start_time,
+                        note=f"threshold={threshold} strategy=structured_search_extract",
+                    )
+
             summary = await self._summarize(tool_name, serialized)
             content = f"[SUMMARIZED] {summary}"
 
@@ -298,13 +423,13 @@ class ContextLaunderer:
                 laundered_size_chars=len(content),
                 tool_name=tool_name,
                 source_context=source_context,
+                strategy="llm_summary",
             )
-            await self._record_metrics(result)
-            logger.info(
-                "[CL] %s SUMMARY: %d → %d chars",
-                tool_name, original_size, len(content),
+            return await self._finalize_result(
+                result,
+                start_time,
+                note=f"threshold={threshold} summarizer_model={self._summarization_model}",
             )
-            return result
 
         except Exception as e:
             await self._record_failure()
@@ -312,7 +437,10 @@ class ContextLaunderer:
 
             # Fallback: truncated
             fallback_limit = max_output_chars or 5000
-            content = serialized[:fallback_limit] + "\n\n... (truncated due to size, summarization failed)"
+            content = (
+                serialized[:fallback_limit]
+                + "\n\n... (truncated due to size, summarization failed)"
+            )
 
             result = LaunderedResult(
                 content=content,
@@ -321,10 +449,14 @@ class ContextLaunderer:
                 laundered_size_chars=len(content),
                 tool_name=tool_name,
                 source_context=source_context,
+                strategy="fallback_truncate",
                 error=str(e),
             )
-            await self._record_metrics(result)
-            return result
+            return await self._finalize_result(
+                result,
+                start_time,
+                note=f"fallback_limit={fallback_limit} error={type(e).__name__}",
+            )
 
     # -------------------------------------------------------------------
     # LLM summarization (migrated from ToolResultSummarizer)
@@ -338,8 +470,14 @@ class ContextLaunderer:
     ) -> str:
         # Pre-truncate very large results before sending to summarizer
         if len(result_str) > 20000:
+            original_len = len(result_str)
             result_str = result_str[:20000] + "\n\n... (truncated)"
-            logger.info("[CL] Truncated %s to 20K chars before summarization", tool_name)
+            logger.info(
+                "[CL] Pre-truncated %s before summarization: %d -> %d chars",
+                tool_name,
+                original_len,
+                len(result_str),
+            )
 
         messages = [
             {
@@ -368,7 +506,9 @@ class ContextLaunderer:
         summary = response.get("content", "")
         logger.info(
             "[CL] Summarized %s: %d → %d chars",
-            tool_name, len(result_str), len(summary),
+            tool_name,
+            len(result_str),
+            len(summary),
         )
         return summary
 
@@ -502,5 +642,7 @@ def get_context_launderer(llm_service=None) -> ContextLaunderer:
     global _context_launderer
     if _context_launderer is None:
         _context_launderer = ContextLaunderer(llm_service=llm_service)
-        logger.info("[CL] Context launderer initialized with model=%s", settings.fast_model)
+        logger.info(
+            "[CL] Context launderer initialized with model=%s", settings.fast_model
+        )
     return _context_launderer

@@ -548,7 +548,9 @@ class ChatRequest(BaseModel):
     enable_reasoning: bool = (
         False  # Enable reasoning mode (capability-gated per model profile)
     )
-    reasoning_level: Optional[str] = None  # "default"|"none"|"low"|"medium"|"high"|"xhigh"
+    reasoning_level: Optional[str] = (
+        None  # "default"|"none"|"low"|"medium"|"high"|"xhigh"
+    )
     # Nano Banana image generation
     use_nano_banana: bool = False  # When true, route to ImageService instead of Grok
     image_resolution: Optional[str] = "2K"  # 1080p, 2K, or 4K
@@ -1014,9 +1016,13 @@ async def stream_with_tool_calling(
 
                 # Debug: Log chunk structure on final chunks
                 if finish_reason:
-                    logger.debug(f"[CHUNK_DEBUG] Final normalized chunk: finish_reason={finish_reason}")
+                    logger.debug(
+                        f"[CHUNK_DEBUG] Final normalized chunk: finish_reason={finish_reason}"
+                    )
                     logger.debug(f"[CHUNK_DEBUG] Usage: {chunk.usage}")
-                    logger.debug(f"[CHUNK_DEBUG] Provider metadata: {chunk.provider_metadata}")
+                    logger.debug(
+                        f"[CHUNK_DEBUG] Provider metadata: {chunk.provider_metadata}"
+                    )
 
                 # Provider model verification: detect OpenRouter rerouting
                 if chunk.provider_metadata:
@@ -1058,7 +1064,9 @@ async def stream_with_tool_calling(
                         ):
                             yield sse
                     except Exception as e:
-                        logger.warning(f"[TRACE] provider_reasoning emission failed: {e}")
+                        logger.warning(
+                            f"[TRACE] provider_reasoning emission failed: {e}"
+                        )
 
                 if chunk.reasoning_details:
                     has_provider_reasoning = True
@@ -1073,7 +1081,9 @@ async def stream_with_tool_calling(
                         ):
                             yield sse
                     except Exception as e:
-                        logger.warning(f"[TRACE] provider_reasoning details emission failed: {e}")
+                        logger.warning(
+                            f"[TRACE] provider_reasoning details emission failed: {e}"
+                        )
 
                 if chunk.reasoning_opaque:
                     has_provider_reasoning = True
@@ -1082,11 +1092,17 @@ async def stream_with_tool_calling(
                     try:
                         if sse := emit_persisted_trace(
                             "provider_reasoning",
-                            {"step": iteration + 1, "has_opaque": True, "is_partial": True},
+                            {
+                                "step": iteration + 1,
+                                "has_opaque": True,
+                                "is_partial": True,
+                            },
                         ):
                             yield sse
                     except Exception as e:
-                        logger.warning(f"[TRACE] provider_reasoning opaque emission failed: {e}")
+                        logger.warning(
+                            f"[TRACE] provider_reasoning opaque emission failed: {e}"
+                        )
 
                 # Accumulate reasoning for tool-turn preservation
                 if chunk.reasoning_text:
@@ -1110,9 +1126,13 @@ async def stream_with_tool_calling(
                         func = tc_delta.get("function")
                         if func:
                             if func.get("name"):
-                                tool_call_buffer[index]["function"]["name"] = func["name"]
+                                tool_call_buffer[index]["function"]["name"] = func[
+                                    "name"
+                                ]
                             if func.get("arguments"):
-                                tool_call_buffer[index]["function"]["arguments"] += func["arguments"]
+                                tool_call_buffer[index]["function"]["arguments"] += (
+                                    func["arguments"]
+                                )
 
                 # Handle regular content (stream to user)
                 elif chunk.content_delta:
@@ -1369,8 +1389,12 @@ async def stream_with_tool_calling(
                                             result.get("content", "Unknown error")
                                         )[:500],
                                         "error_type": "tool_failure",
-                                        "failure_type": result.get("_failure_type", "unknown"),
-                                        "model_attributable": result.get("_model_attributable", False),
+                                        "failure_type": result.get(
+                                            "_failure_type", "unknown"
+                                        ),
+                                        "model_attributable": result.get(
+                                            "_model_attributable", False
+                                        ),
                                         "duration_ms": per_tool_ms,
                                         "recoverable": False,
                                     },
@@ -1508,14 +1532,23 @@ async def stream_with_tool_calling(
                         # fall back to raw string so plain-text results are
                         # laundered too (not just JSON payloads).
                         if isinstance(result, dict) and result.get("success"):
+                            llm_context_raw = result.get("llm_context_raw")
                             try:
                                 result_data = (
-                                    json.loads(tool_content)
-                                    if isinstance(tool_content, str)
-                                    else result
+                                    llm_context_raw
+                                    if llm_context_raw is not None
+                                    else (
+                                        json.loads(tool_content)
+                                        if isinstance(tool_content, str)
+                                        else result
+                                    )
                                 )
                             except (json.JSONDecodeError, TypeError):
-                                result_data = tool_content
+                                result_data = (
+                                    llm_context_raw
+                                    if llm_context_raw is not None
+                                    else tool_content
+                                )
 
                             laundered = await _cl.process_for_llm(
                                 tool_name=function_name,
@@ -1539,6 +1572,7 @@ async def stream_with_tool_calling(
                                         _tid,
                                         was_summarized=True,
                                         processing_mode=laundered.mode.value,
+                                        processing_strategy=laundered.strategy,
                                         original_chars=laundered.original_size_chars,
                                         laundered_chars=laundered.laundered_size_chars,
                                     )
@@ -1809,7 +1843,9 @@ async def stream_with_tool_calling(
         # Check if the conversation previously used a different model
         if messages:
             for msg in reversed(messages):
-                if msg.get("role") == "assistant" and isinstance(msg.get("metadata"), dict):
+                if msg.get("role") == "assistant" and isinstance(
+                    msg.get("metadata"), dict
+                ):
                     prev_model = msg["metadata"].get("model")
                     if prev_model and prev_model != runtime_config.effective_chat_model:
                         logger.warning(
@@ -1849,13 +1885,16 @@ async def stream_with_tool_calling(
                 done_event["retry_count"] = resilience_outcome.retry_count
         # Phase 2: Emit fallback trace event
         if resilience_outcome is not None and resilience_outcome.was_fallback:
-            if sse := emit_persisted_trace("fallback", {
-                "step": iteration + 1,
-                "original_model": resilience_outcome.original_model,
-                "fallback_model": resilience_outcome.fallback_model,
-                "reason": resilience_outcome.fallback_reason,
-                "failures": [f.error_type for f in resilience_outcome.failures],
-            }):
+            if sse := emit_persisted_trace(
+                "fallback",
+                {
+                    "step": iteration + 1,
+                    "original_model": resilience_outcome.original_model,
+                    "fallback_model": resilience_outcome.fallback_model,
+                    "reason": resilience_outcome.fallback_reason,
+                    "failures": [f.error_type for f in resilience_outcome.failures],
+                },
+            ):
                 yield sse
         yield f"data: {json.dumps(done_event)}\n\n"
 
@@ -2912,22 +2951,24 @@ Write the essay:"""
     # ROUTE 5: Standard Grok 4.1 Chat (existing flow)
 
     # Log and validate coordinator model selection (Phase 3/4)
-    logger.info(
-        f"[MODEL] Requested model: {request.model or '(default)'}"
-    )
+    logger.info(f"[MODEL] Requested model: {request.model or '(default)'}")
     if request.model is not None:
         from app.services.models import get_model_catalog as _get_catalog
+
         try:
             _get_catalog().resolve(request.model)
         except KeyError:
             from fastapi.responses import JSONResponse
+
             return JSONResponse(
                 status_code=400,
-                content={"error": {
-                    "code": "unsupported_coordinator_model",
-                    "message": "The selected coordinator model is not available.",
-                    "model": request.model,
-                }},
+                content={
+                    "error": {
+                        "code": "unsupported_coordinator_model",
+                        "message": "The selected coordinator model is not available.",
+                        "model": request.model,
+                    }
+                },
             )
 
     t_route5_start = time.time()
@@ -3266,7 +3307,9 @@ Write the essay:"""
         # Convert NormalizedLLMResult to dict for downstream compatibility
         result = {
             "content": ns_result.content,
-            "model": ns_result.provider_metadata.get("model") if ns_result.provider_metadata else None,
+            "model": ns_result.provider_metadata.get("model")
+            if ns_result.provider_metadata
+            else None,
             "usage": ns_result.usage,
             "tool_calls": ns_result.tool_calls,
         }
@@ -3332,16 +3375,25 @@ Write the essay:"""
                 _ns_tool_content = tool_result["content"]
 
                 if isinstance(tool_result, dict) and tool_result.get("success"):
+                    _ns_llm_context_raw = tool_result.get("llm_context_raw")
                     # Try JSON parse for richer summaries; fall back to raw
                     # string so plain-text results are laundered too.
                     try:
                         _ns_result_data = (
-                            json.loads(_ns_tool_content)
-                            if isinstance(_ns_tool_content, str)
-                            else tool_result
+                            _ns_llm_context_raw
+                            if _ns_llm_context_raw is not None
+                            else (
+                                json.loads(_ns_tool_content)
+                                if isinstance(_ns_tool_content, str)
+                                else tool_result
+                            )
                         )
                     except (json.JSONDecodeError, TypeError):
-                        _ns_result_data = _ns_tool_content
+                        _ns_result_data = (
+                            _ns_llm_context_raw
+                            if _ns_llm_context_raw is not None
+                            else _ns_tool_content
+                        )
 
                     _ns_laundered = await _ns_cl.process_for_llm(
                         tool_name=function_name,
@@ -3364,6 +3416,7 @@ Write the essay:"""
                                     _ns_tid,
                                     was_summarized=True,
                                     processing_mode=_ns_laundered.mode.value,
+                                    processing_strategy=_ns_laundered.strategy,
                                     original_chars=_ns_laundered.original_size_chars,
                                     laundered_chars=_ns_laundered.laundered_size_chars,
                                 )
@@ -3391,7 +3444,9 @@ Write the essay:"""
             )
             result = {
                 "content": ns_final.content,
-                "model": ns_final.provider_metadata.get("model") if ns_final.provider_metadata else None,
+                "model": ns_final.provider_metadata.get("model")
+                if ns_final.provider_metadata
+                else None,
                 "usage": ns_final.usage,
                 "tool_calls": ns_final.tool_calls,
             }

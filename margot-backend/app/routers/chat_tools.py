@@ -1490,7 +1490,16 @@ RESULTS:
 
 """ + "\n\n".join(formatted_results)
 
-            tool_result = {"success": True, "content": content}
+            tool_result = {
+                "success": True,
+                "content": content,
+                "llm_context_raw": {
+                    "success": True,
+                    "query": query,
+                    "num_results": len(formatted_results),
+                    "results": result.get("results", []),
+                },
+            }
 
             # Include images for frontend display (if 2+ returned)
             if result.get("images") and len(result["images"]) >= 2:

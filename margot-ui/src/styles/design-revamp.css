@@ -2951,19 +2951,24 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
   box-sizing: border-box;
 }
 
+.trace-message-wrapper {
+  margin-bottom: 8px;
+  width: 100%;
+  max-width: 100%;
+}
+
 .trace-inline-container {
-  display: flex;
-  justify-content: flex-start;
-  width: 85%;
-  max-width: 85%;
+  display: block;
+  width: 100%;
+  max-width: 100%;
   align-self: flex-start;
-  margin: 0 auto 8px 0;
+  margin: 0;
   padding: 0;
   box-sizing: border-box;
+  animation: none;
 }
 
 .trace-inline-container > [data-component="trace-view"] {
-  flex: 1 1 auto;
   width: 100%;
   min-width: 0;
 }

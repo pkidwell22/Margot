@@ -28,6 +28,7 @@ Backend
 ### Desktop
 
 - Streaming chat with inline reasoning and tool traces
+- Trace UI includes optimistic next-step placeholders, animated step/tool reveal, and active-work autoscroll handoff from traces to the final assistant response
 - Skill-first slash menu, Skills Library, and injection debugging
 - Coordinator model picker backed by `/api/models/coordinator`
 - Chat-scoped internet provider picker (`brave` / `firecrawl`)
@@ -131,6 +132,12 @@ Current modes:
 - `truncated`
 - `already_processed`
 
+Current strategies surfaced in traces/logs include:
+
+- `structured_search_extract` for deterministic search-result compression
+- `llm_summary` for helper-model summarization
+- `fallback_truncate`, `pass_through`, `already_processed`, and `preserve_exact` for non-LLM paths
+
 Deep Research V2 continues to use worker-side structured compression upstream and marks those results as already processed so the shared launderer does not summarize them again.
 
 Config toggles in `margot-backend/app/config.py`:
@@ -143,6 +150,11 @@ Config toggles in `margot-backend/app/config.py`:
 Observability endpoint:
 
 - `GET /api/admin/launderer-stats`
+
+Trace metadata now persists both:
+
+- `processing_mode`
+- `processing_strategy`
 
 ## Research Runtimes
 
@@ -327,6 +339,12 @@ Important areas:
 - `src/components/trace/`
 - `src/components/ScheduledTasksPage.tsx`
 
+Current trace UX notes:
+
+- reasoning/tool rows share a standardized grid layout for more stable widths during streaming
+- active traces auto-scroll while work is in progress, then hand off to final assistant-response scrolling once text begins streaming
+- search, analytics, email, file, and gcloud-derived tool rows use tighter icon/spacing rules for a more uniform trace list
+
 ### iOS (`IOS-APP/Margot/`)
 
 Important areas:
@@ -353,4 +371,4 @@ Current iOS defaults visible in code:
 
 ## Last Updated
 
-- Reviewed against current branch code on 2026-03-20
+- Reviewed against current branch code on 2026-03-21

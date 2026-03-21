@@ -103,6 +103,38 @@ class TestLargeResultSummary:
         assert result.content.startswith("[SUMMARIZED]")
         mock_llm_service.get_completion.assert_called_once()
 
+    @pytest.mark.asyncio
+    async def test_structured_search_results_skip_llm(
+        self, launderer, mock_llm_service
+    ):
+        raw_result = {
+            "success": True,
+            "results": [
+                {
+                    "title": "Oil surges on conflict fears",
+                    "url": "https://www.reuters.com/markets/oil-1",
+                    "snippet": "Brent climbed as Middle East tensions escalated.",
+                },
+                {
+                    "title": "OPEC weighs production response",
+                    "url": "https://www.cnbc.com/opec-response",
+                    "snippet": "Producers discussed offsetting supply fears.",
+                },
+            ],
+        }
+        result = await launderer.process_for_llm(
+            tool_name="search_web",
+            raw_result={"results": raw_result["results"], "padding": "x" * 6000},
+            source_context="coordinator",
+        )
+        assert result.mode == ProcessingMode.SUMMARY
+        assert result.strategy == "structured_search_extract"
+        assert "Found 2 search results." in result.content
+        assert (
+            "Reuters" not in result.content or "reuters.com" in result.content.lower()
+        )
+        mock_llm_service.get_completion.assert_not_called()
+
 
 class TestLLMFailureFallback:
     """LLM failure should fall back to TRUNCATED mode."""
@@ -159,7 +191,9 @@ class TestAlreadyProcessed:
         assert result.mode != ProcessingMode.ALREADY_PROCESSED
 
     @pytest.mark.asyncio
-    async def test_already_processed_strips_marker_from_content(self, launderer, mock_llm_service):
+    async def test_already_processed_strips_marker_from_content(
+        self, launderer, mock_llm_service
+    ):
         """The __cl_processed__ marker must NOT appear in serialized LLM content."""
         data = {"data": "payload", ALREADY_LAUNDERED_KEY: True}
         result = await launderer.process_for_llm(
@@ -171,7 +205,9 @@ class TestAlreadyProcessed:
         assert data[ALREADY_LAUNDERED_KEY] is True
 
     @pytest.mark.asyncio
-    async def test_already_processed_does_not_mutate_source(self, launderer, mock_llm_service):
+    async def test_already_processed_does_not_mutate_source(
+        self, launderer, mock_llm_service
+    ):
         """Stripping the marker should use a copy, not mutate the input dict."""
         data = {"data": "payload", ALREADY_LAUNDERED_KEY: True}
         await launderer.process_for_llm(
@@ -268,7 +304,9 @@ class TestMaxOutputChars:
         assert len(result.content) <= 120  # 100 + "... [truncated]"
 
     @pytest.mark.asyncio
-    async def test_max_output_chars_none_uses_default(self, launderer, mock_llm_service):
+    async def test_max_output_chars_none_uses_default(
+        self, launderer, mock_llm_service
+    ):
         """When max_output_chars is None, per-tool threshold applies."""
         small_data = {"data": "x" * 100}
         result = await launderer.process_for_llm(
@@ -279,7 +317,9 @@ class TestMaxOutputChars:
         assert result.mode == ProcessingMode.RAW
 
     @pytest.mark.asyncio
-    async def test_raw_with_max_output_chars_becomes_truncated(self, launderer, mock_llm_service):
+    async def test_raw_with_max_output_chars_becomes_truncated(
+        self, launderer, mock_llm_service
+    ):
         """If max_output_chars truncates a below-threshold result, mode should be TRUNCATED."""
         # Below threshold (5000 for search_web) but exceeds max_output_chars
         data = {"data": "x" * 3000}
@@ -350,9 +390,7 @@ class TestBackwardCompatShim:
 
         summarizer = ToolResultSummarizer(mock_llm_service)
         # Small result — should return JSON string
-        result = await summarizer.summarize_if_needed(
-            "search_web", {"data": "small"}
-        )
+        result = await summarizer.summarize_if_needed("search_web", {"data": "small"})
         assert isinstance(result, str)
 
     @pytest.mark.asyncio
@@ -383,6 +421,8 @@ class TestGlobalMetrics:
         metrics = launderer.get_metrics()
         assert metrics["total_processed"] == 1
         assert metrics["mode_distribution"]["raw"] == 1
+        assert metrics["total_laundering_ms"] >= 0
+        assert metrics["avg_laundering_ms"] >= 0
 
     @pytest.mark.asyncio
     async def test_metrics_multiple_calls(self, launderer, mock_llm_service):
@@ -400,6 +440,7 @@ class TestGlobalMetrics:
         assert metrics["total_processed"] == 2
         assert metrics["mode_distribution"]["raw"] == 1
         assert metrics["mode_distribution"]["summary"] == 1
+        assert metrics["total_laundering_ms"] >= metrics["avg_laundering_ms"]
 
     @pytest.mark.asyncio
     async def test_failure_counter(self, launderer, mock_llm_service):

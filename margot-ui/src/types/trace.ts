@@ -101,6 +101,7 @@ export interface TraceStep {
   status: "running" | "complete";
   startedAt: string;
   completedAt?: string;
+  optimistic?: boolean;
 }
 
 /** State for a subagent delegation. */

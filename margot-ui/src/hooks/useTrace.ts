@@ -42,12 +42,19 @@ export function useTrace() {
       switch (eventType) {
         // ----- Step lifecycle -----
         case 'step_start': {
-          current.steps.push({
-            step: data.step,
-            toolCalls: [],
-            status: 'running',
-            startedAt: event.timestamp,
-          });
+          const existing = current.steps.find(s => s.step === data.step);
+          if (existing) {
+            existing.status = 'running';
+            existing.startedAt = event.timestamp;
+            existing.optimistic = false;
+          } else {
+            current.steps.push({
+              step: data.step,
+              toolCalls: [],
+              status: 'running',
+              startedAt: event.timestamp,
+            });
+          }
           break;
         }
 
@@ -156,6 +163,7 @@ export function useTrace() {
             tool.durationMs = data.duration_ms;
             tool.tokenUsage = data.token_usage;
             tool.completedAt = event.timestamp;
+            ensureNextStepPlaceholder(current, event.timestamp);
           }
           break;
         }
@@ -168,6 +176,7 @@ export function useTrace() {
             tool.errorType = data.error_type;
             tool.durationMs = data.duration_ms;
             tool.completedAt = event.timestamp;
+            ensureNextStepPlaceholder(current, event.timestamp);
           }
           break;
         }
@@ -368,6 +377,32 @@ function getMeaningfulProviderReasoning(text: string | undefined, unlocked = fal
   if (!/[.!?]/.test(stripped) && wordCount < 10) return null;
 
   return stripped;
+}
+
+function ensureNextStepPlaceholder(current: ExecutionTrace, timestamp: string) {
+  if (current.status !== 'running') return;
+
+  const lastStep = current.steps[current.steps.length - 1];
+  if (!lastStep || lastStep.status !== 'running' || lastStep.toolCalls.length === 0) return;
+
+  const allToolsTerminal = lastStep.toolCalls.every(
+    (tool) => tool.status === 'success' || tool.status === 'error' || tool.status === 'timeout'
+  );
+  if (!allToolsTerminal) return;
+
+  const nextStepNumber = lastStep.step + 1;
+  const existingNext = current.steps.find((step) => step.step === nextStepNumber);
+  if (existingNext) return;
+
+  current.steps.push({
+    step: nextStepNumber,
+    reasoning: lastStep.reasoning || lastStep.providerReasoning?.displayText || lastStep.providerReasoning?.text,
+    reasoningPartial: true,
+    toolCalls: [],
+    status: 'running',
+    startedAt: timestamp,
+    optimistic: true,
+  });
 }
 
 

@@ -473,6 +473,39 @@ export const useChat = (options?: UseChatOptions) => {
     });
   }, [trace]);
 
+  const reanchorActiveTraceToAssistant = useCallback((nextMessages: Message[]) => {
+    const assistantIndex = nextMessages.length - 1;
+    if (assistantIndex < 0 || nextMessages[assistantIndex]?.role !== 'assistant') return;
+    if (activeTraceAnchorRef.current === assistantIndex) return;
+
+    const activeTrace = trace;
+    const traceHasToolActivity = Boolean(
+      activeTrace?.steps?.some((step) => (step.toolCalls?.length || 0) > 0)
+    );
+    if (traceHasToolActivity) {
+      return;
+    }
+
+    activeTraceAnchorRef.current = assistantIndex;
+
+    const currentTraceId = activeTrace?.traceId;
+    if (!currentTraceId) return;
+
+    setTraceEntries((prev) => {
+      let changed = false;
+      const updated = prev.map((entry) => {
+        if (entry.traceId !== currentTraceId || entry.anchorMessageIndex === assistantIndex) {
+          return entry;
+        }
+        changed = true;
+        return { ...entry, anchorMessageIndex: assistantIndex };
+      });
+      return changed
+        ? [...updated].sort((a, b) => a.anchorMessageIndex - b.anchorMessageIndex)
+        : prev;
+    });
+  }, [trace]);
+
   // Deep Research V2 elapsed time timer
   useEffect(() => {
     // Only run timer when research is active and not in terminal states
@@ -1336,6 +1369,7 @@ export const useChat = (options?: UseChatOptions) => {
                   logger.debug(`[STREAM] [CONTENT] Received content:`, (parsed.content as string)?.substring(0, 100));
                   setToolStatus(null);
                   setStatusInfo(null);
+                  const firstVisibleAssistantChunk = assistantMessage.length === 0;
                   const result = appendAssistantContent(
                     messagesRef.current,
                     assistantMessage,
@@ -1344,6 +1378,9 @@ export const useChat = (options?: UseChatOptions) => {
                   );
                   assistantMessage = result.accumulatedText;
                   updateMessages(result.messages);
+                  if (firstVisibleAssistantChunk) {
+                    reanchorActiveTraceToAssistant(result.messages);
+                  }
                   continue;
                 }
 
@@ -1419,9 +1456,13 @@ export const useChat = (options?: UseChatOptions) => {
                   logger.debug(`[STREAM] Content received (${content.length} chars):`, content.substring(0, 100));
                   setToolStatus(null);
                   setStatusInfo(null);
+                  const firstVisibleAssistantChunk = assistantMessage.length === 0;
                   const result = appendAssistantContent(messagesRef.current, assistantMessage, content);
                   assistantMessage = result.accumulatedText;
                   updateMessages(result.messages);
+                  if (firstVisibleAssistantChunk) {
+                    reanchorActiveTraceToAssistant(result.messages);
+                  }
                 } else {
                   logger.debug(`[STREAM] Line #${lineCount} - No content in parsed data`);
                 }

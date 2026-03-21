@@ -13,6 +13,7 @@ The current product centers on a model-selectable coordinator, chat-scoped inter
 ### Desktop (`margot-ui/`)
 
 - Streaming chat with inline reasoning + tool trace surfaces
+- Trace UI now supports optimistic next-step placeholders, animated step/tool reveal, and tighter assistant-column alignment during streaming
 - Coordinator model picker backed by the backend model catalog
 - Chat-scoped internet provider picker (`brave` or `firecrawl`)
 - Skill-first slash menu, Skills Library, and injection/debug tooling
@@ -62,6 +63,7 @@ The current product centers on a model-selectable coordinator, chat-scoped inter
   - legacy deep research
   - Deep Research V2
 - Modes currently used: `raw`, `summary`, `truncated`, `already_processed`
+- Search-heavy coordinator turns now distinguish summarization strategy, including deterministic `structured_search_extract` for `search_web` results versus helper-model `llm_summary`
 - Helper-model contract uses `settings.fast_model` (default `openai/gpt-4o-mini`)
 - Admin visibility: `GET /api/admin/launderer-stats`
 
@@ -182,6 +184,7 @@ Notable feature flags/config toggles:
 - Google Cloud tooling runs from a backend-local runtime; a separate Cloud Run MCP service is not required by the active code path.
 - The old Freya coding subagent is not part of the active runtime.
 - `tool_summarizer.py` still exists as a compatibility shim, but the canonical tool-result reinjection path is now `context_launderer.py`.
+- Trace observability now records both `processing_mode` and `processing_strategy` for laundered tool results.
 - `token_count` still exists in conversation schema/service responses, but it is not an active surfaced UI feature.
 
 ## More Documentation

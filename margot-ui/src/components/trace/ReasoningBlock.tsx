@@ -75,10 +75,12 @@ export const ReasoningBlock: React.FC<ReasoningBlockProps> = ({
       title={canExpand ? (expanded ? 'Click to collapse' : 'Click to expand reasoning') : undefined}
     >
       <div data-slot="reasoning-preview">
-        <span data-slot="reasoning-label" data-source={source || 'synthetic'}>
+        <span data-slot="reasoning-label" data-source={source || 'synthetic'} data-visible={showLabel}>
           {showLabel ? 'Reasoning' : ''}
         </span>
-        <span data-slot="reasoning-title">{title}</span>
+        <span data-slot="reasoning-title" data-has-label={showLabel}>{title}</span>
+        <span data-slot="reasoning-meta" data-empty="true" aria-hidden="true" />
+        <span data-slot="reasoning-duration" data-empty="true" aria-hidden="true" />
         <span data-slot="reasoning-chevron" data-visible={canExpand} aria-hidden="true">
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
             <path d="M4 5.5 7 8.5l3-3" />
