@@ -20,6 +20,8 @@ struct ChatView: View {
     @State private var pendingAutoScrollTask: Task<Void, Never>?
     @State private var lastStreamingAutoScrollAt = Date.distantPast
     @State private var draftSaveTask: Task<Void, Never>?
+    /// True when the user manually scrolls up during streaming — suppresses autoscroll
+    @State private var userScrolledAway = false
 
     var body: some View {
         ZStack {
@@ -101,15 +103,23 @@ struct ChatView: View {
 
                             // Streaming message
                             if let streamingState = viewModel.streamingState {
-                                // Live trace feed above the streaming bubble (thinking -> doing -> answer)
+                                // Preamble text (content that arrived before any tools)
+                                if !streamingState.preTraceContent.isEmpty {
+                                    StreamingPreambleBubble(text: streamingState.preTraceContent)
+                                        .id("preamble")
+                                }
+
+                                // Live trace feed (thinking -> doing -> answer)
                                 if !streamingState.toolCalls.isEmpty || !streamingState.reasoningSegments.isEmpty {
                                     ToolTraceFeed(
                                         toolCalls: streamingState.toolCalls,
-                                        reasoningSegments: streamingState.reasoningSegments
+                                        reasoningSegments: streamingState.reasoningSegments,
+                                        optimisticNextStep: streamingState.optimisticNextStep
                                     )
                                     .id("trace-live")
                                 }
 
+                                // Post-trace response text
                                 StreamingMessageBubble(state: streamingState)
                                     .id("streaming")
                             }
@@ -130,8 +140,14 @@ struct ChatView: View {
                     .scrollIndicators(.hidden) // Native iOS feel - no scroll indicators
                     .scrollDismissesKeyboard(.interactively)
                     .simultaneousGesture(
-                        DragGesture(minimumDistance: 12).onChanged { _ in
+                        DragGesture(minimumDistance: 12).onChanged { gesture in
                             dismissKeyboard()
+                            // Detect scroll-away during streaming: negative translation.height
+                            // means finger moved upward, scrolling content toward the top
+                            // (away from the bottom where new content appears)
+                            if viewModel.isStreaming && gesture.translation.height < -20 {
+                                userScrolledAway = true
+                            }
                         }
                     )
                     .onAppear {
@@ -154,7 +170,18 @@ struct ChatView: View {
                         }
                     }
                     .onChange(of: viewModel.streamingState?.content) { _, _ in
-                        handleStreamingContentUpdate()
+                        handleStreamingScrollUpdate()
+                    }
+                    .onChange(of: viewModel.streamingState?.toolCalls.count) { _, _ in
+                        handleStreamingScrollUpdate()
+                    }
+                    .onChange(of: viewModel.streamingState?.reasoningSegments.count) { _, _ in
+                        handleStreamingScrollUpdate()
+                    }
+                    .onChange(of: viewModel.isStreaming) { _, isStreaming in
+                        if !isStreaming {
+                            userScrolledAway = false
+                        }
                     }
                     .onChange(of: viewModel.isUploading) { _, _ in
                         scrollToBottom(animated: false, ensure: false)
@@ -473,19 +500,26 @@ struct ChatView: View {
         viewModel.clearQueuedSkills()
         draftSaveTask?.cancel()
         DraftManager.shared.clearDraft(for: previousConversationId)
+        userScrolledAway = false
 
         // Scroll to bottom after slight delay
         scheduleAutoScroll(delay: 0.1, ensure: true)
     }
 
-    private func handleStreamingContentUpdate() {
+    private func handleStreamingScrollUpdate() {
+        guard !userScrolledAway else { return }
         let now = Date()
         guard now.timeIntervalSince(lastStreamingAutoScrollAt) >= 0.12 else {
             return
         }
 
         lastStreamingAutoScrollAt = now
-        scrollToBottom(animated: false, ensure: false)
+
+        // During trace-only phase, keep trace feed in view
+        // Once response text starts, scroll to bottom to follow it
+        let hasResponseContent = !(viewModel.streamingState?.content.isEmpty ?? true)
+        let target = hasResponseContent ? "bottom" : "trace-live"
+        scrollProxy?.scrollTo(target, anchor: .bottom)
     }
 
     private func dismissKeyboard() {

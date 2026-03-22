@@ -79,6 +79,16 @@ MUTATING_TOOLS: set[str] = {
     "gcal_update_event",
     "gcal_delete_event",
     "gcal_create_recurring_event",
+    # Docs
+    "docs_create_document",
+    "docs_replace_text",
+    "docs_edit_block",
+    # Slides
+    "slides_replace_text",
+    "slides_edit_shape_text",
+    # Sheets Semantic
+    "sheets_update_cell_by_lookup",
+    "sheets_update_row_by_lookup",
 }
 
 
@@ -97,7 +107,8 @@ class SubprocessGoogleRuntime:
         client = await get_google_cloud_client()
         all_tools = client.get_tools_for_llm()
         return [
-            t for t in all_tools
+            t
+            for t in all_tools
             if t["function"]["name"].removeprefix("gcloud_") not in BANNED_TOOLS
         ]
 

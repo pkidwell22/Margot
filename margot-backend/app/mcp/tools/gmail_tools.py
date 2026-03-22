@@ -15,6 +15,7 @@ from email.mime.application import MIMEApplication
 from email import encoders
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
+from googleapiclient.http import MediaIoBaseDownload
 
 from app.services.email_formatter import EmailFormatter
 
@@ -24,12 +25,35 @@ logger = logging.getLogger(__name__)
 class GmailTools:
     """Gmail operations using Google Gmail API."""
 
+    # Export format mappings for Google Workspace files
+    DRIVE_EXPORT_FORMATS = {
+        "application/vnd.google-apps.document": {
+            "default": "pdf",
+            "pdf": "application/pdf",
+            "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "txt": "text/plain",
+            "html": "text/html",
+        },
+        "application/vnd.google-apps.spreadsheet": {
+            "default": "xlsx",
+            "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "pdf": "application/pdf",
+            "csv": "text/csv",
+        },
+        "application/vnd.google-apps.presentation": {
+            "default": "pdf",
+            "pdf": "application/pdf",
+            "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        },
+    }
+
     def __init__(self, credentials):
         """Initialize Gmail API client.
 
         Args:
-            credentials: Google OAuth credentials
+            credentials: Google OAuth credentials (also used for Drive exports)
         """
+        self.credentials = credentials
         self.service = build("gmail", "v1", credentials=credentials)
         self.user_id = "me"  # Special value for authenticated user
         self.formatter = EmailFormatter()  # For markdown to HTML conversion
@@ -516,6 +540,7 @@ class GmailTools:
         reply_to: Optional[str] = None,
         is_html: bool = False,
         auto_format: bool = True,
+        attachments: Optional[List[Dict[str, str]]] = None,
     ) -> Dict[str, Any]:
         """Create a Gmail draft message without sending.
 
@@ -528,6 +553,8 @@ class GmailTools:
             reply_to: Optional reply-to address
             is_html: If True, body is HTML; if False, plain text
             auto_format: If True, auto-detect and convert markdown to HTML
+            attachments: Optional list of attachment dicts (same format as
+                send_message: path, content, or drive_file_id modes)
 
         Returns:
             Dict with draft_id, message info
@@ -576,6 +603,11 @@ class GmailTools:
                     reply_to=reply_to,
                     is_html=is_html,
                 )
+
+            # Add attachments if provided (same path as send_message)
+            if attachments:
+                message = self._add_attachments(message, attachments)
+                logger.info(f"[GMAIL] Added {len(attachments)} attachment(s) to draft")
 
             # Create draft (not send)
             draft = (
@@ -1363,6 +1395,84 @@ class GmailTools:
 
         return {"raw": raw}
 
+    def _resolve_drive_attachment(self, attachment: Dict[str, str]) -> Dict[str, str]:
+        """Resolve a Drive file ID into a base64 attachment dict.
+
+        For Google Workspace files (Docs, Sheets, Slides), exports in the
+        requested format (default: PDF/XLSX). For regular files, downloads
+        the bytes directly.
+
+        Args:
+            attachment: Dict with keys:
+                - drive_file_id: Google Drive file ID
+                - export_format: Optional export format (pdf, docx, xlsx, etc.)
+                - filename: Optional override filename
+
+        Returns:
+            Dict with content (base64), filename, content_type — compatible
+            with the existing _add_attachments content-mode format.
+        """
+        import io
+
+        drive_service = build("drive", "v3", credentials=self.credentials)
+        file_id = attachment["drive_file_id"]
+
+        # Get file metadata
+        meta = drive_service.files().get(
+            fileId=file_id, fields="name,mimeType"
+        ).execute()
+        source_mime = meta.get("mimeType", "")
+        source_name = meta.get("name", "file")
+
+        export_formats = self.DRIVE_EXPORT_FORMATS.get(source_mime)
+
+        if export_formats:
+            # Google Workspace file — needs export
+            fmt = attachment.get("export_format") or export_formats["default"]
+            if fmt not in export_formats:
+                available = [k for k in export_formats if k != "default"]
+                raise ValueError(
+                    f"Unsupported export_format '{fmt}' for {source_mime}. "
+                    f"Available: {available}"
+                )
+            export_mime = export_formats[fmt]
+
+            # Export the file
+            request = drive_service.files().export_media(
+                fileId=file_id, mimeType=export_mime
+            )
+            buffer = io.BytesIO()
+            downloader = MediaIoBaseDownload(buffer, request)
+            done = False
+            while not done:
+                _, done = downloader.next_chunk()
+            file_data = buffer.getvalue()
+
+            # Build filename
+            filename = attachment.get("filename") or f"{source_name}.{fmt}"
+            content_type = export_mime
+        else:
+            # Regular file — direct download
+            request = drive_service.files().get_media(fileId=file_id)
+            buffer = io.BytesIO()
+            downloader = MediaIoBaseDownload(buffer, request)
+            done = False
+            while not done:
+                _, done = downloader.next_chunk()
+            file_data = buffer.getvalue()
+
+            filename = attachment.get("filename") or source_name
+            content_type = source_mime or "application/octet-stream"
+
+        # Honor explicit content_type override from caller
+        content_type = attachment.get("content_type") or content_type
+
+        return {
+            "content": base64.b64encode(file_data).decode("utf-8"),
+            "filename": filename,
+            "content_type": content_type,
+        }
+
     def _add_attachments(
         self, message: Dict[str, str], attachments: List[Dict[str, str]]
     ) -> Dict[str, str]:
@@ -1436,6 +1546,10 @@ class GmailTools:
 
         # Add each attachment
         for attachment in attachments:
+            # Resolve Drive file IDs to base64 content first
+            if "drive_file_id" in attachment:
+                attachment = self._resolve_drive_attachment(attachment)
+
             # Get file data - either from path or from base64 content
             if "content" in attachment:
                 # Base64 content provided directly

@@ -52,6 +52,12 @@ from app.mcp.tools.pagespeed_tools import PageSpeedTools
 # Import Calendar tools
 from app.mcp.tools.calendar_tools import CalendarTools
 
+# Import Docs tools
+from app.mcp.tools.docs_tools import DocsTools
+
+# Import Slides tools
+from app.mcp.tools.slides_tools import SlidesTools
+
 # Configure logging to stderr
 logging.basicConfig(
     level=logging.INFO,
@@ -271,6 +277,18 @@ def get_calendar_tools() -> CalendarTools:
     """
     credentials = load_credentials()
     return CalendarTools(credentials=credentials)
+
+
+def get_docs_tools() -> DocsTools:
+    """Get DocsTools instance with current connection credentials."""
+    credentials = load_credentials()
+    return DocsTools(credentials=credentials)
+
+
+def get_slides_tools() -> SlidesTools:
+    """Get SlidesTools instance with current connection credentials."""
+    credentials = load_credentials()
+    return SlidesTools(credentials=credentials)
 
 
 # ============================================================================
@@ -1388,8 +1406,9 @@ def gmail_create_draft(
     bcc: Optional[List[str]] = None,
     reply_to: Optional[str] = None,
     is_html: bool = False,
+    attachments: Optional[List[Dict]] = None,
 ) -> Dict:
-    """Create a Gmail draft message without sending"""
+    """Create a Gmail draft message without sending, with optional attachments"""
     try:
         gmail = get_gmail_tools()
         result = gmail.create_draft(
@@ -1400,6 +1419,7 @@ def gmail_create_draft(
             bcc=bcc,
             reply_to=reply_to,
             is_html=is_html,
+            attachments=attachments,
         )
         return {"success": True, **result}
     except Exception as e:
@@ -2091,6 +2111,179 @@ def pagespeed_compare_mobile_desktop(
 
 
 # ============================================================================
+# SHEETS SEMANTIC TOOLS (3 tools)
+# ============================================================================
+
+
+def sheets_find_rows(
+    spreadsheet_id: str,
+    sheet_name: str,
+    header_row: int = 1,
+    filters: Optional[Dict] = None,
+) -> Dict:
+    """Find rows in a Google Sheet by header-based filters."""
+    try:
+        sheets = get_sheets_tools()
+        result = sheets.find_rows(spreadsheet_id, sheet_name, header_row, filters)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"sheets_find_rows failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def sheets_update_cell_by_lookup(
+    spreadsheet_id: str,
+    sheet_name: str,
+    header_row: int = 1,
+    row_match: Optional[Dict] = None,
+    column_name: str = "",
+    new_value: str = "",
+) -> Dict:
+    """Update a single cell found by header-based row lookup."""
+    try:
+        sheets = get_sheets_tools()
+        result = sheets.update_cell_by_lookup(
+            spreadsheet_id, sheet_name, header_row, row_match, column_name, new_value
+        )
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"sheets_update_cell_by_lookup failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def sheets_update_row_by_lookup(
+    spreadsheet_id: str,
+    sheet_name: str,
+    header_row: int = 1,
+    row_match: Optional[Dict] = None,
+    updates: Optional[Dict] = None,
+) -> Dict:
+    """Update multiple cells in a row found by header-based lookup."""
+    try:
+        sheets = get_sheets_tools()
+        result = sheets.update_row_by_lookup(
+            spreadsheet_id, sheet_name, header_row, row_match, updates
+        )
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"sheets_update_row_by_lookup failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+# ============================================================================
+# DOCS TOOLS (4 tools)
+# ============================================================================
+
+
+def docs_create_document(
+    title: str,
+    content: str = "",
+    parent_folder_id: Optional[str] = None,
+) -> Dict:
+    """Create a native Google Doc with optional content and target folder."""
+    try:
+        docs = get_docs_tools()
+        result = docs.create_document(title, content, parent_folder_id)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"docs_create_document failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def docs_get_document_structure(document_id: str) -> Dict:
+    """Get block-level structure of a Google Doc."""
+    try:
+        docs = get_docs_tools()
+        result = docs.get_document_structure(document_id)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"docs_get_document_structure failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def docs_replace_text(
+    document_id: str,
+    old_text: str,
+    new_text: str,
+    match_case: bool = True,
+) -> Dict:
+    """Global find-and-replace in a Google Doc."""
+    try:
+        docs = get_docs_tools()
+        result = docs.replace_text(document_id, old_text, new_text, match_case)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"docs_replace_text failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def docs_edit_block(
+    document_id: str,
+    anchor: Dict,
+    expected_text: str,
+    new_text: str,
+) -> Dict:
+    """Edit a single block in a Google Doc using anchored patch with expected_text safety."""
+    try:
+        docs = get_docs_tools()
+        result = docs.edit_block(document_id, anchor, expected_text, new_text)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"docs_edit_block failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+# ============================================================================
+# SLIDES TOOLS (3 tools)
+# ============================================================================
+
+
+def slides_get_presentation_structure(presentation_id: str) -> Dict:
+    """Get slide-and-shape-level structure of a Google Slides deck."""
+    try:
+        slides = get_slides_tools()
+        result = slides.get_presentation_structure(presentation_id)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"slides_get_presentation_structure failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def slides_replace_text(
+    presentation_id: str,
+    old_text: str,
+    new_text: str,
+    match_case: bool = True,
+) -> Dict:
+    """Global find-and-replace in a Google Slides presentation."""
+    try:
+        slides = get_slides_tools()
+        result = slides.replace_text(presentation_id, old_text, new_text, match_case)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"slides_replace_text failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def slides_edit_shape_text(
+    presentation_id: str,
+    anchor: Dict,
+    expected_text: str,
+    new_text: str,
+) -> Dict:
+    """Edit text in a single shape using anchored patch with expected_text safety."""
+    try:
+        slides = get_slides_tools()
+        result = slides.edit_shape_text(
+            presentation_id, anchor, expected_text, new_text
+        )
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"slides_edit_shape_text failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+# ============================================================================
 # HELPER TOOLS (1 tool)
 # ============================================================================
 
@@ -2668,7 +2861,7 @@ See run_ga4_report for full metric list.""",
                 },
                 "attachments": {
                     "type": "array",
-                    "description": "List of file attachments",
+                    "description": "List of file attachments. Three modes: local path, base64 content, or Drive file ID.",
                     "items": {
                         "type": "object",
                         "properties": {
@@ -2679,6 +2872,14 @@ See run_ga4_report for full metric list.""",
                             "content": {
                                 "type": "string",
                                 "description": "Base64-encoded file content (alternative to path)",
+                            },
+                            "drive_file_id": {
+                                "type": "string",
+                                "description": "Google Drive file ID to attach. Google Workspace files (Docs/Sheets/Slides) are exported automatically.",
+                            },
+                            "export_format": {
+                                "type": "string",
+                                "description": "Export format for Google Workspace files: pdf, docx, xlsx, csv, pptx, txt, html. Defaults to pdf for Docs/Slides, xlsx for Sheets.",
                             },
                             "filename": {
                                 "type": "string",
@@ -2697,7 +2898,7 @@ See run_ga4_report for full metric list.""",
     },
     {
         "name": "gmail_create_draft",
-        "description": "Create a Gmail draft message without sending. Prefer markdown body content; the system auto-formats markdown into styled HTML. Set is_html=true only for complete pre-rendered HTML.",
+        "description": "Create a Gmail draft message without sending, with optional attachments. Prefer markdown body content; the system auto-formats markdown into styled HTML. Set is_html=true only for complete pre-rendered HTML.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -2726,6 +2927,39 @@ See run_ga4_report for full metric list.""",
                     "type": "boolean",
                     "default": False,
                     "description": "Set true only when body already contains complete pre-rendered HTML. Keep false for markdown or plain text.",
+                },
+                "attachments": {
+                    "type": "array",
+                    "description": "List of file attachments. Three modes: local path, base64 content, or Drive file ID.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "path": {
+                                "type": "string",
+                                "description": "Local file path to attach",
+                            },
+                            "content": {
+                                "type": "string",
+                                "description": "Base64-encoded file content (alternative to path)",
+                            },
+                            "drive_file_id": {
+                                "type": "string",
+                                "description": "Google Drive file ID to attach. Google Workspace files are exported automatically.",
+                            },
+                            "export_format": {
+                                "type": "string",
+                                "description": "Export format for Google Workspace files: pdf, docx, xlsx, csv, pptx, txt, html.",
+                            },
+                            "filename": {
+                                "type": "string",
+                                "description": "Override filename (required if using content)",
+                            },
+                            "content_type": {
+                                "type": "string",
+                                "description": "MIME type override (optional)",
+                            },
+                        },
+                    },
                 },
             },
             "required": ["to", "subject", "body"],
@@ -3062,7 +3296,10 @@ See run_ga4_report for full metric list.""",
                         "type": "object",
                         "properties": {
                             "range": {"type": "string"},
-                            "values": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
+                            "values": {
+                                "type": "array",
+                                "items": {"type": "array", "items": {"type": "string"}},
+                            },
                         },
                     },
                     "description": "List of {range, values} update objects",
@@ -3578,6 +3815,259 @@ See run_ga4_report for full metric list.""",
             "required": ["url"],
         },
     },
+    # === SHEETS SEMANTIC TOOLS ===
+    {
+        "name": "sheets_find_rows",
+        "description": "Find rows in a Google Sheet by header-name + value filters. Returns matching rows with their row numbers and data. Use this to discover rows before updating with sheets_update_cell_by_lookup or sheets_update_row_by_lookup.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spreadsheet_id": {
+                    "type": "string",
+                    "description": "The Google Sheets spreadsheet ID.",
+                },
+                "sheet_name": {
+                    "type": "string",
+                    "description": "Name of the sheet tab (e.g., 'Sheet1').",
+                },
+                "header_row": {
+                    "type": "integer",
+                    "description": "Row number containing headers (default: 1).",
+                },
+                "filters": {
+                    "type": "object",
+                    "description": 'Filter criteria as {header_name: expected_value}. All filters must match (AND). Example: {"Status": "Not Started", "Owner": "Patrick"}.',
+                },
+            },
+            "required": ["spreadsheet_id", "sheet_name"],
+        },
+    },
+    {
+        "name": "sheets_update_cell_by_lookup",
+        "description": "Update a single cell in a Google Sheet by header-based row lookup + column name. Fails if 0 or 2+ rows match the filter — narrow your filter for exactly one match.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spreadsheet_id": {
+                    "type": "string",
+                    "description": "The Google Sheets spreadsheet ID.",
+                },
+                "sheet_name": {
+                    "type": "string",
+                    "description": "Name of the sheet tab.",
+                },
+                "header_row": {
+                    "type": "integer",
+                    "description": "Row number containing headers (default: 1).",
+                },
+                "row_match": {
+                    "type": "object",
+                    "description": "Filter to find the target row: {header_name: value}. Must match exactly one row.",
+                },
+                "column_name": {
+                    "type": "string",
+                    "description": "Header name of the column to update.",
+                },
+                "new_value": {
+                    "type": "string",
+                    "description": "New value to write to the cell.",
+                },
+            },
+            "required": [
+                "spreadsheet_id",
+                "sheet_name",
+                "row_match",
+                "column_name",
+                "new_value",
+            ],
+        },
+    },
+    {
+        "name": "sheets_update_row_by_lookup",
+        "description": "Update multiple cells in a single row by header-based lookup. Fails if 0 or 2+ rows match. Provide updates as {column_name: new_value} for each cell to change.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spreadsheet_id": {
+                    "type": "string",
+                    "description": "The Google Sheets spreadsheet ID.",
+                },
+                "sheet_name": {
+                    "type": "string",
+                    "description": "Name of the sheet tab.",
+                },
+                "header_row": {
+                    "type": "integer",
+                    "description": "Row number containing headers (default: 1).",
+                },
+                "row_match": {
+                    "type": "object",
+                    "description": "Filter to find the target row: {header_name: value}. Must match exactly one row.",
+                },
+                "updates": {
+                    "type": "object",
+                    "description": 'Cells to update: {column_name: new_value}. Example: {"Status": "Done", "Owner": "Patrick"}.',
+                },
+            },
+            "required": ["spreadsheet_id", "sheet_name", "row_match", "updates"],
+        },
+    },
+    # === DOCS TOOLS ===
+    {
+        "name": "docs_create_document",
+        "description": "Create a native Google Doc from generated text. Prefer this over drive_upload_file when turning chat/report content into a Google Doc. Optionally place the document in a Drive folder.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "title": {
+                    "type": "string",
+                    "description": "Title for the new Google Doc.",
+                },
+                "content": {
+                    "type": "string",
+                    "description": "Initial content to insert into the new document.",
+                },
+                "parent_folder_id": {
+                    "type": "string",
+                    "description": "Optional Drive folder ID to move the new document into.",
+                },
+            },
+            "required": ["title"],
+        },
+    },
+    {
+        "name": "docs_get_document_structure",
+        "description": "Get the block-level structure of a Google Doc. Returns blocks with synthetic block_index, text content, character index ranges, and heading/paragraph/list classification. Use this before docs_edit_block to discover block targets.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The Google Docs document ID (from the URL after /d/).",
+                },
+            },
+            "required": ["document_id"],
+        },
+    },
+    {
+        "name": "docs_replace_text",
+        "description": "Global find-and-replace across an entire Google Doc. Replaces all occurrences of old_text with new_text.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The Google Docs document ID.",
+                },
+                "old_text": {
+                    "type": "string",
+                    "description": "Text to find in the document.",
+                },
+                "new_text": {
+                    "type": "string",
+                    "description": "Replacement text.",
+                },
+                "match_case": {
+                    "type": "boolean",
+                    "description": "Whether the search is case-sensitive (default: true).",
+                },
+            },
+            "required": ["document_id", "old_text", "new_text"],
+        },
+    },
+    {
+        "name": "docs_edit_block",
+        "description": "Edit a single block in a Google Doc using anchored patch. Requires expected_text to match current content (safety check). Always call docs_get_document_structure first to get block targets. Table cells are read-only in v1.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The Google Docs document ID.",
+                },
+                "anchor": {
+                    "type": "object",
+                    "description": "Block selector: {block_index: N} for ordinal lookup or {contains_text: '...'} for text search. Use block_index from docs_get_document_structure.",
+                },
+                "expected_text": {
+                    "type": "string",
+                    "description": "Text expected at the anchor location. Must match current content exactly (after normalization). Prevents stale edits.",
+                },
+                "new_text": {
+                    "type": "string",
+                    "description": "Replacement text for the block.",
+                },
+            },
+            "required": ["document_id", "anchor", "expected_text", "new_text"],
+        },
+    },
+    # === SLIDES TOOLS ===
+    {
+        "name": "slides_get_presentation_structure",
+        "description": "Get the slide-and-shape-level structure of a Google Slides presentation. Returns slides with their text-bearing shapes including object_id, placeholder_type, and text content. Use this before slides_edit_shape_text to discover shape targets.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "presentation_id": {
+                    "type": "string",
+                    "description": "The Google Slides presentation ID (from the URL after /d/).",
+                },
+            },
+            "required": ["presentation_id"],
+        },
+    },
+    {
+        "name": "slides_replace_text",
+        "description": "Global find-and-replace across an entire Google Slides presentation. Replaces all occurrences of old_text with new_text in all shapes on all slides.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "presentation_id": {
+                    "type": "string",
+                    "description": "The Google Slides presentation ID.",
+                },
+                "old_text": {
+                    "type": "string",
+                    "description": "Text to find in the presentation.",
+                },
+                "new_text": {
+                    "type": "string",
+                    "description": "Replacement text.",
+                },
+                "match_case": {
+                    "type": "boolean",
+                    "description": "Whether the search is case-sensitive (default: true).",
+                },
+            },
+            "required": ["presentation_id", "old_text", "new_text"],
+        },
+    },
+    {
+        "name": "slides_edit_shape_text",
+        "description": "Edit text in a single shape on a Google Slide using anchored patch. Requires expected_text to match current content (safety check). Always call slides_get_presentation_structure first to get shape targets. Use object_id (preferred) or placeholder_type as anchor.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "presentation_id": {
+                    "type": "string",
+                    "description": "The Google Slides presentation ID.",
+                },
+                "anchor": {
+                    "type": "object",
+                    "description": "Shape selector: {slide_id, object_id} for direct lookup or {slide_id, placeholder_type: 'TITLE'|'SUBTITLE'|'BODY'} for placeholder match. object_id is preferred.",
+                },
+                "expected_text": {
+                    "type": "string",
+                    "description": "Text expected in the shape. Must match current content exactly. Prevents stale edits.",
+                },
+                "new_text": {
+                    "type": "string",
+                    "description": "Replacement text for the shape.",
+                },
+            },
+            "required": ["presentation_id", "anchor", "expected_text", "new_text"],
+        },
+    },
     # Helper Tools
     {
         "name": "summary",
@@ -3688,6 +4178,27 @@ TOOL_FUNCTIONS = {
     "pagespeed_compare_mobile_desktop": lambda **kwargs: pagespeed_compare_mobile_desktop(
         **kwargs
     ),
+    # Sheets Semantic
+    "sheets_find_rows": lambda **kwargs: sheets_find_rows(**kwargs),
+    "sheets_update_cell_by_lookup": lambda **kwargs: sheets_update_cell_by_lookup(
+        **kwargs
+    ),
+    "sheets_update_row_by_lookup": lambda **kwargs: sheets_update_row_by_lookup(
+        **kwargs
+    ),
+    # Docs
+    "docs_create_document": lambda **kwargs: docs_create_document(**kwargs),
+    "docs_get_document_structure": lambda **kwargs: docs_get_document_structure(
+        **kwargs
+    ),
+    "docs_replace_text": lambda **kwargs: docs_replace_text(**kwargs),
+    "docs_edit_block": lambda **kwargs: docs_edit_block(**kwargs),
+    # Slides
+    "slides_get_presentation_structure": lambda **kwargs: slides_get_presentation_structure(
+        **kwargs
+    ),
+    "slides_replace_text": lambda **kwargs: slides_replace_text(**kwargs),
+    "slides_edit_shape_text": lambda **kwargs: slides_edit_shape_text(**kwargs),
     # Helper
     "summary": summary,
 }

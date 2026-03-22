@@ -20,7 +20,7 @@ class TestRegistration:
 
         rt = DirectGoogleRuntime()
         register_productivity_tools(rt)
-        assert len(rt.registered_tools) == 49
+        assert len(rt.registered_tools) == 59
 
     def test_registered_tool_names_by_family(self):
         from app.services.google_cloud.productivity_tools import (
@@ -39,9 +39,9 @@ class TestRegistration:
         drive_tools = {t for t in tools if t.startswith("drive_")}
         assert len(drive_tools) == 10
 
-        # Sheets: 9
+        # Sheets: 12 (9 raw A1 + 3 semantic)
         sheets_tools = {t for t in tools if t.startswith("sheets_")}
-        assert len(sheets_tools) == 9
+        assert len(sheets_tools) == 12
 
         # Calendar: 13
         cal_tools = {t for t in tools if t.startswith("gcal_")}
@@ -51,19 +51,23 @@ class TestRegistration:
         ps_tools = {t for t in tools if t.startswith("pagespeed_")}
         assert len(ps_tools) == 2
 
+        # Docs: 4
+        docs_tools = {t for t in tools if t.startswith("docs_")}
+        assert len(docs_tools) == 4
+
+        # Slides: 3
+        slides_tools = {t for t in tools if t.startswith("slides_")}
+        assert len(slides_tools) == 3
+
 
 # --- Response Shape ---
 
 
 class TestResponseShape:
-    @patch(
-        "app.services.google_cloud.productivity_tools.get_credential_provider"
-    )
+    @patch("app.services.google_cloud.productivity_tools.get_credential_provider")
     def test_gmail_search_messages(self, mock_provider):
         mock_creds = MagicMock()
-        mock_provider.return_value.get_credentials = AsyncMock(
-            return_value=mock_creds
-        )
+        mock_provider.return_value.get_credentials = AsyncMock(return_value=mock_creds)
 
         mock_gmail = MagicMock()
         mock_gmail.search_messages.return_value = {
@@ -80,9 +84,7 @@ class TestResponseShape:
             )
 
             result = asyncio.get_event_loop().run_until_complete(
-                gmail_search_messages(
-                    {"query": "test", "max_results": 5}, "user1"
-                )
+                gmail_search_messages({"query": "test", "max_results": 5}, "user1")
             )
 
         assert result["success"] is True
@@ -90,14 +92,10 @@ class TestResponseShape:
         assert content["success"] is True
         assert "messages" in content
 
-    @patch(
-        "app.services.google_cloud.productivity_tools.get_credential_provider"
-    )
+    @patch("app.services.google_cloud.productivity_tools.get_credential_provider")
     def test_drive_search_files(self, mock_provider):
         mock_creds = MagicMock()
-        mock_provider.return_value.get_credentials = AsyncMock(
-            return_value=mock_creds
-        )
+        mock_provider.return_value.get_credentials = AsyncMock(return_value=mock_creds)
 
         mock_drive = MagicMock()
         mock_drive.search_files.return_value = {
@@ -122,14 +120,10 @@ class TestResponseShape:
         assert content["success"] is True
         assert "files" in content
 
-    @patch(
-        "app.services.google_cloud.productivity_tools.get_credential_provider"
-    )
+    @patch("app.services.google_cloud.productivity_tools.get_credential_provider")
     def test_sheets_get_values(self, mock_provider):
         mock_creds = MagicMock()
-        mock_provider.return_value.get_credentials = AsyncMock(
-            return_value=mock_creds
-        )
+        mock_provider.return_value.get_credentials = AsyncMock(return_value=mock_creds)
 
         mock_sheets = MagicMock()
         mock_sheets.get_sheet_values.return_value = {
@@ -157,14 +151,45 @@ class TestResponseShape:
         assert content["success"] is True
         assert "values" in content
 
-    @patch(
-        "app.services.google_cloud.productivity_tools.get_credential_provider"
-    )
+    @patch("app.services.google_cloud.productivity_tools.get_credential_provider")
+    def test_docs_create_document(self, mock_provider):
+        mock_creds = MagicMock()
+        mock_provider.return_value.get_credentials = AsyncMock(return_value=mock_creds)
+
+        mock_docs = MagicMock()
+        mock_docs.create_document.return_value = {
+            "document_id": "doc_123",
+            "title": "Gate Depot Report",
+            "web_view_link": "https://docs.google.com/document/d/doc_123/edit",
+        }
+
+        with patch(
+            "app.services.google_cloud.productivity_tools.DocsTools",
+            return_value=mock_docs,
+        ):
+            from app.services.google_cloud.productivity_tools import (
+                docs_create_document,
+            )
+
+            result = asyncio.get_event_loop().run_until_complete(
+                docs_create_document(
+                    {
+                        "title": "Gate Depot Report",
+                        "content": "Monthly results",
+                    },
+                    "user1",
+                )
+            )
+
+        assert result["success"] is True
+        content = json.loads(result["content"])
+        assert content["success"] is True
+        assert content["document_id"] == "doc_123"
+
+    @patch("app.services.google_cloud.productivity_tools.get_credential_provider")
     def test_gcal_list_events(self, mock_provider):
         mock_creds = MagicMock()
-        mock_provider.return_value.get_credentials = AsyncMock(
-            return_value=mock_creds
-        )
+        mock_provider.return_value.get_credentials = AsyncMock(return_value=mock_creds)
 
         mock_cal = MagicMock()
         mock_cal.list_events.return_value = {
@@ -181,9 +206,7 @@ class TestResponseShape:
             )
 
             result = asyncio.get_event_loop().run_until_complete(
-                gcal_list_events(
-                    {"calendar_id": "primary", "max_results": 10}, "user1"
-                )
+                gcal_list_events({"calendar_id": "primary", "max_results": 10}, "user1")
             )
 
         assert result["success"] is True
@@ -191,14 +214,10 @@ class TestResponseShape:
         assert content["success"] is True
         assert "events" in content
 
-    @patch(
-        "app.services.google_cloud.productivity_tools.get_credential_provider"
-    )
+    @patch("app.services.google_cloud.productivity_tools.get_credential_provider")
     def test_pagespeed_run_analysis(self, mock_provider):
         mock_creds = MagicMock()
-        mock_provider.return_value.get_credentials = AsyncMock(
-            return_value=mock_creds
-        )
+        mock_provider.return_value.get_credentials = AsyncMock(return_value=mock_creds)
 
         mock_ps = MagicMock()
         mock_ps.run_analysis.return_value = {
@@ -215,9 +234,7 @@ class TestResponseShape:
             )
 
             result = asyncio.get_event_loop().run_until_complete(
-                pagespeed_run_analysis(
-                    {"url": "https://example.com"}, "user1"
-                )
+                pagespeed_run_analysis({"url": "https://example.com"}, "user1")
             )
 
         assert result["success"] is True
@@ -230,9 +247,7 @@ class TestResponseShape:
 
 
 class TestErrorHandling:
-    @patch(
-        "app.services.google_cloud.productivity_tools.get_credential_provider"
-    )
+    @patch("app.services.google_cloud.productivity_tools.get_credential_provider")
     def test_credential_failure_returns_error(self, mock_provider):
         from app.services.google_cloud.connection_manager import GoogleAuthError
 
@@ -256,14 +271,10 @@ class TestErrorHandling:
         content = json.loads(result["content"])
         assert "refresh_failed" in content.get("error_type", "")
 
-    @patch(
-        "app.services.google_cloud.productivity_tools.get_credential_provider"
-    )
+    @patch("app.services.google_cloud.productivity_tools.get_credential_provider")
     def test_api_error_returns_error(self, mock_provider):
         mock_creds = MagicMock()
-        mock_provider.return_value.get_credentials = AsyncMock(
-            return_value=mock_creds
-        )
+        mock_provider.return_value.get_credentials = AsyncMock(return_value=mock_creds)
 
         mock_gmail = MagicMock()
         mock_gmail.search_messages.side_effect = Exception("Gmail API 503")

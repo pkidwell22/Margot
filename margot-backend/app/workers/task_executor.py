@@ -48,6 +48,9 @@ SHEETS_WRITE_TOOLS = {
     "gcloud_sheets_clear_range",
     "gcloud_sheets_copy_paste_range",
     "gcloud_sheets_spreadsheet_batch_update",
+    # Semantic selectors (GDU-003)
+    "gcloud_sheets_update_cell_by_lookup",
+    "gcloud_sheets_update_row_by_lookup",
 }
 
 # Read-style verification tools that can confirm write effects.
@@ -55,6 +58,25 @@ SHEETS_VERIFY_TOOLS = {
     "gcloud_sheets_get_values",
     "gcloud_sheets_get_multiple_ranges",
     "gcloud_sheets_get_metadata",
+}
+
+# Docs mutating tools (GDU-001/002)
+DOCS_WRITE_TOOLS = {
+    "gcloud_docs_create_document",
+    "gcloud_docs_replace_text",
+    "gcloud_docs_edit_block",
+}
+DOCS_VERIFY_TOOLS = {
+    "gcloud_docs_get_document_structure",
+}
+
+# Slides mutating tools (GDU-001/002)
+SLIDES_WRITE_TOOLS = {
+    "gcloud_slides_replace_text",
+    "gcloud_slides_edit_shape_text",
+}
+SLIDES_VERIFY_TOOLS = {
+    "gcloud_slides_get_presentation_structure",
 }
 
 # Safe high-latency tools that can run concurrently within one model turn.
@@ -555,6 +577,19 @@ class TaskExecutor:
             pending_writes = int(verification_state.get("pending_writes", 0))
             sheet_read_calls = int(verification_state.get("read_calls", 0))
             rows_written = int(verification_state.get("rows_written", 0))
+            # Docs/Slides verification counters (GDU-005)
+            pending_docs_writes = int(verification_state.get("pending_docs_writes", 0))
+            total_docs_writes = int(verification_state.get("total_docs_writes", 0))
+            verified_docs_writes = int(
+                verification_state.get("verified_docs_writes", 0)
+            )
+            pending_slides_writes = int(
+                verification_state.get("pending_slides_writes", 0)
+            )
+            total_slides_writes = int(verification_state.get("total_slides_writes", 0))
+            verified_slides_writes = int(
+                verification_state.get("verified_slides_writes", 0)
+            )
             analyzed_url_count = int(verification_state.get("analyzed_url_count", 0))
             pending_file_paths = [
                 self._normalize_file_path(path)
@@ -650,7 +685,10 @@ class TaskExecutor:
                 verification_state.get("self_verified_false_seen", False)
             )
 
-            if total_writes > 0:
+            _any_workspace_writes = (
+                total_writes > 0 or total_docs_writes > 0 or total_slides_writes > 0
+            )
+            if _any_workspace_writes:
                 summary = self._append_verification_note(
                     summary,
                     total_writes=total_writes,
@@ -665,6 +703,12 @@ class TaskExecutor:
                     pending_file_writes=len(pending_file_paths),
                     file_read_calls=file_read_calls,
                     successful_tool_calls=successful_tool_calls,
+                    total_docs_writes=total_docs_writes,
+                    verified_docs_writes=verified_docs_writes,
+                    pending_docs_writes=pending_docs_writes,
+                    total_slides_writes=total_slides_writes,
+                    verified_slides_writes=verified_slides_writes,
+                    pending_slides_writes=pending_slides_writes,
                 )
             elif total_file_writes > 0 or expected_file_writes:
                 summary = self._append_verification_note(
@@ -733,6 +777,34 @@ class TaskExecutor:
                     analyzed_url_count=analyzed_url_count,
                     expected_url_count=expected_url_count,
                     failed=True,
+                )
+
+            # Docs verification enforcement (GDU-005)
+            if (
+                verification_error_msg is None
+                and finished
+                and total_docs_writes > 0
+                and pending_docs_writes > 0
+            ):
+                final_status = "error"
+                verification_error_msg = (
+                    f"Task completed without read-back verification for "
+                    f"{pending_docs_writes} Google Docs write action(s). "
+                    f"Call docs_get_document_structure after every Docs edit."
+                )
+
+            # Slides verification enforcement (GDU-005)
+            if (
+                verification_error_msg is None
+                and finished
+                and total_slides_writes > 0
+                and pending_slides_writes > 0
+            ):
+                final_status = "error"
+                verification_error_msg = (
+                    f"Task completed without read-back verification for "
+                    f"{pending_slides_writes} Google Slides write action(s). "
+                    f"Call slides_get_presentation_structure after every Slides edit."
                 )
 
             if (
@@ -1598,6 +1670,19 @@ class TaskExecutor:
         total_sheet_writes = int(verification_checkpoint.get("total_writes", 0))
         sheet_read_calls = int(verification_checkpoint.get("read_calls", 0))
         total_sheet_rows_written = int(verification_checkpoint.get("rows_written", 0))
+        # Docs/Slides verification counters (GDU-005)
+        pending_docs_writes = int(verification_checkpoint.get("pending_docs_writes", 0))
+        verified_docs_writes = int(
+            verification_checkpoint.get("verified_docs_writes", 0)
+        )
+        total_docs_writes = int(verification_checkpoint.get("total_docs_writes", 0))
+        pending_slides_writes = int(
+            verification_checkpoint.get("pending_slides_writes", 0)
+        )
+        verified_slides_writes = int(
+            verification_checkpoint.get("verified_slides_writes", 0)
+        )
+        total_slides_writes = int(verification_checkpoint.get("total_slides_writes", 0))
         analyzed_pagespeed_urls = set(
             verification_checkpoint.get("analyzed_pagespeed_urls", [])
         )
@@ -1920,6 +2005,24 @@ class TaskExecutor:
                         verified_sheet_writes += pending_sheet_writes
                         pending_sheet_writes = 0
 
+                # Docs write/verify tracking (GDU-005)
+                if tool_succeeded and tool_name in DOCS_WRITE_TOOLS:
+                    total_docs_writes += 1
+                    pending_docs_writes += 1
+                elif tool_succeeded and tool_name in DOCS_VERIFY_TOOLS:
+                    if pending_docs_writes > 0:
+                        verified_docs_writes += pending_docs_writes
+                        pending_docs_writes = 0
+
+                # Slides write/verify tracking (GDU-005)
+                if tool_succeeded and tool_name in SLIDES_WRITE_TOOLS:
+                    total_slides_writes += 1
+                    pending_slides_writes += 1
+                elif tool_succeeded and tool_name in SLIDES_VERIFY_TOOLS:
+                    if pending_slides_writes > 0:
+                        verified_slides_writes += pending_slides_writes
+                        pending_slides_writes = 0
+
                 if (
                     tool_succeeded
                     and tool_name == "gcloud_pagespeed_compare_mobile_desktop"
@@ -2009,6 +2112,12 @@ class TaskExecutor:
                     "total_writes": total_sheet_writes,
                     "read_calls": sheet_read_calls,
                     "rows_written": total_sheet_rows_written,
+                    "pending_docs_writes": pending_docs_writes,
+                    "verified_docs_writes": verified_docs_writes,
+                    "total_docs_writes": total_docs_writes,
+                    "pending_slides_writes": pending_slides_writes,
+                    "verified_slides_writes": verified_slides_writes,
+                    "total_slides_writes": total_slides_writes,
                     "analyzed_pagespeed_urls": sorted(analyzed_pagespeed_urls),
                     "analyzed_url_count": len(analyzed_pagespeed_urls),
                     "pending_file_paths": sorted(pending_file_paths),
@@ -2045,6 +2154,12 @@ class TaskExecutor:
                 "total_writes": total_sheet_writes,
                 "read_calls": sheet_read_calls,
                 "rows_written": total_sheet_rows_written,
+                "pending_docs_writes": pending_docs_writes,
+                "verified_docs_writes": verified_docs_writes,
+                "total_docs_writes": total_docs_writes,
+                "pending_slides_writes": pending_slides_writes,
+                "verified_slides_writes": verified_slides_writes,
+                "total_slides_writes": total_slides_writes,
                 "analyzed_pagespeed_urls": sorted(analyzed_pagespeed_urls),
                 "analyzed_url_count": len(analyzed_pagespeed_urls),
                 "pending_file_paths": sorted(pending_file_paths),
@@ -2247,9 +2362,15 @@ class TaskExecutor:
         pending_file_writes: int = 0,
         file_read_calls: int = 0,
         successful_tool_calls: int = 0,
+        total_docs_writes: int = 0,
+        verified_docs_writes: int = 0,
+        pending_docs_writes: int = 0,
+        total_slides_writes: int = 0,
+        verified_slides_writes: int = 0,
+        pending_slides_writes: int = 0,
         failed: bool = False,
     ) -> str:
-        """Append deterministic spreadsheet verification evidence to summary."""
+        """Append deterministic verification evidence to summary."""
         base = (summary or "Task completed (no output)").strip()
         note = (
             "Verification: "
@@ -2273,6 +2394,15 @@ class TaskExecutor:
             f"file_reads={file_read_calls}, "
             f"successful_tools={successful_tool_calls}"
         )
+        if total_docs_writes > 0 or total_slides_writes > 0:
+            note += (
+                f", docs_writes={total_docs_writes}, "
+                f"docs_verified={verified_docs_writes}, "
+                f"docs_pending={pending_docs_writes}, "
+                f"slides_writes={total_slides_writes}, "
+                f"slides_verified={verified_slides_writes}, "
+                f"slides_pending={pending_slides_writes}"
+            )
         if failed:
             note += " (FAILED)"
 

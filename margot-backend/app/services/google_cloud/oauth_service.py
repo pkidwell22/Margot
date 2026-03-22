@@ -65,6 +65,10 @@ class GoogleOAuthService:
             "https://www.googleapis.com/auth/drive.metadata.readonly",
             # Sheets scopes
             "https://www.googleapis.com/auth/spreadsheets",
+            # Docs scopes
+            "https://www.googleapis.com/auth/documents",
+            # Slides scopes
+            "https://www.googleapis.com/auth/presentations",
             # Calendar scopes
             "https://www.googleapis.com/auth/calendar",
             # Other scopes

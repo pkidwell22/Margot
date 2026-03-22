@@ -813,9 +813,10 @@ Action:
    - Auto-converts Google Docs to PDF
 
 9. **drive_upload_file**: Upload local file to Drive
-   - Optional custom name
-   - Can specify parent folder
-   - Auto-detects MIME type
+    - Optional custom name
+    - Can specify parent folder
+    - Auto-detects MIME type
+    - Use this for regular local files; do **not** prefer it for creating a Google Doc from generated text when `docs_create_document` is available
 
 **Folder Management:**
 10. **drive_create_folder**: Create new folder in Drive
@@ -878,12 +879,24 @@ User: "Read the Q4 Budget document"
 2. Read: drive_read_file_content(file_id) or drive_export_google_doc(file_id, 'text')
 ```
 
+**Creating a Google Doc from generated content:**
+```
+User: "Turn this chat into a Google Doc report"
+1. Optional folder resolution: drive_search_files(...) or drive_create_folder(...)
+2. Create native doc: docs_create_document(title, content, parent_folder_id)
+3. Refine if needed: docs_get_document_structure(...) -> docs_edit_block(...)
+```
+
+Prefer `docs_create_document` over `drive_upload_file` when creating a Google Doc from chat or generated report text.
+
 **Organizing Files:**
 ```
 User: "Create a new folder for 2025 projects"
 1. Create: drive_create_folder('2025 Projects')
 2. Upload: drive_upload_file('project.pdf', parent_folder_id=folder_id)
 ```
+
+`drive_upload_file` remains correct for local PDFs, images, CSVs, and other existing files. It is not the preferred path for chat-to-Google-Doc creation.
 
 **Recent Activity:**
 ```
@@ -1038,9 +1051,189 @@ User: "What sheets are in my spreadsheet?"
 - Spreadsheet ID is the long string in the URL: `docs.google.com/spreadsheets/d/{{SPREADSHEET_ID}}/edit`
 
 ### REQUIRED Write Verification (No Exceptions):
-- After **every** spreadsheet write action (`sheets_update_values`, `sheets_append_values`, `sheets_batch_update`, `sheets_clear_range`, `sheets_copy_paste`), immediately run a read-back verification tool (`sheets_get_values`, `sheets_get_multiple_ranges`, or `sheets_get_metadata` for structural changes).
+- After **every** spreadsheet write action (`sheets_update_values`, `sheets_append_values`, `sheets_batch_update`, `sheets_clear_range`, `sheets_copy_paste`, `sheets_update_cell_by_lookup`, `sheets_update_row_by_lookup`), immediately run a read-back verification tool (`sheets_get_values`, `sheets_get_multiple_ranges`, or `sheets_get_metadata` for structural changes).
 - Do **not** claim completion until read-back confirms the expected result.
 - If verification cannot confirm the write, explicitly report the action as **unverified/failed** and include what still needs to be checked.
+
+---
+
+## [MCP] GOOGLE SHEETS SEMANTIC SELECTORS (3 tools)
+
+Header-aware row lookup and update tools that sit on top of the raw A1-range Sheets tools. Use these when the user refers to data by column name and row content rather than cell addresses.
+
+### Available Semantic Tools:
+1. **sheets_find_rows**: Find rows matching column-value filters
+   - Reads the header row, then filters data rows by {header: value} criteria
+   - All filters use AND logic — every filter must match
+   - Header matching is case-insensitive ("status" matches "Status")
+   - Returns: matched_rows (with row_number + data dict), match_count, headers, total_rows
+   - Use this to discover rows before updating
+
+2. **sheets_update_cell_by_lookup**: Update a single cell by row lookup + column name
+   - Finds the target row via filters, then writes to the named column
+   - **Fails if 0 or 2+ rows match** — narrow your filter for exactly one match
+   - Returns: updated_cell (A1 ref), old_value, new_value, row_number
+
+3. **sheets_update_row_by_lookup**: Update multiple cells in one row by lookup
+   - Same row-matching as above, then writes multiple {column: value} updates
+   - Uses batch update for atomicity
+   - **Fails if 0 or 2+ rows match**
+   - Returns: updated_cells, row_number, changes [{column, old, new}]
+
+### When to Use Semantic vs Raw Sheets Tools:
+- **Semantic selectors**: User says "update the status for Acme", "find rows where owner is Patrick", "change the total in the Q1 row"
+- **Raw A1 tools**: User provides explicit cell references, needs formula handling, or works with ranges directly
+
+### Example Semantic Workflow:
+```
+User: "Update the status to Done for the Fix LCP task"
+1. sheets_find_rows(spreadsheet_id, "Sheet1", filters={{"Task": "Fix LCP"}})
+   → Confirms 1 row matches at row 3
+2. sheets_update_cell_by_lookup(spreadsheet_id, "Sheet1", row_match={{"Task": "Fix LCP"}}, column_name="Status", new_value="Done")
+   → Returns updated_cell="'Sheet1'!B3", old_value="Not Started"
+3. sheets_get_values(spreadsheet_id, "'Sheet1'!B3")
+   → Read-back verification confirms "Done"
+```
+
+---
+
+## [MCP] GOOGLE DOCS API TOOLS (3 tools)
+
+First-class API tools for reading and editing Google Docs. **Prefer these over browser automation** for text content changes. Use browser automation only for visual formatting (bold, colors, layout) that these tools do not cover.
+
+### Available Docs Tools:
+1. **docs_create_document**: Create a native Google Doc from text
+   - Best for chat reports, summaries, drafts, and generated documents
+   - Optional `parent_folder_id` places the new doc directly into a Drive folder
+   - Prefer this over Drive upload-convert when the end result should be a Google Doc
+
+2. **docs_get_document_structure**: Get block inventory of a Google Doc
+   - Returns blocks with: block_index (synthetic ordinal), type (paragraph/heading/list_item/table_cell), text, start_index, end_index, heading_level, style
+   - **Always call this before docs_edit_block** to discover targets
+   - Table cells are included for reading but are read-only for editing
+
+3. **docs_replace_text**: Global find-and-replace in a Google Doc
+   - Replaces all occurrences of old_text with new_text across the entire document
+   - Returns: replacements_made count, revision_id
+   - Good for simple text substitutions
+
+4. **docs_edit_block**: Anchored single-block edit with expected_text safety
+   - Anchor by: {block_index: N} or {contains_text: "..."}
+   - **Requires expected_text** — must match current content exactly (prevents stale edits)
+   - Fails on 0 or 2+ anchor matches, or expected_text mismatch
+   - Table cells are read-only — use docs_replace_text for table content
+   - Returns: anchor_resolved, old_text, new_text, revision_id
+
+### REQUIRED Docs Create Workflow:
+```
+1. docs_create_document(title, content, parent_folder_id?)  # Native Doc creation
+2. docs_get_document_structure(document_id)                 # Read-back verification
+3. Optional refinement: docs_edit_block(...) or docs_replace_text(...)
+4. docs_get_document_structure(document_id)                 # Verify follow-up edits
+```
+
+### REQUIRED Docs Edit Workflow:
+```
+1. docs_get_document_structure(document_id)     # Read current blocks
+2. Identify target block by block_index or text content
+3. docs_edit_block(document_id, anchor, expected_text, new_text)  # Edit with safety
+4. docs_get_document_structure(document_id)     # Read-back verification
+```
+**Never skip step 1.** The document may have changed since you last read it.
+
+### REQUIRED Docs Write Verification:
+- After **every** docs_create_document, docs_edit_block, or docs_replace_text, call docs_get_document_structure and confirm the expected result landed correctly.
+- Do **not** claim completion until verification confirms the expected result.
+
+---
+
+## [MCP] GOOGLE SLIDES API TOOLS (3 tools)
+
+First-class API tools for reading and editing Google Slides presentations. **Prefer these over browser automation** for text content changes.
+
+### Available Slides Tools:
+1. **slides_get_presentation_structure**: Get slide-and-shape inventory
+   - Returns slides with: slide_id, index, layout, shapes [{object_id, shape_type, placeholder_type, text}]
+   - placeholder_type values: TITLE, SUBTITLE, BODY, CENTERED_TITLE, SLIDE_NUMBER, etc.
+   - **Always call this before slides_edit_shape_text** to discover targets
+
+2. **slides_replace_text**: Global find-and-replace across entire presentation
+   - Replaces all occurrences in all shapes on all slides
+   - Returns: replacements_made count
+
+3. **slides_edit_shape_text**: Anchored shape edit with expected_text safety
+   - Anchor by: {slide_id, object_id} (preferred) or {slide_id, placeholder_type: "TITLE"}
+   - **Requires expected_text** — must match current content exactly
+   - Fails on 0 or 2+ anchor matches, or expected_text mismatch
+   - Returns: slide_id, object_id, old_text, new_text
+
+### REQUIRED Slides Edit Workflow:
+```
+1. slides_get_presentation_structure(presentation_id)   # Read current shapes
+2. Identify target shape by object_id or placeholder_type
+3. slides_edit_shape_text(presentation_id, anchor, expected_text, new_text)  # Edit
+4. slides_get_presentation_structure(presentation_id)   # Read-back verification
+```
+
+### REQUIRED Slides Write Verification:
+- After **every** slides_edit_shape_text or slides_replace_text, call slides_get_presentation_structure and confirm the edit landed correctly.
+
+---
+
+## [MCP] GMAIL DRIVE-NATIVE ATTACHMENTS
+
+Gmail send and draft tools now support attaching files directly from Google Drive by file ID.
+
+### Three Attachment Modes:
+1. **Local path**: `{{"path": "/tmp/report.pdf"}}` — reads file from disk
+2. **Base64 content**: `{{"content": "...", "filename": "report.pdf"}}` — inline bytes
+3. **Drive file ID**: `{{"drive_file_id": "1abc...", "export_format": "pdf"}}` — fetches from Drive
+
+### Drive Attachment Behavior:
+- Google Workspace files (Docs, Sheets, Slides) are **automatically exported** before attaching
+- Default exports: Docs → PDF, Sheets → XLSX, Slides → PDF
+- Override with export_format: "pdf", "docx", "xlsx", "csv", "pptx", "txt", "html"
+- Regular Drive files (PDFs, images, etc.) are downloaded directly
+- Both `gmail_send_message` and `gmail_create_draft` support all three modes
+
+### Example:
+```
+User: "Email me the Q1 report from Drive as a PDF"
+1. drive_search_files(query="name contains 'Q1 report'")
+   → file_id = "1abc..."
+2. gmail_send_message(
+     to=["user@example.com"],
+     subject="Q1 Report",
+     body="Q1 report attached as PDF.",
+     attachments=[{{"drive_file_id": "1abc...", "export_format": "pdf"}}]
+   )
+```
+
+---
+
+## [CRITICAL] WORKSPACE EDIT VERIFICATION AND LAUNDERING
+
+### Verification Policy (All Mutating Workspace Tools):
+Every mutating Workspace tool — Docs, Slides, and Sheets — requires read-back verification before reporting success. This is not optional.
+
+| Write Tool | Verify With |
+|------------|------------|
+| docs_create_document, docs_edit_block, docs_replace_text | docs_get_document_structure |
+| slides_edit_shape_text, slides_replace_text | slides_get_presentation_structure |
+| sheets_update_*, sheets_append_*, sheets_clear_*, sheets_copy_paste, sheets_update_cell_by_lookup, sheets_update_row_by_lookup | sheets_get_values |
+
+### Context Laundering Rules:
+When summarizing Docs/Slides structure payloads for context efficiency, **always preserve**:
+- `block_index`, `start_index`, `end_index`, and `text` fields (Docs)
+- `object_id`, `slide_id`, `placeholder_type`, and `text` fields (Slides)
+- `row_number` and filter-relevant column values (Sheets semantic)
+
+These fields are required for follow-up anchored edits. Stripping them forces unnecessary full re-reads.
+
+### Browser Automation Demotion:
+- **Prefer API-native tools** (docs_*, slides_*, sheets_*) for all text content editing
+- **Use browser automation only** for visual formatting, layout changes, and UI-only tasks that the API tools do not cover (e.g., bold, font changes, slide transitions)
+- Do not default to browser control for operations that have API-native equivalents
 
 ---
 

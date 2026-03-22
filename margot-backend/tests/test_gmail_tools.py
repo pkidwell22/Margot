@@ -907,3 +907,346 @@ class TestErrorHandling:
             gmail_tools.send_message(
                 to=["test@example.com"], subject="Test", body="Test"
             )
+
+
+# ============================================================
+# Drive-Native Attachments
+# ============================================================
+
+
+class TestResolveDriveAttachmentDirect:
+    """Direct tests for _resolve_drive_attachment — mock Drive API, not the method."""
+
+    def _make_mock_downloader(self, data: bytes):
+        """Create a mock MediaIoBaseDownload that writes data to the buffer."""
+        def fake_init(buffer, request):
+            buffer.write(data)
+            mock_dl = MagicMock()
+            mock_dl.next_chunk.return_value = (None, True)
+            return mock_dl
+        return fake_init
+
+    def test_google_doc_exports_as_pdf_by_default(self, gmail_tools):
+        """Google Doc with no export_format → pdf."""
+        mock_drive = MagicMock()
+        mock_drive.files().get().execute.return_value = {
+            "name": "Q1 Report",
+            "mimeType": "application/vnd.google-apps.document",
+        }
+        pdf_bytes = b"%PDF-fake-content"
+
+        with patch("app.mcp.tools.gmail_tools.build", return_value=mock_drive):
+            with patch("app.mcp.tools.gmail_tools.MediaIoBaseDownload") as mock_dl_cls:
+                mock_dl_instance = MagicMock()
+                mock_dl_instance.next_chunk.return_value = (None, True)
+                mock_dl_cls.side_effect = lambda buf, req: (buf.write(pdf_bytes), mock_dl_instance)[1]
+
+                result = gmail_tools._resolve_drive_attachment(
+                    {"drive_file_id": "doc_123"}
+                )
+
+        assert result["filename"] == "Q1 Report.pdf"
+        assert result["content_type"] == "application/pdf"
+        assert base64.b64decode(result["content"]) == pdf_bytes
+
+    def test_google_sheet_exports_as_xlsx_by_default(self, gmail_tools):
+        """Google Sheet with no export_format → xlsx."""
+        mock_drive = MagicMock()
+        mock_drive.files().get().execute.return_value = {
+            "name": "Budget",
+            "mimeType": "application/vnd.google-apps.spreadsheet",
+        }
+        xlsx_bytes = b"PK-fake-xlsx"
+
+        with patch("app.mcp.tools.gmail_tools.build", return_value=mock_drive):
+            with patch("app.mcp.tools.gmail_tools.MediaIoBaseDownload") as mock_dl_cls:
+                mock_dl_instance = MagicMock()
+                mock_dl_instance.next_chunk.return_value = (None, True)
+                mock_dl_cls.side_effect = lambda buf, req: (buf.write(xlsx_bytes), mock_dl_instance)[1]
+
+                result = gmail_tools._resolve_drive_attachment(
+                    {"drive_file_id": "sheet_123"}
+                )
+
+        assert result["filename"] == "Budget.xlsx"
+        assert result["content_type"] == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        assert base64.b64decode(result["content"]) == xlsx_bytes
+
+    def test_explicit_export_format_docx(self, gmail_tools):
+        """Google Doc with export_format=docx → docx MIME and extension."""
+        mock_drive = MagicMock()
+        mock_drive.files().get().execute.return_value = {
+            "name": "Report",
+            "mimeType": "application/vnd.google-apps.document",
+        }
+        docx_bytes = b"PK-fake-docx"
+
+        with patch("app.mcp.tools.gmail_tools.build", return_value=mock_drive):
+            with patch("app.mcp.tools.gmail_tools.MediaIoBaseDownload") as mock_dl_cls:
+                mock_dl_instance = MagicMock()
+                mock_dl_instance.next_chunk.return_value = (None, True)
+                mock_dl_cls.side_effect = lambda buf, req: (buf.write(docx_bytes), mock_dl_instance)[1]
+
+                result = gmail_tools._resolve_drive_attachment(
+                    {"drive_file_id": "doc_123", "export_format": "docx"}
+                )
+
+        assert result["filename"] == "Report.docx"
+        assert "wordprocessingml" in result["content_type"]
+
+    def test_unsupported_export_format_raises(self, gmail_tools):
+        """Unsupported export_format for a Doc raises ValueError."""
+        mock_drive = MagicMock()
+        mock_drive.files().get().execute.return_value = {
+            "name": "Report",
+            "mimeType": "application/vnd.google-apps.document",
+        }
+
+        with patch("app.mcp.tools.gmail_tools.build", return_value=mock_drive):
+            with pytest.raises(ValueError, match="Unsupported export_format"):
+                gmail_tools._resolve_drive_attachment(
+                    {"drive_file_id": "doc_123", "export_format": "mp4"}
+                )
+
+    def test_regular_file_downloads_directly(self, gmail_tools):
+        """Non-Workspace file (e.g. PDF) downloads bytes directly."""
+        mock_drive = MagicMock()
+        mock_drive.files().get().execute.return_value = {
+            "name": "invoice.pdf",
+            "mimeType": "application/pdf",
+        }
+        pdf_bytes = b"%PDF-real-file"
+
+        with patch("app.mcp.tools.gmail_tools.build", return_value=mock_drive):
+            with patch("app.mcp.tools.gmail_tools.MediaIoBaseDownload") as mock_dl_cls:
+                mock_dl_instance = MagicMock()
+                mock_dl_instance.next_chunk.return_value = (None, True)
+                mock_dl_cls.side_effect = lambda buf, req: (buf.write(pdf_bytes), mock_dl_instance)[1]
+
+                result = gmail_tools._resolve_drive_attachment(
+                    {"drive_file_id": "file_456"}
+                )
+
+        assert result["filename"] == "invoice.pdf"
+        assert result["content_type"] == "application/pdf"
+        assert base64.b64decode(result["content"]) == pdf_bytes
+
+    def test_filename_override(self, gmail_tools):
+        """Explicit filename overrides the Drive file name."""
+        mock_drive = MagicMock()
+        mock_drive.files().get().execute.return_value = {
+            "name": "original.pdf",
+            "mimeType": "application/pdf",
+        }
+
+        with patch("app.mcp.tools.gmail_tools.build", return_value=mock_drive):
+            with patch("app.mcp.tools.gmail_tools.MediaIoBaseDownload") as mock_dl_cls:
+                mock_dl_instance = MagicMock()
+                mock_dl_instance.next_chunk.return_value = (None, True)
+                mock_dl_cls.side_effect = lambda buf, req: (buf.write(b"data"), mock_dl_instance)[1]
+
+                result = gmail_tools._resolve_drive_attachment(
+                    {"drive_file_id": "f1", "filename": "custom_name.pdf"}
+                )
+
+        assert result["filename"] == "custom_name.pdf"
+
+    def test_content_type_override(self, gmail_tools):
+        """Explicit content_type overrides the derived one."""
+        mock_drive = MagicMock()
+        mock_drive.files().get().execute.return_value = {
+            "name": "Report",
+            "mimeType": "application/vnd.google-apps.document",
+        }
+
+        with patch("app.mcp.tools.gmail_tools.build", return_value=mock_drive):
+            with patch("app.mcp.tools.gmail_tools.MediaIoBaseDownload") as mock_dl_cls:
+                mock_dl_instance = MagicMock()
+                mock_dl_instance.next_chunk.return_value = (None, True)
+                mock_dl_cls.side_effect = lambda buf, req: (buf.write(b"data"), mock_dl_instance)[1]
+
+                result = gmail_tools._resolve_drive_attachment({
+                    "drive_file_id": "doc_123",
+                    "content_type": "application/x-custom",
+                })
+
+        assert result["content_type"] == "application/x-custom"
+
+
+class TestAddAttachmentsDriveIntegration:
+    """Test that _add_attachments correctly dispatches drive_file_id to resolver."""
+
+    def test_drive_attachment_produces_valid_mime(self, gmail_tools):
+        """drive_file_id attachment flows through resolver into MIME output."""
+        resolved = {
+            "content": base64.b64encode(b"file bytes").decode(),
+            "filename": "photo.jpg",
+            "content_type": "image/jpeg",
+        }
+
+        with patch.object(gmail_tools, "_resolve_drive_attachment", return_value=resolved):
+            message = gmail_tools._create_message(
+                to=["test@example.com"],
+                subject="Photo",
+                body="See attached",
+            )
+            result = gmail_tools._add_attachments(
+                message, [{"drive_file_id": "file_456"}]
+            )
+
+            assert "raw" in result
+            raw_bytes = base64.urlsafe_b64decode(result["raw"])
+            assert b"photo.jpg" in raw_bytes
+
+    def test_legacy_path_attachment_still_works(self, gmail_tools):
+        """Legacy path-based attachments are not affected."""
+        import tempfile
+        import os
+
+        with tempfile.NamedTemporaryFile(
+            delete=False, suffix=".txt", mode="w"
+        ) as f:
+            f.write("test content")
+            temp_path = f.name
+
+        try:
+            message = gmail_tools._create_message(
+                to=["test@example.com"],
+                subject="Test",
+                body="See attached",
+            )
+            result = gmail_tools._add_attachments(
+                message, [{"path": temp_path, "filename": "test.txt"}]
+            )
+
+            assert "raw" in result
+            raw_bytes = base64.urlsafe_b64decode(result["raw"])
+            assert b"test.txt" in raw_bytes
+        finally:
+            os.unlink(temp_path)
+
+    def test_legacy_base64_attachment_still_works(self, gmail_tools):
+        """Legacy base64-content attachments are not affected."""
+        content = base64.b64encode(b"hello world").decode()
+
+        message = gmail_tools._create_message(
+            to=["test@example.com"],
+            subject="Test",
+            body="See attached",
+        )
+        result = gmail_tools._add_attachments(
+            message,
+            [{"content": content, "filename": "data.bin", "content_type": "application/octet-stream"}],
+        )
+
+        assert "raw" in result
+        raw_bytes = base64.urlsafe_b64decode(result["raw"])
+        assert b"data.bin" in raw_bytes
+
+
+class TestCreateDraftWithAttachments:
+    """Tests for create_draft attachment parity."""
+
+    def test_create_draft_with_base64_attachment(self, gmail_tools):
+        """create_draft accepts attachments and produces valid draft."""
+        content = base64.b64encode(b"report data").decode()
+
+        gmail_tools.service.users().drafts().create().execute.return_value = {
+            "id": "draft_123",
+            "message": {
+                "id": "msg_456",
+                "threadId": "thread_789",
+                "labelIds": ["DRAFT"],
+            },
+        }
+
+        result = gmail_tools.create_draft(
+            to=["test@example.com"],
+            subject="Draft with attachment",
+            body="See attached report",
+            attachments=[
+                {"content": content, "filename": "report.pdf", "content_type": "application/pdf"}
+            ],
+        )
+
+        assert result["draft_id"] == "draft_123"
+        assert result["message_id"] == "msg_456"
+
+        # Verify drafts().create() was called with a message containing raw
+        create_call = gmail_tools.service.users().drafts().create
+        create_call.assert_called()
+        call_kwargs = create_call.call_args
+        body = call_kwargs[1]["body"] if "body" in (call_kwargs[1] or {}) else call_kwargs[0][0] if call_kwargs[0] else None
+        # The body should have a message with raw key
+        # Just verify the call happened — the MIME path is tested above
+
+    def test_create_draft_without_attachments_unchanged(self, gmail_tools):
+        """create_draft without attachments behaves the same as before."""
+        gmail_tools.service.users().drafts().create().execute.return_value = {
+            "id": "draft_123",
+            "message": {
+                "id": "msg_456",
+                "threadId": "thread_789",
+                "labelIds": ["DRAFT"],
+            },
+        }
+
+        result = gmail_tools.create_draft(
+            to=["test@example.com"],
+            subject="No attachment draft",
+            body="Just text",
+        )
+
+        assert result["draft_id"] == "draft_123"
+
+    def test_create_draft_with_drive_attachment(self, gmail_tools):
+        """create_draft works with drive_file_id attachments."""
+        resolved = {
+            "content": base64.b64encode(b"exported doc").decode(),
+            "filename": "Doc.pdf",
+            "content_type": "application/pdf",
+        }
+
+        gmail_tools.service.users().drafts().create().execute.return_value = {
+            "id": "draft_drive",
+            "message": {
+                "id": "msg_drive",
+                "threadId": "thread_drive",
+                "labelIds": ["DRAFT"],
+            },
+        }
+
+        with patch.object(gmail_tools, "_resolve_drive_attachment", return_value=resolved):
+            result = gmail_tools.create_draft(
+                to=["test@example.com"],
+                subject="Draft with Drive file",
+                body="Attached from Drive",
+                attachments=[{"drive_file_id": "doc_abc"}],
+            )
+
+        assert result["draft_id"] == "draft_drive"
+
+
+class TestExportFormatDefaults:
+    """Test that DRIVE_EXPORT_FORMATS maps are correct."""
+
+    def test_doc_defaults_to_pdf(self):
+        formats = GmailTools.DRIVE_EXPORT_FORMATS["application/vnd.google-apps.document"]
+        assert formats["default"] == "pdf"
+        assert "pdf" in formats
+        assert "docx" in formats
+
+    def test_sheet_defaults_to_xlsx(self):
+        formats = GmailTools.DRIVE_EXPORT_FORMATS["application/vnd.google-apps.spreadsheet"]
+        assert formats["default"] == "xlsx"
+        assert "xlsx" in formats
+        assert "csv" in formats
+
+    def test_slides_defaults_to_pdf(self):
+        formats = GmailTools.DRIVE_EXPORT_FORMATS["application/vnd.google-apps.presentation"]
+        assert formats["default"] == "pdf"
+        assert "pptx" in formats
+
+    def test_regular_file_not_in_exports(self):
+        assert "application/pdf" not in GmailTools.DRIVE_EXPORT_FORMATS
+        assert "image/jpeg" not in GmailTools.DRIVE_EXPORT_FORMATS

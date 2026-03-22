@@ -20,29 +20,41 @@ private struct TimelineConnector: View {
 }
 
 // MARK: - Shimmer Modifier
+//
+// Matches desktop trace-shimmer: a text-color gradient sweeps across the label.
+// Desktop gradient: 0.58 → 0.98 → 1.0 → 0.98 → 0.58 at stops 0/35/50/65/100%
+// Background-size 220%, animates position from 100% to -120% over 1.8s linear.
 
 private struct ShimmerModifier: ViewModifier {
-    @State private var phase: CGFloat = -200
+    @State private var animating = false
 
     func body(content: Content) -> some View {
         content
             .overlay(
-                LinearGradient(
-                    stops: [
-                        .init(color: .clear, location: 0),
-                        .init(color: .white.opacity(0.12), location: 0.5),
-                        .init(color: .clear, location: 1)
-                    ],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-                .frame(width: 80)
-                .offset(x: phase)
+                GeometryReader { geo in
+                    let width = geo.size.width
+                    let gradientWidth = width * 2.2
+                    let travel = width + gradientWidth  // full sweep distance
+
+                    LinearGradient(
+                        stops: [
+                            .init(color: .white.opacity(0.58), location: 0),
+                            .init(color: .white.opacity(0.98), location: 0.35),
+                            .init(color: .white.opacity(1.0),  location: 0.5),
+                            .init(color: .white.opacity(0.98), location: 0.65),
+                            .init(color: .white.opacity(0.58), location: 1),
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                    .frame(width: gradientWidth)
+                    .offset(x: animating ? width : -gradientWidth)
+                }
                 .mask(content)
             )
             .onAppear {
                 withAnimation(.linear(duration: 1.8).repeatForever(autoreverses: false)) {
-                    phase = 200
+                    animating = true
                 }
             }
     }
@@ -53,6 +65,14 @@ private struct ShimmerModifier: ViewModifier {
 struct ToolTraceFeed: View {
     let toolCalls: [LiveToolCall]
     let reasoningSegments: [ReasoningSegment]
+    var optimisticNextStep: Int? = nil
+
+    /// A reasoning row is "running" if its step has running tools or no tools yet
+    private func isReasoningRunning(step: Int) -> Bool {
+        let stepTools = toolCalls.filter { $0.step == step }
+        if stepTools.isEmpty { return true }  // reasoning arrived, tools haven't started
+        return stepTools.contains { $0.status == .running }
+    }
 
     /// Build unified display items: step header, reasoning, then tool calls per step
     private var allItems: [DisplayTraceItem] {
@@ -88,6 +108,12 @@ struct ToolTraceFeed: View {
                 items.append(.toolCall(call.asDisplay))
             }
         }
+
+        // Optimistic next-step placeholder — shows a step header while waiting for the next step
+        if let nextStep = optimisticNextStep, !stepNumbers.contains(nextStep) {
+            items.append(.stepHeader(step: nextStep, toolCount: 0, durationMs: 0))
+        }
+
         return items
     }
 
@@ -108,32 +134,30 @@ struct ToolTraceFeed: View {
                 Text("+\(hiddenCount) more")
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.3))
-                    .padding(.leading, 30)
+                    .padding(.leading, 10)
                     .padding(.bottom, 2)
             }
 
-            ForEach(Array(visibleItems.enumerated()), id: \.element.id) { index, item in
-                // Timeline connector between step groups (before step headers, except first)
-                if case .stepHeader = item, index > 0 {
-                    TimelineConnector()
-                        .padding(.leading, 14)
-                }
-
+            ForEach(visibleItems, id: \.id) { item in
                 Group {
                     switch item {
                     case .stepHeader(let step, let toolCount, let durationMs):
                         StepHeaderRow(step: step, toolCount: toolCount, durationMs: durationMs, isFirst: step == (visibleItems.compactMap { if case .stepHeader(let s, _, _) = $0 { return s } else { return nil } }.first ?? step))
-                    case .reasoning(_, _, let text, let questionTitle, let hasOpaque):
-                        ReasoningRow(text: text, questionTitle: questionTitle, hasOpaque: hasOpaque)
+                    case .reasoning(_, let step, let text, let questionTitle, let hasOpaque):
+                        ReasoningRow(text: text, questionTitle: questionTitle, hasOpaque: hasOpaque, isRunning: isReasoningRunning(step: step))
                     case .toolCall(let call):
                         ToolTraceRow(call: call, isLive: true)
                     }
                 }
-                .padding(.leading, 14)
+                .transition(.asymmetric(
+                    insertion: .opacity.combined(with: .move(edge: .bottom)),
+                    removal: .opacity
+                ))
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
+        .animation(.easeOut(duration: 0.18), value: visibleItems.map(\.id))
     }
 }
 
@@ -168,10 +192,6 @@ struct ToolTraceSummary: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: trace.toolCallCount > 0 ? "bolt.fill" : "brain.head.profile")
-                        .font(.system(size: 9))
-                        .foregroundStyle(.white.opacity(0.35))
-
                     Text(summaryText)
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.4))
@@ -192,12 +212,7 @@ struct ToolTraceSummary: View {
             if isExpanded {
                 VStack(alignment: .leading, spacing: 4) {
                     let items = trace.displayItems
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        if case .stepHeader = item, index > 0 {
-                            TimelineConnector()
-                                .padding(.leading, 14)
-                        }
-
+                    ForEach(Array(items.enumerated()), id: \.element.id) { _, item in
                         Group {
                             switch item {
                             case .stepHeader(let step, let toolCount, let durationMs):
@@ -208,7 +223,6 @@ struct ToolTraceSummary: View {
                                 ToolTraceRow(call: call, isLive: false)
                             }
                         }
-                        .padding(.leading, 14)
                     }
                 }
                 .transition(.opacity)
@@ -255,12 +269,28 @@ struct StepHeaderRow: View {
     }
 }
 
+// MARK: - Trace Row Container (shared wrapper for reasoning + tool rows)
+
+/// Shared outer container providing full-width frame.
+/// Both ReasoningRow and ToolTraceRow use this to guarantee identical structure.
+private struct TraceRowContainer<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 // MARK: - ReasoningRow
 
 struct ReasoningRow: View {
     let text: String
     var questionTitle: String? = nil
     var hasOpaque: Bool = false
+    var isRunning: Bool = false
     @State private var isExpanded = false
 
     private var hasContent: Bool {
@@ -276,7 +306,7 @@ struct ReasoningRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        TraceRowContainer {
             // Trigger row — always visible
             Button {
                 guard hasContent || hasOpaque else { return }
@@ -285,10 +315,22 @@ struct ReasoningRow: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Text(headerText)
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.28))
-                        .lineLimit(1)
+                    // Reserve 14pt icon slot for alignment with tool rows
+                    Color.clear
+                        .frame(width: 14, height: 1)
+
+                    if isRunning {
+                        Text(headerText)
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.88))
+                            .lineLimit(1)
+                            .modifier(ShimmerModifier())
+                    } else {
+                        Text(headerText)
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.28))
+                            .lineLimit(1)
+                    }
 
                     Spacer(minLength: 4)
 
@@ -325,13 +367,6 @@ struct ReasoningRow: View {
                 .transition(.opacity)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .leading) {
-            Rectangle()
-                .fill(Color.white.opacity(0.08))
-                .frame(width: 1)
-                .padding(.vertical, 7)
-        }
     }
 }
 
@@ -342,14 +377,14 @@ struct ToolTraceRow: View {
     let isLive: Bool
     @State private var isExpanded = false
 
-    private static let hiddenIconCategories: Set<String> = ["search", "analytics", "email"]
+    private static let hiddenIconCategories: Set<String> = ["search", "analytics", "email", "file"]
 
     private var isCompleted: Bool {
         call.status != .running
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        TraceRowContainer {
             // Compact trigger row
             Button {
                 guard isCompleted else { return }
@@ -358,7 +393,11 @@ struct ToolTraceRow: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    if !Self.hiddenIconCategories.contains(call.category) {
+                    // Always reserve 14pt for icon slot — prevents column shift
+                    if Self.hiddenIconCategories.contains(call.category) {
+                        Color.clear
+                            .frame(width: 14, height: 1)
+                    } else {
                         ToolCategoryIcon(category: call.category)
                             .frame(width: 14)
                     }
@@ -366,7 +405,7 @@ struct ToolTraceRow: View {
                     if call.status == .running {
                         Text(call.displayName)
                             .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.72))
+                            .foregroundStyle(.white.opacity(0.88))
                             .lineLimit(1)
                             .modifier(ShimmerModifier())
                     } else {
@@ -396,13 +435,10 @@ struct ToolTraceRow: View {
                             .foregroundStyle(.white.opacity(0.25))
                     }
 
-                    // Status indicator — only shown for running/error/timeout (success implied by duration)
-                    if call.status != .success {
+                    // Status indicator — only shown for error/timeout (running conveyed by shimmer, success implied by duration)
+                    if call.status == .error || call.status == .timeout {
                         Group {
                             switch call.status {
-                            case .running:
-                                SpinningRing()
-                                    .frame(width: 10, height: 10)
                             case .error:
                                 Image(systemName: "xmark")
                                     .font(.system(size: 8, weight: .bold))
@@ -439,13 +475,6 @@ struct ToolTraceRow: View {
                     .padding(.top, 2)
                     .transition(.opacity)
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .leading) {
-            Rectangle()
-                .fill(Color.white.opacity(0.08))
-                .frame(width: 1)
-                .padding(.vertical, 7)
         }
     }
 }

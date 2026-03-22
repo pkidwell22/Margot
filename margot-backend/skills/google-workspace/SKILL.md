@@ -52,7 +52,11 @@ slash_commands:
 
 # Google Workspace Web Automation
 
+> **For API-native text editing** (Docs, Slides, Sheets content changes, Drive attachments), prefer the `google-workspace-api` skill or `/gdocs` / `/gslides` / `/gsheets-semantic` commands. This browser skill is for **visual formatting, layout, and UI-only tasks** that the API tools do not cover.
+
 ## Google Docs
+
+For creating a new Google Doc from generated text or a chat summary, do not use this browser skill as the default path. Prefer the API-native `google-workspace-api` skill and `docs_create_document`, then return here only if visual formatting or layout changes are needed.
 
 **Navigation**: Direct URL format is `https://docs.google.com/document/d/{DOC_ID}/edit`
 

@@ -630,8 +630,9 @@ final class ChatViewModel {
     }
 
     private func finalizeStreamingMessage(_ state: StreamingState) {
-        // Don't create empty messages
-        guard !state.content.isEmpty || !state.images.isEmpty || !state.searchImages.isEmpty || state.video != nil else {
+        // Don't create empty messages — use fullContent to capture pre-trace + post-trace text
+        let finalContent = state.fullContent
+        guard !finalContent.isEmpty || !state.images.isEmpty || !state.searchImages.isEmpty || state.video != nil else {
             return
         }
 
@@ -678,7 +679,7 @@ final class ChatViewModel {
         let assistantMessage = Message(
             id: UUID().uuidString,
             role: .assistant,
-            content: state.content,
+            content: finalContent,
             createdAt: Date(),
             metadata: metadata
         )

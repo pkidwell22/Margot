@@ -49,6 +49,7 @@ struct ReasoningSegment: Identifiable, Equatable, Sendable {
     var providerText: String = ""
     var hasOpaque: Bool = false
     var providerUnlocked: Bool = false
+    var optimistic: Bool = false
 }
 
 struct ToolStartPayload: Codable, Equatable, Sendable {

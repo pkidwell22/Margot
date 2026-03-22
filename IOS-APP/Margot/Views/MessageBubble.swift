@@ -195,8 +195,8 @@ struct StreamingMessageBubble: View {
                 MessageContentView(content: state.content)
             }
 
-            // Typing indicator when no content yet
-            if state.content.isEmpty && state.currentStatus == nil {
+            // Typing indicator when no content yet (and no preamble showing above)
+            if state.content.isEmpty && state.preTraceContent.isEmpty && state.currentStatus == nil {
                 TypingIndicator()
             }
         }
@@ -218,6 +218,23 @@ struct StreamingMessageBubble: View {
         } else {
             return "Margot is thinking"
         }
+    }
+}
+
+// MARK: - Streaming Preamble Bubble (content before tools)
+
+/// Lightweight bubble for assistant text that arrived before any tool calls.
+/// Rendered above the trace feed so preamble stays visually above tools.
+struct StreamingPreambleBubble: View {
+    let text: String
+
+    var body: some View {
+        MessageContentView(content: text)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
     }
 }
 

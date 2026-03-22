@@ -29,6 +29,8 @@ from app.mcp.tools.drive_tools import DriveTools
 from app.mcp.tools.sheets_tools import SheetsTools
 from app.mcp.tools.calendar_tools import CalendarTools
 from app.mcp.tools.pagespeed_tools import PageSpeedTools
+from app.mcp.tools.docs_tools import DocsTools
+from app.mcp.tools.slides_tools import SlidesTools
 
 logger = logging.getLogger(__name__)
 
@@ -246,6 +248,7 @@ async def gmail_create_draft(
                 bcc=arguments.get("bcc"),
                 reply_to=arguments.get("reply_to"),
                 is_html=arguments.get("is_html", False),
+                attachments=arguments.get("attachments"),
             )
             return {"success": True, **result}
 
@@ -805,7 +808,9 @@ async def sheets_spreadsheet_batch_update(
     arguments: dict, user_id: str, connection_id: Optional[str] = None
 ) -> dict:
     try:
-        creds = await _get_creds(user_id, "sheets_spreadsheet_batch_update", connection_id)
+        creds = await _get_creds(
+            user_id, "sheets_spreadsheet_batch_update", connection_id
+        )
 
         def _sync():
             sheets = SheetsTools(credentials=creds)
@@ -1064,7 +1069,9 @@ async def gcal_list_recurring_instances(
     arguments: dict, user_id: str, connection_id: Optional[str] = None
 ) -> dict:
     try:
-        creds = await _get_creds(user_id, "gcal_list_recurring_instances", connection_id)
+        creds = await _get_creds(
+            user_id, "gcal_list_recurring_instances", connection_id
+        )
 
         def _sync():
             calendar = CalendarTools(credentials=creds)
@@ -1164,7 +1171,9 @@ async def pagespeed_compare_mobile_desktop(
     arguments: dict, user_id: str, connection_id: Optional[str] = None
 ) -> dict:
     try:
-        creds = await _get_creds(user_id, "pagespeed_compare_mobile_desktop", connection_id)
+        creds = await _get_creds(
+            user_id, "pagespeed_compare_mobile_desktop", connection_id
+        )
 
         def _sync():
             ps = PageSpeedTools(creds)
@@ -1183,6 +1192,239 @@ async def pagespeed_compare_mobile_desktop(
         )
     except Exception as e:
         return _err(e, "pagespeed_compare_mobile_desktop")
+
+
+# =============================================================================
+# Sheets Semantic (3 tools)
+# =============================================================================
+
+
+async def sheets_find_rows(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(user_id, "sheets_find_rows", connection_id)
+
+        def _sync():
+            sheets = SheetsTools(credentials=creds)
+            result = sheets.find_rows(
+                arguments.get("spreadsheet_id", ""),
+                arguments.get("sheet_name", ""),
+                arguments.get("header_row", 1),
+                arguments.get("filters"),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "sheets_find_rows")
+
+
+async def sheets_update_cell_by_lookup(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(user_id, "sheets_update_cell_by_lookup", connection_id)
+
+        def _sync():
+            sheets = SheetsTools(credentials=creds)
+            result = sheets.update_cell_by_lookup(
+                arguments.get("spreadsheet_id", ""),
+                arguments.get("sheet_name", ""),
+                arguments.get("header_row", 1),
+                arguments.get("row_match"),
+                arguments.get("column_name", ""),
+                arguments.get("new_value", ""),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "sheets_update_cell_by_lookup")
+
+
+async def sheets_update_row_by_lookup(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(user_id, "sheets_update_row_by_lookup", connection_id)
+
+        def _sync():
+            sheets = SheetsTools(credentials=creds)
+            result = sheets.update_row_by_lookup(
+                arguments.get("spreadsheet_id", ""),
+                arguments.get("sheet_name", ""),
+                arguments.get("header_row", 1),
+                arguments.get("row_match"),
+                arguments.get("updates"),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "sheets_update_row_by_lookup")
+
+
+# =============================================================================
+# Docs (4 tools)
+# =============================================================================
+
+
+async def docs_create_document(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(user_id, "docs_create_document", connection_id)
+
+        def _sync():
+            docs = DocsTools(credentials=creds)
+            result = docs.create_document(
+                arguments.get("title", ""),
+                arguments.get("content", ""),
+                arguments.get("parent_folder_id"),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "docs_create_document")
+
+
+async def docs_get_document_structure(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(user_id, "docs_get_document_structure", connection_id)
+
+        def _sync():
+            docs = DocsTools(credentials=creds)
+            result = docs.get_document_structure(
+                arguments.get("document_id", ""),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "docs_get_document_structure")
+
+
+async def docs_replace_text(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(user_id, "docs_replace_text", connection_id)
+
+        def _sync():
+            docs = DocsTools(credentials=creds)
+            result = docs.replace_text(
+                arguments.get("document_id", ""),
+                arguments.get("old_text", ""),
+                arguments.get("new_text", ""),
+                arguments.get("match_case", True),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "docs_replace_text")
+
+
+async def docs_edit_block(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(user_id, "docs_edit_block", connection_id)
+
+        def _sync():
+            docs = DocsTools(credentials=creds)
+            result = docs.edit_block(
+                arguments.get("document_id", ""),
+                arguments.get("anchor", {}),
+                arguments.get("expected_text", ""),
+                arguments.get("new_text", ""),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "docs_edit_block")
+
+
+# =============================================================================
+# Slides (3 tools)
+# =============================================================================
+
+
+async def slides_get_presentation_structure(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(
+            user_id, "slides_get_presentation_structure", connection_id
+        )
+
+        def _sync():
+            slides = SlidesTools(credentials=creds)
+            result = slides.get_presentation_structure(
+                arguments.get("presentation_id", ""),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "slides_get_presentation_structure")
+
+
+async def slides_replace_text(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(user_id, "slides_replace_text", connection_id)
+
+        def _sync():
+            slides = SlidesTools(credentials=creds)
+            result = slides.replace_text(
+                arguments.get("presentation_id", ""),
+                arguments.get("old_text", ""),
+                arguments.get("new_text", ""),
+                arguments.get("match_case", True),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "slides_replace_text")
+
+
+async def slides_edit_shape_text(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(user_id, "slides_edit_shape_text", connection_id)
+
+        def _sync():
+            slides = SlidesTools(credentials=creds)
+            result = slides.edit_shape_text(
+                arguments.get("presentation_id", ""),
+                arguments.get("anchor", {}),
+                arguments.get("expected_text", ""),
+                arguments.get("new_text", ""),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "slides_edit_shape_text")
 
 
 # =============================================================================
@@ -1237,7 +1479,9 @@ def register_productivity_tools(runtime) -> None:
     # Sheets - Range Operations (3)
     runtime.register_handler("sheets_clear_range", sheets_clear_range)
     runtime.register_handler("sheets_copy_paste", sheets_copy_paste)
-    runtime.register_handler("sheets_spreadsheet_batch_update", sheets_spreadsheet_batch_update)
+    runtime.register_handler(
+        "sheets_spreadsheet_batch_update", sheets_spreadsheet_batch_update
+    )
     # Calendar - Basic (9)
     runtime.register_handler("gcal_list_calendars", gcal_list_calendars)
     runtime.register_handler("gcal_get_primary_calendar", gcal_get_primary_calendar)
@@ -1250,9 +1494,30 @@ def register_productivity_tools(runtime) -> None:
     runtime.register_handler("gcal_delete_event", gcal_delete_event)
     # Calendar - Advanced Features (4)
     runtime.register_handler("gcal_create_recurring_event", gcal_create_recurring_event)
-    runtime.register_handler("gcal_list_recurring_instances", gcal_list_recurring_instances)
+    runtime.register_handler(
+        "gcal_list_recurring_instances", gcal_list_recurring_instances
+    )
     runtime.register_handler("gcal_check_freebusy", gcal_check_freebusy)
     runtime.register_handler("gcal_find_available_slots", gcal_find_available_slots)
     # PageSpeed Insights (2)
     runtime.register_handler("pagespeed_run_analysis", pagespeed_run_analysis)
-    runtime.register_handler("pagespeed_compare_mobile_desktop", pagespeed_compare_mobile_desktop)
+    runtime.register_handler(
+        "pagespeed_compare_mobile_desktop", pagespeed_compare_mobile_desktop
+    )
+    # Sheets Semantic (3)
+    runtime.register_handler("sheets_find_rows", sheets_find_rows)
+    runtime.register_handler(
+        "sheets_update_cell_by_lookup", sheets_update_cell_by_lookup
+    )
+    runtime.register_handler("sheets_update_row_by_lookup", sheets_update_row_by_lookup)
+    # Docs (4)
+    runtime.register_handler("docs_create_document", docs_create_document)
+    runtime.register_handler("docs_get_document_structure", docs_get_document_structure)
+    runtime.register_handler("docs_replace_text", docs_replace_text)
+    runtime.register_handler("docs_edit_block", docs_edit_block)
+    # Slides (3)
+    runtime.register_handler(
+        "slides_get_presentation_structure", slides_get_presentation_structure
+    )
+    runtime.register_handler("slides_replace_text", slides_replace_text)
+    runtime.register_handler("slides_edit_shape_text", slides_edit_shape_text)

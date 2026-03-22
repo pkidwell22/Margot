@@ -1,7 +1,9 @@
 """Google Sheets MCP tools for spreadsheet operations."""
 
 import logging
-from typing import List, Dict, Optional, Any
+from typing import List, Dict, Optional, Any, Tuple
+
+from app.mcp.tools.workspace_helpers import col_index_to_letter
 
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
@@ -511,4 +513,365 @@ class SheetsTools:
 
         except HttpError as e:
             logger.error(f"Sheets API error in spreadsheet_batch_update: {e}")
+            raise
+
+    # ========================================
+    # Semantic Selectors (header-aware)
+    # ========================================
+
+    @staticmethod
+    def _quote_sheet_name(name: str) -> str:
+        """Quote a sheet name for A1 notation.
+
+        Per Sheets API: wrap in single quotes and double any internal
+        apostrophes.  e.g. "Patrick's Sheet" → "'Patrick''s Sheet'"
+        """
+        escaped = name.replace("'", "''")
+        return f"'{escaped}'"
+
+    def _build_header_map(
+        self,
+        spreadsheet_id: str,
+        sheet_name: str,
+        header_row: int = 1,
+    ) -> Tuple[List[str], Dict[str, int]]:
+        """Read the header row and build a column-name-to-index map.
+
+        Header matching is case-insensitive.  The map keys are
+        lowercased-and-stripped; original display names are preserved in
+        the returned headers list.
+
+        Raises ValueError on duplicate headers (after normalization).
+
+        Returns:
+            (headers_list, {normalised_header_lower: 0-based column index})
+        """
+        quoted = self._quote_sheet_name(sheet_name)
+        header_range = f"{quoted}!{header_row}:{header_row}"
+        result = self.get_sheet_values(spreadsheet_id, header_range)
+        rows = result.get("values", [])
+        if not rows:
+            raise ValueError(
+                f"Header row {header_row} is empty in sheet '{sheet_name}'."
+            )
+
+        headers = rows[0]
+        header_map: Dict[str, int] = {}
+        for idx, header in enumerate(headers):
+            key = str(header).strip().lower()
+            if not key:
+                continue
+            if key in header_map:
+                prev_col = col_index_to_letter(header_map[key])
+                this_col = col_index_to_letter(idx)
+                raise ValueError(
+                    f"Duplicate header '{str(header).strip()}' in columns "
+                    f"{prev_col} and {this_col}. "
+                    f"Rename one of the duplicate headers before using "
+                    f"semantic selectors."
+                )
+            header_map[key] = idx
+
+        return headers, header_map
+
+    @staticmethod
+    def _resolve_header_key(
+        header_map: Dict[str, int],
+        user_key: str,
+        label: str = "Column",
+    ) -> Tuple[str, int]:
+        """Look up a user-supplied header name (case-insensitive).
+
+        Returns (normalised_key, column_index).
+        Raises ValueError with available headers on miss.
+        """
+        normalised = user_key.strip().lower()
+        if normalised in header_map:
+            return normalised, header_map[normalised]
+        # Build display list from map keys for error message
+        available = list(header_map.keys())
+        raise ValueError(
+            f"{label} '{user_key}' not found in headers. "
+            f"Available (case-insensitive): {available}"
+        )
+
+    def _read_data_rows(
+        self,
+        spreadsheet_id: str,
+        sheet_name: str,
+        header_row: int,
+        headers: List[str],
+    ) -> List[Dict[str, Any]]:
+        """Read all data rows below the header and return as list of dicts.
+
+        Each dict has row_number (1-based) and data keyed by the
+        original (stripped) header display name.
+        """
+        data_start = header_row + 1
+        quoted = self._quote_sheet_name(sheet_name)
+        data_range = f"{quoted}!{data_start}:{data_start + 10000}"
+        result = self.get_sheet_values(spreadsheet_id, data_range)
+        raw_rows = result.get("values", [])
+
+        rows = []
+        for i, raw_row in enumerate(raw_rows):
+            data = {}
+            for col_idx, header in enumerate(headers):
+                key = str(header).strip()
+                if key and col_idx < len(raw_row):
+                    data[key] = raw_row[col_idx]
+                elif key:
+                    data[key] = ""
+            rows.append({
+                "row_number": data_start + i,
+                "data": data,
+            })
+        return rows
+
+    def find_rows(
+        self,
+        spreadsheet_id: str,
+        sheet_name: str,
+        header_row: int = 1,
+        filters: Optional[Dict[str, str]] = None,
+    ) -> Dict[str, Any]:
+        """Find rows matching filter criteria by header name.
+
+        Args:
+            spreadsheet_id: The spreadsheet ID.
+            sheet_name: Name of the sheet tab.
+            header_row: Row number containing headers (default: 1).
+            filters: Dict of {header_name: expected_value} to match.
+
+        Returns:
+            Dict with matched_rows, match_count, headers, total_rows.
+        """
+        try:
+            headers, header_map = self._build_header_map(
+                spreadsheet_id, sheet_name, header_row
+            )
+            all_rows = self._read_data_rows(
+                spreadsheet_id, sheet_name, header_row, headers
+            )
+
+            # Build display-name list for responses
+            display_headers = [str(h).strip() for h in headers if str(h).strip()]
+
+            if not filters:
+                return {
+                    "matched_rows": all_rows,
+                    "match_count": len(all_rows),
+                    "headers": display_headers,
+                    "total_rows": len(all_rows),
+                }
+
+            # Resolve filter keys (case-insensitive) and map to display names
+            resolved_filters: Dict[str, str] = {}
+            for user_key, value in filters.items():
+                self._resolve_header_key(header_map, user_key, "Filter column")
+                # Find the original display name for this key
+                norm = user_key.strip().lower()
+                display_name = next(
+                    str(h).strip() for h in headers
+                    if str(h).strip().lower() == norm
+                )
+                resolved_filters[display_name] = str(value).strip()
+
+            # Filter rows using resolved display names
+            matched = []
+            for row in all_rows:
+                match = all(
+                    str(row["data"].get(k, "")).strip() == v
+                    for k, v in resolved_filters.items()
+                )
+                if match:
+                    matched.append(row)
+
+            return {
+                "matched_rows": matched,
+                "match_count": len(matched),
+                "headers": [str(h).strip() for h in headers if str(h).strip()],
+                "total_rows": len(all_rows),
+            }
+        except HttpError as e:
+            logger.error(f"Sheets find_rows failed: {e}")
+            raise
+
+    def update_cell_by_lookup(
+        self,
+        spreadsheet_id: str,
+        sheet_name: str,
+        header_row: int = 1,
+        row_match: Optional[Dict[str, str]] = None,
+        column_name: str = "",
+        new_value: str = "",
+    ) -> Dict[str, Any]:
+        """Update a single cell found by row lookup + column name.
+
+        Fails closed if row_match returns 0 or 2+ rows.
+
+        Args:
+            spreadsheet_id: The spreadsheet ID.
+            sheet_name: Name of the sheet tab.
+            header_row: Row number containing headers (default: 1).
+            row_match: Filter dict to find the target row.
+            column_name: Header name of the column to update.
+            new_value: New value to write.
+
+        Returns:
+            Dict with updated_cell, old_value, new_value, row_number.
+        """
+        try:
+            headers, header_map = self._build_header_map(
+                spreadsheet_id, sheet_name, header_row
+            )
+
+            _norm_key, col_idx = self._resolve_header_key(
+                header_map, column_name, "Column"
+            )
+
+            # Find the original display name for data dict lookup
+            display_name = next(
+                str(h).strip() for h in headers
+                if str(h).strip().lower() == _norm_key
+            )
+
+            # Find matching rows
+            find_result = self.find_rows(
+                spreadsheet_id, sheet_name, header_row, row_match
+            )
+            matched = find_result["matched_rows"]
+
+            if len(matched) == 0:
+                raise ValueError(
+                    f"No rows match filter {row_match}. "
+                    f"Cannot update column '{column_name}'."
+                )
+            if len(matched) > 1:
+                raise ValueError(
+                    f"Ambiguous: {len(matched)} rows match filter {row_match}. "
+                    f"Matching row numbers: {[m['row_number'] for m in matched]}. "
+                    f"Narrow your filter to match exactly one row."
+                )
+
+            target_row = matched[0]
+            row_number = target_row["row_number"]
+            old_value = target_row["data"].get(display_name, "")
+
+            # Build A1 cell reference with proper quoting
+            quoted = self._quote_sheet_name(sheet_name)
+            col_letter = col_index_to_letter(col_idx)
+            cell_ref = f"{quoted}!{col_letter}{row_number}"
+
+            # Write the new value
+            self.update_values(
+                spreadsheet_id, cell_ref, [[new_value]], "USER_ENTERED"
+            )
+
+            return {
+                "updated_cell": cell_ref,
+                "old_value": old_value,
+                "new_value": new_value,
+                "row_number": row_number,
+            }
+        except HttpError as e:
+            logger.error(f"Sheets update_cell_by_lookup failed: {e}")
+            raise
+
+    def update_row_by_lookup(
+        self,
+        spreadsheet_id: str,
+        sheet_name: str,
+        header_row: int = 1,
+        row_match: Optional[Dict[str, str]] = None,
+        updates: Optional[Dict[str, str]] = None,
+    ) -> Dict[str, Any]:
+        """Update multiple cells in a row found by lookup.
+
+        Fails closed if row_match returns 0 or 2+ rows.
+
+        Args:
+            spreadsheet_id: The spreadsheet ID.
+            sheet_name: Name of the sheet tab.
+            header_row: Row number containing headers (default: 1).
+            row_match: Filter dict to find the target row.
+            updates: Dict of {column_name: new_value} for cells to update.
+
+        Returns:
+            Dict with updated_cells, row_number, changes.
+        """
+        try:
+            headers, header_map = self._build_header_map(
+                spreadsheet_id, sheet_name, header_row
+            )
+
+            if not updates:
+                raise ValueError("No updates provided.")
+
+            # Validate all update column names (case-insensitive)
+            resolved_updates: List[Tuple[str, int, str, str]] = []
+            for col_name, new_value in updates.items():
+                _norm, col_idx = self._resolve_header_key(
+                    header_map, col_name, "Column"
+                )
+                display_name = next(
+                    str(h).strip() for h in headers
+                    if str(h).strip().lower() == _norm
+                )
+                resolved_updates.append((display_name, col_idx, col_name, str(new_value)))
+
+            # Find matching rows
+            find_result = self.find_rows(
+                spreadsheet_id, sheet_name, header_row, row_match
+            )
+            matched = find_result["matched_rows"]
+
+            if len(matched) == 0:
+                raise ValueError(
+                    f"No rows match filter {row_match}. "
+                    f"Cannot update columns."
+                )
+            if len(matched) > 1:
+                raise ValueError(
+                    f"Ambiguous: {len(matched)} rows match filter {row_match}. "
+                    f"Matching row numbers: {[m['row_number'] for m in matched]}. "
+                    f"Narrow your filter to match exactly one row."
+                )
+
+            target_row = matched[0]
+            row_number = target_row["row_number"]
+            quoted = self._quote_sheet_name(sheet_name)
+
+            # Build batch update payload — single API call for atomicity
+            batch_data = []
+            updated_cells = []
+            changes = []
+
+            for display_name, col_idx, user_col_name, new_value in resolved_updates:
+                col_letter = col_index_to_letter(col_idx)
+                cell_ref = f"{quoted}!{col_letter}{row_number}"
+                old_value = target_row["data"].get(display_name, "")
+
+                batch_data.append({
+                    "range": cell_ref,
+                    "values": [[new_value]],
+                })
+                updated_cells.append(cell_ref)
+                changes.append({
+                    "column": user_col_name,
+                    "old": old_value,
+                    "new": new_value,
+                })
+
+            self.batch_update_values(
+                spreadsheet_id, batch_data, "USER_ENTERED"
+            )
+
+            return {
+                "updated_cells": updated_cells,
+                "row_number": row_number,
+                "changes": changes,
+            }
+        except HttpError as e:
+            logger.error(f"Sheets update_row_by_lookup failed: {e}")
             raise

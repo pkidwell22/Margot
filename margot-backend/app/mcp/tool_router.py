@@ -20,6 +20,8 @@ TOOL_PREFIXES = {
     "gmail_": "google_cloud",
     "drive_": "google_cloud",
     "sheets_": "google_cloud",
+    "docs_": "google_cloud",
+    "slides_": "google_cloud",
     "gcal_": "google_cloud",
     "gsc_": "google_cloud",
     "gmc_": "google_cloud",

@@ -110,6 +110,19 @@ TOOL_CONNECTION_TYPE: Dict[str, str] = {
     "sheets_clear_range": "productivity",
     "sheets_copy_paste": "productivity",
     "sheets_spreadsheet_batch_update": "productivity",
+    # Docs (4)
+    "docs_create_document": "productivity",
+    "docs_get_document_structure": "productivity",
+    "docs_replace_text": "productivity",
+    "docs_edit_block": "productivity",
+    # Slides (3)
+    "slides_get_presentation_structure": "productivity",
+    "slides_replace_text": "productivity",
+    "slides_edit_shape_text": "productivity",
+    # Sheets Semantic (3)
+    "sheets_find_rows": "productivity",
+    "sheets_update_cell_by_lookup": "productivity",
+    "sheets_update_row_by_lookup": "productivity",
     # Calendar (13)
     "gcal_list_calendars": "productivity",
     "gcal_get_primary_calendar": "productivity",
@@ -238,9 +251,7 @@ class GoogleCredentialProvider:
                     )
                 return str(connection["id"])
 
-    async def _load_and_refresh(
-        self, user_id: str, connection_id: str
-    ) -> Credentials:
+    async def _load_and_refresh(self, user_id: str, connection_id: str) -> Credentials:
         """Load credentials from DB, refresh access token, return Credentials."""
         cm = get_connection_manager()
 

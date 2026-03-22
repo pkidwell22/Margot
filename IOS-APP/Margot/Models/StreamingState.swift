@@ -3,6 +3,8 @@ import Foundation
 /// Represents the current state of a streaming response
 struct StreamingState: Equatable, Sendable {
     var content: String = ""
+    /// Content that arrived before any tool calls — rendered above the trace feed
+    var preTraceContent: String = ""
     var currentStatus: ToolStatus? = nil
     var images: [ImageAttachment] = []
     var searchImages: [SearchImage] = []
@@ -19,6 +21,17 @@ struct StreamingState: Equatable, Sendable {
     /// True until first content or status event received from backend
     /// Used for background task protection - don't cancel stream during initialization
     var isInitializing: Bool = true
+
+    /// When all tools in a step complete, set to stepNumber + 1 to show a placeholder.
+    /// Cleared when a real tool_start or reasoning event arrives for the next step.
+    var optimisticNextStep: Int? = nil
+
+    /// Combined pre-trace and post-trace content for finalization
+    var fullContent: String {
+        if preTraceContent.isEmpty { return content }
+        if content.isEmpty { return preTraceContent }
+        return preTraceContent + content
+    }
 
     mutating func setLocalPending(detail: String) {
         currentStatus = ToolStatus(
@@ -39,7 +52,14 @@ struct StreamingState: Equatable, Sendable {
                 timestamp: Date()
             )
         }
-        content += text
+        // Route content to preTraceContent if no tools have started yet,
+        // so preamble text renders above the trace feed
+        if toolCalls.isEmpty && reasoningSegments.isEmpty {
+            preTraceContent += text
+        } else {
+            optimisticNextStep = nil  // Response text arriving — no more steps coming
+            content += text
+        }
     }
 
     mutating func setStatus(_ status: String, detail: String?) {
@@ -101,6 +121,7 @@ struct StreamingState: Equatable, Sendable {
     // MARK: - Trace Handlers
 
     mutating func handleToolStart(_ payload: ToolStartPayload) {
+        optimisticNextStep = nil  // Real step arrived — clear placeholder
         let flattened = flattenInputFull(payload.inputFull)
         let call = LiveToolCall(
             id: payload.callId, step: payload.step,
@@ -117,6 +138,14 @@ struct StreamingState: Equatable, Sendable {
             : (payload.status == "timeout" ? .timeout : .success)
         toolCalls[idx].durationMs = payload.durationMs
         toolCalls[idx].outputSummary = payload.outputSummary
+
+        // Check if all tools in this step are now complete
+        let completedStep = toolCalls[idx].step
+        let hasRunning = toolCalls.contains { $0.step == completedStep && $0.status == .running }
+        if !hasRunning {
+            optimisticNextStep = completedStep + 1
+            ensureOptimisticReasoningPlaceholder(for: completedStep + 1, basedOn: completedStep)
+        }
     }
 
     mutating func handleToolError(_ payload: ToolErrorPayload) {
@@ -125,13 +154,30 @@ struct StreamingState: Equatable, Sendable {
         toolCalls[idx].error = payload.error
         toolCalls[idx].errorType = payload.errorType
         toolCalls[idx].durationMs = payload.durationMs
+
+        // Check if all tools in this step are now complete (error counts as complete)
+        let erroredStep = toolCalls[idx].step
+        let hasRunning = toolCalls.contains { $0.step == erroredStep && $0.status == .running }
+        if !hasRunning {
+            optimisticNextStep = erroredStep + 1
+            ensureOptimisticReasoningPlaceholder(for: erroredStep + 1, basedOn: erroredStep)
+        }
     }
 
     mutating func handleReasoning(_ payload: ReasoningPayload) {
+        optimisticNextStep = nil  // Real reasoning arrived — clear placeholder
         if let idx = reasoningSegments.firstIndex(where: { $0.step == payload.step }) {
-            reasoningSegments[idx].text = reasoningSegments[idx].text.isEmpty
-                ? payload.text
-                : reasoningSegments[idx].text + "\n" + payload.text
+            if reasoningSegments[idx].optimistic {
+                reasoningSegments[idx].text = payload.text
+                reasoningSegments[idx].providerText = ""
+                reasoningSegments[idx].hasOpaque = false
+                reasoningSegments[idx].providerUnlocked = false
+                reasoningSegments[idx].optimistic = false
+            } else {
+                reasoningSegments[idx].text = reasoningSegments[idx].text.isEmpty
+                    ? payload.text
+                    : reasoningSegments[idx].text + "\n" + payload.text
+            }
             reasoningSegments[idx].isPartial = payload.isPartial
         } else {
             reasoningSegments.append(ReasoningSegment(
@@ -148,6 +194,11 @@ struct StreamingState: Equatable, Sendable {
 
         // Find or create segment for this step
         if let idx = reasoningSegments.firstIndex(where: { $0.step == step }) {
+            if reasoningSegments[idx].optimistic {
+                reasoningSegments[idx].text = ""
+                reasoningSegments[idx].providerText = ""
+                reasoningSegments[idx].optimistic = false
+            }
             // Append text from payload.text
             if let text = payload.text, !text.isEmpty {
                 if reasoningSegments[idx].providerText.isEmpty {
@@ -186,6 +237,27 @@ struct StreamingState: Equatable, Sendable {
             seg.providerUnlocked = ReasoningHelpers.isMeaningfulProviderReasoning(providerText)
             reasoningSegments.append(seg)
         }
+    }
+
+    private mutating func ensureOptimisticReasoningPlaceholder(for nextStep: Int, basedOn previousStep: Int) {
+        guard !reasoningSegments.contains(where: { $0.step == nextStep }) else { return }
+
+        let priorSegment = reasoningSegments.last(where: { $0.step == previousStep })
+        let fallbackText = priorSegment?.providerUnlocked == true
+            ? priorSegment?.providerText
+            : priorSegment?.text
+
+        guard let placeholderText = fallbackText, !placeholderText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return
+        }
+
+        reasoningSegments.append(ReasoningSegment(
+            id: "reasoning-\(nextStep)",
+            step: nextStep,
+            text: placeholderText,
+            isPartial: true,
+            optimistic: true
+        ))
     }
 
     /// Extract "text" and "summary" string fields from provider reasoning detail objects.

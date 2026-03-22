@@ -107,20 +107,6 @@ struct ChatInputBar: View {
         remainingSlots > 0
     }
 
-    private var statusLabel: String {
-        guard let status = currentStatus else { return "" }
-        switch status.status {
-        case .starting: return "Starting"
-        case .searching: return "Searching"
-        case .processing: return "Processing"
-        case .thinking: return "Thinking"
-        case .generating: return "Generating"
-        case .running: return "Working"
-        case .completed: return "Done"
-        case .failed: return "Failed"
-        }
-    }
-
     private var modelDisplayName: String {
         if currentModelId.isEmpty { return "Auto" }
         // Prefer shorter ModelDisplayNames for the compact bottom bar
@@ -202,29 +188,6 @@ struct ChatInputBar: View {
 
             // Input container
             VStack(spacing: 0) {
-                // SSE status row — inside the container, above the input row
-                if let status = currentStatus {
-                    HStack(spacing: 6) {
-                        Text(statusLabel)
-                            .font(.system(size: 13, weight: .semibold))
-                            .shimmerText()
-
-                        if let detail = status.detail, !detail.isEmpty {
-                            Text(detail)
-                                .font(.system(size: 12))
-                                .foregroundStyle(.white.opacity(0.35))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                        }
-
-                        Spacer()
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.top, 10)
-                    .padding(.bottom, 6)
-                    .transition(.opacity)
-                }
-
                 // Main input row
                 HStack(spacing: 11) {
                     // Plus button
@@ -368,7 +331,6 @@ struct ChatInputBar: View {
         .animation(.easeInOut(duration: 0.15), value: canSend)
         .animation(.easeInOut(duration: 0.15), value: isStreaming)
         .animation(.easeInOut(duration: 0.15), value: currentReasoningEnabled)
-        .animation(.easeInOut(duration: 0.15), value: currentStatus != nil)
     }
 
     private func searchProviderName(_ id: String) -> String {
