@@ -213,7 +213,7 @@ class Settings(BaseSettings):
     context_launderer_research_enabled: bool = True
 
     # DCR: Google Tool Runtime Configuration
-    google_tool_runtime_mode: str = "subprocess"  # subprocess | direct | shadow
+    google_tool_runtime_mode: str = "direct"  # subprocess | direct | shadow
     google_tool_fallback_enabled: bool = (
         True  # per-tool fallback from direct to subprocess
     )

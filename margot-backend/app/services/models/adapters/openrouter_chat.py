@@ -34,7 +34,7 @@ def _normalize_reasoning_text(value: Any) -> str | None:
     if value is None:
         return None
     if isinstance(value, str):
-        return value
+        return value if value.strip() else None
     if isinstance(value, list):
         parts: list[str] = []
         for item in value:
@@ -54,6 +54,37 @@ def _normalize_reasoning_text(value: Any) -> str | None:
         if normalized:
             return normalized
     return None
+
+
+_REASONING_TEXT_KEYS = {"text", "summary", "content"}
+
+
+def _sanitize_reasoning_details(
+    details: list[dict] | None,
+) -> list[dict] | None:
+    """Filter reasoning_details for safe replay into the next LLM turn.
+
+    Only keeps entries with at least one non-whitespace text/summary/content
+    field.  Opaque-only entries (data/signature/encrypted without readable
+    text) are dropped — they may still produce invalid thinking blocks when
+    replayed to providers like Anthropic.
+
+    Returns ``None`` when all entries are removed so callers can rely on a
+    simple truthiness check.
+    """
+    if not details:
+        return None
+
+    sanitized: list[dict] = []
+    for entry in details:
+        has_text = any(
+            isinstance(entry.get(k), str) and entry[k].strip()
+            for k in _REASONING_TEXT_KEYS
+        )
+        if has_text:
+            sanitized.append(entry)
+
+    return sanitized or None
 
 
 class OpenRouterChatAdapter(BaseLLMAdapter):
@@ -176,10 +207,14 @@ class OpenRouterChatAdapter(BaseLLMAdapter):
         # New path: explicit reasoning level (takes priority)
         if reasoning_level != "default" and profile.supports_reasoning_levels:
             if reasoning_level == "none":
+                if profile.reasoning_required:
+                    return None  # Cannot disable — omit entirely
                 return {"reasoning": {"enabled": False}}
             return {"reasoning": {"effort": reasoning_level}}
 
-        # Legacy path: boolean toggle (unchanged behavior)
+        # Legacy path: boolean toggle
+        if not reasoning_enabled and profile.reasoning_required:
+            return None  # Cannot disable — omit entirely
         return {"reasoning": {"enabled": reasoning_enabled}}
 
     @staticmethod
@@ -276,8 +311,11 @@ class OpenRouterChatAdapter(BaseLLMAdapter):
                                 d[attr] = val
                         if d:
                             reasoning_details.append(d)
+                # Drop entries without meaningful text for safe replay
+                reasoning_details = _sanitize_reasoning_details(reasoning_details)
             elif hasattr(delta, "reasoning") and delta.reasoning:
-                reasoning_text = delta.reasoning
+                raw_rt = delta.reasoning
+                reasoning_text = raw_rt if (isinstance(raw_rt, str) and raw_rt.strip()) else None
 
             # Compat: reasoning_text (Copilot/OpenAI-compatible field)
             if reasoning_text is None and reasoning_details is None:
@@ -361,8 +399,11 @@ class OpenRouterChatAdapter(BaseLLMAdapter):
                             d[attr] = val
                     if d:
                         reasoning_details.append(d)
+            # Drop entries without meaningful text for safe replay
+            reasoning_details = _sanitize_reasoning_details(reasoning_details)
         elif result.get("reasoning"):
-            reasoning_text = result["reasoning"]
+            raw_rt = result["reasoning"]
+            reasoning_text = raw_rt if (isinstance(raw_rt, str) and raw_rt.strip()) else None
 
         # Compat: reasoning_text (Copilot/OpenAI-compatible field)
         if reasoning_text is None and reasoning_details is None:

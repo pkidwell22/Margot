@@ -15,6 +15,16 @@ import {
 } from '../utils/chatStreamTransport';
 import { splitSSEBuffer, parseSSELine, classifyEvent } from '../utils/chatEventParser';
 import { useTrace } from './useTrace';
+import type { AssistantPart, PartsBuilderState } from '../types/parts';
+import {
+  createPartsBuilder,
+  ingestTextChunk,
+  ingestTraceEvent,
+  ingestStatusEvent,
+  clearTrailingStatus,
+  finalizeParts,
+  snapshotParts,
+} from '../utils/partsBuilder';
 import {
   appendAssistantContent,
   updateReasoningBlocks,
@@ -26,133 +36,11 @@ import {
   updateAssistantModel,
   resolveConversationType,
 } from '../utils/chatStateHelpers';
-import type { ConversationTraceEntry, ExecutionTrace } from '../types/trace';
-
-type StoredConversationMessage = {
-  role: string;
-  content: string;
-  timestamp: string;
-  metadata?: any;
-};
-
-function isExecutionTrace(value: unknown): value is ExecutionTrace {
-  if (!value || typeof value !== 'object') return false;
-
-  const trace = value as Partial<ExecutionTrace>;
-  return typeof trace.traceId === 'string' && Array.isArray(trace.steps) && Array.isArray(trace.subagents);
-}
-
-function hydrateConversationTraceEntries(messages: StoredConversationMessage[]): ConversationTraceEntry[] {
-  const traceEntries: ConversationTraceEntry[] = [];
-  let anchorMessageIndex: number | null = null;
-  let visibleMessageIndex = -1;
-
-  for (const message of messages) {
-    const isSynthesisMessage = message.metadata?.type === 'synthesis';
-
-    if (message.role === 'user' && !isSynthesisMessage) {
-      visibleMessageIndex += 1;
-      anchorMessageIndex = visibleMessageIndex;
-      continue;
-    }
-
-    if (message.role === 'assistant' && !isSynthesisMessage) {
-      visibleMessageIndex += 1;
-
-      const trace = message.metadata?.trace;
-      if (anchorMessageIndex != null && isExecutionTrace(trace)) {
-        traceEntries.push({
-          traceId: trace.traceId,
-          anchorMessageIndex,
-          trace,
-        });
-      }
-    }
-  }
-
-  // Repair: for traces persisted before the backend extracted text from
-  // reasoning.text/reasoning.summary detail objects, replay the extraction
-  // so restored traces show readable reasoning instead of "redacted" notices.
-  for (const entry of traceEntries) {
-    for (const step of entry.trace.steps) {
-      const pr = step.providerReasoning;
-      if (pr && !pr.text && pr.details?.length) {
-        let extracted = '';
-        for (const d of pr.details) {
-          if (d.type === 'reasoning.text' && d.text) {
-            extracted = extracted ? `${extracted} ${d.text}` : d.text;
-          } else if (d.type === 'reasoning.summary' && d.summary) {
-            extracted = extracted ? `${extracted}\n${d.summary}` : d.summary;
-          }
-        }
-        if (extracted) {
-          pr.text = extracted;
-        }
-      }
-
-      if (pr?.text) {
-        pr.text = repairLegacyReasoningFormatting(pr.text);
-        const displayText = getMeaningfulProviderReasoning(pr.text, pr.unlocked === true);
-        if (displayText) {
-          pr.displayText = displayText;
-          pr.unlocked = true;
-        }
-      }
-    }
-  }
-
-  return traceEntries;
-}
-
-function repairLegacyReasoningFormatting(text: string): string {
-  const raw = text || '';
-  if (!raw.includes('\n')) return raw;
-
-  const lines = raw.split('\n');
-  const nonEmptyLines = lines.filter(line => line.trim().length > 0);
-  if (nonEmptyLines.length < 8) return raw;
-
-  const shortLineCount = nonEmptyLines.filter(line => {
-    const trimmed = line.trim();
-    const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
-    return wordCount <= 3 && trimmed.length <= 24;
-  }).length;
-
-  const shortLineRatio = shortLineCount / nonEmptyLines.length;
-  if (shortLineRatio < 0.7) return raw;
-
-  return nonEmptyLines
-    .map(line => line.trim())
-    .filter(Boolean)
-    .join(' ')
-    .replace(/\s+([.,!?;:])/g, '$1')
-    .replace(/([("'])\s+/g, '$1')
-    .replace(/\s+([)"])/g, '$1')
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u2013\u2014\u2212\u2011]/g, '-')
-    .replace(/[\u00a0\u2000-\u200b\u202f\u2060\ufeff]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function getMeaningfulProviderReasoning(text: string | undefined, unlocked = false): string | null {
-  const normalized = repairLegacyReasoningFormatting(text || '').trim();
-  if (!normalized) return null;
-
-  const stripped = normalized.replace(/^['"`]+|['"`]+$/g, '').trim();
-  const wordCount = stripped.split(/\s+/).filter(Boolean).length;
-
-  if (unlocked) {
-    if (wordCount < 2 && stripped.length < 10) return null;
-    return stripped;
-  }
-
-  if (stripped.endsWith('?') && wordCount <= 12) return null;
-  if (wordCount < 7 && stripped.length < 40) return null;
-  if (!/[.!?]/.test(stripped) && wordCount < 10) return null;
-
-  return stripped;
-}
+import type { ConversationTraceEntry } from '../types/trace';
+import {
+  hydrateConversationTraceEntries,
+  type StoredConversationMessage,
+} from '../utils/hydrateTraceEntries';
 
 function mapStoredMessages(messages: StoredConversationMessage[]): Message[] {
   return messages
@@ -408,12 +296,16 @@ export const useChat = (options?: UseChatOptions) => {
   const setStreamingConversationId = useConversationStore((state) => state.setStreamingConversationId);
 
   // Interactive reasoning trace state
-  const { trace, traceSummary, handleTraceEvent, resetTrace, finalizeTrace, restoreTrace, hasTrace, isTracing } = useTrace();
+  const { trace, traceRef, traceSummary, handleTraceEvent, resetTrace, finalizeTrace, restoreTrace, hasTrace, isTracing } = useTrace();
   const [traceEntries, setTraceEntries] = useState<ConversationTraceEntry[]>([]);
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [olderMessagesCursor, setOlderMessagesCursor] = useState<string | null>(null);
   const [isLoadingOlderMessages, setIsLoadingOlderMessages] = useState(false);
   const activeTraceAnchorRef = useRef<number | null>(null);
+
+  // Per-turn ordered parts timeline for interleaved rendering (ICF-001/002)
+  const [activeParts, setActiveParts] = useState<AssistantPart[]>([]);
+  const partsBuilderRef = useRef<PartsBuilderState>(createPartsBuilder());
 
   // Light Research V2 progress state - tracks dynamic subtopics
   const [lightResearchProgress, setLightResearchProgress] = useState<LightResearchProgress>(initialLightResearchProgress);
@@ -587,6 +479,8 @@ export const useChat = (options?: UseChatOptions) => {
 
     setStreamState('connecting');
     resetTrace();
+    partsBuilderRef.current = createPartsBuilder();
+    setActiveParts([]);
     setStatusInfo(
       getOptimisticStatusInfo({
         useDeepResearch,
@@ -601,6 +495,7 @@ export const useChat = (options?: UseChatOptions) => {
     let chunkCount = 0;
     let lineCount = 0;
     let activeConversationId = conversationId;  // Track conversation ID for this request
+    let streamOutcome: 'complete' | 'error' = 'complete';
     const streamAbortController = new AbortController();
     let idleTimeoutHandle: number | null = null;
     const clearIdleTimeout = () => {
@@ -814,6 +709,8 @@ export const useChat = (options?: UseChatOptions) => {
                 // Handle trace events (interactive reasoning traces)
                 if (parsed.type === 'trace') {
                   handleTraceEvent(parsed as any);
+                  ingestTraceEvent(partsBuilderRef.current, parsed as any, traceRef);
+                  setActiveParts(snapshotParts(partsBuilderRef.current));
                   continue;
                 }
 
@@ -826,6 +723,8 @@ export const useChat = (options?: UseChatOptions) => {
                   });
                   // Also set legacy toolStatus for backward compatibility
                   setToolStatus(parsed.detail || parsed.status);
+                  // ICF-002: Ingest status into parts builder
+                  ingestStatusEvent(partsBuilderRef.current, parsed.status as string, (parsed.detail as string) || '');
 
                   if (parsed.conversation_id) {
                     logger.debug('[STREAM] Got conversation ID from status:', parsed.conversation_id);
@@ -1315,6 +1214,8 @@ export const useChat = (options?: UseChatOptions) => {
                   logger.debug(`[STREAM] [TOOL_RESULT] Tool completed:`, parsed.id);
                   setToolStatus(null);
                   setStatusInfo(null);
+                  // ICF-002: Clear trailing status in parts builder
+                  clearTrailingStatus(partsBuilderRef.current);
                   continue;
                 }
 
@@ -1381,6 +1282,10 @@ export const useChat = (options?: UseChatOptions) => {
                   if (firstVisibleAssistantChunk) {
                     reanchorActiveTraceToAssistant(result.messages);
                   }
+                  // ICF-002: Ingest text chunk into parts builder
+                  clearTrailingStatus(partsBuilderRef.current);
+                  ingestTextChunk(partsBuilderRef.current, (parsed.content as string) || '');
+                  setActiveParts(snapshotParts(partsBuilderRef.current));
                   continue;
                 }
 
@@ -1391,6 +1296,7 @@ export const useChat = (options?: UseChatOptions) => {
                     updateMessages(updateAssistantModel(messagesRef.current, parsed.model));
                   }
                   if (parsed.reason === 'failed') {
+                    streamOutcome = 'error';
                     setStreamState('failed');
                   } else {
                     setStreamState('completing');
@@ -1402,6 +1308,7 @@ export const useChat = (options?: UseChatOptions) => {
                 // Handle error event
                 if (parsed.type === 'error') {
                   logger.error('[STREAM] [ERROR] Server error:', parsed.error);
+                  streamOutcome = 'error';
                   setStreamState('failed');
                   setToolStatus(null);
                   setStatusInfo(null);
@@ -1513,7 +1420,10 @@ export const useChat = (options?: UseChatOptions) => {
       }
 
       // Finalize any running trace entries so they stop animating
-      finalizeTrace();
+      streamOutcome = 'error';
+      finalizeTrace('error');
+      finalizeParts(partsBuilderRef.current, traceRef, 'error');
+      setActiveParts(snapshotParts(partsBuilderRef.current));
       // Clear status on error
       setStreamState('failed');
       setToolStatus(null);
@@ -1523,7 +1433,9 @@ export const useChat = (options?: UseChatOptions) => {
     } finally {
       clearIdleTimeout();
       // Finalize any trace entries still marked running (missed step_complete events)
-      finalizeTrace();
+      finalizeTrace(streamOutcome);
+      finalizeParts(partsBuilderRef.current, traceRef, streamOutcome);
+      setActiveParts(snapshotParts(partsBuilderRef.current));
       logger.debug('[STREAM] Resetting stream state to idle');
       setStreamState('idle');
       setStreamingConversationId(null);
@@ -1560,6 +1472,8 @@ export const useChat = (options?: UseChatOptions) => {
     setHasMoreMessages(false);
     setOlderMessagesCursor(null);
     activeTraceAnchorRef.current = null;
+    partsBuilderRef.current = createPartsBuilder();
+    setActiveParts([]);
   }, [resetTrace]);
 
   const newConversation = useCallback(() => {
@@ -1573,6 +1487,8 @@ export const useChat = (options?: UseChatOptions) => {
     setHasMoreMessages(false);
     setOlderMessagesCursor(null);
     activeTraceAnchorRef.current = null;
+    partsBuilderRef.current = createPartsBuilder();
+    setActiveParts([]);
     // Reset light research V2 progress for new conversation
     setLightResearchProgress(initialLightResearchProgress);
     // Reset Deep Research V2 progress for new conversation
@@ -1594,6 +1510,10 @@ export const useChat = (options?: UseChatOptions) => {
       setConversationId(convId);
       setToolStatus(null);
       setStatusInfo(null);
+      // ICF-004: Reset parts builder to prevent stale streaming parts
+      // from leaking when switching conversations.
+      partsBuilderRef.current = createPartsBuilder();
+      setActiveParts([]);
 
       const savedTraces = loadConversationTraces(convId);
       const restoredTraceEntries = backendTraceEntries.length > 0 ? backendTraceEntries : savedTraces;
@@ -1966,5 +1886,7 @@ export const useChat = (options?: UseChatOptions) => {
     traceSummary,
     hasTrace,
     isTracing,
+    /** Ordered parts timeline for the current streaming turn (ICF-001/002). */
+    activeParts,
   };
 };

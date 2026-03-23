@@ -2233,6 +2233,190 @@ def docs_edit_block(
         return {"success": False, "error": str(e)}
 
 
+def docs_insert_section_after_heading(
+    document_id: str,
+    after_heading: str,
+    section_heading: str,
+    content: str,
+    heading_level: int = 2,
+    format_markdown: bool = True,
+) -> Dict:
+    """Insert a new section after an existing heading section in a Google Doc."""
+    try:
+        docs = get_docs_tools()
+        result = docs.insert_section_after_heading(
+            document_id,
+            after_heading,
+            section_heading,
+            content,
+            heading_level=heading_level,
+            format_markdown=format_markdown,
+        )
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"docs_insert_section_after_heading failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def docs_replace_section_by_heading(
+    document_id: str,
+    section_heading: str,
+    content: str,
+    new_heading: Optional[str] = None,
+    heading_level: Optional[int] = None,
+    format_markdown: bool = True,
+) -> Dict:
+    """Replace an existing heading section in a Google Doc."""
+    try:
+        docs = get_docs_tools()
+        result = docs.replace_section_by_heading(
+            document_id,
+            section_heading,
+            content,
+            new_heading=new_heading,
+            heading_level=heading_level,
+            format_markdown=format_markdown,
+        )
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"docs_replace_section_by_heading failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+# ============================================================================
+# DOCS FORMATTING TOOLS (3 tools)
+# ============================================================================
+
+
+def docs_format_text(
+    document_id: str,
+    target: Dict,
+    bold: bool = None,
+    italic: bool = None,
+    underline: bool = None,
+    strikethrough: bool = None,
+    font_size: int = None,
+    foreground_color: str = None,
+    link_url: str = None,
+) -> Dict:
+    """Apply text-level formatting to targeted text in a Google Doc."""
+    try:
+        docs = get_docs_tools()
+        result = docs.format_text(
+            document_id,
+            target,
+            bold=bold,
+            italic=italic,
+            underline=underline,
+            strikethrough=strikethrough,
+            font_size=font_size,
+            foreground_color=foreground_color,
+            link_url=link_url,
+        )
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"docs_format_text failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def docs_format_paragraph(
+    document_id: str,
+    target: Dict,
+    named_style: str = None,
+    alignment: str = None,
+    line_spacing: float = None,
+    space_above: int = None,
+    space_below: int = None,
+    indent_start: int = None,
+) -> Dict:
+    """Apply paragraph-level formatting to targeted paragraphs in a Google Doc."""
+    try:
+        docs = get_docs_tools()
+        result = docs.format_paragraph(
+            document_id,
+            target,
+            named_style=named_style,
+            alignment=alignment,
+            line_spacing=line_spacing,
+            space_above=space_above,
+            space_below=space_below,
+            indent_start=indent_start,
+        )
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"docs_format_paragraph failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def docs_apply_list(
+    document_id: str,
+    target: Dict,
+    list_type: str = "BULLET",
+) -> Dict:
+    """Apply or remove list formatting on targeted paragraphs in a Google Doc."""
+    try:
+        docs = get_docs_tools()
+        result = docs.apply_list(document_id, target, list_type=list_type)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"docs_apply_list failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def docs_format_markdown(document_id: str) -> Dict:
+    """Deterministic post-create markdown cleanup for a Google Doc."""
+    try:
+        docs = get_docs_tools()
+        result = docs.format_markdown(document_id)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"docs_format_markdown failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def docs_insert_image(
+    document_id: str,
+    insert_at: Dict,
+    image_url: str,
+    width: int = None,
+    height: int = None,
+) -> Dict:
+    """Insert an image from an HTTPS URL into a Google Doc."""
+    try:
+        docs = get_docs_tools()
+        result = docs.insert_image(
+            document_id, insert_at, image_url, width=width, height=height
+        )
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"docs_insert_image failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def docs_insert_table(
+    document_id: str, insert_at: Dict, rows: int, columns: int
+) -> Dict:
+    """Insert an N×M table at a target position in a Google Doc."""
+    try:
+        docs = get_docs_tools()
+        result = docs.insert_table(document_id, insert_at, rows, columns)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"docs_insert_table failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def docs_update_table_cells(document_id: str, table_index: int, cells: list) -> Dict:
+    """Populate cell text by row/column position in a Google Doc table."""
+    try:
+        docs = get_docs_tools()
+        result = docs.update_table_cells(document_id, table_index, cells)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"docs_update_table_cells failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
 # ============================================================================
 # SLIDES TOOLS (3 tools)
 # ============================================================================
@@ -4001,6 +4185,288 @@ See run_ga4_report for full metric list.""",
             "required": ["document_id", "anchor", "expected_text", "new_text"],
         },
     },
+    {
+        "name": "docs_insert_section_after_heading",
+        "description": "Insert a new report/document section after an existing heading section in a Google Doc. This is a higher-level helper for updating docs without manually resolving anchors. Optionally runs docs_format_markdown afterward.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The Google Docs document ID.",
+                },
+                "after_heading": {
+                    "type": "string",
+                    "description": "Heading text to insert after. Matches a unique existing heading section.",
+                },
+                "section_heading": {
+                    "type": "string",
+                    "description": "Heading text for the new inserted section.",
+                },
+                "content": {
+                    "type": "string",
+                    "description": "Body content for the new section. Markdown/report text is allowed.",
+                },
+                "heading_level": {
+                    "type": "integer",
+                    "description": "Heading level for the new section (1-6, default: 2).",
+                },
+                "format_markdown": {
+                    "type": "boolean",
+                    "description": "Whether to run docs_format_markdown after insertion (default: true).",
+                },
+            },
+            "required": ["document_id", "after_heading", "section_heading", "content"],
+        },
+    },
+    {
+        "name": "docs_replace_section_by_heading",
+        "description": "Replace an existing heading section in a Google Doc by heading text. By default this keeps the existing heading and replaces only the section body. Optionally provide new_heading to rewrite the full section heading too.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The Google Docs document ID.",
+                },
+                "section_heading": {
+                    "type": "string",
+                    "description": "Heading text of the section to replace.",
+                },
+                "content": {
+                    "type": "string",
+                    "description": "New body content for the section. Markdown/report text is allowed.",
+                },
+                "new_heading": {
+                    "type": "string",
+                    "description": "Optional replacement heading text. If omitted, the existing heading is preserved.",
+                },
+                "heading_level": {
+                    "type": "integer",
+                    "description": "Optional heading level to use when new_heading is provided (1-6).",
+                },
+                "format_markdown": {
+                    "type": "boolean",
+                    "description": "Whether to run docs_format_markdown after replacement (default: true).",
+                },
+            },
+            "required": ["document_id", "section_heading", "content"],
+        },
+    },
+    # === DOCS FORMATTING TOOLS ===
+    {
+        "name": "docs_format_text",
+        "description": "Apply text-level formatting (bold, italic, underline, font size, color, links) to targeted text in a Google Doc. Only the properties you specify are changed; other styles are preserved. Use docs_get_document_structure first to identify targets.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The Google Docs document ID.",
+                },
+                "target": {
+                    "type": "object",
+                    "description": "Target specification. Use one of: {start_index, end_index} for explicit range, {block_index: N} for a block, {text: '...', occurrence: 1, section_heading: '...'} for exact substring match, or {heading_section: '...'} for a heading and its content.",
+                },
+                "bold": {
+                    "type": "boolean",
+                    "description": "Set bold on (true) or off (false).",
+                },
+                "italic": {
+                    "type": "boolean",
+                    "description": "Set italic on (true) or off (false).",
+                },
+                "underline": {
+                    "type": "boolean",
+                    "description": "Set underline on (true) or off (false).",
+                },
+                "strikethrough": {
+                    "type": "boolean",
+                    "description": "Set strikethrough on (true) or off (false).",
+                },
+                "font_size": {
+                    "type": "integer",
+                    "description": "Font size in points (e.g. 12, 14, 18).",
+                },
+                "foreground_color": {
+                    "type": "string",
+                    "description": "Text color as hex string (e.g. '#FF0000' for red).",
+                },
+                "link_url": {
+                    "type": "string",
+                    "description": "URL to apply as hyperlink. Empty string removes existing link.",
+                },
+            },
+            "required": ["document_id", "target"],
+        },
+    },
+    {
+        "name": "docs_format_paragraph",
+        "description": "Apply paragraph-level formatting (heading style, alignment, spacing, indentation) to targeted paragraphs in a Google Doc. Use namedStyleType to set heading levels (HEADING_1 through HEADING_6, TITLE, SUBTITLE, NORMAL_TEXT). Only specified properties are changed.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The Google Docs document ID.",
+                },
+                "target": {
+                    "type": "object",
+                    "description": "Target specification. Use one of: {start_index, end_index}, {block_index: N}, {text: '...'}, or {heading_section: '...'}.",
+                },
+                "named_style": {
+                    "type": "string",
+                    "description": "Named style type: NORMAL_TEXT, HEADING_1, HEADING_2, HEADING_3, HEADING_4, HEADING_5, HEADING_6, TITLE, SUBTITLE.",
+                },
+                "alignment": {
+                    "type": "string",
+                    "description": "Paragraph alignment: START, CENTER, END, JUSTIFIED.",
+                },
+                "line_spacing": {
+                    "type": "number",
+                    "description": "Line spacing multiplier (e.g. 1.0 for single, 1.15, 1.5, 2.0 for double).",
+                },
+                "space_above": {
+                    "type": "integer",
+                    "description": "Space above paragraph in points.",
+                },
+                "space_below": {
+                    "type": "integer",
+                    "description": "Space below paragraph in points.",
+                },
+                "indent_start": {
+                    "type": "integer",
+                    "description": "Start indentation in points.",
+                },
+            },
+            "required": ["document_id", "target"],
+        },
+    },
+    {
+        "name": "docs_apply_list",
+        "description": "Apply or remove bullet/numbered list formatting on targeted paragraphs in a Google Doc. Flat lists only (no nesting).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The Google Docs document ID.",
+                },
+                "target": {
+                    "type": "object",
+                    "description": "Target specification. Use one of: {start_index, end_index}, {block_index: N}, {text: '...'}, or {heading_section: '...'}.",
+                },
+                "list_type": {
+                    "type": "string",
+                    "description": "List type: BULLET (default), NUMBER, or REMOVE to clear list formatting.",
+                },
+            },
+            "required": ["document_id", "target"],
+        },
+    },
+    {
+        "name": "docs_format_markdown",
+        "description": "Deterministic post-create cleanup for documents containing markdown text. Converts heading markers (# ## ###) to native heading styles, removes --- horizontal rules, converts markdown bullet/numbered lists to native lists, and converts **bold**/*italic* markers to native formatting. Call this immediately after docs_create_document when the source content is markdown or report text. Does NOT handle markdown tables (pipe syntax) — those remain as-is.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The Google Docs document ID to clean up.",
+                },
+            },
+            "required": ["document_id"],
+        },
+    },
+    # === DOCS IMAGE TOOLS ===
+    {
+        "name": "docs_insert_image",
+        "description": "Insert an image from an HTTPS URL into a Google Doc. Use insert_at to specify where (same contract as docs_insert_table). Only publicly fetchable HTTPS URLs are supported.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The Google Docs document ID.",
+                },
+                "insert_at": {
+                    "type": "object",
+                    "description": "Insertion target: {index: N}, {after_block: N}, {after_heading: '...'}, or {end: true}.",
+                },
+                "image_url": {
+                    "type": "string",
+                    "description": "Publicly accessible HTTPS image URL.",
+                },
+                "width": {
+                    "type": "integer",
+                    "description": "Optional image width in points.",
+                },
+                "height": {
+                    "type": "integer",
+                    "description": "Optional image height in points.",
+                },
+            },
+            "required": ["document_id", "insert_at", "image_url"],
+        },
+    },
+    # === DOCS TABLE TOOLS ===
+    {
+        "name": "docs_insert_table",
+        "description": "Insert an N×M table at a target position in a Google Doc. Use insert_at to specify where: {index: N} for explicit position, {after_block: N} to insert after a block, {after_heading: '...'} to insert after a heading section, or {end: true} to append at document end. Call docs_get_document_structure first to identify insertion targets.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The Google Docs document ID.",
+                },
+                "insert_at": {
+                    "type": "object",
+                    "description": "Insertion target: {index: N}, {after_block: N}, {after_heading: '...'}, or {end: true}.",
+                },
+                "rows": {
+                    "type": "integer",
+                    "description": "Number of rows in the table.",
+                },
+                "columns": {
+                    "type": "integer",
+                    "description": "Number of columns in the table.",
+                },
+            },
+            "required": ["document_id", "insert_at", "rows", "columns"],
+        },
+    },
+    {
+        "name": "docs_update_table_cells",
+        "description": "Populate cell text by row/column position in an existing table. Use table_index (0-based ordinal from docs_get_document_structure) to identify the table. Each cell is specified as {row: N, column: N, text: '...'}.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The Google Docs document ID.",
+                },
+                "table_index": {
+                    "type": "integer",
+                    "description": "0-based table ordinal from structure readback (table_index field on table_cell blocks).",
+                },
+                "cells": {
+                    "type": "array",
+                    "description": "List of cells to populate: [{row: 0, column: 0, text: 'Header'}, ...].",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "row": {"type": "integer"},
+                            "column": {"type": "integer"},
+                            "text": {"type": "string"},
+                        },
+                        "required": ["row", "column", "text"],
+                    },
+                },
+            },
+            "required": ["document_id", "table_index", "cells"],
+        },
+    },
     # === SLIDES TOOLS ===
     {
         "name": "slides_get_presentation_structure",
@@ -4193,6 +4659,22 @@ TOOL_FUNCTIONS = {
     ),
     "docs_replace_text": lambda **kwargs: docs_replace_text(**kwargs),
     "docs_edit_block": lambda **kwargs: docs_edit_block(**kwargs),
+    "docs_insert_section_after_heading": lambda **kwargs: docs_insert_section_after_heading(
+        **kwargs
+    ),
+    "docs_replace_section_by_heading": lambda **kwargs: docs_replace_section_by_heading(
+        **kwargs
+    ),
+    # Docs formatting
+    "docs_format_text": lambda **kwargs: docs_format_text(**kwargs),
+    "docs_format_paragraph": lambda **kwargs: docs_format_paragraph(**kwargs),
+    "docs_apply_list": lambda **kwargs: docs_apply_list(**kwargs),
+    "docs_format_markdown": lambda **kwargs: docs_format_markdown(**kwargs),
+    # Docs images
+    "docs_insert_image": lambda **kwargs: docs_insert_image(**kwargs),
+    # Docs tables
+    "docs_insert_table": lambda **kwargs: docs_insert_table(**kwargs),
+    "docs_update_table_cells": lambda **kwargs: docs_update_table_cells(**kwargs),
     # Slides
     "slides_get_presentation_structure": lambda **kwargs: slides_get_presentation_structure(
         **kwargs

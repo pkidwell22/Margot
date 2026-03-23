@@ -56,6 +56,7 @@ class ModelProfile:
 
     # Runtime gating
     supports_reasoning_levels: bool = False
+    reasoning_required: bool = False  # Reasoning cannot be disabled for this endpoint
     allowed_runtimes: frozenset[str] = frozenset({"chat"})
 
 

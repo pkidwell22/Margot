@@ -110,11 +110,23 @@ TOOL_CONNECTION_TYPE: Dict[str, str] = {
     "sheets_clear_range": "productivity",
     "sheets_copy_paste": "productivity",
     "sheets_spreadsheet_batch_update": "productivity",
-    # Docs (4)
+    # Docs (6)
     "docs_create_document": "productivity",
     "docs_get_document_structure": "productivity",
     "docs_replace_text": "productivity",
     "docs_edit_block": "productivity",
+    "docs_insert_section_after_heading": "productivity",
+    "docs_replace_section_by_heading": "productivity",
+    # Docs formatting (3)
+    "docs_format_text": "productivity",
+    "docs_format_paragraph": "productivity",
+    "docs_apply_list": "productivity",
+    "docs_format_markdown": "productivity",
+    # Docs images (1)
+    "docs_insert_image": "productivity",
+    # Docs tables (2)
+    "docs_insert_table": "productivity",
+    "docs_update_table_cells": "productivity",
     # Slides (3)
     "slides_get_presentation_structure": "productivity",
     "slides_replace_text": "productivity",
@@ -137,9 +149,9 @@ TOOL_CONNECTION_TYPE: Dict[str, str] = {
     "gcal_list_recurring_instances": "productivity",
     "gcal_check_freebusy": "productivity",
     "gcal_find_available_slots": "productivity",
-    # PageSpeed (2)
-    "pagespeed_run_analysis": "productivity",
-    "pagespeed_compare_mobile_desktop": "productivity",
+    # PageSpeed (2) — marketing/analytics (site-audit tool, not workspace)
+    "pagespeed_run_analysis": "marketing",
+    "pagespeed_compare_mobile_desktop": "marketing",
 }
 
 
@@ -233,12 +245,12 @@ class GoogleCredentialProvider:
 
         async with get_db_session() as db:
             if required_type:
-                connections = await cm.list_connections(db, user_id, active_only=True)
-                for conn in connections:
-                    if conn.get("connection_type") == required_type:
-                        return str(conn["id"])
+                conn = await cm.get_connection_for_type(db, user_id, required_type)
+                if conn:
+                    return str(conn["id"])
                 raise GoogleAuthError(
-                    f"No {required_type} connection found for user {user_id}",
+                    f"No active {required_type} connection found for user {user_id}. "
+                    f"Please connect a {required_type} Google account.",
                     connection_type=required_type,
                     error_type="no_connection",
                 )

@@ -65,6 +65,15 @@ DOCS_WRITE_TOOLS = {
     "gcloud_docs_create_document",
     "gcloud_docs_replace_text",
     "gcloud_docs_edit_block",
+    "gcloud_docs_insert_section_after_heading",
+    "gcloud_docs_replace_section_by_heading",
+    "gcloud_docs_format_text",
+    "gcloud_docs_format_paragraph",
+    "gcloud_docs_apply_list",
+    "gcloud_docs_format_markdown",
+    "gcloud_docs_insert_image",
+    "gcloud_docs_insert_table",
+    "gcloud_docs_update_table_cells",
 }
 DOCS_VERIFY_TOOLS = {
     "gcloud_docs_get_document_structure",

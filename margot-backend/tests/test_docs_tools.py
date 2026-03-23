@@ -528,3 +528,199 @@ class TestEditBlock:
             "table_cell" in str(exc_info.value).lower()
             or "table cell" in str(exc_info.value).lower()
         )
+
+
+# ---------------------------------------------------------------------------
+# Higher-level section editing
+# ---------------------------------------------------------------------------
+
+
+SECTION_DOC_RESPONSE = {
+    "title": "Structured Report",
+    "revisionId": "rev_sections",
+    "body": {
+        "content": [
+            {
+                "startIndex": 1,
+                "endIndex": 14,
+                "paragraph": {
+                    "paragraphStyle": {"namedStyleType": "HEADING_1"},
+                    "elements": [
+                        {"textRun": {"content": "Report Title\n", "textStyle": {}}}
+                    ],
+                },
+            },
+            {
+                "startIndex": 14,
+                "endIndex": 33,
+                "paragraph": {
+                    "paragraphStyle": {"namedStyleType": "HEADING_2"},
+                    "elements": [
+                        {"textRun": {"content": "Executive Summary\n", "textStyle": {}}}
+                    ],
+                },
+            },
+            {
+                "startIndex": 33,
+                "endIndex": 55,
+                "paragraph": {
+                    "paragraphStyle": {"namedStyleType": "NORMAL_TEXT"},
+                    "elements": [
+                        {
+                            "textRun": {
+                                "content": "Summary body text.\n",
+                                "textStyle": {},
+                            }
+                        }
+                    ],
+                },
+            },
+            {
+                "startIndex": 55,
+                "endIndex": 69,
+                "paragraph": {
+                    "paragraphStyle": {"namedStyleType": "HEADING_2"},
+                    "elements": [
+                        {"textRun": {"content": "Recommendations\n", "textStyle": {}}}
+                    ],
+                },
+            },
+            {
+                "startIndex": 69,
+                "endIndex": 89,
+                "paragraph": {
+                    "paragraphStyle": {"namedStyleType": "NORMAL_TEXT"},
+                    "elements": [
+                        {
+                            "textRun": {
+                                "content": "Current recs text.\n",
+                                "textStyle": {},
+                            }
+                        }
+                    ],
+                },
+            },
+        ]
+    },
+}
+
+
+class TestSectionEditing:
+    def test_insert_section_after_heading(self, docs_tools):
+        docs_tools.service.documents().get().execute.return_value = SECTION_DOC_RESPONSE
+        docs_tools.service.documents().batchUpdate().execute.return_value = {}
+        docs_tools.format_markdown = Mock(
+            return_value={"actions": ["Heading 2 applied"]}
+        )
+
+        result = docs_tools.insert_section_after_heading(
+            document_id="doc_123",
+            after_heading="Executive Summary",
+            section_heading="GA4 Correlation",
+            content="Traffic context and revenue impact.",
+            heading_level=2,
+        )
+
+        request_body = docs_tools.service.documents().batchUpdate.call_args.kwargs[
+            "body"
+        ]
+        insert_request = request_body["requests"][0]["insertText"]
+        assert insert_request["location"]["index"] == 55
+        assert (
+            insert_request["text"]
+            == "## GA4 Correlation\n\nTraffic context and revenue impact.\n\n"
+        )
+        assert result["insert_at_resolved"] == 55
+        assert result["format_actions"] == ["Heading 2 applied"]
+
+    def test_replace_section_by_heading_replaces_body_only(self, docs_tools):
+        docs_tools.service.documents().get().execute.return_value = SECTION_DOC_RESPONSE
+        docs_tools.service.documents().batchUpdate().execute.return_value = {}
+        docs_tools.format_markdown = Mock(
+            return_value={"actions": ["Section spacing applied"]}
+        )
+
+        result = docs_tools.replace_section_by_heading(
+            document_id="doc_123",
+            section_heading="Recommendations",
+            content="Updated recommendation bullets.",
+        )
+
+        requests = docs_tools.service.documents().batchUpdate.call_args.kwargs["body"][
+            "requests"
+        ]
+        assert requests[0]["deleteContentRange"]["range"] == {
+            "startIndex": 69,
+            "endIndex": 88,
+        }
+        assert requests[1]["insertText"] == {
+            "location": {"index": 69},
+            "text": "Updated recommendation bullets.",
+        }
+        assert result["body_replaced"] is True
+        assert result["heading_rewritten"] is False
+
+    def test_replace_section_by_heading_can_rewrite_heading(self, docs_tools):
+        docs_tools.service.documents().get().execute.return_value = SECTION_DOC_RESPONSE
+        docs_tools.service.documents().batchUpdate().execute.return_value = {}
+        docs_tools.format_markdown = Mock(return_value={"actions": []})
+
+        result = docs_tools.replace_section_by_heading(
+            document_id="doc_123",
+            section_heading="Recommendations",
+            content="Refined action plan.",
+            new_heading="GA4 Correlation",
+            heading_level=3,
+        )
+
+        requests = docs_tools.service.documents().batchUpdate.call_args.kwargs["body"][
+            "requests"
+        ]
+        assert requests[0]["deleteContentRange"]["range"] == {
+            "startIndex": 55,
+            "endIndex": 88,
+        }
+        assert requests[1]["insertText"] == {
+            "location": {"index": 55},
+            "text": "### GA4 Correlation\n\nRefined action plan.\n\n",
+        }
+        assert result["heading_rewritten"] is True
+
+    def test_insert_section_after_heading_ambiguous_heading(self, docs_tools):
+        ambiguous_doc = {
+            "title": "Ambiguous",
+            "revisionId": "rev_amb",
+            "body": {
+                "content": [
+                    {
+                        "startIndex": 1,
+                        "endIndex": 12,
+                        "paragraph": {
+                            "paragraphStyle": {"namedStyleType": "HEADING_2"},
+                            "elements": [
+                                {"textRun": {"content": "Summary A\n", "textStyle": {}}}
+                            ],
+                        },
+                    },
+                    {
+                        "startIndex": 12,
+                        "endIndex": 23,
+                        "paragraph": {
+                            "paragraphStyle": {"namedStyleType": "HEADING_2"},
+                            "elements": [
+                                {"textRun": {"content": "Summary B\n", "textStyle": {}}}
+                            ],
+                        },
+                    },
+                ]
+            },
+        }
+        docs_tools.service.documents().get().execute.return_value = ambiguous_doc
+
+        with pytest.raises(AnchorResolutionError):
+            docs_tools.insert_section_after_heading(
+                document_id="doc_123",
+                after_heading="Summary",
+                section_heading="Next",
+                content="Body",
+            )

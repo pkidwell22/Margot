@@ -11,6 +11,7 @@ from app.services.context_launderer import (
     ProcessingMode,
     mark_as_processed,
     get_context_launderer,
+    should_preserve_exact_for_tool,
 )
 
 
@@ -165,6 +166,56 @@ class TestPreserveExact:
         )
         assert result.mode == ProcessingMode.RAW
         mock_llm_service.get_completion.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_docs_tools_bypass_laundering(self, launderer, mock_llm_service):
+        large_data = {"data": "x" * 10000}
+        result = await launderer.process_for_llm(
+            tool_name="gcloud_docs_get_document_structure",
+            raw_result=large_data,
+        )
+        assert result.mode == ProcessingMode.RAW
+        assert result.strategy == "preserve_exact"
+        mock_llm_service.get_completion.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_slides_tools_bypass_laundering(self, launderer, mock_llm_service):
+        large_data = {"data": "x" * 10000}
+        result = await launderer.process_for_llm(
+            tool_name="gcloud_slides_get_presentation_structure",
+            raw_result=large_data,
+        )
+        assert result.mode == ProcessingMode.RAW
+        assert result.strategy == "preserve_exact"
+        mock_llm_service.get_completion.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_sheets_tools_bypass_laundering(self, launderer, mock_llm_service):
+        large_data = {"data": "x" * 10000}
+        result = await launderer.process_for_llm(
+            tool_name="gcloud_sheets_get_values",
+            raw_result=large_data,
+        )
+        assert result.mode == ProcessingMode.RAW
+        assert result.strategy == "preserve_exact"
+        mock_llm_service.get_completion.assert_not_called()
+
+
+class TestWorkspacePreserveRule:
+    def test_docs_tools_match(self):
+        assert should_preserve_exact_for_tool("gcloud_docs_get_document_structure")
+        assert should_preserve_exact_for_tool("docs_edit_block")
+
+    def test_slides_tools_match(self):
+        assert should_preserve_exact_for_tool(
+            "gcloud_slides_get_presentation_structure"
+        )
+
+    def test_sheets_tools_match(self):
+        assert should_preserve_exact_for_tool("gcloud_sheets_get_values")
+
+    def test_non_workspace_tool_does_not_match(self):
+        assert not should_preserve_exact_for_tool("search_web")
 
 
 class TestAlreadyProcessed:

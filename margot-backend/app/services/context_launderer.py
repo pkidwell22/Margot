@@ -36,6 +36,15 @@ ALREADY_LAUNDERED_KEY = "__cl_processed__"
 Detection: isinstance(raw_result, dict) and raw_result.get(ALREADY_LAUNDERED_KEY) is True
 """
 
+_WORKSPACE_EXACT_PREFIXES = (
+    "gcloud_docs_",
+    "gcloud_slides_",
+    "gcloud_sheets_",
+    "docs_",
+    "slides_",
+    "sheets_",
+)
+
 
 # ---------------------------------------------------------------------------
 # Data contracts
@@ -75,6 +84,18 @@ def mark_as_processed(result_dict: dict) -> dict:
 def _is_already_processed(raw_result: Any) -> bool:
     return (
         isinstance(raw_result, dict) and raw_result.get(ALREADY_LAUNDERED_KEY) is True
+    )
+
+
+def should_preserve_exact_for_tool(tool_name: str) -> bool:
+    """Return True when a tool result should bypass laundering.
+
+    Google Docs, Slides, and Sheets results should stay exact because the
+    coordinator often needs precise structure, block boundaries, table/cell
+    data, and other edit-critical context that summary laundering can destroy.
+    """
+    return isinstance(tool_name, str) and tool_name.startswith(
+        _WORKSPACE_EXACT_PREFIXES
     )
 
 
@@ -294,6 +315,7 @@ class ContextLaunderer:
         start_time = time.perf_counter()
 
         # --- preserve_exact bypass ---
+        preserve_exact = preserve_exact or should_preserve_exact_for_tool(tool_name)
         if preserve_exact:
             content = _serialize(raw_result)
             result = LaunderedResult(

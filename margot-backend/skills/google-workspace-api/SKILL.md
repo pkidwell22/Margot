@@ -64,20 +64,32 @@ slash_commands:
 
 Use these API tools instead of browser automation for text content editing in Google Docs, Slides, and Sheets. Browser automation remains the correct choice for visual formatting, layout, or UI-only tasks.
 
+All Workspace tools (Docs, Slides, Sheets, Drive, Gmail, Calendar) automatically route to the **productivity account**. Connection selection is automatic — do not specify connection_id for standard calls.
+
 ## Google Docs — Create, Read, Replace, Anchored Edit
 
 ### Workflow: Create a Google Doc from chat/report text
 1. **Create native doc**: `docs_create_document(title, content, parent_folder_id)`
-2. **Verify/read structure**: `docs_get_document_structure(document_id)`
-3. **Refine if needed**: `docs_edit_block(...)` or `docs_replace_text(...)`
+2. **Format**: `docs_format_markdown(document_id)` — converts markdown syntax to native formatting
+3. **Verify**: `docs_get_document_structure(document_id)` — confirm formatting applied
+4. **Optional polish**: `docs_format_text/paragraph/list` for additional refinement
 
-Use `docs_create_document` instead of Drive upload-convert when turning generated text into a Google Doc.
+**Always call `docs_format_markdown` after creation when the content is markdown or report text.** A report request implies a presentable document, not raw text. For formatting, polish, or template workflows, prefer the `google-docs-formatting` skill (`/gdf`).
 
 ### Workflow: Edit a paragraph in a Google Doc
 1. **Read structure**: `docs_get_document_structure(document_id)` — returns blocks with `block_index`, `text`, `start_index`, `end_index`
 2. **Identify target**: Find the block by `block_index` or text content
 3. **Edit with safety**: `docs_edit_block(document_id, anchor, expected_text, new_text)` — fails if content changed since read
 4. **Verify**: `docs_get_document_structure(document_id)` — confirm the edit landed
+
+### Workflow: Update an existing report section in a Google Doc
+1. **Read structure**: `docs_get_document_structure(document_id)`
+2. **Prefer section-level helpers**:
+   - `docs_replace_section_by_heading(document_id, section_heading, content)` to rewrite a section
+   - `docs_insert_section_after_heading(document_id, after_heading, section_heading, content)` to add a new section
+3. **Verify**: `docs_get_document_structure(document_id)`
+
+Prefer these higher-level section tools over low-level `docs_edit_block` for report updates and doc enrichment workflows.
 
 ### Anchor types
 - `{"block_index": 0}` — direct ordinal from step 1
@@ -87,6 +99,17 @@ Use `docs_create_document` instead of Drive upload-convert when turning generate
 - `expected_text` must match current block content exactly (prevents stale edits)
 - Table cells are read-only in `edit_block` — use `docs_replace_text` for table changes
 - For simple global substitutions, use `docs_replace_text(document_id, old_text, new_text)`
+
+### Workflow: Insert a table into a Google Doc
+1. **Read structure**: `docs_get_document_structure(document_id)`
+2. **Insert table**: `docs_insert_table(document_id, insert_at={after_block: N}, rows=3, columns=4)`
+3. **Populate cells**: `docs_update_table_cells(document_id, table_index=0, cells=[{row:0, column:0, text:"Header"}, ...])`
+4. **Verify**: `docs_get_document_structure(document_id)` — confirm table_cell blocks with correct data
+
+### Workflow: Insert an image into a Google Doc
+1. **Read structure**: `docs_get_document_structure(document_id)`
+2. **Insert image**: `docs_insert_image(document_id, insert_at={after_heading: "Results"}, image_url="https://...", width=400)`
+3. **Verify**: `docs_get_document_structure(document_id)`
 
 ## Google Slides — Read, Replace, Anchored Shape Edit
 
@@ -135,9 +158,11 @@ Override with `export_format`: pdf, docx, xlsx, csv, pptx, txt, html.
 
 Both `gmail_send_message` and `gmail_create_draft` support Drive attachments.
 
-## When to use browser automation instead
+## When to use other skills instead
 
-This skill covers **text content** operations. For these tasks, use the `/google-workspace` browser skill instead:
+**For formatting, polish, or template workflows**, prefer the `google-docs-formatting` skill (`/gdf`). It guides professional document formatting, template population, markdown-to-doc publishing, and escalation decisions.
+
+**For visual/UI-only tasks**, use the `/google-workspace` browser skill:
 - Visual formatting (bold, italic, font size, colors)
 - Layout changes (margins, indentation, spacing)
 - Slide transitions, animations, or visual design

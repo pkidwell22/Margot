@@ -70,6 +70,7 @@ PROFILES: dict[str, ModelProfile] = {
         supports_structured_output=True,
         supports_reasoning_toggle=True,
         supports_reasoning_levels=True,
+        reasoning_required=True,  # Gemini 3.1 CT: reasoning is mandatory
         supports_stream_usage=True,
         supports_prompt_caching=False,
         reasoning_mode="openrouter_reasoning",

@@ -22,7 +22,9 @@ import { ToastContainer } from './components/Toast';
 import { useToast } from './contexts/ToastContext';
 import { setupKeyboardShortcuts } from './utils/keyboardShortcuts';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { TraceView } from './components/trace/TraceView';
+import { AssistantTurnView } from './components/AssistantTurnView';
+import { buildTurnsFromLegacy, buildStreamingTurn } from './utils/legacyAdapter';
+import type { AssistantTurn } from './types/parts';
 import { LightResearchProgress } from './components/LightResearchProgress';
 import { DeepResearchV2Progress } from './components/DeepResearchV2Progress';
 import { useAudioPlayback } from './hooks/useAudioPlayback';
@@ -118,6 +120,9 @@ function App() {
     logger.debug('[APP] Conversation update:', conversationId);
     // Keep sidebar state stable; useChat already updates the local conversation list.
     // Only ensure the active conversation stays selected here.
+    // Mark it as already restored so we do not immediately reload it from disk
+    // when a stream finishes.
+    restoredConversationRef.current = conversationId;
     setCurrentId(conversationId);
   }, [setCurrentId]);
 
@@ -125,7 +130,7 @@ function App() {
     modelResetRef.current();
   }, []);
 
-  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId, lightResearchProgress, deepResearchV2Progress, continueDeepResearchV2, traceEntries, hasMoreMessages, isLoadingOlderMessages, loadOlderMessages } = useChat({
+  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId, lightResearchProgress, deepResearchV2Progress, continueDeepResearchV2, traceEntries, hasMoreMessages, isLoadingOlderMessages, loadOlderMessages, activeParts } = useChat({
     onConversationUpdate: handleConversationUpdate,
     selectedModel,
     onModelReset: handleModelReset,
@@ -252,17 +257,46 @@ function App() {
 
   // Check if currently searching
   const isSearching = messages.some(m => m.isSearching);
-  const visibleTraceEntries = useMemo(
-    () => traceEntries.filter((entry) => entry.anchorMessageIndex >= 0),
-    [traceEntries],
-  );
+  // Parts-based turn model (ICF-003)
+  const assistantTurns = useMemo(() => {
+    const latestMessage = messages[messages.length - 1];
+    const shouldUseLivePartsForLatestTurn = (
+      activeParts.length > 0
+      && latestMessage?.role === 'assistant'
+    );
 
-  const latestRunningTraceId = useMemo(
-    () => [...visibleTraceEntries]
-      .reverse()
-      .find((entry) => entry.trace.status === 'running')?.traceId ?? null,
-    [visibleTraceEntries],
-  );
+    if (shouldUseLivePartsForLatestTurn) {
+      return buildTurnsFromLegacy(messages.slice(0, -1), traceEntries)
+        .concat(buildStreamingTurn(messages, activeParts));
+    }
+    return buildTurnsFromLegacy(messages, traceEntries);
+  }, [messages, traceEntries, activeParts]);
+
+  // O(1) lookup by assistant message index
+  const assistantTurnMap = useMemo(() => {
+    const map = new Map<number, AssistantTurn>();
+    for (const turn of assistantTurns) {
+      if (turn.assistantMessageIndex != null) {
+        map.set(turn.assistantMessageIndex, turn);
+      }
+    }
+    return map;
+  }, [assistantTurns]);
+
+  const latestRunningWorkTarget = useMemo(() => {
+    for (let i = assistantTurns.length - 1; i >= 0; i--) {
+      for (let j = assistantTurns[i].parts.length - 1; j >= 0; j--) {
+        const part = assistantTurns[i].parts[j];
+        if (part.type === 'tool' && part.tool.status === 'running') {
+          return { kind: 'tool' as const, id: part.tool.callId };
+        }
+        if (part.type === 'reasoning' && part.running) {
+          return { kind: 'reasoning' as const, id: part.id };
+        }
+      }
+    }
+    return null;
+  }, [assistantTurns]);
 
   // Load conversations on mount
   useEffect(() => {
@@ -362,7 +396,12 @@ function App() {
       && latestMessage.content.trim().length > 0
     );
 
-    if (!assistantStreamingTextStarted && latestRunningTraceId && latestTraceRef.current) {
+    if (assistantStreamingTextStarted) {
+      scrollToBottom(behavior);
+      return;
+    }
+
+    if (latestRunningWorkTarget && latestTraceRef.current) {
       latestTraceRef.current.scrollIntoView({
         behavior,
         block: 'end',
@@ -371,7 +410,7 @@ function App() {
     }
 
     scrollToBottom(behavior);
-  }, [latestRunningTraceId, messages]);
+  }, [latestRunningWorkTarget, messages]);
 
   const handleScroll = useCallback(() => {
     // Scroll handling for auto-scroll behavior
@@ -982,38 +1021,42 @@ function App() {
                 : isLastUserMessage
             );
 
-            return (
-              <React.Fragment key={index}>
-                <ChatMessage message={message} index={index} />
-                  {visibleTraceEntries
-                    .filter((entry) => entry.anchorMessageIndex === index)
-                    .map((entry) => (
-                      <div key={entry.traceId} className="flex justify-start message-wrapper trace-message-wrapper">
-                        <div
-                          className="message message-assistant trace-inline-container"
-                          data-trace-id={entry.traceId}
-                          ref={entry.traceId === latestRunningTraceId ? latestTraceRef : null}
-                        >
-                          <TraceView
-                            trace={entry.trace}
-                            compact={false}
-                          isItemExpanded={isTraceItemExpanded}
-                          onItemExpandedChange={setTraceItemExpanded}
-                        />
-                        </div>
-                      </div>
-                  ))}
-                {showLightResearchAfter && (
-                  <LightResearchProgress progress={lightResearchProgress} />
-                )}
-                {showDeepResearchV2After && (
-                  <DeepResearchV2Progress
-                    progress={deepResearchV2Progress}
-                    onContinueResearch={continueDeepResearchV2}
-                  />
-                )}
-              </React.Fragment>
-            );
+            // User messages: render with ChatMessage + research progress
+            if (message.role === 'user') {
+              return (
+                <React.Fragment key={index}>
+                  <ChatMessage message={message} index={index} />
+                  {showLightResearchAfter && (
+                    <LightResearchProgress progress={lightResearchProgress} />
+                  )}
+                  {showDeepResearchV2After && (
+                    <DeepResearchV2Progress
+                      progress={deepResearchV2Progress}
+                      onContinueResearch={continueDeepResearchV2}
+                    />
+                  )}
+                </React.Fragment>
+              );
+            }
+
+            // Assistant messages: render via parts-based timeline
+            const turn = assistantTurnMap.get(index);
+            if (turn) {
+              return (
+                <AssistantTurnView
+                  key={turn.turnId}
+                  turn={turn}
+                  isItemExpanded={isTraceItemExpanded}
+                  onItemExpandedChange={setTraceItemExpanded}
+                  isLastTurn={index === messages.length - 1}
+                  latestRunningWorkTarget={latestRunningWorkTarget}
+                  scrollRef={latestTraceRef}
+                />
+              );
+            }
+
+            // Fallback: orphaned assistant message without a matching turn
+            return <ChatMessage key={index} message={message} index={index} />;
           })}
           {isStreaming && !messages[messages.length - 1]?.content && !toolStatus && !statusInfo &&
            !deepResearchV2Progress.isActive && !lightResearchProgress.isActive && (

@@ -52,7 +52,7 @@ slash_commands:
 
 # Google Workspace Web Automation
 
-> **For API-native text editing** (Docs, Slides, Sheets content changes, Drive attachments), prefer the `google-workspace-api` skill or `/gdocs` / `/gslides` / `/gsheets-semantic` commands. This browser skill is for **visual formatting, layout, and UI-only tasks** that the API tools do not cover.
+> **For API-native text editing** (Docs, Slides, Sheets content changes, Drive attachments), prefer the `google-workspace-api` skill or `/gdocs` / `/gslides` / `/gsheets-semantic` commands. **For professional formatting workflows** (structure normalization, templates, markdown publishing), prefer the `google-docs-formatting` skill (`/gdf`). This browser skill is for **visual formatting, layout, and UI-only tasks** that neither the API tools nor the formatting skill can handle — use it only after `google-docs-formatting` determines browser escalation is needed.
 
 ## Google Docs
 

@@ -2188,6 +2188,18 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
   line-height: 1.5;
 }
 
+.assistant-text-after-trace {
+  margin-top: -2px;
+}
+
+.message-assistant.assistant-text-after-trace {
+  padding-top: 0;
+}
+
+.message-assistant.assistant-text-after-trace .message-content > :first-child {
+  margin-top: 0;
+}
+
 .message-content .markdown-p {
   margin: 4px 0;
 }
@@ -2952,7 +2964,7 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
 }
 
 .trace-message-wrapper {
-  margin-bottom: 8px;
+  margin-bottom: 0;
   width: 100%;
   max-width: 100%;
 }
@@ -2966,6 +2978,18 @@ body.is-fullscreen .titlebar-controls.sidebar-open {
   padding: 0;
   box-sizing: border-box;
   animation: none;
+}
+
+.message.message-assistant.trace-inline-container {
+  padding: 0;
+}
+
+.assistant-trace-segment {
+  margin: 0;
+}
+
+.assistant-trace-segment + .assistant-trace-segment {
+  margin-top: 6px;
 }
 
 .trace-inline-container > [data-component="trace-view"] {

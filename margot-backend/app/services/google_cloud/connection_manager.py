@@ -202,6 +202,44 @@ class GoogleCloudConnectionManager:
 
         return self._row_to_dict(row)
 
+    async def get_connection_for_type(
+        self, db: AsyncSession, user_id: str, connection_type: str
+    ) -> Optional[dict]:
+        """Get the best active connection of a given type for a user.
+
+        Prefers is_default, then most recently used. Returns at most one
+        connection, resolved entirely in the database query.
+
+        Args:
+            db: Database session
+            user_id: User identifier
+            connection_type: Connection type ("marketing" or "productivity")
+
+        Returns:
+            Connection record as dict, or None if no matching connection exists.
+        """
+        query = text("""
+            SELECT id, user_id, name, description, connection_type, google_email,
+                   google_user_id, scopes, is_active, is_default, last_used_at,
+                   created_at, updated_at
+            FROM google_cloud_connections
+            WHERE user_id = :user_id
+              AND connection_type = :connection_type
+              AND is_active = TRUE
+            ORDER BY is_default DESC, last_used_at DESC NULLS LAST
+            LIMIT 1
+        """)
+
+        result = await db.execute(
+            query, {"user_id": user_id, "connection_type": connection_type}
+        )
+        row = result.fetchone()
+
+        if not row:
+            return None
+
+        return self._row_to_dict(row)
+
     async def list_connections(
         self, db: AsyncSession, user_id: str, active_only: bool = True
     ) -> List[dict]:
@@ -543,7 +581,19 @@ class GoogleCloudConnectionManager:
             )
 
     async def _unset_other_defaults(self, db: AsyncSession, user_id: str):
-        """Unset all other default connections for user."""
+        """Unset all other default connections for user.
+
+        KNOWN LIMITATION (GDU2-002): is_default is a single global flag per
+        user, not per connection_type.  Setting a marketing connection as
+        default unsets the productivity connection's default flag and vice
+        versa.  Runtime credential resolution works correctly regardless
+        because it resolves by connection_type via get_connection_for_type(),
+        not by is_default.  The flag primarily affects UI presentation and
+        the get_default_connection() fallback for unmapped tools.
+
+        Future fix if needed: unique constraint on
+        (user_id, connection_type) WHERE is_default = TRUE.
+        """
         query = text("""
             UPDATE google_cloud_connections
             SET is_default = FALSE

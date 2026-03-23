@@ -24,6 +24,40 @@ import type {
   TraceSummary,
 } from '../types/trace';
 
+export function finalizeExecutionTrace(
+  trace: ExecutionTrace,
+  outcome: 'complete' | 'error' = 'complete',
+  timestamp: string = new Date().toISOString(),
+): ExecutionTrace {
+  if (trace.status === 'complete') return trace;
+
+  const updated = structuredClone(trace);
+  for (const step of updated.steps) {
+    for (const tool of step.toolCalls) {
+      if (tool.status === 'running' || tool.status === 'pending') {
+        tool.status = outcome === 'error' ? 'error' : 'success';
+        if (outcome === 'error' && !tool.error) {
+          tool.error = 'Stream ended before tool completed';
+        }
+        tool.completedAt = tool.completedAt || timestamp;
+      }
+    }
+    if (step.status === 'running') {
+      step.status = 'complete';
+      step.completedAt = step.completedAt || timestamp;
+    }
+  }
+
+  for (const agent of updated.subagents) {
+    if (agent.status === 'running') {
+      agent.status = outcome === 'error' ? 'error' : 'complete';
+    }
+  }
+
+  updated.status = 'complete';
+  return updated;
+}
+
 
 export function useTrace() {
   const [trace, setTrace] = useState<ExecutionTrace | null>(null);
@@ -240,31 +274,11 @@ export function useTrace() {
     traceRef.current = null;
   }, []);
 
-  /** Finalize trace on stream error — mark running tools/steps as errored. */
-  const finalizeTrace = useCallback(() => {
+  /** Finalize trace when the stream ends so running items stop animating. */
+  const finalizeTrace = useCallback((outcome: 'complete' | 'error' = 'complete') => {
     setTrace(prev => {
       if (!prev || prev.status === 'complete') return prev;
-      const updated = structuredClone(prev);
-      const now = new Date().toISOString();
-      for (const step of updated.steps) {
-        for (const tool of step.toolCalls) {
-          if (tool.status === 'running' || tool.status === 'pending') {
-            tool.status = 'error';
-            tool.error = 'Stream ended before tool completed';
-            tool.completedAt = now;
-          }
-        }
-        if (step.status === 'running') {
-          step.status = 'complete';
-          step.completedAt = now;
-        }
-      }
-      for (const agent of updated.subagents) {
-        if (agent.status === 'running') {
-          agent.status = 'error';
-        }
-      }
-      updated.status = 'complete';
+      const updated = finalizeExecutionTrace(prev, outcome);
       traceRef.current = updated;
       return updated;
     });
@@ -295,6 +309,8 @@ export function useTrace() {
 
   return {
     trace,
+    /** Ref for synchronous access to latest trace state (ICF-002). */
+    traceRef,
     traceSummary,
     handleTraceEvent,
     resetTrace,

@@ -1357,6 +1357,237 @@ async def docs_edit_block(
         return _err(e, "docs_edit_block")
 
 
+async def docs_insert_section_after_heading(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(
+            user_id, "docs_insert_section_after_heading", connection_id
+        )
+
+        def _sync():
+            docs = DocsTools(credentials=creds)
+            result = docs.insert_section_after_heading(
+                arguments.get("document_id", ""),
+                arguments.get("after_heading", ""),
+                arguments.get("section_heading", ""),
+                arguments.get("content", ""),
+                heading_level=arguments.get("heading_level", 2),
+                format_markdown=arguments.get("format_markdown", True),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "docs_insert_section_after_heading")
+
+
+async def docs_replace_section_by_heading(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(
+            user_id, "docs_replace_section_by_heading", connection_id
+        )
+
+        def _sync():
+            docs = DocsTools(credentials=creds)
+            result = docs.replace_section_by_heading(
+                arguments.get("document_id", ""),
+                arguments.get("section_heading", ""),
+                arguments.get("content", ""),
+                new_heading=arguments.get("new_heading"),
+                heading_level=arguments.get("heading_level"),
+                format_markdown=arguments.get("format_markdown", True),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "docs_replace_section_by_heading")
+
+
+# =============================================================================
+# Docs Formatting (3 tools)
+# =============================================================================
+
+
+async def docs_format_text(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(user_id, "docs_format_text", connection_id)
+
+        def _sync():
+            docs = DocsTools(credentials=creds)
+            result = docs.format_text(
+                arguments.get("document_id", ""),
+                arguments.get("target", {}),
+                bold=arguments.get("bold"),
+                italic=arguments.get("italic"),
+                underline=arguments.get("underline"),
+                strikethrough=arguments.get("strikethrough"),
+                font_size=arguments.get("font_size"),
+                foreground_color=arguments.get("foreground_color"),
+                link_url=arguments.get("link_url"),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "docs_format_text")
+
+
+async def docs_format_paragraph(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(user_id, "docs_format_paragraph", connection_id)
+
+        def _sync():
+            docs = DocsTools(credentials=creds)
+            result = docs.format_paragraph(
+                arguments.get("document_id", ""),
+                arguments.get("target", {}),
+                named_style=arguments.get("named_style"),
+                alignment=arguments.get("alignment"),
+                line_spacing=arguments.get("line_spacing"),
+                space_above=arguments.get("space_above"),
+                space_below=arguments.get("space_below"),
+                indent_start=arguments.get("indent_start"),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "docs_format_paragraph")
+
+
+async def docs_apply_list(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(user_id, "docs_apply_list", connection_id)
+
+        def _sync():
+            docs = DocsTools(credentials=creds)
+            result = docs.apply_list(
+                arguments.get("document_id", ""),
+                arguments.get("target", {}),
+                list_type=arguments.get("list_type", "BULLET"),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "docs_apply_list")
+
+
+# =============================================================================
+# Docs Images (1 tool)
+# =============================================================================
+
+
+async def docs_insert_image(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(user_id, "docs_insert_image", connection_id)
+
+        def _sync():
+            docs = DocsTools(credentials=creds)
+            result = docs.insert_image(
+                arguments.get("document_id", ""),
+                arguments.get("insert_at", {}),
+                arguments.get("image_url", ""),
+                width=arguments.get("width"),
+                height=arguments.get("height"),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "docs_insert_image")
+
+
+# =============================================================================
+# Docs Tables (2 tools)
+# =============================================================================
+
+
+async def docs_insert_table(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(user_id, "docs_insert_table", connection_id)
+
+        def _sync():
+            docs = DocsTools(credentials=creds)
+            result = docs.insert_table(
+                arguments.get("document_id", ""),
+                arguments.get("insert_at", {}),
+                arguments.get("rows", 1),
+                arguments.get("columns", 1),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "docs_insert_table")
+
+
+async def docs_update_table_cells(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(user_id, "docs_update_table_cells", connection_id)
+
+        def _sync():
+            docs = DocsTools(credentials=creds)
+            result = docs.update_table_cells(
+                arguments.get("document_id", ""),
+                arguments.get("table_index", 0),
+                arguments.get("cells", []),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "docs_update_table_cells")
+
+
+# =============================================================================
+# Docs Markdown Cleanup (1 tool)
+# =============================================================================
+
+
+async def docs_format_markdown(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(user_id, "docs_format_markdown", connection_id)
+
+        def _sync():
+            docs = DocsTools(credentials=creds)
+            result = docs.format_markdown(
+                arguments.get("document_id", ""),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "docs_format_markdown")
+
+
 # =============================================================================
 # Slides (3 tools)
 # =============================================================================
@@ -1510,11 +1741,28 @@ def register_productivity_tools(runtime) -> None:
         "sheets_update_cell_by_lookup", sheets_update_cell_by_lookup
     )
     runtime.register_handler("sheets_update_row_by_lookup", sheets_update_row_by_lookup)
-    # Docs (4)
+    # Docs (6)
     runtime.register_handler("docs_create_document", docs_create_document)
     runtime.register_handler("docs_get_document_structure", docs_get_document_structure)
     runtime.register_handler("docs_replace_text", docs_replace_text)
     runtime.register_handler("docs_edit_block", docs_edit_block)
+    runtime.register_handler(
+        "docs_insert_section_after_heading", docs_insert_section_after_heading
+    )
+    runtime.register_handler(
+        "docs_replace_section_by_heading", docs_replace_section_by_heading
+    )
+    # Docs formatting (3)
+    runtime.register_handler("docs_format_text", docs_format_text)
+    runtime.register_handler("docs_format_paragraph", docs_format_paragraph)
+    runtime.register_handler("docs_apply_list", docs_apply_list)
+    # Docs images (1)
+    runtime.register_handler("docs_insert_image", docs_insert_image)
+    # Docs tables (2)
+    runtime.register_handler("docs_insert_table", docs_insert_table)
+    runtime.register_handler("docs_update_table_cells", docs_update_table_cells)
+    # Docs markdown cleanup (1)
+    runtime.register_handler("docs_format_markdown", docs_format_markdown)
     # Slides (3)
     runtime.register_handler(
         "slides_get_presentation_structure", slides_get_presentation_structure

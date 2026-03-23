@@ -25,6 +25,11 @@ class TestToolSetDefinitions:
         assert "gcloud_docs_create_document" in DOCS_WRITE_TOOLS
         assert "gcloud_docs_replace_text" in DOCS_WRITE_TOOLS
         assert "gcloud_docs_edit_block" in DOCS_WRITE_TOOLS
+        assert "gcloud_docs_insert_section_after_heading" in DOCS_WRITE_TOOLS
+        assert "gcloud_docs_replace_section_by_heading" in DOCS_WRITE_TOOLS
+        assert "gcloud_docs_format_text" in DOCS_WRITE_TOOLS
+        assert "gcloud_docs_format_paragraph" in DOCS_WRITE_TOOLS
+        assert "gcloud_docs_apply_list" in DOCS_WRITE_TOOLS
 
     def test_docs_verify_tools_contain_expected(self):
         assert "gcloud_docs_get_document_structure" in DOCS_VERIFY_TOOLS

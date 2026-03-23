@@ -13,125 +13,10 @@ from pathlib import Path
 
 from app.mcp.redact import redact_tool_args
 
+# Single source of truth for tool-to-connection-type mapping (GDU2-001)
+from app.services.google_cloud.credential_provider import TOOL_CONNECTION_TYPE
+
 logger = logging.getLogger(__name__)
-
-# Tool-to-connection-type mapping
-TOOL_CONNECTION_MAPPING = {
-    # Gmail tools → productivity connection
-    "gmail_send_message": "productivity",
-    "gmail_create_draft": "productivity",
-    "gmail_reply_to_message": "productivity",
-    "gmail_list_messages": "productivity",
-    "gmail_search_messages": "productivity",
-    "gmail_get_message": "productivity",
-    "gmail_get_thread": "productivity",
-    "gmail_list_threads": "productivity",
-    "gmail_get_attachment": "productivity",
-    "gmail_modify_labels": "productivity",
-    "gmail_list_labels": "productivity",
-    "gmail_mark_as_read": "productivity",
-    "gmail_mark_as_unread": "productivity",
-    "gmail_batch_delete": "productivity",
-    "gmail_batch_archive": "productivity",
-
-    # Drive tools → productivity connection
-    "drive_search_files": "productivity",
-    "drive_list_files_in_folder": "productivity",
-    "drive_list_recent_files": "productivity",
-    "drive_get_file_metadata": "productivity",
-    "drive_read_file_content": "productivity",
-    "drive_export_google_doc": "productivity",
-    "drive_download_file": "productivity",
-    "drive_upload_file": "productivity",
-    "drive_list_folders": "productivity",
-    "drive_create_folder": "productivity",
-
-    # Sheets tools → productivity connection
-    "sheets_get_values": "productivity",
-    "sheets_get_multiple_ranges": "productivity",
-    "sheets_get_metadata": "productivity",
-    "sheets_update_values": "productivity",
-    "sheets_append_values": "productivity",
-    "sheets_batch_update": "productivity",
-    "sheets_spreadsheet_batch_update": "productivity",
-    "sheets_clear_range": "productivity",
-    "sheets_copy_paste": "productivity",
-
-    # Calendar tools → productivity connection
-    "gcal_list_calendars": "productivity",
-    "gcal_get_primary_calendar": "productivity",
-    "gcal_list_events": "productivity",
-    "gcal_get_event": "productivity",
-    "gcal_search_events": "productivity",
-    "gcal_create_event": "productivity",
-    "gcal_quick_add": "productivity",
-    "gcal_update_event": "productivity",
-    "gcal_delete_event": "productivity",
-    "gcal_create_recurring_event": "productivity",
-    "gcal_list_recurring_instances": "productivity",
-    "gcal_check_freebusy": "productivity",
-    "gcal_find_available_slots": "productivity",
-
-    # PageSpeed Insights tools → productivity connection
-    "pagespeed_run_analysis": "productivity",
-    "pagespeed_compare_mobile_desktop": "productivity",
-
-    # GA4 Account & Property tools → marketing connection
-    "get_account_summaries": "marketing",
-    "get_property_details": "marketing",
-    "find_ga4_property": "marketing",
-    "list_ga4_properties": "marketing",
-
-    # GA4 Data Streams → marketing connection
-    "list_data_streams": "marketing",
-    "get_data_stream": "marketing",
-
-    # GA4 Google Ads → marketing connection
-    "list_google_ads_links": "marketing",
-    "find_google_ads_link": "marketing",
-
-    # GA4 Custom Dimensions & Metrics → marketing connection
-    "get_custom_dimensions_and_metrics": "marketing",
-    "list_custom_dimensions": "marketing",
-    "list_custom_metrics": "marketing",
-    "get_custom_dimension": "marketing",
-    "get_custom_metric": "marketing",
-
-    # GA4 Conversions & Key Events → marketing connection
-    "list_conversion_events": "marketing",
-    "get_conversion_event": "marketing",
-    "list_key_events": "marketing",
-    "get_key_event": "marketing",
-
-    # GA4 Measurement Protocol → marketing connection
-    "list_measurement_protocol_secrets": "marketing",
-    "get_measurement_protocol_secret": "marketing",
-
-    # GA4 Reporting → marketing connection
-    "run_report": "marketing",
-    "run_ga4_report": "marketing",
-    "run_realtime_report": "marketing",
-    "get_ga4_top_pages": "marketing",
-
-    # GSC tools → marketing connection
-    "query_gsc_analytics": "marketing",
-    "gsc_search_analytics_query": "marketing",
-    "gsc_sitemaps_list": "marketing",
-    "list_gsc_sites": "marketing",
-    "get_gsc_top_queries": "marketing",
-    "find_gsc_site": "marketing",
-
-    # GMC tools → marketing connection
-    "gmc_products_list": "marketing",
-    "gmc_products_get": "marketing",
-    "gmc_accounts_list": "marketing",
-    "gmc_accounts_get": "marketing",
-    "gmc_accounts_issues_list": "marketing",
-    "find_gmc_account": "marketing",
-
-    # Helper → marketing connection
-    "summary": "marketing",
-}
 
 
 class GoogleCloudMCPClient:
@@ -384,7 +269,7 @@ class GoogleCloudMCPClient:
             return
 
         # Check if this tool requires a specific connection type
-        required_connection_type = TOOL_CONNECTION_MAPPING.get(tool_name)
+        required_connection_type = TOOL_CONNECTION_TYPE.get(tool_name)
         if not required_connection_type:
             logger.debug(f"Tool {tool_name} has no specific connection type mapping, will use default")
             return
@@ -393,37 +278,26 @@ class GoogleCloudMCPClient:
         user_id = arguments.get("user_id", "default-user")
 
         try:
-            # Import here to avoid circular dependency
-            from app.database import get_db
+            from app.database import get_db_session
             from app.services.google_cloud.connection_manager import get_connection_manager
 
-            # Get database session
-            async for db in get_db():
-                connection_manager = get_connection_manager()
+            cm = get_connection_manager()
+            async with get_db_session() as db:
+                conn = await cm.get_connection_for_type(
+                    db, user_id, required_connection_type
+                )
 
-                # Get all connections for this user
-                connections = await connection_manager.list_connections(db, user_id, active_only=True)
-
-                # Find connection matching required type
-                matching_connection = None
-                for conn in connections:
-                    if conn["connection_type"] == required_connection_type:
-                        matching_connection = conn
-                        break
-
-                if matching_connection:
-                    arguments["connection_id"] = str(matching_connection["id"])
+                if conn:
+                    arguments["connection_id"] = str(conn["id"])
                     logger.info(
                         f"Auto-selected {required_connection_type} connection: "
-                        f"{matching_connection['name']} ({matching_connection['google_email']})"
+                        f"{conn['name']} ({conn['google_email']})"
                     )
                 else:
                     logger.warning(
-                        f"No {required_connection_type} connection found for user {user_id}. "
-                        f"Tool {tool_name} may fail due to insufficient scopes."
+                        f"No active {required_connection_type} connection found "
+                        f"for user {user_id}. Tool {tool_name} may fail."
                     )
-
-                break  # Exit after first iteration
 
         except Exception as e:
             logger.error(f"Failed to auto-select connection: {e}")

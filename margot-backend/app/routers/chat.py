@@ -633,7 +633,16 @@ def build_tool_turn_assistant_msg(
 
     Combines all tool_calls into a single message and attaches
     provider reasoning using docs-aligned fields only.
+
+    Applies a strict downgrade strategy for replay safety:
+      1. Sanitize structured details (only keep entries with non-whitespace text)
+      2. If safe structured details survive → attach as reasoning_details
+      3. Otherwise collapse to plain reasoning text or omit entirely
     """
+    from app.services.models.adapters.openrouter_chat import (
+        _sanitize_reasoning_details,
+    )
+
     assistant_msg: dict = {
         "role": "assistant",
         "content": "",
@@ -649,11 +658,25 @@ def build_tool_turn_assistant_msg(
             for tc in tool_calls_list
         ],
     }
-    # Preserve provider reasoning using docs-aligned fields only
-    if iter_reasoning_details:
-        assistant_msg["reasoning_details"] = iter_reasoning_details
-    elif iter_reasoning_text:
-        assistant_msg["reasoning"] = iter_reasoning_text
+
+    # --- Strict downgrade: structured details → plain text → omit ---
+    safe_details = _sanitize_reasoning_details(iter_reasoning_details)
+    if safe_details:
+        assistant_msg["reasoning_details"] = safe_details
+    else:
+        # Collapse: try accumulated plain text, then extract from details
+        plain = (iter_reasoning_text or "").strip()
+        if not plain and iter_reasoning_details:
+            # Salvage readable text from entries that didn't survive sanitization
+            parts = []
+            for entry in iter_reasoning_details:
+                for key in ("text", "summary", "content"):
+                    val = entry.get(key)
+                    if isinstance(val, str) and val.strip():
+                        parts.append(val.strip())
+            plain = " ".join(parts)
+        if plain:
+            assistant_msg["reasoning"] = plain
     return assistant_msg
 
 
@@ -1105,7 +1128,7 @@ async def stream_with_tool_calling(
                         )
 
                 # Accumulate reasoning for tool-turn preservation
-                if chunk.reasoning_text:
+                if chunk.reasoning_text and chunk.reasoning_text.strip():
                     iter_reasoning_text += chunk.reasoning_text
                 if chunk.reasoning_details:
                     iter_reasoning_details.extend(chunk.reasoning_details)

@@ -140,12 +140,12 @@ class TestNormalizeChunkReasoning:
         norm2 = OpenRouterChatAdapter._normalize_chunk(chunk2)
         assert norm2.reasoning_text == "fallback"
 
-    def test_encrypted_detail_preserved(self):
+    def test_encrypted_only_detail_dropped_for_replay_safety(self):
+        """Opaque-only details (no readable text) are dropped by sanitization."""
         detail = _make_detail_obj(type="reasoning.encrypted", encrypted="abc123")
         chunk = _make_chunk(reasoning_details=[detail])
         norm = OpenRouterChatAdapter._normalize_chunk(chunk)
-        assert norm.reasoning_details[0]["type"] == "reasoning.encrypted"
-        assert norm.reasoning_details[0]["encrypted"] == "abc123"
+        assert norm.reasoning_details is None
 
     def test_multiple_details(self):
         d1 = _make_detail_obj(type="reasoning.text", text="step 1")
@@ -388,12 +388,12 @@ class TestCompatFields:
 
 
 class TestDetailAttributes:
-    def test_data_attribute_extracted(self):
-        """Detail with 'data' field preserved."""
+    def test_data_only_detail_dropped_for_replay_safety(self):
+        """Opaque detail with only 'data' field is dropped (no readable text)."""
         detail = _make_detail_obj(type="reasoning.encrypted", data="encrypted-payload")
         chunk = _make_chunk(reasoning_details=[detail])
         norm = OpenRouterChatAdapter._normalize_chunk(chunk)
-        assert norm.reasoning_details[0]["data"] == "encrypted-payload"
+        assert norm.reasoning_details is None
 
     def test_signature_attribute_extracted(self):
         """Detail with 'signature' field preserved."""
@@ -404,12 +404,12 @@ class TestDetailAttributes:
         norm = OpenRouterChatAdapter._normalize_chunk(chunk)
         assert norm.reasoning_details[0]["signature"] == "sig-abc"
 
-    def test_encrypted_legacy_still_read(self):
-        """Detail with 'encrypted' field still captured for backward compat."""
+    def test_encrypted_only_detail_dropped_for_replay_safety(self):
+        """Detail with only 'encrypted' field is dropped (no readable text)."""
         detail = _make_detail_obj(type="reasoning.encrypted", encrypted="legacy-enc")
         chunk = _make_chunk(reasoning_details=[detail])
         norm = OpenRouterChatAdapter._normalize_chunk(chunk)
-        assert norm.reasoning_details[0]["encrypted"] == "legacy-enc"
+        assert norm.reasoning_details is None
 
     def test_dict_detail_passthrough(self):
         """Dict details are preserved as-is without filtering."""

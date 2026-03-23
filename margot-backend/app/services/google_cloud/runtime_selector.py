@@ -42,15 +42,17 @@ def get_google_runtime() -> GoogleToolRuntime:
 
     mode = GoogleRuntimeMode(settings.google_tool_runtime_mode)
 
-    subprocess_rt = SubprocessGoogleRuntime()
-    _subprocess_instance = subprocess_rt
-
     if mode == GoogleRuntimeMode.SUBPROCESS:
+        subprocess_rt = SubprocessGoogleRuntime()
+        _subprocess_instance = subprocess_rt
         _runtime_instance = subprocess_rt
     elif mode == GoogleRuntimeMode.DIRECT:
+        # No subprocess created — fallback lazily creates one if needed
         direct_rt = _build_direct_runtime()
         _runtime_instance = direct_rt
     elif mode == GoogleRuntimeMode.SHADOW:
+        subprocess_rt = SubprocessGoogleRuntime()
+        _subprocess_instance = subprocess_rt
         direct_rt = _build_direct_runtime()
         _runtime_instance = ShadowGoogleRuntime(subprocess_rt, direct_rt)
 
