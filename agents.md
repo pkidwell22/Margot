@@ -50,7 +50,8 @@ Backend
 - Context laundering for tool-result reinjection
 - Memory-backed conversation context
 - Browser control plus recording/flow tooling
-- Google Cloud multi-connection runtime
+- Google Cloud multi-connection runtime with native Docs report composition,
+  section-aware updates, and document QA verification
 - Scheduled-task execution with verification guardrails
 - Light Research and Deep Research V2
 - Nano Banana images, Veo video, and TTS
@@ -99,6 +100,10 @@ Interactive coordinator resilience:
 - pre-first-real-chunk failure classification
 - one retry for selected transient failures
 - fallback to default certified coordinator for selected model/provider failures
+- provider reasoning is sanitized before trace emission and reinjection so
+  empty/invalid thinking blocks do not poison subsequent tool-loop turns
+- reasoning-required profiles are handled explicitly for providers/endpoints
+  that reject disable payloads
 
 Scheduled tasks do not participate in user-selected coordinator routing; they stay pinned to the default certified coordinator path.
 
@@ -137,6 +142,11 @@ Current strategies surfaced in traces/logs include:
 - `structured_search_extract` for deterministic search-result compression
 - `llm_summary` for helper-model summarization
 - `fallback_truncate`, `pass_through`, `already_processed`, and `preserve_exact` for non-LLM paths
+
+Current exact-preservation rule:
+
+- Google Docs, Slides, and Sheets tool outputs bypass laundering and stay exact
+  so the coordinator can safely plan structure-aware edits against full payloads
 
 Deep Research V2 continues to use worker-side structured compression upstream and marks those results as already processed so the shared launderer does not summarize them again.
 
@@ -253,6 +263,9 @@ Current state:
 - browser automation remains an active runtime surface
 - browser-control tasks route through browser agent services and Playwright-backed tooling
 - Teach/recording flow endpoints are active and remain part of the codebase
+- normal chat sessions explicitly prefer non-browser retrieval/research tools;
+  browser control is reserved for explicit browser tasks, rendered-page
+  inspection, or workflows that truly require page actions
 
 ## Memory System
 
@@ -292,6 +305,14 @@ Current note:
 
 - Google tooling is backend-local; a separate Cloud Run MCP runtime is not required by the active code path
 - multi-connection management is an active part of the system
+- marketing vs productivity Google connection routing is active in the direct
+  runtime
+- Google Docs now has a first-class native authoring stack including:
+  - `docs_compose_report` for structured report creation
+  - `docs_append_to_section`, `docs_insert_section_after_heading`, and
+    `docs_replace_section_by_heading` for section-aware updates
+  - `docs_qa_check` for post-create/post-edit verification
+  - native Docs formatting, tables, images, and markdown-import fallback tools
 
 ### Media
 
@@ -371,4 +392,4 @@ Current iOS defaults visible in code:
 
 ## Last Updated
 
-- Reviewed against current branch code on 2026-03-21
+- Reviewed against current branch code on 2026-03-23

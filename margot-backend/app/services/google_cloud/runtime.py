@@ -90,6 +90,8 @@ MUTATING_TOOLS: set[str] = {
     "docs_apply_list",
     "docs_format_markdown",
     "docs_insert_image",
+    "docs_compose_report",
+    "docs_append_to_section",
     "docs_insert_table",
     "docs_update_table_cells",
     # Slides

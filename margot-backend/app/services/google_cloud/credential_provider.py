@@ -124,6 +124,12 @@ TOOL_CONNECTION_TYPE: Dict[str, str] = {
     "docs_format_markdown": "productivity",
     # Docs images (1)
     "docs_insert_image": "productivity",
+    # Docs report composition (1)
+    "docs_compose_report": "productivity",
+    # Docs section updates (1)
+    "docs_append_to_section": "productivity",
+    # Docs QA verification (1)
+    "docs_qa_check": "productivity",
     # Docs tables (2)
     "docs_insert_table": "productivity",
     "docs_update_table_cells": "productivity",

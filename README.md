@@ -8,6 +8,8 @@ Margot is an AI assistant platform with three active clients:
 
 The current product centers on a model-selectable coordinator, chat-scoped internet provider selection, inline reasoning/tool traces, context laundering for large tool payloads, browser automation, research modes, scheduled tasks, skills, media generation, and multi-connection Google Cloud tooling.
 
+Google Docs is now a first-class native workflow in the backend: Margot can compose structured report docs, update existing sections with section-aware tools, insert native tables/images, and run post-edit QA verification.
+
 ## Current Product Surface
 
 ### Desktop (`margot-ui/`)
@@ -34,12 +36,15 @@ The current product centers on a model-selectable coordinator, chat-scoped inter
 - Model-agnostic OpenRouter coordinator with curated model catalog and runtime capability resolution
 - Default certified coordinator: `x-ai/grok-4.1-fast`
 - Interactive chat resilience: pre-first-real-chunk failure classification, retry, and fallback handling
+- Provider reasoning is sanitized before trace emission and reinjection so empty/invalid reasoning blocks do not break frontier-model tool loops
 - Chat-scoped internet provider routing:
   - `brave` for lower-cost `web_search`
   - `firecrawl` for search/fetch parity, `web_fetch`, and research runtimes
 - Context laundering service for tool outputs before LLM reinjection
+- Docs/Slides/Sheets outputs now bypass laundering and stay exact for structure-aware mutation workflows
 - Memory system (short-term, semantic, episodic, procedural)
 - Browser automation, Google Cloud, GitHub, file ops, search, media generation, skills, and scheduled tasks
+- Google Docs-native report system: `docs_compose_report`, section-aware update tools, native tables/images, and `docs_qa_check`
 
 ## Architecture Highlights
 
@@ -84,13 +89,23 @@ Deep Research V2 keeps a dedicated worker-compression path for search-heavy resu
 - Executor supports continuations, cooperative cancellation, verification guardrails, and runtime skill injection
 - Scheduled tasks intentionally remain pinned to the default certified Grok coordinator path rather than user-selected chat models
 
+### Google Workspace and Docs
+
+- Google Cloud tooling runs in a backend-local multi-connection runtime; a separate Cloud Run MCP service is not required by the active path
+- Marketing-style tools (GA4 / GSC / GMC / PageSpeed) route through the marketing connection family; Gmail / Drive / Docs / Slides / Sheets / Calendar route through productivity
+- Preferred Docs report path is now native composition rather than markdown cleanup:
+  - `docs_compose_report` for structured report creation
+  - `docs_append_to_section`, `docs_replace_section_by_heading`, `docs_insert_section_after_heading` for report updates
+  - `docs_qa_check` for post-create/post-edit verification
+  - `docs_create_document` + `docs_format_markdown` remain as fallback for raw markdown/text import workflows
+
 ## Repo Layout
 
 ```text
 margot-backend/   FastAPI backend, agents, tools, prompts, DB migrations, workers
 margot-ui/        React + TypeScript desktop/web client
 IOS-APP/          Native SwiftUI iOS client
-agents.md         Current architecture and runtime reference
+AGENTS.md         Current architecture and runtime reference
 ```
 
 ## Quick Start
@@ -182,6 +197,7 @@ Notable feature flags/config toggles:
 ## Current Notes
 
 - Google Cloud tooling runs from a backend-local runtime; a separate Cloud Run MCP service is not required by the active code path.
+- Normal coordinator sessions now prefer non-browser tools for ordinary web reading/research; browser control is reserved for explicit browser tasks or workflows that truly require rendered-page interaction.
 - The old Freya coding subagent is not part of the active runtime.
 - `tool_summarizer.py` still exists as a compatibility shim, but the canonical tool-result reinjection path is now `context_launderer.py`.
 - Trace observability now records both `processing_mode` and `processing_strategy` for laundered tool results.
@@ -189,7 +205,7 @@ Notable feature flags/config toggles:
 
 ## More Documentation
 
-- `agents.md` - current architecture, runtime surfaces, and active subsystem notes
+- `AGENTS.md` - current architecture, runtime surfaces, and active subsystem notes
 - `Ide-of-March-sprint/` - planning docs for active branch workstreams
 
 ## License

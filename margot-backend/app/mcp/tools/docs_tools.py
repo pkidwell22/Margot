@@ -2,6 +2,7 @@
 
 import logging
 import re
+from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
 from googleapiclient.discovery import build
@@ -15,6 +16,22 @@ from app.mcp.tools.workspace_helpers import (
     resolve_docs_anchor,
     resolve_formatting_target,
     verify_expected_text,
+)
+from app.mcp.tools.report_style import (
+    ANCHOR_PATTERN,
+    MARKDOWN_REMNANT_PATTERNS,
+    SECTION_TYPES,
+    anchor,
+    build_bold_requests,
+    build_bullet_list_requests,
+    build_heading_style_requests,
+    build_metric_table_formatting,
+    build_numbered_list_requests,
+    build_provenance_requests,
+    build_subtitle_requests,
+    build_title_requests,
+    validate_heading_hierarchy,
+    validate_sections,
 )
 
 logger = logging.getLogger(__name__)
@@ -128,15 +145,218 @@ class DocsTools:
 
             blocks = self._extract_blocks(content)
 
+            # Build compact sections inventory (real report sections only,
+            # excluding TITLE and SUBTITLE doc chrome).
+            sections = [
+                {
+                    "heading": b["text"],
+                    "level": b["heading_level"],
+                    "block_index": b["block_index"],
+                }
+                for b in blocks
+                if b["type"] == "heading"
+                and b.get("heading_level", 0) >= 2
+                and b.get("named_style") not in ("TITLE", "SUBTITLE")
+            ]
+
             return {
                 "document_id": document_id,
                 "title": title,
                 "revision_id": revision_id,
+                "sections": sections,
                 "blocks": blocks,
                 "block_count": len(blocks),
             }
         except HttpError as e:
             logger.error("Docs get_document_structure failed: %s", e)
+            raise
+
+    def qa_check(
+        self,
+        document_id: str,
+        expected_sections: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """Run quality assurance checks on a Google Doc.
+
+        Checks for markdown remnants, escaped newlines, residual composer
+        anchors, heading hierarchy issues, missing sections, empty sections,
+        and style compliance (advisory).
+
+        Args:
+            document_id: The Google Docs document ID.
+            expected_sections: Optional list of section heading texts that
+                should be present in the document.
+
+        Returns:
+            Dict with document_id, passed, checks, summary.
+        """
+        try:
+            doc = self.service.documents().get(documentId=document_id).execute()
+            body = doc.get("body", {})
+            content = body.get("content", [])
+            blocks = self._extract_blocks(content)
+
+            checks: Dict[str, Any] = {}
+
+            # --- Check 1: Markdown remnants ---
+            md_findings: List[Dict[str, Any]] = []
+            for block in blocks:
+                text = block.get("text", "")
+                if not text:
+                    continue
+                for pattern in MARKDOWN_REMNANT_PATTERNS:
+                    matches = pattern.findall(text)
+                    if matches:
+                        md_findings.append({
+                            "block_index": block["block_index"],
+                            "pattern": pattern.pattern,
+                            "matches": matches[:3],
+                        })
+            checks["markdown_remnants"] = {
+                "passed": len(md_findings) == 0,
+                "findings": md_findings,
+            }
+
+            # --- Check 2: Escaped newlines ---
+            newline_findings: List[Dict[str, Any]] = []
+            for block in blocks:
+                text = block.get("text", "")
+                if "\\n" in text:
+                    newline_findings.append({
+                        "block_index": block["block_index"],
+                        "text_snippet": text[:80],
+                    })
+            checks["escaped_newlines"] = {
+                "passed": len(newline_findings) == 0,
+                "findings": newline_findings,
+            }
+
+            # --- Check 3: Residual anchors ---
+            anchor_findings: List[Dict[str, Any]] = []
+            for block in blocks:
+                text = block.get("text", "")
+                anchor_matches = ANCHOR_PATTERN.findall(text)
+                if anchor_matches:
+                    anchor_findings.append({
+                        "block_index": block["block_index"],
+                        "anchors": anchor_matches,
+                    })
+            checks["residual_anchors"] = {
+                "passed": len(anchor_findings) == 0,
+                "findings": anchor_findings,
+            }
+
+            # --- Check 4: Heading hierarchy ---
+            hierarchy_findings = validate_heading_hierarchy(blocks)
+            checks["heading_hierarchy"] = {
+                "passed": len(hierarchy_findings) == 0,
+                "findings": hierarchy_findings,
+            }
+
+            # --- Check 5: Expected sections ---
+            if expected_sections is not None:
+                heading_texts = [
+                    normalize_text(b["text"]).lower()
+                    for b in blocks
+                    if b["type"] == "heading"
+                ]
+                missing = [
+                    s for s in expected_sections
+                    if not any(
+                        normalize_text(s).lower() in h for h in heading_texts
+                    )
+                ]
+                checks["expected_sections"] = {
+                    "passed": len(missing) == 0,
+                    "missing": missing,
+                }
+            else:
+                checks["expected_sections"] = {
+                    "passed": True,
+                    "missing": [],
+                }
+
+            # --- Check 6: Empty sections ---
+            # Exclude TITLE, SUBTITLE, and H1 — those are doc chrome, not sections
+            empty_findings: List[Dict[str, Any]] = []
+            heading_blocks = [
+                b for b in blocks
+                if b["type"] == "heading"
+                and b.get("heading_level", 0) >= 2
+                and b.get("named_style") not in ("TITLE", "SUBTITLE")
+            ]
+            for i, hb in enumerate(heading_blocks):
+                if i + 1 < len(heading_blocks):
+                    next_hb = heading_blocks[i + 1]
+                    # Check if there are any non-heading blocks between them
+                    has_body = any(
+                        b["block_index"] > hb["block_index"]
+                        and b["block_index"] < next_hb["block_index"]
+                        and b["type"] != "heading"
+                        for b in blocks
+                    )
+                    if not has_body:
+                        empty_findings.append({
+                            "block_index": hb["block_index"],
+                            "heading": hb["text"],
+                        })
+            checks["empty_sections"] = {
+                "passed": len(empty_findings) == 0,
+                "findings": empty_findings,
+            }
+
+            # --- Check 7: Style compliance (advisory) ---
+            style_findings: List[str] = []
+            if blocks:
+                first = blocks[0]
+                if first["type"] != "heading":
+                    style_findings.append(
+                        "First block is not a heading (expected title)"
+                    )
+                has_h2_plus = any(
+                    b["type"] == "heading"
+                    and b.get("heading_level", 0) >= 2
+                    for b in blocks
+                )
+                if not has_h2_plus:
+                    style_findings.append("No H2+ section headings found")
+            else:
+                style_findings.append("Document has no content blocks")
+            # Style compliance is advisory — always passes
+            checks["style_compliance"] = {
+                "passed": True,
+                "findings": style_findings,
+            }
+
+            # --- Aggregate ---
+            # passed is True if checks 1–6 all pass (style compliance excluded)
+            hard_checks = [
+                "markdown_remnants", "escaped_newlines", "residual_anchors",
+                "heading_hierarchy", "expected_sections", "empty_sections",
+            ]
+            all_passed = all(checks[c]["passed"] for c in hard_checks)
+
+            passed_count = sum(1 for c in checks.values() if c["passed"])
+            total_count = len(checks)
+            failed_names = [
+                name for name in hard_checks if not checks[name]["passed"]
+            ]
+            if failed_names:
+                summary = (
+                    f"{passed_count}/{total_count} checks passed. "
+                    f"Issues: {', '.join(failed_names)}"
+                )
+            else:
+                summary = f"{passed_count}/{total_count} checks passed."
+
+            return {
+                "document_id": document_id,
+                "passed": all_passed,
+                "checks": checks,
+                "summary": summary,
+            }
+        except HttpError as e:
+            logger.error("Docs qa_check failed: %s", e)
             raise
 
     def _extract_blocks(self, content: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -173,18 +393,20 @@ class DocsTools:
                 formatting = self._extract_formatting(para.get("elements", []))
                 text_runs = self._extract_text_runs(para.get("elements", []))
 
-                blocks.append(
-                    {
-                        "block_index": block_index,
-                        "type": block_type,
-                        "heading_level": heading_level,
-                        "text": normalized,
-                        "start_index": start_index,
-                        "end_index": end_index,
-                        "style": formatting,
-                        "text_runs": text_runs,
-                    }
-                )
+                block_dict = {
+                    "block_index": block_index,
+                    "type": block_type,
+                    "heading_level": heading_level,
+                    "text": normalized,
+                    "start_index": start_index,
+                    "end_index": end_index,
+                    "style": formatting,
+                    "text_runs": text_runs,
+                }
+                # Expose raw named style for TITLE/SUBTITLE distinction
+                if named_style in ("TITLE", "SUBTITLE"):
+                    block_dict["named_style"] = named_style
+                blocks.append(block_dict)
                 block_index += 1
 
             elif "table" in element:
@@ -683,6 +905,262 @@ class DocsTools:
             logger.error("Docs replace_section_by_heading failed: %s", e)
             raise
 
+    def append_to_section(
+        self,
+        document_id: str,
+        section_heading: str,
+        content: str,
+        format_markdown: bool = True,
+    ) -> Dict[str, Any]:
+        """Append content to the end of an existing section.
+
+        Preserves existing section content. Inserts new content at the end
+        of the section (before the next peer-or-higher heading). If
+        format_markdown is True, applies scoped formatting to the inserted
+        range only — never runs whole-document format_markdown.
+
+        Args:
+            document_id: The Google Docs document ID.
+            section_heading: Heading text of the section to append to.
+            content: Content to append.
+            format_markdown: Format the inserted content (default True).
+
+        Returns:
+            Dict with document_id, section_heading, insert_at_resolved,
+            content_length, format_actions.
+        """
+        try:
+            doc = self.service.documents().get(documentId=document_id).execute()
+            body = doc.get("body", {})
+            content_elements = body.get("content", [])
+            blocks = self._extract_blocks(content_elements)
+            doc_end_index = (
+                content_elements[-1].get("endIndex", 0) if content_elements else 0
+            )
+
+            heading_block, section_start, section_end = (
+                self._resolve_heading_section_block(
+                    blocks, section_heading, doc_end_index
+                )
+            )
+
+            # Compute insertion point — at the section end, but preserve
+            # the final document newline if we're at doc end
+            insert_at = section_end
+            if insert_at == doc_end_index and insert_at > heading_block["end_index"]:
+                insert_at = insert_at - 1
+
+            # Ensure content ends with a newline for proper paragraph separation
+            insert_text = content if content.endswith("\n") else content + "\n"
+
+            self.service.documents().batchUpdate(
+                documentId=document_id,
+                body={
+                    "requests": [
+                        {
+                            "insertText": {
+                                "location": {"index": insert_at},
+                                "text": insert_text,
+                            }
+                        }
+                    ]
+                },
+            ).execute()
+
+            format_actions: List[str] = []
+            if format_markdown:
+                format_actions = self._format_inserted_range(
+                    document_id, insert_at, insert_at + len(insert_text)
+                )
+
+            return {
+                "document_id": document_id,
+                "section_heading": section_heading,
+                "insert_at_resolved": insert_at,
+                "content_length": len(insert_text),
+                "format_actions": format_actions,
+            }
+        except AnchorResolutionError:
+            raise
+        except HttpError as e:
+            logger.error("Docs append_to_section failed: %s", e)
+            raise
+
+    def _format_inserted_range(
+        self,
+        document_id: str,
+        range_start: int,
+        range_end: int,
+    ) -> List[str]:
+        """Apply narrow, range-safe formatting to recently inserted content.
+
+        Only transforms within [range_start, range_end):
+        - Heading markers (# ## ### etc.) → heading style + delete markers
+        - Bullet markers (- item) → bullet list + delete prefix
+        - Bold markers (**text**) → bold style + delete markers
+        - Italic markers (*text*) → italic style + delete markers
+
+        Does NOT run: table conversion, code blocks, links, report polish,
+        or whole-doc re-read loops.
+
+        Returns:
+            List of action strings describing what was formatted.
+        """
+        doc = self.service.documents().get(documentId=document_id).execute()
+        body = doc.get("body", {})
+        content = body.get("content", [])
+        blocks = self._extract_blocks(content)
+
+        # Filter to blocks within the inserted range
+        range_blocks = [
+            b for b in blocks
+            if b["start_index"] >= range_start and b["start_index"] < range_end
+        ]
+
+        if not range_blocks:
+            return []
+
+        actions: List[str] = []
+        format_requests: List[Dict[str, Any]] = []
+        delete_requests: List[Dict[str, Any]] = []
+
+        for block in range_blocks:
+            text = block.get("text", "")
+            start = block["start_index"]
+            end = block["end_index"]
+
+            # --- Heading markers ---
+            for level, prefix in [
+                (6, "###### "), (5, "##### "), (4, "#### "),
+                (3, "### "), (2, "## "), (1, "# "),
+            ]:
+                if text.startswith(prefix):
+                    marker_len = len(prefix)
+                    heading_style = f"HEADING_{level}" if level <= 6 else "HEADING_6"
+                    format_requests.append({
+                        "updateParagraphStyle": {
+                            "range": {"startIndex": start, "endIndex": end},
+                            "paragraphStyle": {"namedStyleType": heading_style},
+                            "fields": "namedStyleType",
+                        }
+                    })
+                    delete_requests.append({
+                        "deleteContentRange": {
+                            "range": {
+                                "startIndex": start,
+                                "endIndex": start + marker_len,
+                            }
+                        }
+                    })
+                    actions.append(f"H{level} heading at block {block['block_index']}")
+                    break
+            else:
+                # --- Bullet markers (only if no heading matched) ---
+                if text.startswith("- ") or text.startswith("* "):
+                    marker_len = 2
+                    format_requests.append({
+                        "createParagraphBullets": {
+                            "range": {"startIndex": start, "endIndex": end},
+                            "bulletPreset": "BULLET_DISC_CIRCLE_SQUARE",
+                        }
+                    })
+                    delete_requests.append({
+                        "deleteContentRange": {
+                            "range": {
+                                "startIndex": start,
+                                "endIndex": start + marker_len,
+                            }
+                        }
+                    })
+                    actions.append(f"Bullet at block {block['block_index']}")
+
+        # --- Inline bold/italic within range blocks ---
+        # Re-scan paragraph text for **bold** and *italic* patterns
+        for block in range_blocks:
+            text = block.get("text", "")
+            block_start = block["start_index"]
+
+            # Bold: **text**
+            for match in re.finditer(r"\*\*([^*]+)\*\*", text):
+                abs_start = block_start + match.start()
+                abs_end = block_start + match.end()
+                inner_start = abs_start + 2
+                inner_end = abs_end - 2
+                format_requests.append({
+                    "updateTextStyle": {
+                        "range": {"startIndex": inner_start, "endIndex": inner_end},
+                        "textStyle": {"bold": True},
+                        "fields": "bold",
+                    }
+                })
+                # Delete closing ** first (higher index)
+                delete_requests.append({
+                    "deleteContentRange": {
+                        "range": {
+                            "startIndex": inner_end,
+                            "endIndex": inner_end + 2,
+                        }
+                    }
+                })
+                # Delete opening **
+                delete_requests.append({
+                    "deleteContentRange": {
+                        "range": {
+                            "startIndex": abs_start,
+                            "endIndex": abs_start + 2,
+                        }
+                    }
+                })
+                actions.append(f"Bold at block {block['block_index']}")
+
+            # Italic: *text* (not **)
+            for match in re.finditer(r"(?<!\*)\*([^*]+)\*(?!\*)", text):
+                abs_start = block_start + match.start()
+                abs_end = block_start + match.end()
+                inner_start = abs_start + 1
+                inner_end = abs_end - 1
+                format_requests.append({
+                    "updateTextStyle": {
+                        "range": {"startIndex": inner_start, "endIndex": inner_end},
+                        "textStyle": {"italic": True},
+                        "fields": "italic",
+                    }
+                })
+                delete_requests.append({
+                    "deleteContentRange": {
+                        "range": {
+                            "startIndex": inner_end,
+                            "endIndex": inner_end + 1,
+                        }
+                    }
+                })
+                delete_requests.append({
+                    "deleteContentRange": {
+                        "range": {
+                            "startIndex": abs_start,
+                            "endIndex": abs_start + 1,
+                        }
+                    }
+                })
+                actions.append(f"Italic at block {block['block_index']}")
+
+        if not format_requests and not delete_requests:
+            return actions
+
+        # Sort deletes in reverse index order
+        delete_requests.sort(
+            key=lambda r: r["deleteContentRange"]["range"]["startIndex"],
+            reverse=True,
+        )
+
+        all_requests = format_requests + delete_requests
+        self.service.documents().batchUpdate(
+            documentId=document_id,
+            body={"requests": all_requests},
+        ).execute()
+
+        return actions
+
     # ========================================
     # Formatting — Text Style
     # ========================================
@@ -992,6 +1470,576 @@ class DocsTools:
             raise
 
     # ========================================
+    # Report Composition
+    # ========================================
+
+    def compose_report(
+        self,
+        title: str,
+        sections: List[Dict[str, Any]],
+        subtitle: Optional[str] = None,
+        parent_folder_id: Optional[str] = None,
+        include_provenance: bool = True,
+    ) -> Dict[str, Any]:
+        """Create a polished Google Doc report from structured section data.
+
+        Uses deterministic placeholder anchors (@@MARGOT_..._9F3A@@) for
+        reliable position resolution across all passes.
+
+        Args:
+            title: Report title.
+            sections: List of section dicts (see report_style.SECTION_TYPES).
+            subtitle: Optional subtitle/metadata line below the title.
+            parent_folder_id: Optional Drive folder ID to move the doc into.
+            include_provenance: Whether to add a provenance footer (default True).
+
+        Returns:
+            Dict with document_id, title, web_view_link, sections_composed,
+            tables_inserted.
+        """
+        # Validate sections
+        errors = validate_sections(sections)
+        if errors:
+            raise ValueError(
+                f"Invalid sections: {'; '.join(errors)}"
+            )
+
+        try:
+            # ----- Pass 0: Build text buffer with anchors -----
+            text_buffer, anchor_plan = self._build_report_text(
+                title, sections, subtitle, include_provenance
+            )
+
+            # ----- Create doc and insert all text -----
+            doc = self.service.documents().create(body={"title": title}).execute()
+            document_id = doc["documentId"]
+
+            if text_buffer:
+                self.service.documents().batchUpdate(
+                    documentId=document_id,
+                    body={
+                        "requests": [
+                            {
+                                "insertText": {
+                                    "location": {"index": 1},
+                                    "text": text_buffer,
+                                }
+                            }
+                        ]
+                    },
+                ).execute()
+
+            # ----- Pass 1: Resolve anchors and apply formatting -----
+            format_requests, table_anchors = self._resolve_anchors_and_format(
+                document_id, anchor_plan
+            )
+
+            if format_requests:
+                self.service.documents().batchUpdate(
+                    documentId=document_id,
+                    body={"requests": format_requests},
+                ).execute()
+
+            # ----- Pass 2: Insert tables (reverse order) -----
+            tables_inserted = 0
+            if table_anchors:
+                tables_inserted = self._insert_report_tables(
+                    document_id, table_anchors
+                )
+
+            # ----- Move to folder if requested -----
+            if parent_folder_id:
+                drive_file = (
+                    self.drive_service.files()
+                    .get(fileId=document_id, fields="id,parents")
+                    .execute()
+                )
+                existing_parents = ",".join(drive_file.get("parents", []))
+                update_kwargs = {
+                    "fileId": document_id,
+                    "addParents": parent_folder_id,
+                    "fields": "id,parents,webViewLink",
+                }
+                if existing_parents:
+                    update_kwargs["removeParents"] = existing_parents
+                self.drive_service.files().update(**update_kwargs).execute()
+
+            # ----- Get final doc state -----
+            final_doc = (
+                self.drive_service.files()
+                .get(
+                    fileId=document_id,
+                    fields="id,name,webViewLink,mimeType",
+                )
+                .execute()
+            )
+
+            # ----- Automatic QA verification -----
+            expected = [s["heading"] for s in sections]
+            try:
+                qa_result = self.qa_check(document_id, expected_sections=expected)
+                qa_result["status"] = (
+                    "passed" if qa_result["passed"] else "failed"
+                )
+            except Exception:
+                logger.warning(
+                    "qa_check failed for doc %s; returning without QA",
+                    document_id,
+                )
+                qa_result = {
+                    "document_id": document_id,
+                    "passed": False,
+                    "status": "error",
+                    "checks": {},
+                    "summary": "QA check could not be completed due to an error.",
+                }
+
+            return {
+                "document_id": document_id,
+                "title": title,
+                "web_view_link": final_doc.get(
+                    "webViewLink",
+                    f"https://docs.google.com/document/d/{document_id}/edit",
+                ),
+                "sections_composed": len(sections),
+                "tables_inserted": tables_inserted,
+                "qa_passed": qa_result.get("passed", False),
+                "qa_result": qa_result,
+            }
+        except HttpError as e:
+            logger.error("Docs compose_report failed: %s", e)
+            raise
+
+    def _build_report_text(
+        self,
+        title: str,
+        sections: List[Dict[str, Any]],
+        subtitle: Optional[str],
+        include_provenance: bool,
+    ) -> Tuple[str, List[Dict[str, Any]]]:
+        """Build the full text buffer with anchors and return the anchor plan.
+
+        Returns:
+            (text_buffer, anchor_plan) where anchor_plan is a list of dicts:
+            {tag, type, level?, section_index?, section_data?}
+        """
+        parts: List[str] = []
+        plan: List[Dict[str, Any]] = []
+
+        # Title
+        title_tag = "TITLE"
+        parts.append(f"{anchor(title_tag)}{title}\n")
+        plan.append({"tag": title_tag, "type": "title"})
+
+        # Subtitle
+        if subtitle:
+            sub_tag = "SUBTITLE"
+            parts.append(f"{anchor(sub_tag)}{subtitle}\n")
+            plan.append({"tag": sub_tag, "type": "subtitle"})
+
+        # Sections
+        for i, section in enumerate(sections):
+            sec_type = section["type"]
+            heading = section["heading"]
+            level = section.get("level", 2)
+
+            # Heading
+            h_tag = f"S{i}_HEADING"
+            parts.append(f"{anchor(h_tag)}{heading}\n")
+            plan.append({
+                "tag": h_tag,
+                "type": "heading",
+                "level": level,
+                "section_index": i,
+            })
+
+            # Body content depends on section type
+            if sec_type == "text":
+                b_tag = f"S{i}_BODY"
+                content = section.get("content", "")
+                parts.append(f"{anchor(b_tag)}{content}\n")
+                plan.append({"tag": b_tag, "type": "text_body", "section_index": i})
+
+            elif sec_type == "bullets":
+                b_tag = f"S{i}_BULLETS"
+                content = section.get("content", "")
+                # Each line becomes a bullet
+                lines = [ln for ln in content.split("\n") if ln.strip()]
+                bullet_text = "\n".join(lines) + "\n"
+                parts.append(f"{anchor(b_tag)}{bullet_text}")
+                plan.append({
+                    "tag": b_tag,
+                    "type": "bullets",
+                    "section_index": i,
+                    "line_count": len(lines),
+                })
+
+            elif sec_type == "action_plan":
+                b_tag = f"S{i}_ACTIONS"
+                actions = section.get("actions", [])
+                action_lines: List[str] = []
+                for a in actions:
+                    line = a["action"]
+                    if a.get("owner"):
+                        line += f" — {a['owner']}"
+                    if a.get("deadline"):
+                        line += f" (by {a['deadline']})"
+                    action_lines.append(line)
+                action_text = "\n".join(action_lines) + "\n"
+                parts.append(f"{anchor(b_tag)}{action_text}")
+                plan.append({
+                    "tag": b_tag,
+                    "type": "action_plan",
+                    "section_index": i,
+                    "line_count": len(action_lines),
+                })
+
+            elif sec_type in ("table", "metrics"):
+                # Table placeholder — will be replaced with native table
+                t_tag = f"S{i}_TABLE"
+                parts.append(f"{anchor(t_tag)}\n")
+                plan.append({
+                    "tag": t_tag,
+                    "type": "table_placeholder",
+                    "section_index": i,
+                    "section_data": section,
+                })
+
+                # Optional caption
+                caption = section.get("caption")
+                if caption:
+                    c_tag = f"S{i}_CAPTION"
+                    parts.append(f"{anchor(c_tag)}{caption}\n")
+                    plan.append({
+                        "tag": c_tag,
+                        "type": "caption",
+                        "section_index": i,
+                    })
+
+        # Provenance
+        if include_provenance:
+            p_tag = "PROVENANCE"
+            prov_text = f"Generated by Margot on {date.today().isoformat()}"
+            parts.append(f"\n{anchor(p_tag)}{prov_text}\n")
+            plan.append({"tag": p_tag, "type": "provenance"})
+
+        return "".join(parts), plan
+
+    def _resolve_anchors_and_format(
+        self,
+        document_id: str,
+        anchor_plan: List[Dict[str, Any]],
+    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        """Resolve anchors against actual doc, build formatting requests.
+
+        Table placeholder anchors are NOT deleted here — they stay in the
+        document so _insert_report_tables() can resolve them by exact text.
+
+        Returns:
+            (format_requests, table_anchors) where format_requests is a list
+            of batchUpdate requests, and table_anchors is a list of anchor_plan
+            entries for tables (handled in a separate pass).
+
+        Raises:
+            AnchorResolutionError: If any anchor cannot be found in the document.
+        """
+        doc = self.service.documents().get(documentId=document_id).execute()
+        body = doc.get("body", {})
+        content = body.get("content", [])
+        blocks = self._extract_blocks(content)
+
+        format_requests: List[Dict[str, Any]] = []
+        delete_requests: List[Dict[str, Any]] = []
+        table_anchors: List[Dict[str, Any]] = []
+
+        for entry in anchor_plan:
+            tag = entry["tag"]
+            anchor_text = anchor(tag)
+            entry_type = entry["type"]
+
+            # Find the block containing this anchor
+            matched_block = None
+            for block in blocks:
+                if block.get("text", "").startswith(anchor_text):
+                    matched_block = block
+                    break
+
+            if matched_block is None:
+                raise AnchorResolutionError(
+                    f"compose_report: anchor {anchor_text} not found in document. "
+                    f"Composition cannot proceed with missing anchors.",
+                    matches=0,
+                )
+
+            block_start = matched_block["start_index"]
+            block_end = matched_block["end_index"]
+            anchor_len = len(anchor_text)
+            content_start = block_start + anchor_len
+
+            if entry_type == "table_placeholder":
+                # Do NOT delete table anchors here — they stay in the document
+                # so _insert_report_tables() can find them by exact text.
+                entry["anchor_text"] = anchor_text
+                table_anchors.append(entry)
+                continue
+
+            # Schedule anchor marker deletion for non-table entries
+            delete_requests.append({
+                "deleteContentRange": {
+                    "range": {
+                        "startIndex": block_start,
+                        "endIndex": block_start + anchor_len,
+                    }
+                }
+            })
+
+            # Apply formatting based on entry type
+            if entry_type == "title":
+                format_requests.extend(
+                    build_title_requests(block_start, block_end)
+                )
+
+            elif entry_type == "subtitle":
+                format_requests.extend(
+                    build_subtitle_requests(block_start, block_end)
+                )
+
+            elif entry_type == "heading":
+                level = entry.get("level", 2)
+                format_requests.extend(
+                    build_heading_style_requests(block_start, block_end, level)
+                )
+
+            elif entry_type == "bullets":
+                format_requests.extend(
+                    build_bullet_list_requests(content_start, block_end)
+                )
+
+            elif entry_type == "action_plan":
+                format_requests.extend(
+                    build_numbered_list_requests(content_start, block_end)
+                )
+
+            elif entry_type == "caption":
+                format_requests.extend(
+                    build_provenance_requests(content_start, block_end)
+                )
+
+            elif entry_type == "provenance":
+                format_requests.extend(
+                    build_provenance_requests(content_start, block_end)
+                )
+
+            # text_body gets no special formatting (NORMAL_TEXT is default)
+
+        # Sort delete requests by startIndex descending to preserve indexes
+        delete_requests.sort(
+            key=lambda r: r["deleteContentRange"]["range"]["startIndex"],
+            reverse=True,
+        )
+
+        # Anchor deletions go AFTER formatting (formatting uses pre-deletion indexes)
+        all_requests = format_requests + delete_requests
+        return all_requests, table_anchors
+
+    def _insert_report_tables(
+        self,
+        document_id: str,
+        table_anchors: List[Dict[str, Any]],
+    ) -> int:
+        """Insert native tables at their placeholder anchor positions.
+
+        Each table anchor still has its @@MARGOT_..._9F3A@@ marker in the
+        document (preserved by _resolve_anchors_and_format). This method:
+        1. Re-reads the document and finds each anchor by exact text match
+        2. Deletes the anchor paragraph
+        3. Inserts a native table at that position
+        4. Populates cells
+
+        Processes in reverse document order to preserve character indexes.
+
+        Returns:
+            Number of tables inserted.
+
+        Raises:
+            AnchorResolutionError: If a table anchor cannot be found.
+        """
+        if not table_anchors:
+            return 0
+
+        tables_inserted = 0
+        for ta in table_anchors:
+            section_data = ta.get("section_data", {})
+            sec_type = section_data.get("type")
+            anchor_text = ta.get("anchor_text", "")
+
+            if sec_type == "metrics":
+                metrics = section_data.get("metrics", [])
+                rows = [["KPI", "Value", "Change"]]
+                for m in metrics:
+                    rows.append([
+                        m.get("label", ""),
+                        m.get("value", ""),
+                        m.get("change", ""),
+                    ])
+            elif sec_type == "table":
+                rows = section_data.get("rows", [])
+            else:
+                continue
+
+            if len(rows) < 2:
+                continue
+
+            num_rows = len(rows)
+            num_cols = len(rows[0])
+
+            # Re-read document for fresh indexes
+            doc = self.service.documents().get(documentId=document_id).execute()
+            body = doc.get("body", {})
+            content = body.get("content", [])
+            blocks = self._extract_blocks(content)
+
+            # Find the placeholder block by exact anchor text match
+            placeholder_block = None
+            for block in blocks:
+                if block.get("text", "").startswith(anchor_text):
+                    placeholder_block = block
+                    break
+
+            if placeholder_block is None:
+                raise AnchorResolutionError(
+                    f"compose_report: table anchor {anchor_text} not found "
+                    f"in document during table insertion pass.",
+                    matches=0,
+                )
+
+            insert_index = placeholder_block["start_index"]
+
+            # Delete the placeholder paragraph
+            self.service.documents().batchUpdate(
+                documentId=document_id,
+                body={
+                    "requests": [
+                        {
+                            "deleteContentRange": {
+                                "range": {
+                                    "startIndex": placeholder_block["start_index"],
+                                    "endIndex": placeholder_block["end_index"],
+                                }
+                            }
+                        }
+                    ]
+                },
+            ).execute()
+
+            # Insert the table at the position where the placeholder was
+            self.service.documents().batchUpdate(
+                documentId=document_id,
+                body={
+                    "requests": [
+                        {
+                            "insertTable": {
+                                "rows": num_rows,
+                                "columns": num_cols,
+                                "location": {"index": insert_index},
+                            }
+                        }
+                    ]
+                },
+            ).execute()
+
+            # Re-read to get cell positions and populate
+            doc = self.service.documents().get(documentId=document_id).execute()
+            content = doc.get("body", {}).get("content", [])
+
+            # Find the table we just inserted — the one at or near insert_index
+            table_elements = []
+            for element in content:
+                if "table" in element:
+                    table_elements.append(element)
+
+            target_table = None
+            for te in table_elements:
+                te_start = te.get("startIndex", 0)
+                if te_start >= insert_index - 2:
+                    target_table = te
+                    break
+
+            if target_table is None and table_elements:
+                target_table = table_elements[-1]
+
+            if target_table:
+                # Populate cells in reverse order
+                cell_inserts: List[Dict[str, Any]] = []
+                table_data = target_table.get("table", {})
+                table_rows = table_data.get("tableRows", [])
+
+                for row_idx in range(min(num_rows, len(table_rows))):
+                    row_cells = table_rows[row_idx].get("tableCells", [])
+                    for col_idx in range(min(num_cols, len(row_cells))):
+                        cell_text = rows[row_idx][col_idx] if col_idx < len(rows[row_idx]) else ""
+                        if cell_text:
+                            cell_content = row_cells[col_idx].get("content", [])
+                            if cell_content:
+                                cell_para = cell_content[0]
+                                cell_start = cell_para.get("startIndex", 0)
+                                cell_inserts.append({
+                                    "insertText": {
+                                        "location": {"index": cell_start},
+                                        "text": cell_text,
+                                    }
+                                })
+
+                if cell_inserts:
+                    # Reverse order to preserve indexes
+                    cell_inserts.sort(
+                        key=lambda r: r["insertText"]["location"]["index"],
+                        reverse=True,
+                    )
+                    self.service.documents().batchUpdate(
+                        documentId=document_id,
+                        body={"requests": cell_inserts},
+                    ).execute()
+
+                # Bold header row
+                if len(table_rows) > 0:
+                    header_cells = table_rows[0].get("tableCells", [])
+                    if header_cells:
+                        header_start = header_cells[0].get("content", [{}])[0].get("startIndex", 0)
+                        last_cell = header_cells[-1]
+                        last_cell_content = last_cell.get("content", [])
+                        header_end = last_cell_content[-1].get("endIndex", header_start + 1) if last_cell_content else header_start + 1
+                        if header_end > header_start:
+                            self.service.documents().batchUpdate(
+                                documentId=document_id,
+                                body={
+                                    "requests": build_bold_requests(
+                                        header_start, header_end
+                                    )
+                                },
+                            ).execute()
+
+            # Apply metrics-specific styling (best-effort)
+            if sec_type == "metrics" and len(table_rows) > 1:
+                try:
+                    metric_style_reqs = build_metric_table_formatting(table_rows)
+                    if metric_style_reqs:
+                        self.service.documents().batchUpdate(
+                            documentId=document_id,
+                            body={"requests": metric_style_reqs},
+                        ).execute()
+                except Exception:
+                    logger.warning(
+                        "Metrics table styling failed for doc %s; "
+                        "continuing with plain text",
+                        document_id,
+                    )
+
+            tables_inserted += 1
+
+        return tables_inserted
+
+    # ========================================
     # Tables
     # ========================================
 
@@ -1264,16 +2312,35 @@ class DocsTools:
             and normalized_heading in normalize_text(b["text"])
         ]
         if len(heading_blocks) == 0:
+            all_headings = [b["text"] for b in blocks if b["type"] == "heading"]
+            shown = all_headings[:15]
+            suffix = (
+                f" ... and {len(all_headings) - 15} more"
+                if len(all_headings) > 15
+                else ""
+            )
             raise AnchorResolutionError(
                 f"No heading contains text: {normalized_heading!r}",
                 matches=0,
-                detail="Use a more specific heading string from docs_get_document_structure.",
+                detail=(
+                    f"Available headings ({len(all_headings)} total): "
+                    f"{shown}{suffix}"
+                ),
             )
         if len(heading_blocks) > 1:
+            match_info = [
+                {"block_index": b["block_index"], "text": b["text"]}
+                for b in heading_blocks[:10]
+            ]
+            suffix = (
+                f" ... and {len(heading_blocks) - 10} more"
+                if len(heading_blocks) > 10
+                else ""
+            )
             raise AnchorResolutionError(
                 f"Ambiguous: {len(heading_blocks)} headings contain {normalized_heading!r}",
                 matches=len(heading_blocks),
-                detail=f"Matching block_index values: {[b['block_index'] for b in heading_blocks]}",
+                detail=f"Matches: {match_info}{suffix}",
             )
 
         heading_block = heading_blocks[0]

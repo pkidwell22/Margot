@@ -72,11 +72,14 @@ DOCS_WRITE_TOOLS = {
     "gcloud_docs_apply_list",
     "gcloud_docs_format_markdown",
     "gcloud_docs_insert_image",
+    "gcloud_docs_compose_report",
+    "gcloud_docs_append_to_section",
     "gcloud_docs_insert_table",
     "gcloud_docs_update_table_cells",
 }
 DOCS_VERIFY_TOOLS = {
     "gcloud_docs_get_document_structure",
+    "gcloud_docs_qa_check",
 }
 
 # Slides mutating tools (GDU-001/002)

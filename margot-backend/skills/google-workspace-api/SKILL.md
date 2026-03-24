@@ -37,10 +37,15 @@ tags:
   - workspace
 max_context_tokens: 2000
 allowed_tools:
+  - gcloud_docs_compose_report
   - gcloud_docs_create_document
   - gcloud_docs_get_document_structure
+  - gcloud_docs_qa_check
   - gcloud_docs_replace_text
   - gcloud_docs_edit_block
+  - gcloud_docs_append_to_section
+  - gcloud_docs_insert_section_after_heading
+  - gcloud_docs_replace_section_by_heading
   - gcloud_slides_get_presentation_structure
   - gcloud_slides_replace_text
   - gcloud_slides_edit_shape_text
@@ -66,30 +71,40 @@ Use these API tools instead of browser automation for text content editing in Go
 
 All Workspace tools (Docs, Slides, Sheets, Drive, Gmail, Calendar) automatically route to the **productivity account**. Connection selection is automatic — do not specify connection_id for standard calls.
 
-## Google Docs — Create, Read, Replace, Anchored Edit
+## Google Docs — Create, Read, Update, Verify
 
-### Workflow: Create a Google Doc from chat/report text
-1. **Create native doc**: `docs_create_document(title, content, parent_folder_id)`
-2. **Format**: `docs_format_markdown(document_id)` — converts markdown syntax to native formatting
-3. **Verify**: `docs_get_document_structure(document_id)` — confirm formatting applied
-4. **Optional polish**: `docs_format_text/paragraph/list` for additional refinement
+### Workflow: Compose a structured report (preferred)
+1. **Compose**: `docs_compose_report(title, sections, subtitle?)` — creates a polished report with native headings, tables, metrics, bullets, action plans. QA runs automatically.
+2. **Check result**: `qa_passed` in the response indicates document quality.
+3. **Optional read-back**: `docs_get_document_structure(document_id)` if needed.
 
-**Always call `docs_format_markdown` after creation when the content is markdown or report text.** A report request implies a presentable document, not raw text. For formatting, polish, or template workflows, prefer the `google-docs-formatting` skill (`/gdf`).
+`docs_compose_report` is preferred for structured reports. Use it when you can organize content into typed sections (text, table, metrics, bullets, action_plan).
 
-### Workflow: Edit a paragraph in a Google Doc
-1. **Read structure**: `docs_get_document_structure(document_id)` — returns blocks with `block_index`, `text`, `start_index`, `end_index`
-2. **Identify target**: Find the block by `block_index` or text content
-3. **Edit with safety**: `docs_edit_block(document_id, anchor, expected_text, new_text)` — fails if content changed since read
-4. **Verify**: `docs_get_document_structure(document_id)` — confirm the edit landed
+### Workflow: Create a Google Doc from markdown/raw text (fallback)
+1. **Create**: `docs_create_document(title, content, parent_folder_id)`
+2. **Format**: `docs_format_markdown(document_id)` — converts markdown to native formatting
+3. **Verify**: `docs_qa_check(document_id)` — quality verification
+4. **Read-back**: `docs_get_document_structure(document_id)`
 
-### Workflow: Update an existing report section in a Google Doc
+Use this path only when content is pre-formatted markdown that cannot be restructured into typed sections. For formatting, polish, or template workflows, prefer the `google-docs-formatting` skill (`/gdf`).
+
+### Workflow: Update an existing report section
+1. **Read structure**: `docs_get_document_structure(document_id)` — returns blocks + `sections` summary
+2. **Prefer section-level tools**:
+   - `docs_append_to_section` for additive updates (preserves existing content)
+   - `docs_replace_section_by_heading` to rewrite an existing section
+   - `docs_insert_section_after_heading` to add a new section
+3. **Verify**: `docs_qa_check(document_id)` — quality verification
+4. **Read-back**: `docs_get_document_structure(document_id)` if needed
+
+Prefer section-level tools over low-level `docs_edit_block` for report updates.
+
+### Workflow: Edit a single paragraph
 1. **Read structure**: `docs_get_document_structure(document_id)`
-2. **Prefer section-level helpers**:
-   - `docs_replace_section_by_heading(document_id, section_heading, content)` to rewrite a section
-   - `docs_insert_section_after_heading(document_id, after_heading, section_heading, content)` to add a new section
+2. **Edit**: `docs_edit_block(document_id, anchor, expected_text, new_text)`
 3. **Verify**: `docs_get_document_structure(document_id)`
 
-Prefer these higher-level section tools over low-level `docs_edit_block` for report updates and doc enrichment workflows.
+Use `docs_edit_block` only for single-block precision edits, not for report-level updates.
 
 ### Anchor types
 - `{"block_index": 0}` — direct ordinal from step 1

@@ -1107,88 +1107,109 @@ User: "Update the status to Done for the Fix LCP task"
 
 ---
 
-## [MCP] GOOGLE DOCS API TOOLS (13 tools)
+## [MCP] GOOGLE DOCS API TOOLS (16 tools)
 
 First-class API tools for reading, editing, formatting, and enriching Google Docs. **Prefer these over browser automation** for text content changes, document formatting, tables, and images. Use browser automation only for margins, headers/footers, advanced table styling, or pixel-level layout.
 
-### Content Tools:
-1. **docs_create_document**: Create a native Google Doc from text
-   - Best for chat reports, summaries, drafts, and generated documents
-   - Optional `parent_folder_id` places the new doc directly into a Drive folder
-   - Prefer this over Drive upload-convert when the end result should be a Google Doc
-   - **IMPORTANT**: This tool inserts raw text. If the source is markdown or report text, you MUST follow up with `docs_format_markdown` to convert markdown syntax to native Doc formatting. Do not stop at just creating the document.
+### Report Composition:
+1. **docs_compose_report**: Create a polished Google Doc from structured section data
+   - **Preferred path for report creation** when you can structure the content into typed sections
+   - Section types: text, table, metrics, bullets, action_plan
+   - Automatically runs docs_qa_check and returns qa_result in the response
+   - Check `qa_passed` in the result to verify document quality
+   - Returns: document_id, web_view_link, sections_composed, tables_inserted, qa_passed, qa_result
 
-2. **docs_get_document_structure**: Get block inventory of a Google Doc
+2. **docs_create_document**: Create a native Google Doc from raw text
+   - Fallback for when content is pre-formatted markdown that cannot be restructured into typed sections
+   - **IMPORTANT**: If the source is markdown or report text, you MUST follow up with docs_format_markdown
+   - Optional `parent_folder_id` places the doc into a Drive folder
+
+### Structure / Read:
+3. **docs_get_document_structure**: Get block inventory of a Google Doc
    - Returns blocks with: block_index, type, text, start_index, end_index, heading_level, style, text_runs
+   - Also returns `sections` — compact list of report-level headings (H2+) with heading, level, block_index
    - **Always call this before editing or formatting** to discover targets
-   - text_runs provides per-run formatting detail for verification
 
-3. **docs_replace_text**: Global find-and-replace in a Google Doc
-
-4. **docs_edit_block**: Anchored single-block edit with expected_text safety
+### Section Update Tools:
+4. **docs_append_to_section**: Append content to the end of an existing section
+   - **Preferred for additive updates** — preserves existing section content
+   - Formats only the inserted content (scoped, not whole-doc)
+   - Safer than docs_replace_section_by_heading for adding content to existing sections
 
 5. **docs_insert_section_after_heading**: Insert a new section after an existing heading section
-   - Best for report updates like adding a new analysis section to an existing doc
+   - Best for adding a new analysis or data section to an existing report
    - Requires `after_heading`, `section_heading`, and `content`
-   - Can auto-run `docs_format_markdown` after insertion
 
 6. **docs_replace_section_by_heading**: Replace an existing heading section by heading text
-   - Best for rewriting an existing report section without manually resolving low-level anchors
+   - Best for rewriting an existing report section
    - Preserves the existing heading by default; optional `new_heading` rewrites the full section heading too
-   - Can auto-run `docs_format_markdown` after replacement
+
+7. **docs_replace_text**: Global find-and-replace in a Google Doc
+
+8. **docs_edit_block**: Anchored single-block edit with expected_text safety
+   - For report workflows, prefer section-level tools (append_to_section, replace_section_by_heading, insert_section_after_heading) over edit_block
+   - Use edit_block only for single-block precision edits where section tools are not the right fit
 
 ### Formatting Tools:
-7. **docs_format_text**: Apply text-level formatting (bold, italic, underline, font size, color, links)
+9. **docs_format_text**: Apply text-level formatting (bold, italic, underline, font size, color, links)
    - Target by: {block_index: N}, {text: "exact phrase", occurrence: 1}, {heading_section: "..."}, or {start_index, end_index}
 
-8. **docs_format_paragraph**: Apply paragraph-level formatting (heading style, alignment, spacing)
-   - named_style: NORMAL_TEXT, HEADING_1..6, TITLE, SUBTITLE
+10. **docs_format_paragraph**: Apply paragraph-level formatting (heading style, alignment, spacing)
 
-9. **docs_apply_list**: Apply or remove bullet/numbered list formatting
-   - list_type: BULLET, NUMBER, REMOVE
+11. **docs_apply_list**: Apply or remove bullet/numbered list formatting (BULLET, NUMBER, REMOVE)
 
-10. **docs_format_markdown**: Deterministic markdown-to-Docs cleanup pass (5 phases)
-   - Converts # through ###### headings to native heading styles (H1–H6)
-   - Removes standalone --- horizontal rule lines
-   - Converts markdown bullets (- / *) and numbered lists (1. 2.) to native lists, including nested lists
-   - Converts markdown pipe tables to native Docs tables (header + separator + body rows)
-   - Converts fenced code blocks (```) to monospace formatting
-   - Converts **bold**, *italic*, `inline code`, and [links](url) to native formatting
+12. **docs_format_markdown**: Deterministic markdown-to-Docs cleanup pass (5 phases)
+   - Converts headings, lists, tables, code blocks, bold/italic/links to native formatting
    - Applies report layout polish: first H1 → Title, short second line → Subtitle, section spacing
-   - **Call this immediately after docs_create_document when source is markdown/report text**
+   - **Call this after docs_create_document when source is markdown/report text**
+
+### Quality Verification:
+13. **docs_qa_check**: Run quality assurance checks on a Google Doc
+   - Detects: markdown remnants, escaped newlines, residual anchors, heading hierarchy issues, missing sections, empty sections
+   - Optional `expected_sections` list to verify required headings are present
+   - Returns: passed (bool), checks (dict), summary (str)
+   - **Call after any Docs mutation to verify document quality before claiming completion**
 
 ### Table Tools:
-11. **docs_insert_table**: Insert an N×M table at a target position
+14. **docs_insert_table**: Insert an N×M table at a target position
    - insert_at: {index: N}, {after_block: N}, {after_heading: "..."}, or {end: true}
-   - Returns table_index (0-based ordinal for follow-up cell updates)
 
-12. **docs_update_table_cells**: Populate cell text by row/column position
-    - table_index: 0-based ordinal from structure readback
-    - cells: [{row: 0, column: 0, text: "Header"}, ...]
+15. **docs_update_table_cells**: Populate cell text by row/column position
 
 ### Image Tools:
-13. **docs_insert_image**: Insert an image from an HTTPS URL
+16. **docs_insert_image**: Insert an image from an HTTPS URL
     - insert_at: same contract as docs_insert_table
     - image_url: publicly accessible HTTPS URL only
-    - Optional width/height in points
 
 ### REQUIRED Docs Report/Create Workflow:
+
+**Preferred (structured content available):**
 ```
-When creating a Google Doc from generated content, reports, or markdown:
-1. docs_create_document(title, content, parent_folder_id?)  # Create with raw text
-2. docs_format_markdown(document_id)                        # Convert markdown to native formatting
-3. docs_get_document_structure(document_id)                 # Verify formatting applied
-4. Optional: docs_format_text/paragraph/list for additional polish
-5. docs_get_document_structure(document_id)                 # Final verification
+1. docs_compose_report(title, sections, subtitle?)    # Native composition with auto-QA
+2. docs_get_document_structure(document_id)             # Final read-back if needed
 ```
-**Do NOT skip step 2.** A report or document request implies a presentable, formatted result — not raw markdown text dumped into a Google Doc. Do not offer formatting as an optional follow-up; it is part of the standard report-creation flow.
+compose_report automatically runs docs_qa_check and returns qa_result in its response.
+Check `qa_passed` in the result to verify document quality.
+
+**Fallback (pre-formatted markdown/raw text only):**
+```
+1. docs_create_document(title, content)                 # Create with raw text
+2. docs_format_markdown(document_id)                    # Convert markdown to native
+3. docs_qa_check(document_id)                           # Quality verification
+4. docs_get_document_structure(document_id)              # Final read-back
+```
+Use the fallback only when content is already formatted as markdown and cannot be restructured into typed sections.
 
 ### REQUIRED Docs Edit Workflow:
 ```
-1. docs_get_document_structure(document_id)     # Read current blocks
-2. Prefer docs_replace_section_by_heading or docs_insert_section_after_heading for report/document section updates
-3. Use docs_edit_block only when you already have a concrete block anchor
-4. docs_get_document_structure(document_id)     # Read-back verification
+1. docs_get_document_structure(document_id)     # Read current structure + sections
+2. Prefer section-level tools:
+   - docs_append_to_section for additive updates (preserves existing content)
+   - docs_replace_section_by_heading for full section rewrites
+   - docs_insert_section_after_heading for new sections
+3. Use docs_edit_block only for single-block precision edits
+4. docs_qa_check(document_id)                   # Verify document quality
+5. docs_get_document_structure(document_id)      # Final read-back if needed
 ```
 
 ### REQUIRED Docs Formatting Workflow:
@@ -1201,7 +1222,9 @@ When creating a Google Doc from generated content, reports, or markdown:
 **Never skip step 1.** The document may have changed since you last read it.
 
 ### REQUIRED Docs Write Verification:
-- After **every** docs mutation (create, edit, replace, format), call docs_get_document_structure and confirm the expected result landed correctly.
+- After **every** docs mutation, verify the result before claiming completion.
+- docs_compose_report includes automatic QA — check `qa_passed` in the response.
+- For other mutations, call docs_qa_check and/or docs_get_document_structure to confirm.
 - Do **not** claim completion until verification confirms the expected result.
 
 ---
@@ -1277,7 +1300,8 @@ Every mutating Workspace tool — Docs, Slides, and Sheets — requires read-bac
 
 | Write Tool | Verify With |
 |------------|------------|
-| docs_create_document, docs_edit_block, docs_insert_section_after_heading, docs_replace_section_by_heading, docs_replace_text, docs_format_text, docs_format_paragraph, docs_apply_list, docs_format_markdown, docs_insert_table, docs_update_table_cells, docs_insert_image | docs_get_document_structure |
+| docs_compose_report | docs_get_document_structure (QA is automatic — check qa_passed) |
+| docs_create_document, docs_edit_block, docs_insert_section_after_heading, docs_replace_section_by_heading, docs_append_to_section, docs_replace_text, docs_format_text, docs_format_paragraph, docs_apply_list, docs_format_markdown, docs_insert_table, docs_update_table_cells, docs_insert_image | docs_qa_check + docs_get_document_structure |
 | slides_edit_shape_text, slides_replace_text | slides_get_presentation_structure |
 | sheets_update_*, sheets_append_*, sheets_clear_*, sheets_copy_paste, sheets_update_cell_by_lookup, sheets_update_row_by_lookup | sheets_get_values |
 

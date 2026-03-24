@@ -124,7 +124,7 @@ class TestMappingCompleteness:
 
     def test_productivity_count(self):
         count = sum(1 for v in TOOL_CONNECTION_TYPE.values() if v == "productivity")
-        assert count == 57
+        assert count == 69
 
 
 # ---------------------------------------------------------------------------

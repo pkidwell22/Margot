@@ -2393,6 +2393,62 @@ def docs_insert_image(
         return {"success": False, "error": str(e)}
 
 
+def docs_compose_report(
+    title: str,
+    sections: list,
+    subtitle: str = None,
+    parent_folder_id: str = None,
+    include_provenance: bool = True,
+) -> Dict:
+    """Create a polished Google Doc report from structured section data."""
+    try:
+        docs = get_docs_tools()
+        result = docs.compose_report(
+            title,
+            sections,
+            subtitle=subtitle,
+            parent_folder_id=parent_folder_id,
+            include_provenance=include_provenance,
+        )
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"docs_compose_report failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def docs_append_to_section(
+    document_id: str,
+    section_heading: str,
+    content: str,
+    format_markdown: bool = True,
+) -> Dict:
+    """Append content to the end of an existing section in a Google Doc."""
+    try:
+        docs = get_docs_tools()
+        result = docs.append_to_section(
+            document_id, section_heading, content,
+            format_markdown=format_markdown,
+        )
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"docs_append_to_section failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
+def docs_qa_check(
+    document_id: str,
+    expected_sections: list = None,
+) -> Dict:
+    """Run quality assurance checks on a Google Doc."""
+    try:
+        docs = get_docs_tools()
+        result = docs.qa_check(document_id, expected_sections=expected_sections)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"docs_qa_check failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
 def docs_insert_table(
     document_id: str, insert_at: Dict, rows: int, columns: int
 ) -> Dict:
@@ -4409,6 +4465,140 @@ See run_ga4_report for full metric list.""",
             "required": ["document_id", "insert_at", "image_url"],
         },
     },
+    # === DOCS REPORT COMPOSITION ===
+    {
+        "name": "docs_compose_report",
+        "description": "Create a polished Google Doc report from structured section data. Produces native formatting (headings, tables, bullet lists, numbered action plans) without markdown intermediaries. Each section has a type (text, table, metrics, bullets, action_plan) and is rendered using native Docs API calls. Tables for 'table' and 'metrics' types are created as native Docs tables.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "title": {
+                    "type": "string",
+                    "description": "Report title.",
+                },
+                "sections": {
+                    "type": "array",
+                    "description": "Ordered list of report sections.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "heading": {
+                                "type": "string",
+                                "description": "Section heading text.",
+                            },
+                            "level": {
+                                "type": "integer",
+                                "description": "Heading level (2-4). Default: 2.",
+                            },
+                            "type": {
+                                "type": "string",
+                                "enum": ["text", "table", "metrics", "action_plan", "bullets"],
+                                "description": "Section content type.",
+                            },
+                            "content": {
+                                "type": "string",
+                                "description": "Body text for 'text' and 'bullets' types. For bullets, separate items with newlines.",
+                            },
+                            "rows": {
+                                "type": "array",
+                                "items": {"type": "array", "items": {"type": "string"}},
+                                "description": "Table data for 'table' type. First row is headers.",
+                            },
+                            "metrics": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "label": {"type": "string"},
+                                        "value": {"type": "string"},
+                                        "change": {"type": "string"},
+                                    },
+                                },
+                                "description": "KPI list for 'metrics' type. Each: {label, value, change}.",
+                            },
+                            "actions": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "action": {"type": "string"},
+                                        "owner": {"type": "string"},
+                                        "deadline": {"type": "string"},
+                                    },
+                                },
+                                "description": "Action items for 'action_plan' type. Each: {action, owner?, deadline?}.",
+                            },
+                            "caption": {
+                                "type": "string",
+                                "description": "Optional caption below table or metrics block.",
+                            },
+                        },
+                        "required": ["heading", "type"],
+                    },
+                },
+                "subtitle": {
+                    "type": "string",
+                    "description": "Optional subtitle/metadata line below the title.",
+                },
+                "parent_folder_id": {
+                    "type": "string",
+                    "description": "Optional Google Drive folder ID to place the document in.",
+                },
+                "include_provenance": {
+                    "type": "boolean",
+                    "description": "Whether to add a 'Generated by Margot' footer (default: true).",
+                },
+            },
+            "required": ["title", "sections"],
+        },
+    },
+    # === DOCS SECTION UPDATE TOOLS ===
+    {
+        "name": "docs_append_to_section",
+        "description": "Append content to the end of an existing section in a Google Doc. Preserves existing section content. Safer than docs_replace_section_by_heading for additive updates. Formatting is scoped to the inserted content only — never runs whole-document cleanup.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The Google Docs document ID.",
+                },
+                "section_heading": {
+                    "type": "string",
+                    "description": "Heading text of the section to append to.",
+                },
+                "content": {
+                    "type": "string",
+                    "description": "Content to append.",
+                },
+                "format_markdown": {
+                    "type": "boolean",
+                    "description": "Format the inserted content (default: true). Scoped to inserted range only.",
+                },
+            },
+            "required": ["document_id", "section_heading", "content"],
+        },
+    },
+    # === DOCS QA TOOLS ===
+    {
+        "name": "docs_qa_check",
+        "description": "Run quality assurance checks on a Google Doc. Detects markdown remnants, escaped newlines, residual composer anchors, heading hierarchy issues, missing sections, empty sections, and style compliance. Use after docs_compose_report or section update tools to verify document quality before claiming completion.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The Google Docs document ID.",
+                },
+                "expected_sections": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional list of section heading texts that should be present.",
+                },
+            },
+            "required": ["document_id"],
+        },
+    },
     # === DOCS TABLE TOOLS ===
     {
         "name": "docs_insert_table",
@@ -4672,6 +4862,12 @@ TOOL_FUNCTIONS = {
     "docs_format_markdown": lambda **kwargs: docs_format_markdown(**kwargs),
     # Docs images
     "docs_insert_image": lambda **kwargs: docs_insert_image(**kwargs),
+    # Docs report composition
+    "docs_compose_report": lambda **kwargs: docs_compose_report(**kwargs),
+    # Docs section updates
+    "docs_append_to_section": lambda **kwargs: docs_append_to_section(**kwargs),
+    # Docs QA
+    "docs_qa_check": lambda **kwargs: docs_qa_check(**kwargs),
     # Docs tables
     "docs_insert_table": lambda **kwargs: docs_insert_table(**kwargs),
     "docs_update_table_cells": lambda **kwargs: docs_update_table_cells(**kwargs),

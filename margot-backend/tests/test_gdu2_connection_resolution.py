@@ -86,7 +86,7 @@ class TestToolConnectionTypeMapping:
         productivity = [
             k for k, v in TOOL_CONNECTION_TYPE.items() if v == "productivity"
         ]
-        assert len(productivity) == 66
+        assert len(productivity) == 69
 
     def test_only_marketing_and_productivity_types(self):
         types = set(TOOL_CONNECTION_TYPE.values())

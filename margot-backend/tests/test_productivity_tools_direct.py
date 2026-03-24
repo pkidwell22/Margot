@@ -20,7 +20,7 @@ class TestRegistration:
 
         rt = DirectGoogleRuntime()
         register_productivity_tools(rt)
-        assert len(rt.registered_tools) == 68
+        assert len(rt.registered_tools) == 71
 
     def test_registered_tool_names_by_family(self):
         from app.services.google_cloud.productivity_tools import (
@@ -51,9 +51,9 @@ class TestRegistration:
         ps_tools = {t for t in tools if t.startswith("pagespeed_")}
         assert len(ps_tools) == 2
 
-        # Docs: 13 (6 content/update + 3 formatting + 1 markdown cleanup + 2 tables + 1 image)
+        # Docs: 16 (6 content/update + 3 formatting + 1 markdown cleanup + 2 tables + 1 image + 1 compose + 1 append + 1 qa)
         docs_tools = {t for t in tools if t.startswith("docs_")}
-        assert len(docs_tools) == 13
+        assert len(docs_tools) == 16
 
         # Slides: 3
         slides_tools = {t for t in tools if t.startswith("slides_")}

@@ -1517,6 +1517,86 @@ async def docs_insert_image(
 
 
 # =============================================================================
+# Docs Report Composition (1 tool)
+# =============================================================================
+
+
+async def docs_compose_report(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(user_id, "docs_compose_report", connection_id)
+
+        def _sync():
+            docs = DocsTools(credentials=creds)
+            result = docs.compose_report(
+                arguments.get("title", ""),
+                arguments.get("sections", []),
+                subtitle=arguments.get("subtitle"),
+                parent_folder_id=arguments.get("parent_folder_id"),
+                include_provenance=arguments.get("include_provenance", True),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "docs_compose_report")
+
+
+# =============================================================================
+# Docs Section Updates (1 tool)
+# =============================================================================
+
+
+async def docs_append_to_section(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(user_id, "docs_append_to_section", connection_id)
+
+        def _sync():
+            docs = DocsTools(credentials=creds)
+            result = docs.append_to_section(
+                arguments.get("document_id", ""),
+                arguments.get("section_heading", ""),
+                arguments.get("content", ""),
+                format_markdown=arguments.get("format_markdown", True),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "docs_append_to_section")
+
+
+# =============================================================================
+# Docs QA Verification (1 tool)
+# =============================================================================
+
+
+async def docs_qa_check(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(user_id, "docs_qa_check", connection_id)
+
+        def _sync():
+            docs = DocsTools(credentials=creds)
+            result = docs.qa_check(
+                arguments.get("document_id", ""),
+                expected_sections=arguments.get("expected_sections"),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "docs_qa_check")
+
+
+# =============================================================================
 # Docs Tables (2 tools)
 # =============================================================================
 
@@ -1758,6 +1838,12 @@ def register_productivity_tools(runtime) -> None:
     runtime.register_handler("docs_apply_list", docs_apply_list)
     # Docs images (1)
     runtime.register_handler("docs_insert_image", docs_insert_image)
+    # Docs report composition (1)
+    runtime.register_handler("docs_compose_report", docs_compose_report)
+    # Docs section updates (1)
+    runtime.register_handler("docs_append_to_section", docs_append_to_section)
+    # Docs QA verification (1)
+    runtime.register_handler("docs_qa_check", docs_qa_check)
     # Docs tables (2)
     runtime.register_handler("docs_insert_table", docs_insert_table)
     runtime.register_handler("docs_update_table_cells", docs_update_table_cells)
