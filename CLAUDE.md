@@ -1,5 +1,16 @@
 # Margot Agent Architecture
 
+> Legacy note: this file is no longer the system of record for project architecture.
+> It is retained as a historical/compatibility reference and may contain stale paths,
+> outdated counts, or superseded runtime assumptions. Use `agents.md`, `README.md`,
+> and the docs under `documentation/` for current guidance.
+
+> Current replacements:
+> - `documentation/architecture/backend-runtime.md`
+> - `documentation/architecture/client-surfaces.md`
+> - `documentation/architecture/google-workspace-and-docs.md`
+> - `documentation/architecture/memory-system.md`
+
 Margot is an AI desktop assistant with multi-agent architecture and a Mem0-inspired four-layer memory system achieving 26% accuracy improvement over baseline.
 
 A more detailed overview of the system architecture can be found here: /Users/user/Desktop/Margot/margot/agents.md

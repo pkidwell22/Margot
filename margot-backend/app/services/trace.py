@@ -458,6 +458,10 @@ TOOL_CATEGORIES: Dict[str, str] = {
     "firecrawl_search": "search",
     "firecrawl_scrape": "search",
     "search_knowledge_base": "search",
+    "lookup_wikipedia": "search",
+    "search_arxiv": "search",
+    "search_pubmed": "search",
+    "search_stackexchange": "search",
     # File operations (Desktop Commander)
     "read_file": "file",
     "write_file": "file",
@@ -574,7 +578,14 @@ def summarize_tool_input(tool_name: str, arguments: Dict[str, Any]) -> str:
     """
     try:
         # Search tools
-        if tool_name in ("search_web", "firecrawl_search"):
+        if tool_name in (
+            "search_web",
+            "firecrawl_search",
+            "lookup_wikipedia",
+            "search_arxiv",
+            "search_pubmed",
+            "search_stackexchange",
+        ):
             query = arguments.get("query", "")
             return f'Searching: "{query}"'
 

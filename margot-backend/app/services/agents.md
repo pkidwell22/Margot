@@ -1,5 +1,11 @@
 # Services (`margot-backend/app/services/`)
 
+> Legacy note: this directory-local context file is retained for compatibility,
+> but it is no longer the system of record for service architecture. Some storage
+> and service details here are outdated. Use `documentation/architecture/backend-runtime.md`,
+> `documentation/architecture/memory-system.md`, and
+> `documentation/architecture/google-workspace-and-docs.md` instead.
+
 Business logic layer containing all major features.
 
 ## Directory Structure

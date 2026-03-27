@@ -1,5 +1,10 @@
 # Memory System (`margot-backend/app/services/memory/`)
 
+> Legacy note: this directory-local context file is retained for compatibility,
+> but it is no longer the canonical memory architecture reference. Use
+> `documentation/architecture/memory-system.md` for the current system map and
+> active-vs-compatibility guidance.
+
 Multi-layered cognitive memory architecture inspired by Mem0.
 
 ## Architecture

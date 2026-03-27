@@ -1,5 +1,10 @@
 # Backend Application (`margot-backend/app/`)
 
+> Legacy note: this directory-local context file is retained for compatibility,
+> but it is no longer the canonical backend architecture reference. Some details
+> here may be stale or simplified. Use `documentation/architecture/backend-runtime.md`
+> and `documentation/inventory/active-surfaces.md` for current backend guidance.
+
 Core FastAPI application for the Margot AI Assistant.
 
 ## Directory Structure

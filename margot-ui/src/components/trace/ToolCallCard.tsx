@@ -153,9 +153,11 @@ export const ToolCallCard: React.FC<ToolCallCardProps> = ({
           <span data-slot="trigger-duration" data-empty="true" aria-hidden="true" />
         )}
 
-        {tool.status !== 'success' && tool.status !== 'running' && tool.status !== 'pending' && (
-          <StatusIndicator status={tool.status} />
-        )}
+        <span data-slot="trigger-status" data-empty={tool.status === 'success' || tool.status === 'running' || tool.status === 'pending'}>
+          {tool.status !== 'success' && tool.status !== 'running' && tool.status !== 'pending' && (
+            <StatusIndicator status={tool.status} />
+          )}
+        </span>
 
         <span data-slot="trigger-chevron" aria-hidden="true">
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">

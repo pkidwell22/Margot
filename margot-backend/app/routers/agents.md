@@ -1,5 +1,11 @@
 # API Routers (`margot-backend/app/routers/`)
 
+> Legacy note: this directory-local context file is retained for compatibility,
+> but it is no longer the canonical router reference. Endpoint examples here may
+> be stale, including older chat route assumptions. Use
+> `documentation/architecture/backend-runtime.md` and
+> `documentation/architecture/conversations-and-persistence.md` for current state.
+
 FastAPI route handlers for all API endpoints.
 
 ## Directory Structure
