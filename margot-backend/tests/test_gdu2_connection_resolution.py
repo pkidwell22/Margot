@@ -18,7 +18,7 @@ class TestToolConnectionTypeMapping:
 
     def test_all_tools_mapped(self):
         """Every tool should have a connection type mapping."""
-        assert len(TOOL_CONNECTION_TYPE) >= 104
+        assert len(TOOL_CONNECTION_TYPE) >= 105
 
     def test_pagespeed_maps_to_marketing(self):
         """PageSpeed tools should be marketing, not productivity."""
@@ -86,7 +86,7 @@ class TestToolConnectionTypeMapping:
         productivity = [
             k for k, v in TOOL_CONNECTION_TYPE.items() if v == "productivity"
         ]
-        assert len(productivity) == 69
+        assert len(productivity) == 70
 
     def test_only_marketing_and_productivity_types(self):
         types = set(TOOL_CONNECTION_TYPE.values())

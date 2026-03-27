@@ -2473,6 +2473,22 @@ def docs_update_table_cells(document_id: str, table_index: int, cells: list) -> 
         return {"success": False, "error": str(e)}
 
 
+def docs_share_document(
+    document_id: str,
+    email: str,
+    role: str = "reader",
+    notify: bool = True,
+) -> Dict:
+    """Share a Google Doc with a specific collaborator by email."""
+    try:
+        docs = get_docs_tools()
+        result = docs.share_document(document_id, email, role=role, notify=notify)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"docs_share_document failed: {e}")
+        return {"success": False, "error": str(e)}
+
+
 # ============================================================================
 # SLIDES TOOLS (3 tools)
 # ============================================================================
@@ -4657,6 +4673,35 @@ See run_ga4_report for full metric list.""",
             "required": ["document_id", "table_index", "cells"],
         },
     },
+    {
+        "name": "docs_share_document",
+        "description": "Share a Google Doc with a specific collaborator by email. Supports reader, commenter, and writer roles. Uses Drive permissions API. Returns permission ID and document link for delivery confirmation.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The Google Docs document ID to share.",
+                },
+                "email": {
+                    "type": "string",
+                    "description": "The email address of the collaborator to share with.",
+                },
+                "role": {
+                    "type": "string",
+                    "enum": ["reader", "commenter", "writer"],
+                    "default": "reader",
+                    "description": "Permission role: reader (view only), commenter (view + comment), writer (full edit).",
+                },
+                "notify": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "Whether to send a notification email to the collaborator.",
+                },
+            },
+            "required": ["document_id", "email"],
+        },
+    },
     # === SLIDES TOOLS ===
     {
         "name": "slides_get_presentation_structure",
@@ -4871,6 +4916,7 @@ TOOL_FUNCTIONS = {
     # Docs tables
     "docs_insert_table": lambda **kwargs: docs_insert_table(**kwargs),
     "docs_update_table_cells": lambda **kwargs: docs_update_table_cells(**kwargs),
+    "docs_share_document": lambda **kwargs: docs_share_document(**kwargs),
     # Slides
     "slides_get_presentation_structure": lambda **kwargs: slides_get_presentation_structure(
         **kwargs

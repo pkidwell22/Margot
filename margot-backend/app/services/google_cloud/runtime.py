@@ -94,6 +94,7 @@ MUTATING_TOOLS: set[str] = {
     "docs_append_to_section",
     "docs_insert_table",
     "docs_update_table_cells",
+    "docs_share_document",
     # Slides
     "slides_replace_text",
     "slides_edit_shape_text",

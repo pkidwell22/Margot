@@ -119,6 +119,81 @@ class DocsTools:
             raise
 
     # ========================================
+    # Share
+    # ========================================
+
+    def share_document(
+        self,
+        document_id: str,
+        email: str,
+        role: str = "reader",
+        notify: bool = True,
+    ) -> Dict[str, Any]:
+        """Share a Google Doc with a specific collaborator via Drive permissions.
+
+        Args:
+            document_id: The Google Docs document ID.
+            email: Collaborator email address.
+            role: Permission role — "reader", "commenter", or "writer".
+            notify: Whether to send a notification email (default True).
+
+        Returns:
+            Dict with document_id, email, role, notify, permission_id,
+            web_view_link, and shared status.
+        """
+        # -- Input validation --------------------------------------------------
+        valid_roles = {"reader", "commenter", "writer"}
+        if role not in valid_roles:
+            raise ValueError(
+                f"Unsupported role '{role}'. Must be one of: {', '.join(sorted(valid_roles))}"
+            )
+
+        if not email or "@" not in email:
+            raise ValueError(
+                f"Invalid email address: '{email}'. "
+                "Must be a non-empty string containing '@'."
+            )
+
+        try:
+            permission = (
+                self.drive_service.permissions()
+                .create(
+                    fileId=document_id,
+                    body={
+                        "type": "user",
+                        "role": role,
+                        "emailAddress": email,
+                    },
+                    sendNotificationEmail=notify,
+                    fields="id,role,emailAddress",
+                )
+                .execute()
+            )
+
+            file_info = (
+                self.drive_service.files()
+                .get(fileId=document_id, fields="webViewLink")
+                .execute()
+            )
+
+            logger.info(
+                "Shared document %s with %s as %s", document_id, email, role
+            )
+
+            return {
+                "document_id": document_id,
+                "email": email,
+                "role": role,
+                "notify": notify,
+                "permission_id": permission.get("id", ""),
+                "web_view_link": file_info.get("webViewLink", ""),
+                "shared": True,
+            }
+        except HttpError as e:
+            logger.error("Docs share_document failed: %s", e)
+            raise
+
+    # ========================================
     # Structure / Read
     # ========================================
 

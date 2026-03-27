@@ -1668,6 +1668,28 @@ async def docs_format_markdown(
         return _err(e, "docs_format_markdown")
 
 
+async def docs_share_document(
+    arguments: dict, user_id: str, connection_id: Optional[str] = None
+) -> dict:
+    try:
+        creds = await _get_creds(user_id, "docs_share_document", connection_id)
+
+        def _sync():
+            docs = DocsTools(credentials=creds)
+            result = docs.share_document(
+                arguments.get("document_id", ""),
+                arguments.get("email", ""),
+                role=arguments.get("role", "reader"),
+                notify=arguments.get("notify", True),
+            )
+            return {"success": True, **result}
+
+        result = await _run_sync(_sync)
+        return _ok(result)
+    except Exception as e:
+        return _err(e, "docs_share_document")
+
+
 # =============================================================================
 # Slides (3 tools)
 # =============================================================================
@@ -1849,6 +1871,8 @@ def register_productivity_tools(runtime) -> None:
     runtime.register_handler("docs_update_table_cells", docs_update_table_cells)
     # Docs markdown cleanup (1)
     runtime.register_handler("docs_format_markdown", docs_format_markdown)
+    # Docs sharing (1)
+    runtime.register_handler("docs_share_document", docs_share_document)
     # Slides (3)
     runtime.register_handler(
         "slides_get_presentation_structure", slides_get_presentation_structure

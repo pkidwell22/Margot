@@ -133,6 +133,8 @@ TOOL_CONNECTION_TYPE: Dict[str, str] = {
     # Docs tables (2)
     "docs_insert_table": "productivity",
     "docs_update_table_cells": "productivity",
+    # Docs sharing (1)
+    "docs_share_document": "productivity",
     # Slides (3)
     "slides_get_presentation_structure": "productivity",
     "slides_replace_text": "productivity",
