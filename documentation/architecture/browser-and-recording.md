@@ -36,8 +36,9 @@ This document maps Margot's browser automation and Teach/recording architecture,
 ### Agentic Browser Control
 
 - `browser_control` is the main higher-level browser automation tool
-- some specialized domains/tasks route into the Ralph runtime path
+- LinkedIn, Upwork, and Google Drive/Sheets tasks currently route into the Ralph runtime path
 - generic site work routes into the newer BrowserAgentV2 path
+- failures are normalized through `failure_taxonomy` if the selected agent does not return a canonical failure envelope itself
 
 ### Browser Lite
 

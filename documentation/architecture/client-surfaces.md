@@ -138,5 +138,5 @@ Loaded conversations may not preserve full live interleaving exactly the way str
 
 ### Compatibility / Transitional
 
-- web trace hydration compatibility adapters for persisted conversations
+- historical conversation messages may still rely on `metadata.trace` fallback when `metadata.parts` is absent
 - older research UI components kept around for compatibility rather than as the preferred surface

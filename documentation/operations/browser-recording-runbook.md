@@ -114,6 +114,7 @@ Example route shapes:
 
 - REST recording flow is the preferred operational path
 - chat-command style recording still exists for compatibility, but should not be the default workflow
+- chat-command recording auto-saves on `stop`; the REST flow requires explicit `stop` and then `save`
 - single-process assumptions still matter in parts of recording session handling
 - specialized site work may route differently from generic BrowserAgentV2 work
 
