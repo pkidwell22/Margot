@@ -100,27 +100,16 @@ python scripts/validate_skills.py
 
 ## Reload And Cache Gotchas
 
-### Backend Reload Limits
+See **[Reload Matrix](reload-matrix.md)** for the complete subsystem-by-subsystem reference.
 
-- `margot-backend/run_dev.py` primarily watches `app/` Python files
-- edits outside that watch scope may not restart the backend automatically
+Quick summary of the most common surprises:
 
-### Prompt Reload
-
-- coordinator prompt files are not guaranteed to hot reload just because a file changed
-- safe options:
-  - restart backend
-  - use `POST /api/admin/reload-prompt`
-
-### Deep Research Prompt Cache
-
-- Deep Research V2 prompt manager caches prompt content in memory
-- safest assumption after prompt edits is restart/reload
-
-### Skills Refresh
-
-- static skill edits may require explicit refresh through the skills API
-- some skills config can change live, but feature-flag changes still require restart
+- **Python code in `app/`** auto-restarts via uvicorn file watcher
+- **Prompt edits** (`prompts/coordinator.txt`) do NOT auto-restart — use `POST /api/admin/reload-prompt`
+- **Skill edits** (`skills/*/SKILL.md`) do NOT auto-restart — use `POST /api/skills/refresh`
+- **Deep Research prompts** have an in-memory cache with no HTTP clear endpoint — restart backend
+- **`.env` changes** require backend restart (pydantic-settings reads once at import)
+- **Frontend `VITE_*` env** vars are compile-time — restart Vite dev server
 
 ## Google Workspace Operational Notes
 

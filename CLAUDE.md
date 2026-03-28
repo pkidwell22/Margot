@@ -13,7 +13,7 @@
 
 Margot is an AI desktop assistant with multi-agent architecture and a Mem0-inspired four-layer memory system achieving 26% accuracy improvement over baseline.
 
-A more detailed overview of the system architecture can be found here: /Users/user/Desktop/Margot/margot/agents.md
+A more detailed overview of the system architecture can be found here: /Users/user/Projects/Margot/margot/agents.md
 ## System Overview
 
 **Coordinator Agent** (Grok 4.1 Fast, 2M token context) orchestrates all operations via ReAct loop, routing queries to 132+ tools across Google Cloud (68), GitHub (26), Desktop Commander (21), and specialized services. Memory Manager provides context from four memory layers. Active specialized systems now focus on browser automation, research, and media generation; the former Freya coding subagent is deprecated and removed from runtime.
@@ -250,8 +250,8 @@ curl -X GET "http://localhost:8000/api/google-cloud/connections?user_id=c1d707fd
 - **Wrong user_id**: Frontend uses UUID `c1d707fd-3cee-4ad4-a20d-3ba4eda2258e`, NOT "patrick" or "default-user"
 
 **Client Secret Paths**:
-- Productivity (Mountain Meadow): `/Users/user/Desktop/Margot/margot/secrets/productivity.json`
-- Marketing (Gate Depot): `/Users/user/Desktop/Margot/margot/secrets/marketing/marketing.json`
+- Productivity (Mountain Meadow): `/Users/user/Projects/Margot/margot/secrets/productivity.json`
+- Marketing (Gate Depot): `/Users/user/Projects/Margot/margot/secrets/marketing/marketing.json`
 
 **Files to Reference**:
 - Backend OAuth service: `app/services/google_cloud/oauth_service.py`
