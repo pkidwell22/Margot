@@ -166,87 +166,89 @@ export const ToolCallCard: React.FC<ToolCallCardProps> = ({
         </span>
       </div>
 
-      <div
-        ref={motion.shellRef}
-        data-slot="detail-shell"
-        data-expanded={expanded}
-        style={motion.shellStyle}
-      >
+      {(expanded || detailReady) && (
         <div
-          ref={motion.bodyRef}
-          data-slot="detail-body"
+          ref={motion.shellRef}
+          data-slot="detail-shell"
           data-expanded={expanded}
-          style={motion.bodyStyle}
+          style={motion.shellStyle}
         >
-          <div data-slot="detail">
-            {detailReady && (
-              <>
-                <div data-slot="detail-section" data-role="input">
-                  <div data-slot="detail-label">Input</div>
-                  {detailRows.length > 0 ? (
-                    <div data-slot="detail-content">
-                      <div data-slot="kv-list">
-                        {detailRows.map(({ key, value }) => (
-                          <div key={key} data-slot="kv-row">
-                            <div data-slot="kv-key">{formatKeyLabel(key)}</div>
-                            <div data-slot="kv-value" data-key={key.toLowerCase()}>
-                              {shouldRenderMarkdownValue(tool, key, value) ? (
-                                <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                                  {value}
-                                </ReactMarkdown>
-                              ) : (
-                                value
-                              )}
+          <div
+            ref={motion.bodyRef}
+            data-slot="detail-body"
+            data-expanded={expanded}
+            style={motion.bodyStyle}
+          >
+            <div data-slot="detail">
+              {detailReady && (
+                <>
+                  <div data-slot="detail-section" data-role="input">
+                    <div data-slot="detail-label">Input</div>
+                    {detailRows.length > 0 ? (
+                      <div data-slot="detail-content">
+                        <div data-slot="kv-list">
+                          {detailRows.map(({ key, value }) => (
+                            <div key={key} data-slot="kv-row">
+                              <div data-slot="kv-key">{formatKeyLabel(key)}</div>
+                              <div data-slot="kv-value" data-key={key.toLowerCase()}>
+                                {shouldRenderMarkdownValue(tool, key, value) ? (
+                                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                                    {value}
+                                  </ReactMarkdown>
+                                ) : (
+                                  value
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        ))}
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div data-slot="detail-content" data-scrollable="true">
+                        <pre>{JSON.stringify(tool.inputFull, null, 2)}</pre>
+                      </div>
+                    )}
+                  </div>
+
+                  {tool.outputFull != null && (
+                    <div data-slot="detail-section">
+                      <div data-slot="detail-label">Output</div>
+                      <ToolOutput
+                        output={tool.outputFull}
+                        outputType={tool.outputType || 'text'}
+                        maxHeight={300}
+                      />
+                    </div>
+                  )}
+
+                  {tool.error && (
+                    <div data-slot="detail-section">
+                      <div data-slot="detail-label">Error</div>
+                      <div data-slot="detail-content" data-error="true">
+                        <span data-slot="error-type">{tool.errorType || 'error'}</span>
+                        <span data-slot="error-message">{tool.error}</span>
                       </div>
                     </div>
-                  ) : (
-                    <div data-slot="detail-content" data-scrollable="true">
-                      <pre>{JSON.stringify(tool.inputFull, null, 2)}</pre>
-                    </div>
                   )}
-                </div>
 
-                {tool.outputFull != null && (
-                  <div data-slot="detail-section">
-                    <div data-slot="detail-label">Output</div>
-                    <ToolOutput
-                      output={tool.outputFull}
-                      outputType={tool.outputType || 'text'}
-                      maxHeight={300}
-                    />
+                  <div data-slot="detail-footer">
+                    {durationStr && (
+                      <span data-slot="footer-item">
+                        Duration: {durationStr}
+                      </span>
+                    )}
+                    {tool.tokenUsage && (
+                      <span data-slot="footer-item">
+                        Tokens: {tool.tokenUsage.input.toLocaleString()} → {tool.tokenUsage.output.toLocaleString()}
+                      </span>
+                    )}
                   </div>
-                )}
-
-                {tool.error && (
-                  <div data-slot="detail-section">
-                    <div data-slot="detail-label">Error</div>
-                    <div data-slot="detail-content" data-error="true">
-                      <span data-slot="error-type">{tool.errorType || 'error'}</span>
-                      <span data-slot="error-message">{tool.error}</span>
-                    </div>
-                  </div>
-                )}
-
-                <div data-slot="detail-footer">
-                  {durationStr && (
-                    <span data-slot="footer-item">
-                      Duration: {durationStr}
-                    </span>
-                  )}
-                  {tool.tokenUsage && (
-                    <span data-slot="footer-item">
-                      Tokens: {tool.tokenUsage.input.toLocaleString()} → {tool.tokenUsage.output.toLocaleString()}
-                    </span>
-                  )}
-                </div>
-              </>
-            )}
+                </>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

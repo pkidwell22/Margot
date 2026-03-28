@@ -530,7 +530,9 @@ async def create_task(
             status_code=422, detail=f"Invalid execution_preset: {body.execution_preset}"
         )
 
-    # Resolve preset to get effective values
+    # Resolve preset to derive defaults for fields the client didn't send.
+    # This is a write-time convenience — the executor re-resolves at runtime
+    # (see execution_presets.py header for why both call sites exist).
     preset_task = {
         "execution_preset": body.execution_preset,
         "timeout_seconds": body.timeout_seconds,
@@ -581,6 +583,10 @@ async def create_task(
         )
         task_dict["id"] = task_id
         task_dict["user_id"] = user_id
+        # run_count tracks completed executions (not individual slices).
+        # Incremented by task_executor._release_task only on terminal
+        # completion — continuation slices do not bump it.
+        # For "once" mode, compute_next_run returns None when run_count > 0.
         task_dict["run_count"] = 0
 
         # Parse due_at if provided
@@ -943,8 +949,19 @@ async def run_task(
 ):
     """Manually trigger a task execution with atomic dedupe.
 
-    Uses SELECT ... FOR UPDATE to prevent manual-vs-scheduler races.
-    Returns existing execution_id if task is already running with an active lease.
+    Manual run lifecycle (differs from scheduler path):
+    1. SELECT ... FOR UPDATE locks the task row to prevent race with the
+       scheduler's _claim_batch or a concurrent manual trigger.
+    2. If an active lease already exists, returns the existing execution_id
+       (dedupe — the caller sees "already_running").
+    3. Otherwise, pre-creates the task_executions row and sets the lease
+       atomically INSIDE the transaction.  The executor receives
+       pre_claimed_execution_id so it skips its own claim step.
+    4. Background task dispatches executor with manual=True.
+
+    The scheduler path differs: the executor itself creates the execution
+    row during _claim_batch.  Manual runs pre-create it here so the API
+    can return the execution_id synchronously.
     """
     async with get_db_session() as db:
         # Lock row to prevent manual-vs-scheduler race
@@ -1058,9 +1075,13 @@ async def stop_task(
 ):
     """Set cancellation flag. Executor detects in heartbeat (~15s)."""
     async with get_db_session() as db:
-        # Use (is_running = TRUE OR current_execution_id IS NOT NULL)
-        # because continuation gaps set is_running=FALSE while keeping
-        # current_execution_id (task_executor.py _release_task continuation path)
+        # Continuation gap semantics:
+        # Between slices, _release_task sets is_running=FALSE but keeps
+        # current_execution_id (and next_run_at=NOW() for immediate
+        # re-queue).  During this brief window the task is not "running"
+        # in the lease sense, but it IS logically in-flight.  The OR
+        # clause below ensures stop_task still applies the cancellation
+        # flag during that gap, so the next slice sees it on pickup.
         result = await db.execute(
             text("""
                 UPDATE scheduled_tasks

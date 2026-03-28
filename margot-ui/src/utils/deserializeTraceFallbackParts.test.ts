@@ -77,6 +77,31 @@ describe('deserializeTraceFallbackParts', () => {
     }
   });
 
+  it('collapses token-per-line reasoning into readable prose', () => {
+    const parts = deserializeTraceFallbackParts(
+      {
+        steps: [
+          {
+            step: 1,
+            providerReasoning: {
+              text: 'First\nthe\nuser\nwants\nto\nupdate\na\ndocument\nwith\nnew\noil\nprices',
+              details: [],
+              isPartial: false,
+            },
+            toolCalls: [],
+          },
+        ],
+      },
+      'msg-4',
+      'Done.',
+    );
+
+    expect(parts[0]).toMatchObject({
+      type: 'reasoning',
+      text: 'First the user wants to update a document with new oil prices',
+    });
+  });
+
   it('returns text-only part when no trace steps exist', () => {
     const parts = deserializeTraceFallbackParts({}, 'msg-3', 'Plain response');
 

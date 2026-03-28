@@ -205,8 +205,10 @@ Notable feature flags/config toggles:
 
 ## More Documentation
 
-- `AGENTS.md` - current architecture, runtime surfaces, and active subsystem notes
-- `Ide-of-March-sprint/` - planning docs for active branch workstreams
+- `agents.md` - current architecture, runtime surfaces, and active subsystem notes
+- `documentation/README.md` - documentation index and system-of-record entry
+- `documentation/cleanup/00-OVERVIEW.md` - cleanup program overview and ticket map
+- `Ide-of-March-sprint/` - historical branch planning notes, not the canonical doc tree
 
 ## License
 

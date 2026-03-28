@@ -114,7 +114,7 @@ This document maps how conversations, messages, traces, and conversation lists p
 
 ### Compatibility / Transitional
 
-- iOS still renders completed turns from `metadata.trace` (CONV-001 gap)
+- iOS now decodes `metadata.parts` for completed turns and falls back to `metadata.trace` for historical messages without parts
 - database `tool_calls`/`tool_results` columns still exist but unused for rendering
 
 ## Engineering Rule

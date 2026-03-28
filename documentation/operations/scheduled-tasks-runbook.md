@@ -4,6 +4,8 @@
 
 Operate, verify, and troubleshoot the active scheduled-task system, including task CRUD, manual runs, pause/resume/stop behavior, and verification guardrails.
 
+For the underlying runtime lifecycle (preset resolution, slice execution, continuation gaps, lease management): see [Scheduled Task Lifecycle](../architecture/scheduled-task-lifecycle.md).
+
 ## Canonical Files
 
 - `margot-backend/app/routers/scheduled_tasks.py`

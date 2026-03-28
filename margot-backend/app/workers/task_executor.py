@@ -261,8 +261,15 @@ class TaskExecutor:
     async def _claim_batch(self) -> list[dict]:
         """Atomically claim a batch of due tasks using FOR UPDATE SKIP LOCKED.
 
-        V2: Also recovers tasks with stale leases (lease_expires_at < NOW()).
-        Uses SKIP LOCKED so manual /run (which uses FOR UPDATE) is never blocked.
+        Stale-lease recovery: a task may have is_running=TRUE with an expired
+        lease if a previous executor crashed or the slice timed out without
+        releasing.  The WHERE clause (is_running=TRUE AND lease_expires_at < NOW())
+        picks these up, atomically re-claims them, and the executor starts a
+        fresh execution (stale current_execution_id is detected in _execute_task
+        and marked abandoned).
+
+        Uses SKIP LOCKED so the manual /run endpoint (which holds FOR UPDATE
+        during its transaction) is never blocked by the scheduler.
         """
         async with get_db_session() as db:
             result = await db.execute(
@@ -353,6 +360,10 @@ class TaskExecutor:
         else:
             execution_id = _uuid.uuid4()
 
+        # Resolve runtime parameters from the task's preset.  This is the
+        # authoritative runtime call — the router also calls resolve_preset
+        # at write time for API response defaults, but the executor re-resolves
+        # here so runtime limits always reflect the current preset table.
         preset = resolve_preset(task)
         label = (
             "[continuation]"
@@ -527,7 +538,21 @@ class TaskExecutor:
                 duration_ms=slice_duration_ms,
             )
 
-            # Branch: finished, yielded, or timed out
+            # Slice outcome branch — three terminal paths:
+            #
+            # 1. should_continue: slice didn't finish, continuation is enabled,
+            #    and total runtime is within budget.  State is saved, task is
+            #    released with continuation=True (is_running=FALSE, next_run_at=NOW(),
+            #    current_execution_id preserved).  This creates the "continuation
+            #    gap" — a brief window where the task is logically in-flight but
+            #    not lease-held.  The scheduler's _claim_batch picks it up on
+            #    the next poll.
+            #
+            # 2. max_runtime_reached: continuation is enabled but budget exhausted.
+            #    Falls through to terminal completion with a timeout note.
+            #
+            # 3. finished (or !continuation_enabled): normal terminal completion.
+            #    _release_task increments run_count and schedules the next run.
             finished = slice_result["finished"]
             should_continue = (
                 not finished
@@ -581,84 +606,48 @@ class TaskExecutor:
             full_content = slice_result.get("content") or ""
             summary = self._extract_summary(slice_result) if full_content else None
             verification_error_msg: Optional[str] = None
-            verification_state = (state.get("checkpoint") or {}).get(
-                "sheet_write_verification"
-            ) or {}
-            total_writes = int(verification_state.get("total_writes", 0))
-            verified_writes = int(verification_state.get("verified_writes", 0))
-            pending_writes = int(verification_state.get("pending_writes", 0))
-            sheet_read_calls = int(verification_state.get("read_calls", 0))
-            rows_written = int(verification_state.get("rows_written", 0))
-            # Docs/Slides verification counters (GDU-005)
-            pending_docs_writes = int(verification_state.get("pending_docs_writes", 0))
-            total_docs_writes = int(verification_state.get("total_docs_writes", 0))
-            verified_docs_writes = int(
-                verification_state.get("verified_docs_writes", 0)
+
+            # Extract all verification counters via structured helper
+            from app.workers.verification_state import VerificationState as _VS
+            _checkpoint = state.get("checkpoint") or {}
+            vs = _VS.from_checkpoint(
+                _checkpoint,
+                slice_result=slice_result,
+                normalize_path=self._normalize_file_path,
             )
-            pending_slides_writes = int(
-                verification_state.get("pending_slides_writes", 0)
-            )
-            total_slides_writes = int(verification_state.get("total_slides_writes", 0))
-            verified_slides_writes = int(
-                verification_state.get("verified_slides_writes", 0)
-            )
-            analyzed_url_count = int(verification_state.get("analyzed_url_count", 0))
-            pending_file_paths = [
-                self._normalize_file_path(path)
-                for path in verification_state.get("pending_file_paths", [])
-                if self._normalize_file_path(path)
-            ]
-            written_file_paths = {
-                self._normalize_file_path(path)
-                for path in verification_state.get("written_file_paths", [])
-                if self._normalize_file_path(path)
-            }
-            total_file_writes = int(verification_state.get("total_file_writes", 0))
-            verified_file_writes = int(
-                verification_state.get("verified_file_writes", 0)
-            )
-            file_read_calls = int(verification_state.get("file_read_calls", 0))
-            successful_tool_calls = int(
-                verification_state.get(
-                    "successful_tool_calls", slice_result.get("tool_calls", 0)
-                )
-            )
-            file_read_size_by_path = {
-                str(path): int(size)
-                for path, size in (
-                    verification_state.get("file_read_size_by_path") or {}
-                ).items()
-                if isinstance(path, str)
-            }
-            file_write_size_by_path = {
-                str(path): int(size)
-                for path, size in (
-                    verification_state.get("file_write_size_by_path") or {}
-                ).items()
-                if isinstance(path, str)
-            }
-            file_write_mode_by_path = {
-                str(path): str(mode).strip().lower()
-                for path, mode in (
-                    verification_state.get("file_write_mode_by_path") or {}
-                ).items()
-                if isinstance(path, str)
-            }
-            email_send_calls = int(verification_state.get("email_send_calls", 0))
-            email_draft_calls = int(verification_state.get("email_draft_calls", 0))
-            sent_email_recipients = [
-                str(recipient).strip().lower()
-                for recipient in verification_state.get("sent_email_recipients", [])
-                if isinstance(recipient, str) and str(recipient).strip()
-            ]
-            draft_email_recipients = [
-                str(recipient).strip().lower()
-                for recipient in verification_state.get("draft_email_recipients", [])
-                if isinstance(recipient, str) and str(recipient).strip()
-            ]
-            email_body_placeholder_hit = bool(
-                verification_state.get("email_body_placeholder_hit", False)
-            )
+            # Raw dict reference for _build_execution_run_diagnostics
+            verification_state = _checkpoint.get("sheet_write_verification") or {}
+
+            # Alias fields to local variables — preserves all downstream code
+            total_writes = vs.total_writes
+            verified_writes = vs.verified_writes
+            pending_writes = vs.pending_writes
+            sheet_read_calls = vs.read_calls
+            rows_written = vs.rows_written
+            pending_docs_writes = vs.pending_docs_writes
+            total_docs_writes = vs.total_docs_writes
+            verified_docs_writes = vs.verified_docs_writes
+            pending_slides_writes = vs.pending_slides_writes
+            total_slides_writes = vs.total_slides_writes
+            verified_slides_writes = vs.verified_slides_writes
+            analyzed_url_count = vs.analyzed_url_count
+            pending_file_paths = vs.pending_file_paths
+            written_file_paths = vs.written_file_paths
+            total_file_writes = vs.total_file_writes
+            verified_file_writes = vs.verified_file_writes
+            file_read_calls = vs.file_read_calls
+            successful_tool_calls = vs.successful_tool_calls
+            file_read_size_by_path = vs.file_read_size_by_path
+            file_write_size_by_path = vs.file_write_size_by_path
+            file_write_mode_by_path = vs.file_write_mode_by_path
+            email_send_calls = vs.email_send_calls
+            email_draft_calls = vs.email_draft_calls
+            sent_email_recipients = vs.sent_email_recipients
+            draft_email_recipients = vs.draft_email_recipients
+            email_body_placeholder_hit = vs.email_body_placeholder_hit
+            self_verified_false_seen = vs.self_verified_false_seen
+
+            # Prompt-derived expectations (not from checkpoint)
             expected_url_count = self._extract_expected_url_count(task.get("prompt"))
             claimed_row_changes = self._extract_claimed_sheet_row_changes(
                 full_content or summary
@@ -670,6 +659,7 @@ class TaskExecutor:
                 task.get("prompt")
             )
 
+            # Auto-verify temporary artifact writes (not user-facing targets)
             auto_verified_temp_paths: list[str] = []
             for path in list(pending_file_paths):
                 if (
@@ -693,50 +683,55 @@ class TaskExecutor:
             verification_retry_count = int(
                 checkpoint.get("verification_retry_count", 0)
             )
-            self_verified_false_seen = bool(
-                verification_state.get("self_verified_false_seen", False)
+
+            # Pre-built kwargs bundles for _append_verification_note calls.
+            # Three variants match the original per-guard call patterns:
+            #   _vn_sheet: spreadsheet + URL counters only
+            #   _vn_full:  sheet + file counters + claimed_row_changes
+            #   _vn_docs:  full + docs/slides counters
+            # Each guard below passes the variant that matches its original call.
+            _vn_sheet = dict(
+                total_writes=total_writes,
+                verified_writes=verified_writes,
+                pending_writes=pending_writes,
+                read_calls=sheet_read_calls,
+                rows_written=rows_written,
+                analyzed_url_count=analyzed_url_count,
+                expected_url_count=expected_url_count,
+            )
+            _vn_full = dict(
+                **_vn_sheet,
+                claimed_row_changes=claimed_row_changes,
+                total_file_writes=total_file_writes,
+                verified_file_writes=verified_file_writes,
+                pending_file_writes=len(pending_file_paths),
+                file_read_calls=file_read_calls,
+                successful_tool_calls=successful_tool_calls,
+            )
+            _vn_docs = dict(
+                **_vn_full,
+                total_docs_writes=total_docs_writes,
+                verified_docs_writes=verified_docs_writes,
+                pending_docs_writes=pending_docs_writes,
+                total_slides_writes=total_slides_writes,
+                verified_slides_writes=verified_slides_writes,
+                pending_slides_writes=pending_slides_writes,
+            )
+            _email_note_kw = dict(
+                expected_send=expected_email_send,
+                email_send_calls=email_send_calls,
+                email_draft_calls=email_draft_calls,
+                sent_recipients=sent_email_recipients,
+                draft_recipients=draft_email_recipients,
+                placeholder_found=email_body_placeholder_hit,
             )
 
-            _any_workspace_writes = (
-                total_writes > 0 or total_docs_writes > 0 or total_slides_writes > 0
-            )
+            _any_workspace_writes = vs.any_workspace_writes
             if _any_workspace_writes:
-                summary = self._append_verification_note(
-                    summary,
-                    total_writes=total_writes,
-                    verified_writes=verified_writes,
-                    pending_writes=pending_writes,
-                    read_calls=sheet_read_calls,
-                    rows_written=rows_written,
-                    analyzed_url_count=analyzed_url_count,
-                    expected_url_count=expected_url_count,
-                    total_file_writes=total_file_writes,
-                    verified_file_writes=verified_file_writes,
-                    pending_file_writes=len(pending_file_paths),
-                    file_read_calls=file_read_calls,
-                    successful_tool_calls=successful_tool_calls,
-                    total_docs_writes=total_docs_writes,
-                    verified_docs_writes=verified_docs_writes,
-                    pending_docs_writes=pending_docs_writes,
-                    total_slides_writes=total_slides_writes,
-                    verified_slides_writes=verified_slides_writes,
-                    pending_slides_writes=pending_slides_writes,
-                )
+                summary = self._append_verification_note(summary, **_vn_docs)
             elif total_file_writes > 0 or expected_file_writes:
                 summary = self._append_verification_note(
-                    summary,
-                    total_writes=total_writes,
-                    verified_writes=verified_writes,
-                    pending_writes=pending_writes,
-                    read_calls=sheet_read_calls,
-                    rows_written=rows_written,
-                    analyzed_url_count=analyzed_url_count,
-                    expected_url_count=expected_url_count,
-                    total_file_writes=total_file_writes,
-                    verified_file_writes=verified_file_writes,
-                    pending_file_writes=len(pending_file_paths),
-                    file_read_calls=file_read_calls,
-                    successful_tool_calls=successful_tool_calls,
+                    summary, **_vn_full,
                 )
 
             final_status = (
@@ -756,21 +751,7 @@ class TaskExecutor:
                     "confirm scheduled task work was performed"
                 )
                 summary = self._append_verification_note(
-                    summary,
-                    total_writes=total_writes,
-                    verified_writes=verified_writes,
-                    pending_writes=pending_writes,
-                    read_calls=sheet_read_calls,
-                    claimed_row_changes=claimed_row_changes,
-                    rows_written=rows_written,
-                    analyzed_url_count=analyzed_url_count,
-                    expected_url_count=expected_url_count,
-                    total_file_writes=total_file_writes,
-                    verified_file_writes=verified_file_writes,
-                    pending_file_writes=len(pending_file_paths),
-                    file_read_calls=file_read_calls,
-                    successful_tool_calls=successful_tool_calls,
-                    failed=True,
+                    summary, **_vn_full, failed=True,
                 )
 
             if finished and total_writes > 0 and pending_writes > 0:
@@ -780,15 +761,7 @@ class TaskExecutor:
                     "spreadsheet write actions"
                 )
                 summary = self._append_verification_note(
-                    summary,
-                    total_writes=total_writes,
-                    verified_writes=verified_writes,
-                    pending_writes=pending_writes,
-                    read_calls=sheet_read_calls,
-                    rows_written=rows_written,
-                    analyzed_url_count=analyzed_url_count,
-                    expected_url_count=expected_url_count,
-                    failed=True,
+                    summary, **_vn_sheet, failed=True,
                 )
 
             # Docs verification enforcement (GDU-005)
@@ -831,21 +804,7 @@ class TaskExecutor:
                     "spreadsheet write tool calls were executed"
                 )
                 summary = self._append_verification_note(
-                    summary,
-                    total_writes=total_writes,
-                    verified_writes=verified_writes,
-                    pending_writes=pending_writes,
-                    read_calls=sheet_read_calls,
-                    claimed_row_changes=claimed_row_changes,
-                    rows_written=rows_written,
-                    analyzed_url_count=analyzed_url_count,
-                    expected_url_count=expected_url_count,
-                    total_file_writes=total_file_writes,
-                    verified_file_writes=verified_file_writes,
-                    pending_file_writes=len(pending_file_paths),
-                    file_read_calls=file_read_calls,
-                    successful_tool_calls=successful_tool_calls,
-                    failed=True,
+                    summary, **_vn_full, failed=True,
                 )
 
             if (
@@ -860,15 +819,7 @@ class TaskExecutor:
                     "successful spreadsheet write tool calls were executed"
                 )
                 summary = self._append_verification_note(
-                    summary,
-                    total_writes=total_writes,
-                    verified_writes=verified_writes,
-                    pending_writes=pending_writes,
-                    read_calls=sheet_read_calls,
-                    claimed_row_changes=claimed_row_changes,
-                    rows_written=rows_written,
-                    analyzed_url_count=analyzed_url_count,
-                    expected_url_count=expected_url_count,
+                    summary, **_vn_sheet, claimed_row_changes=claimed_row_changes,
                     failed=True,
                 )
 
@@ -884,21 +835,7 @@ class TaskExecutor:
                     "file write tool calls were executed"
                 )
                 summary = self._append_verification_note(
-                    summary,
-                    total_writes=total_writes,
-                    verified_writes=verified_writes,
-                    pending_writes=pending_writes,
-                    read_calls=sheet_read_calls,
-                    claimed_row_changes=claimed_row_changes,
-                    rows_written=rows_written,
-                    analyzed_url_count=analyzed_url_count,
-                    expected_url_count=expected_url_count,
-                    total_file_writes=total_file_writes,
-                    verified_file_writes=verified_file_writes,
-                    pending_file_writes=len(pending_file_paths),
-                    file_read_calls=file_read_calls,
-                    successful_tool_calls=successful_tool_calls,
-                    failed=True,
+                    summary, **_vn_full, failed=True,
                 )
 
             if (
@@ -914,21 +851,7 @@ class TaskExecutor:
                     + ", ".join(sorted(expected_write_file_paths))
                 )
                 summary = self._append_verification_note(
-                    summary,
-                    total_writes=total_writes,
-                    verified_writes=verified_writes,
-                    pending_writes=pending_writes,
-                    read_calls=sheet_read_calls,
-                    claimed_row_changes=claimed_row_changes,
-                    rows_written=rows_written,
-                    analyzed_url_count=analyzed_url_count,
-                    expected_url_count=expected_url_count,
-                    total_file_writes=total_file_writes,
-                    verified_file_writes=verified_file_writes,
-                    pending_file_writes=len(pending_file_paths),
-                    file_read_calls=file_read_calls,
-                    successful_tool_calls=successful_tool_calls,
-                    failed=True,
+                    summary, **_vn_full, failed=True,
                 )
 
             if (
@@ -944,23 +867,11 @@ class TaskExecutor:
                     "file write actions"
                 )
                 summary = self._append_verification_note(
-                    summary,
-                    total_writes=total_writes,
-                    verified_writes=verified_writes,
-                    pending_writes=pending_writes,
-                    read_calls=sheet_read_calls,
-                    claimed_row_changes=claimed_row_changes,
-                    rows_written=rows_written,
-                    analyzed_url_count=analyzed_url_count,
-                    expected_url_count=expected_url_count,
-                    total_file_writes=total_file_writes,
-                    verified_file_writes=verified_file_writes,
-                    pending_file_writes=len(pending_file_paths),
-                    file_read_calls=file_read_calls,
-                    successful_tool_calls=successful_tool_calls,
-                    failed=True,
+                    summary, **_vn_full, failed=True,
                 )
 
+            # Non-destructive file-write guards (destructive mode + truncation).
+            # Shared candidate_paths computation; two checks run in sequence.
             if (
                 verification_error_msg is None
                 and finished
@@ -981,6 +892,7 @@ class TaskExecutor:
                     )
                 }
 
+                # Check 1: explicit destructive write mode
                 destructive_mode_paths: list[str] = []
                 for path in sorted(candidate_paths):
                     mode = str(file_write_mode_by_path.get(path, "")).strip().lower()
@@ -995,82 +907,36 @@ class TaskExecutor:
                         + ", ".join(destructive_mode_paths)
                     )
                     summary = self._append_verification_note(
-                        summary,
-                        total_writes=total_writes,
-                        verified_writes=verified_writes,
-                        pending_writes=pending_writes,
-                        read_calls=sheet_read_calls,
-                        claimed_row_changes=claimed_row_changes,
-                        rows_written=rows_written,
-                        analyzed_url_count=analyzed_url_count,
-                        expected_url_count=expected_url_count,
-                        total_file_writes=total_file_writes,
-                        verified_file_writes=verified_file_writes,
-                        pending_file_writes=len(pending_file_paths),
-                        file_read_calls=file_read_calls,
-                        successful_tool_calls=successful_tool_calls,
-                        failed=True,
+                        summary, **_vn_full, failed=True,
                     )
 
-            if (
-                verification_error_msg is None
-                and finished
-                and preserve_existing_entries
-                and total_file_writes > 0
-            ):
-                candidate_paths = set(written_file_paths)
-                if expected_write_file_paths:
-                    candidate_paths = candidate_paths.intersection(
-                        expected_write_file_paths
-                    )
-                candidate_paths = {
-                    path
-                    for path in candidate_paths
-                    if not (
-                        self._is_temp_artifact_path(path)
-                        and path not in expected_write_file_paths
-                    )
-                }
+                # Check 2: suspicious size truncation (only if check 1 didn't fire)
+                if verification_error_msg is None:
+                    suspicious_paths: list[str] = []
+                    for path in sorted(candidate_paths):
+                        mode = str(file_write_mode_by_path.get(path, "")).strip().lower()
+                        if mode in INCREMENTAL_FILE_WRITE_MODES:
+                            # For append/upsert-style writes, the captured write size
+                            # is only the delta payload, not resulting file size.
+                            continue
 
-                suspicious_paths: list[str] = []
-                for path in sorted(candidate_paths):
-                    mode = str(file_write_mode_by_path.get(path, "")).strip().lower()
-                    if mode in INCREMENTAL_FILE_WRITE_MODES:
-                        # For append/upsert-style writes, the captured write size is only
-                        # the delta payload, not resulting file size.
-                        continue
+                        pre_write_size = int(file_read_size_by_path.get(path, 0))
+                        post_write_size = int(file_write_size_by_path.get(path, 0))
+                        if pre_write_size >= 1000 and 0 < post_write_size < int(
+                            pre_write_size * 0.65
+                        ):
+                            suspicious_paths.append(path)
 
-                    pre_write_size = int(file_read_size_by_path.get(path, 0))
-                    post_write_size = int(file_write_size_by_path.get(path, 0))
-                    if pre_write_size >= 1000 and 0 < post_write_size < int(
-                        pre_write_size * 0.65
-                    ):
-                        suspicious_paths.append(path)
-
-                if suspicious_paths:
-                    final_status = "error"
-                    verification_error_msg = (
-                        "Task appears to have overwritten/truncated existing entries "
-                        "despite non-destructive update requirements: "
-                        + ", ".join(suspicious_paths)
-                    )
-                    summary = self._append_verification_note(
-                        summary,
-                        total_writes=total_writes,
-                        verified_writes=verified_writes,
-                        pending_writes=pending_writes,
-                        read_calls=sheet_read_calls,
-                        claimed_row_changes=claimed_row_changes,
-                        rows_written=rows_written,
-                        analyzed_url_count=analyzed_url_count,
-                        expected_url_count=expected_url_count,
-                        total_file_writes=total_file_writes,
-                        verified_file_writes=verified_file_writes,
-                        pending_file_writes=len(pending_file_paths),
-                        file_read_calls=file_read_calls,
-                        successful_tool_calls=successful_tool_calls,
-                        failed=True,
-                    )
+                    if suspicious_paths:
+                        final_status = "error"
+                        verification_error_msg = (
+                            "Task appears to have overwritten/truncated existing entries "
+                            "despite non-destructive update requirements: "
+                            + ", ".join(suspicious_paths)
+                        )
+                        summary = self._append_verification_note(
+                            summary, **_vn_full, failed=True,
+                        )
 
             if (
                 verification_error_msg is None
@@ -1090,14 +956,7 @@ class TaskExecutor:
                         "email send tool calls were executed"
                     )
                 summary = self._append_email_verification_note(
-                    summary=summary,
-                    expected_send=expected_email_send,
-                    email_send_calls=email_send_calls,
-                    email_draft_calls=email_draft_calls,
-                    sent_recipients=sent_email_recipients,
-                    draft_recipients=draft_email_recipients,
-                    placeholder_found=email_body_placeholder_hit,
-                    failed=True,
+                    summary=summary, **_email_note_kw, failed=True,
                 )
 
             if (
@@ -1112,14 +971,7 @@ class TaskExecutor:
                     "'above in chat') instead of a standalone report"
                 )
                 summary = self._append_email_verification_note(
-                    summary=summary,
-                    expected_send=expected_email_send,
-                    email_send_calls=email_send_calls,
-                    email_draft_calls=email_draft_calls,
-                    sent_recipients=sent_email_recipients,
-                    draft_recipients=draft_email_recipients,
-                    placeholder_found=email_body_placeholder_hit,
-                    failed=True,
+                    summary=summary, **_email_note_kw, failed=True,
                 )
 
             expects_self_verification = self._task_requests_self_verification_status(
@@ -1140,21 +992,7 @@ class TaskExecutor:
                     "Task self-reported verification failure (VERIFIED: false)"
                 )
                 summary = self._append_verification_note(
-                    summary,
-                    total_writes=total_writes,
-                    verified_writes=verified_writes,
-                    pending_writes=pending_writes,
-                    read_calls=sheet_read_calls,
-                    claimed_row_changes=claimed_row_changes,
-                    rows_written=rows_written,
-                    analyzed_url_count=analyzed_url_count,
-                    expected_url_count=expected_url_count,
-                    total_file_writes=total_file_writes,
-                    verified_file_writes=verified_file_writes,
-                    pending_file_writes=len(pending_file_paths),
-                    file_read_calls=file_read_calls,
-                    successful_tool_calls=successful_tool_calls,
-                    failed=True,
+                    summary, **_vn_full, failed=True,
                 )
 
             if (
@@ -1171,21 +1009,7 @@ class TaskExecutor:
                     "failure (VERIFIED: false) before final success"
                 )
                 summary = self._append_verification_note(
-                    summary,
-                    total_writes=total_writes,
-                    verified_writes=verified_writes,
-                    pending_writes=pending_writes,
-                    read_calls=sheet_read_calls,
-                    claimed_row_changes=claimed_row_changes,
-                    rows_written=rows_written,
-                    analyzed_url_count=analyzed_url_count,
-                    expected_url_count=expected_url_count,
-                    total_file_writes=total_file_writes,
-                    verified_file_writes=verified_file_writes,
-                    pending_file_writes=len(pending_file_paths),
-                    file_read_calls=file_read_calls,
-                    successful_tool_calls=successful_tool_calls,
-                    failed=True,
+                    summary, **_vn_full, failed=True,
                 )
 
             if (
@@ -1202,15 +1026,7 @@ class TaskExecutor:
                     f"{expected_url_count})"
                 )
                 summary = self._append_verification_note(
-                    summary,
-                    total_writes=total_writes,
-                    verified_writes=verified_writes,
-                    pending_writes=pending_writes,
-                    read_calls=sheet_read_calls,
-                    claimed_row_changes=claimed_row_changes,
-                    rows_written=rows_written,
-                    analyzed_url_count=analyzed_url_count,
-                    expected_url_count=expected_url_count,
+                    summary, **_vn_sheet, claimed_row_changes=claimed_row_changes,
                     failed=True,
                 )
 
@@ -3595,6 +3411,13 @@ class TaskExecutor:
         from app.routers.scheduled_tasks import compute_next_run
 
         if continuation:
+            # Continuation release: creates the "continuation gap".
+            # is_running goes FALSE and the lease is dropped, but
+            # current_execution_id stays set so the next claim knows
+            # to resume (not start fresh).  next_run_at=NOW() makes
+            # the task immediately eligible for _claim_batch.
+            # run_count is NOT incremented — only terminal completion
+            # bumps it (see the branches below).
             async with get_db_session() as db:
                 await db.execute(
                     text("""

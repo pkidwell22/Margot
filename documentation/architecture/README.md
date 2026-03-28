@@ -10,6 +10,7 @@ Use this directory for current subsystem architecture only.
 - `memory-system.md`
 - `browser-and-recording.md`
 - `conversations-and-persistence.md`
+- `scheduled-task-lifecycle.md`
 
 Each document should answer:
 

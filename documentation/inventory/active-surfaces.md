@@ -46,7 +46,7 @@
 
 - `margot-backend/app/routers/specialized_research.py`
 - `margot-backend/app/services/deep_research/`
-- iOS still renders completed turns from `metadata.trace` instead of `metadata.parts` (CONV-001)
+- historical conversation messages may still rely on `metadata.trace` fallback when `metadata.parts` is absent
 - any old docs that still assume `default-user` or older Google runtime behavior
 
 ## Current Documentation Priorities

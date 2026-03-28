@@ -25,8 +25,8 @@ This directory is the system of record for project documentation beyond the root
 - note restart/reload requirements when behavior depends on import-time caching
 - keep docs lightweight, high-signal, and update them alongside architectural changes
 
-## Immediate Priorities
+## Current Focus
 
-1. establish subsystem architecture docs
-2. capture workflow and optimization hotspots
-3. define the stabilization roadmap before adding major new features
+1. keep architecture and operations docs aligned with the active branch code
+2. record canonical vs compatibility paths as cleanup and follow-on work land
+3. keep roadmap and inventory docs current enough for the next cleanup tranche

@@ -6,6 +6,22 @@ Presets define per-slice and total execution parameters:
 - long:     Long-running tasks with generous limits
 - extended: Maximum limits for very long operations
 - custom:   Task-level overrides, clamped to hard caps
+
+Resolution ownership
+--------------------
+resolve_preset() is called from two places by design:
+
+1. Router (scheduled_tasks.py) — at task creation/update time, to derive
+   continuation_enabled from the preset when the client doesn't send it
+   explicitly.  This is a write-time default, not cached on the task row.
+
+2. Executor (task_executor.py) — at slice execution time, to get the
+   effective runtime parameters for the current slice.  This is the
+   authoritative runtime call.
+
+Both call sites use this same function, so the derivation logic is always
+consistent.  The duplication is intentional: the router needs the value
+for API response defaults, and the executor needs it for runtime limits.
 """
 
 from app.config import settings

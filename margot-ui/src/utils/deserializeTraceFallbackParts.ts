@@ -42,15 +42,46 @@ type RawExecutionTrace = {
 };
 
 function asProviderReasoning(raw: RawProviderReasoning): ProviderReasoningState {
-  const text = typeof raw.text === 'string' ? raw.text : '';
+  const text = normalizeTraceReasoningText(typeof raw.text === 'string' ? raw.text : '');
+  const displayText = normalizeTraceReasoningText(
+    typeof raw.displayText === 'string' ? raw.displayText : text,
+  );
   return {
     text,
-    displayText: typeof raw.displayText === 'string' ? raw.displayText : text,
+    displayText,
     details: Array.isArray(raw.details) ? raw.details : [],
     isPartial: raw.isPartial === true,
     hasOpaque: raw.hasOpaque === true,
     unlocked: raw.unlocked !== false,
   };
+}
+
+function normalizeTraceReasoningText(text: string): string {
+  const raw = text || '';
+  if (!raw.includes('\n')) return raw.trim();
+
+  const nonEmptyLines = raw.split('\n').map(line => line.trim()).filter(Boolean);
+  if (nonEmptyLines.length < 8) return raw.trim();
+
+  const shortLineCount = nonEmptyLines.filter(line => {
+    const wordCount = line.split(/\s+/).filter(Boolean).length;
+    return wordCount <= 3 && line.length <= 24;
+  }).length;
+
+  if (shortLineCount / nonEmptyLines.length < 0.7) {
+    return raw.trim();
+  }
+
+  return nonEmptyLines
+    .join(' ')
+    .replace(/\s+([.,!?;:])/g, '$1')
+    .replace(/([("'])\s+/g, '$1')
+    .replace(/\s+([)"])/g, '$1')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u2013\u2014\u2212\u2011]/g, '-')
+    .replace(/[\u00a0\u2000-\u200b\u202f\u2060\ufeff]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function asToolTrace(raw: RawToolTrace, fallbackTimestamp: string): ToolTrace {
@@ -117,7 +148,7 @@ export function deserializeTraceFallbackParts(
         type: 'reasoning',
         id: `trace-${messageId}-${parts.length}`,
         messageId,
-        text: step.reasoning,
+        text: normalizeTraceReasoningText(step.reasoning),
         source: 'coordinator',
       } satisfies ReasoningPart);
     }

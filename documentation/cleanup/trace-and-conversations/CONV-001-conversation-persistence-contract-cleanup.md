@@ -21,7 +21,7 @@ Clarify and simplify how conversations, messages, IDs, metadata, and exports per
 - Old completed-turn trace reconstruction path removed (SHIM-003)
 - `turnAdapter.ts` (renamed from `legacyAdapter.ts` 2026-03-28) converts `Message[]` → `AssistantTurn[]`
 - `deserializePersistedParts.ts` maps backend JSON → typed `AssistantPart[]`
-- Messages without `persistedParts` fall back to text-only parts from `content`
+- Historical messages without `metadata.parts` now fall back to reconstructed parts from persisted `metadata.trace`, preserving desktop trace visibility during reload
 
 ### Web streaming (done)
 

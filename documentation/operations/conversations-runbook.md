@@ -13,7 +13,8 @@ Operate and troubleshoot conversation persistence, conversation list behavior, m
 - `margot-ui/src/store/conversationStore.ts`
 - `margot-ui/src/services/conversationsApi.ts`
 - `margot-ui/src/hooks/useChat.ts`
-- `margot-ui/src/utils/hydrateTraceEntries.ts`
+- `margot-ui/src/utils/turnAdapter.ts`
+- `margot-ui/src/utils/deserializePersistedParts.ts`
 - `IOS-APP/Margot/ViewModels/ConversationListViewModel.swift`
 
 ## Important Rules

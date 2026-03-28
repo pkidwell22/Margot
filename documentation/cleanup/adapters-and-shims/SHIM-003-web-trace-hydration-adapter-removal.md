@@ -2,6 +2,12 @@
 
 ## Status: Complete
 
+> Historical note: this ticket records the adapter-removal work as it happened.
+> File names below may reflect implementation-time names; later cleanup renamed
+> `legacyAdapter.ts` to `turnAdapter.ts`, and desktop reload now has a
+> `metadata.trace` fallback only for historical messages that still lack
+> `metadata.parts`.
+
 ## Goal
 
 Remove web trace hydration adapters that existed because persisted conversation traces and live trace parts had different shapes. Completed assistant turns now render exclusively from `metadata.parts`.

@@ -1,6 +1,12 @@
 # TRACE-001 Unify Live And Persisted Trace Contract
 
-## Status: Complete (2026-03-27)
+## Status: Complete (2026-03-28)
+
+> Historical note: this ticket records the contract transition as it happened.
+> Some file names and client details below reflect implementation-time state and
+> were later cleaned up in follow-on work (for example `legacyAdapter.ts` was
+> renamed to `turnAdapter.ts`, and iOS later adopted `metadata.parts` with
+> `metadata.trace` fallback for historical messages).
 
 ## Goal
 
@@ -33,19 +39,18 @@ Right now the project has a stable live trace experience, but persistence and re
 - `margot-backend/app/routers/chat.py`
 - `margot-backend/scripts/lib/trace_to_parts.py`
 - `margot-ui/src/utils/deserializePersistedParts.ts`
-- `margot-ui/src/utils/legacyAdapter.ts`
+- `margot-ui/src/utils/turnAdapter.ts` (named `legacyAdapter.ts` at implementation time)
 - `margot-ui/src/hooks/useChat.ts`
-- `IOS-APP/Margot/Models/TraceModels.swift` (still consumes `metadata.trace`)
+- `IOS-APP/Margot/Models/TraceModels.swift` / `IOS-APP/Margot/Models/AssistantPart.swift`
 
 ## Final State
 
 - completed persisted assistant turns on web render from `metadata.parts`
 - live in-progress assistant turns on web render from live `activeParts`
-- `metadata.trace` remains available for live trace/debug UI and for iOS compatibility
-- iOS remains on the trace-based persisted path for now
+- `metadata.trace` remains available for live trace/debug UI and historical fallback
+- iOS now prefers `metadata.parts` for completed turns and falls back to `metadata.trace` for historical messages without parts
 - old web hydration/decomposition compatibility layers are no longer part of the completed-turn rendering flow
 
 ## Follow-Up
 
-- optional future iOS adoption of `metadata.parts` for persisted-turn rendering
-- broader conversation-contract cleanup still tracked in `CONV-001`
+- broader conversation-contract cleanup was completed in `CONV-001`

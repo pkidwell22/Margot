@@ -63,7 +63,7 @@ This document maps the active desktop/web and iOS product surfaces and highlight
 
 - live rendering uses parts-first trace state (via partsBuilder)
 - persisted conversations use `metadata.parts` directly (via turnAdapter + deserializePersistedParts)
-- iOS persisted rendering still uses `metadata.trace` (CONV-001 gap)
+- iOS persisted rendering now prefers `metadata.parts` and falls back to `metadata.trace` for historical messages
 
 Loaded conversations may not preserve full live interleaving exactly the way streaming sessions do.
 
