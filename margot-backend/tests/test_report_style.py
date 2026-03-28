@@ -1,7 +1,7 @@
 """Unit tests for report style contract (GDU3-001)."""
 
 import pytest
-from app.mcp.tools.report_style import (
+from app.services.google_cloud.tools.report_style import (
     ANALYTICS_COLORS,
     ANCHOR_PATTERN,
     HEADING_STYLES,
@@ -542,7 +542,7 @@ class TestBuildMetricTableFormatting:
     """Test build_metric_table_formatting() helper."""
 
     def test_bold_value_column(self):
-        from app.mcp.tools.report_style import build_metric_table_formatting
+        from app.services.google_cloud.tools.report_style import build_metric_table_formatting
         table_rows = _mock_table_rows([
             ["KPI", "Value", "Change"],
             ["Revenue", "$100K", "+12%"],
@@ -556,7 +556,7 @@ class TestBuildMetricTableFormatting:
         assert value_cell_start in bold_starts
 
     def test_change_column_colored_positive(self):
-        from app.mcp.tools.report_style import build_metric_table_formatting
+        from app.services.google_cloud.tools.report_style import build_metric_table_formatting
         table_rows = _mock_table_rows([
             ["KPI", "Value", "Change"],
             ["Revenue", "$100K", "+5%"],
@@ -570,7 +570,7 @@ class TestBuildMetricTableFormatting:
         assert rgb["green"] > 0.3
 
     def test_change_column_colored_negative(self):
-        from app.mcp.tools.report_style import build_metric_table_formatting
+        from app.services.google_cloud.tools.report_style import build_metric_table_formatting
         table_rows = _mock_table_rows([
             ["KPI", "Value", "Change"],
             ["Bounce", "55%", "-3%"],
@@ -584,7 +584,7 @@ class TestBuildMetricTableFormatting:
         assert rgb["green"] < 0.2
 
     def test_change_column_neutral(self):
-        from app.mcp.tools.report_style import build_metric_table_formatting
+        from app.services.google_cloud.tools.report_style import build_metric_table_formatting
         table_rows = _mock_table_rows([
             ["KPI", "Value", "Change"],
             ["Rate", "3.0%", "0%"],
@@ -598,7 +598,7 @@ class TestBuildMetricTableFormatting:
         assert 0.3 < rgb["green"] < 0.5
 
     def test_skips_header_row(self):
-        from app.mcp.tools.report_style import build_metric_table_formatting
+        from app.services.google_cloud.tools.report_style import build_metric_table_formatting
         table_rows = _mock_table_rows([
             ["KPI", "Value", "Change"],
             ["Rev", "$100", "+5%"],
@@ -616,7 +616,7 @@ class TestBuildMetricTableFormatting:
             )
 
     def test_empty_change_cell_skipped(self):
-        from app.mcp.tools.report_style import build_metric_table_formatting
+        from app.services.google_cloud.tools.report_style import build_metric_table_formatting
         table_rows = _mock_table_rows([
             ["KPI", "Value", "Change"],
             ["Rev", "$100", ""],  # empty change
@@ -626,7 +626,7 @@ class TestBuildMetricTableFormatting:
         assert len(color_reqs) == 0  # no color for empty cell
 
     def test_mixed_directions_in_same_table(self):
-        from app.mcp.tools.report_style import build_metric_table_formatting
+        from app.services.google_cloud.tools.report_style import build_metric_table_formatting
         table_rows = _mock_table_rows([
             ["KPI", "Value", "Change"],
             ["Revenue", "$100K", "+12%"],

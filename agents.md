@@ -113,10 +113,6 @@ Canonical service:
 
 - `margot-backend/app/services/context_launderer.py`
 
-Compatibility shim:
-
-- `margot-backend/app/services/tool_summarizer.py`
-
 Purpose:
 
 - reduce coordinator/research context pressure by laundering large tool payloads before they are appended back as `role="tool"` content
@@ -388,7 +384,6 @@ Current iOS defaults visible in code:
 
 - the Freya coding subagent is not part of the active runtime
 - the old heartbeat/watch subsystem is retired
-- `tool_summarizer.py` is not the canonical architecture anymore; it is a compatibility wrapper over the context launderer
 
 ## Last Updated
 

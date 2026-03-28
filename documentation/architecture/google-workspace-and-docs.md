@@ -10,25 +10,33 @@ This document explains the active Google Workspace architecture and the current 
 
 - `margot-backend/app/routers/google_cloud_connections.py`
 - `margot-backend/app/services/google_cloud/runtime_selector.py`
-- `margot-backend/app/services/google_cloud/runtime.py`
+- `margot-backend/app/services/google_cloud/runtime.py` — canonical runtime (DirectGoogleRuntime, protocol, MUTATING_TOOLS)
+- `margot-backend/app/services/google_cloud/compat_runtime.py` — fallback/migration runtimes (SubprocessGoogleRuntime, ShadowGoogleRuntime)
 - `margot-backend/app/services/google_cloud/credential_provider.py`
 - `margot-backend/app/services/google_cloud/connection_manager.py`
 
+### Tool Schemas (single source of truth)
+
+- `margot-backend/app/services/google_cloud/tool_schemas.py`
+
 ### Direct Runtime Tool Handlers
 
+- `margot-backend/app/services/google_cloud/marketing_tools.py`
 - `margot-backend/app/services/google_cloud/productivity_tools.py`
 
-### Docs Implementation Layer
+### Tool Implementation Layer
 
-- `margot-backend/app/mcp/tools/docs_tools.py`
-- `margot-backend/app/mcp/tools/report_style.py`
-- `margot-backend/app/mcp/tools/workspace_helpers.py`
+- `margot-backend/app/services/google_cloud/tools/` — all Google tool classes (GCLR-005)
+- `margot-backend/app/services/google_cloud/tools/docs_tools.py`
+- `margot-backend/app/services/google_cloud/tools/report_style.py`
+- `margot-backend/app/services/google_cloud/tools/workspace_helpers.py`
 
 ## Active Runtime Mode
 
 - active default mode is backend-local direct runtime
 - current mode is configured in `margot-backend/app/config.py`
-- tool-to-connection routing is centralized in `margot-backend/app/services/google_cloud/credential_provider.py`
+- tool-to-connection routing contract is documented and enforced in `margot-backend/app/services/google_cloud/credential_provider.py` (see `TOOL_CONNECTION_TYPE` and the routing rules comment block above it)
+- parity and prefix-rule tests in `tests/test_gdu2_connection_resolution.py` enforce the routing contract
 
 ## Connection Split
 
@@ -89,14 +97,14 @@ The markdown-first path is fallback-only for raw markdown/text cases and should 
 - QA/readback verification
 - Drive-based sharing permissions
 
-## Legacy / Compatibility Surfaces
+## Compatibility / Fallback Surfaces
 
-- old MCP/subprocess-related Google code still exists in:
-  - `margot-backend/app/mcp/google_cloud_client.py`
-  - `margot-backend/app/mcp/google_cloud_mcp_server.py`
-- subprocess/shadow runtime code still exists in `margot-backend/app/services/google_cloud/runtime.py`
+- `margot-backend/app/services/google_cloud/compat_runtime.py` — SubprocessGoogleRuntime and ShadowGoogleRuntime (GCLR-004)
+- `margot-backend/app/services/google_cloud/shadow_comparator.py` — shadow-mode comparison telemetry (dormant)
+- `margot-backend/app/mcp/google_cloud_client.py` — subprocess client (fallback transport)
+- `margot-backend/app/mcp/google_cloud_mcp_server.py` — subprocess server (fallback target, imports schemas from `tool_schemas.py`)
 
-These files may still matter as compatibility or definition surfaces, but they are not the preferred direction for new workflow design.
+These files are still wired as safety-net fallback infrastructure. They are not the preferred direction for new workflow design. No production code outside the fallback layer imports from `google_cloud_client.py` or `google_cloud_mcp_server.py` (GCLR-003).
 
 ## Operational Gotchas
 

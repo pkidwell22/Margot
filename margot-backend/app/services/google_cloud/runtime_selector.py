@@ -1,7 +1,8 @@
 """Runtime selector for Google tools (DCR-002).
 
-Reads configuration to determine which runtime to use,
-handles per-tool fallback, and provides the singleton getter.
+Singleton getter and per-call dispatch. Default: DirectGoogleRuntime.
+Subprocess fallback is a safety net, not the preferred path.
+Canary routing is dormant (disabled by default).
 """
 
 import hashlib
@@ -10,13 +11,15 @@ import logging
 from typing import Optional
 
 from app.config import settings
+from app.services.google_cloud.compat_runtime import (
+    ShadowGoogleRuntime,
+    SubprocessGoogleRuntime,
+)
 from app.services.google_cloud.runtime import (
     MUTATING_TOOLS,
     DirectGoogleRuntime,
     GoogleRuntimeMode,
     GoogleToolRuntime,
-    ShadowGoogleRuntime,
-    SubprocessGoogleRuntime,
     _strip_gcloud_prefix,
 )
 

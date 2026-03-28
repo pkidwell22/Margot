@@ -44,10 +44,9 @@
 
 ## Compatibility / Legacy Areas To Label Carefully
 
-- `margot-backend/app/services/tool_summarizer.py`
 - `margot-backend/app/routers/specialized_research.py`
 - `margot-backend/app/services/deep_research/`
-- compatibility hydration paths in `margot-ui/src/utils/legacyAdapter.ts`
+- iOS still renders completed turns from `metadata.trace` instead of `metadata.parts` (CONV-001)
 - any old docs that still assume `default-user` or older Google runtime behavior
 
 ## Current Documentation Priorities

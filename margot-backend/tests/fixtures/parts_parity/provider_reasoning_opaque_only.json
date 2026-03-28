@@ -1,0 +1,17 @@
+{
+  "name": "provider_reasoning_opaque_only",
+  "description": "Provider reasoning that has opaque/encrypted content but no readable text above threshold",
+  "events": [
+    {"type": "trace", "event": "step_start", "data": {"step": 1}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 1, "text": "Answering directly.", "is_partial": false}},
+    {"type": "trace", "event": "provider_reasoning", "data": {"step": 1, "has_opaque": true, "is_partial": true}},
+    {"type": "trace", "event": "provider_reasoning", "data": {"step": 1, "text": "Yes", "is_partial": true}},
+    {"type": "trace", "event": "provider_reasoning", "data": {"step": 1, "is_partial": false}},
+    {"type": "content", "content": "Here is the answer."}
+  ],
+  "expected_parts": [
+    {"type": "reasoning", "text": "Answering directly.", "source": "coordinator", "step": 1},
+    {"type": "reasoning", "text": "", "source": "provider", "step": 1, "hasOpaque": true},
+    {"type": "text", "content": "Here is the answer."}
+  ]
+}

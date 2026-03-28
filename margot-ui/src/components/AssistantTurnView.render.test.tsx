@@ -424,8 +424,8 @@ describe('AssistantTurnView renders', () => {
 // ---------------------------------------------------------------------------
 
 describe('ICF-005 render regressions', () => {
-  it('legacy adapter turn renders correctly (buildTurnsFromLegacy output)', () => {
-    // Simulate what buildTurnsFromLegacy produces for a normal turn
+  it('persisted turn renders correctly', () => {
+    // Simulate what buildTurnsFromMessages produces for a normal turn
     const turn = makeTurn([
       reasoningPart('I should search for this'),
       toolPart(1, { callId: 'c1', displayName: 'Search', status: 'success', durationMs: 1200 }),

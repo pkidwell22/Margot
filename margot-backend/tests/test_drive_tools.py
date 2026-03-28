@@ -3,7 +3,7 @@
 import pytest
 from unittest.mock import Mock, MagicMock, patch, mock_open
 from pathlib import Path
-from app.mcp.tools.drive_tools import DriveTools
+from app.services.google_cloud.tools.drive_tools import DriveTools
 
 
 @pytest.fixture
@@ -17,7 +17,7 @@ def mock_credentials():
 @pytest.fixture
 def drive_tools(mock_credentials):
     """Create DriveTools instance with mocked credentials."""
-    with patch('app.mcp.tools.drive_tools.build') as mock_build:
+    with patch('app.services.google_cloud.tools.drive_tools.build') as mock_build:
         mock_service = MagicMock()
         mock_build.return_value = mock_service
         tools = DriveTools(credentials=mock_credentials)
@@ -164,8 +164,8 @@ class TestFileReadingAndMetadata:
         mock_fh = Mock()
         mock_fh.getvalue.return_value = b'Test file content'
 
-        with patch('app.mcp.tools.drive_tools.io.BytesIO', return_value=mock_fh):
-            with patch('app.mcp.tools.drive_tools.MediaIoBaseDownload') as mock_downloader:
+        with patch('app.services.google_cloud.tools.drive_tools.io.BytesIO', return_value=mock_fh):
+            with patch('app.services.google_cloud.tools.drive_tools.MediaIoBaseDownload') as mock_downloader:
                 mock_downloader.return_value.next_chunk.return_value = (None, True)
 
                 result = drive_tools.read_file_content('file_text')
@@ -232,7 +232,7 @@ class TestFileOperations:
         dest_path = tmp_path / "downloads"
         dest_path.mkdir()
 
-        with patch('app.mcp.tools.drive_tools.MediaIoBaseDownload') as mock_downloader:
+        with patch('app.services.google_cloud.tools.drive_tools.MediaIoBaseDownload') as mock_downloader:
             mock_instance = Mock()
             mock_instance.next_chunk.return_value = (Mock(progress=lambda: 1.0), True)
             mock_downloader.return_value = mock_instance
@@ -263,7 +263,7 @@ class TestFileOperations:
 
         dest_path = tmp_path / "doc.pdf"
 
-        with patch('app.mcp.tools.drive_tools.MediaIoBaseDownload') as mock_downloader:
+        with patch('app.services.google_cloud.tools.drive_tools.MediaIoBaseDownload') as mock_downloader:
             mock_instance = Mock()
             mock_instance.next_chunk.return_value = (None, True)
             mock_downloader.return_value = mock_instance
@@ -294,7 +294,7 @@ class TestFileOperations:
             'mimeType': 'text/plain'
         }
 
-        with patch('app.mcp.tools.drive_tools.MediaFileUpload') as mock_media:
+        with patch('app.services.google_cloud.tools.drive_tools.MediaFileUpload') as mock_media:
             result = drive_tools.upload_file(str(test_file))
 
             assert result['id'] == 'uploaded_file_id'
@@ -312,7 +312,7 @@ class TestFileOperations:
             'size': '11'
         }
 
-        with patch('app.mcp.tools.drive_tools.MediaFileUpload'):
+        with patch('app.services.google_cloud.tools.drive_tools.MediaFileUpload'):
             result = drive_tools.upload_file(
                 str(test_file),
                 name="Custom Name.pdf",

@@ -3,8 +3,8 @@
 import pytest
 from datetime import date
 from unittest.mock import Mock, MagicMock, patch, call
-from app.mcp.tools.docs_tools import DocsTools
-from app.mcp.tools.report_style import anchor, ANCHOR_PATTERN
+from app.services.google_cloud.tools.docs_tools import DocsTools
+from app.services.google_cloud.tools.report_style import anchor, ANCHOR_PATTERN
 
 
 # ---------------------------------------------------------------------------
@@ -76,7 +76,7 @@ def _build_mock_doc_from_text(text_buffer, doc_id="doc_123", title="Test Report"
 @pytest.fixture
 def docs_tools(mock_credentials):
     """Create DocsTools instance with mocked services."""
-    with patch("app.mcp.tools.docs_tools.build") as mock_build:
+    with patch("app.services.google_cloud.tools.docs_tools.build") as mock_build:
         mock_docs_service = MagicMock()
         mock_drive_service = MagicMock()
 
@@ -605,7 +605,7 @@ class TestAnchorLifecycle:
 
     def test_missing_anchor_raises_error(self, docs_tools):
         """If an anchor cannot be found, compose_report must fail, not warn."""
-        from app.mcp.tools.workspace_helpers import AnchorResolutionError
+        from app.services.google_cloud.tools.workspace_helpers import AnchorResolutionError
 
         # Create a plan with anchors that won't be in the mock doc
         anchor_plan = [
@@ -881,7 +881,7 @@ class TestTableInsertion:
 
     def test_missing_anchor_raises_error(self, docs_tools):
         """If table anchor is not found, raise AnchorResolutionError."""
-        from app.mcp.tools.workspace_helpers import AnchorResolutionError
+        from app.services.google_cloud.tools.workspace_helpers import AnchorResolutionError
 
         # Doc with NO table anchor
         doc_no_anchor = _build_mock_doc_from_text("Title\nContent\n")

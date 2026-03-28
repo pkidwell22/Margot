@@ -197,7 +197,7 @@ class ContextLaunderer:
             fast_model = f"openai/{fast_model}"
         self._summarization_model = fast_model
 
-        # Per-tool thresholds (chars) — migrated from ToolResultSummarizer
+        # Per-tool thresholds (chars)
         self._thresholds: dict[str, int] = {
             "search_web": 5000,
             "gcloud_run_ga4_report": 10000,
@@ -481,7 +481,7 @@ class ContextLaunderer:
             )
 
     # -------------------------------------------------------------------
-    # LLM summarization (migrated from ToolResultSummarizer)
+    # LLM summarization
     # -------------------------------------------------------------------
 
     async def _summarize(
@@ -535,7 +535,7 @@ class ContextLaunderer:
         return summary
 
     # -------------------------------------------------------------------
-    # Tool-specific prompts (migrated from ToolResultSummarizer)
+    # Tool-specific prompts
     # -------------------------------------------------------------------
 
     def _get_prompt(self, tool_name: str, result_str: str) -> str:

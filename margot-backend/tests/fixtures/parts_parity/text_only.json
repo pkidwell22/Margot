@@ -1,0 +1,15 @@
+{
+  "name": "text_only",
+  "description": "Simple text-only response with no tool calls or reasoning",
+  "events": [
+    {"type": "trace", "event": "step_start", "data": {"step": 1}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 1, "text": "Answering directly.", "is_partial": false}},
+    {"type": "content", "content": "Hello! "},
+    {"type": "content", "content": "How can I help you today?"},
+    {"type": "trace", "event": "step_complete", "data": {"step": 1, "has_more": false}}
+  ],
+  "expected_parts": [
+    {"type": "reasoning", "text": "Answering directly.", "source": "coordinator", "step": 1},
+    {"type": "text", "content": "Hello! How can I help you today?"}
+  ]
+}

@@ -1,7 +1,8 @@
-"""Shadow mode comparison and telemetry for Google tool runtime migration (DCR-004).
+"""Shadow mode comparison telemetry (DCR-004) — migration infrastructure.
 
-Provides field-level comparison between subprocess and direct runtime results,
-with structured logging for dashboard consumption.
+Active only when google_tool_runtime_mode = "shadow" (not the default).
+Dormant under normal direct-mode operation. Compares subprocess vs direct
+results field-by-field with structured logging.
 """
 
 import json

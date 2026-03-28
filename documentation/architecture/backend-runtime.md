@@ -36,7 +36,6 @@ This document maps the active backend runtime for Margot and distinguishes canon
 ## Context Laundering
 
 - canonical service: `margot-backend/app/services/context_launderer.py`
-- compatibility shim: `margot-backend/app/services/tool_summarizer.py`
 - active integrations:
   - `margot-backend/app/routers/chat.py`
   - `margot-backend/app/workers/task_executor.py`
@@ -139,7 +138,6 @@ Do not treat those legacy paths as the default surface for new work.
 
 ### Compatibility / Legacy
 
-- `margot-backend/app/services/tool_summarizer.py`
 - `margot-backend/app/routers/specialized_research.py`
 - `margot-backend/app/services/deep_research/`
 - older chat-stream assumptions in stale docs that still refer to `/api/chat/stream` as the main path

@@ -1,0 +1,17 @@
+{
+  "name": "provider_reasoning",
+  "description": "Provider reasoning that passes the meaningful threshold, plus coordinator reasoning",
+  "events": [
+    {"type": "trace", "event": "step_start", "data": {"step": 1}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 1, "text": "Checking current evidence for: Explain quantum computing", "is_partial": false}},
+    {"type": "trace", "event": "provider_reasoning", "data": {"step": 1, "text": "The user is asking about quantum computing. I should provide a clear, accessible explanation ", "is_partial": true}},
+    {"type": "trace", "event": "provider_reasoning", "data": {"step": 1, "text": "covering the key concepts like superposition, entanglement, and quantum gates.", "is_partial": true}},
+    {"type": "trace", "event": "provider_reasoning", "data": {"step": 1, "is_partial": false}},
+    {"type": "content", "content": "Quantum computing uses quantum mechanical phenomena to process information."}
+  ],
+  "expected_parts": [
+    {"type": "reasoning", "text": "Checking current evidence for: Explain quantum computing", "source": "coordinator", "step": 1},
+    {"type": "reasoning", "text": "The user is asking about quantum computing. I should provide a clear, accessible explanation covering the key concepts like superposition, entanglement, and quantum gates.", "source": "provider", "step": 1},
+    {"type": "text", "content": "Quantum computing uses quantum mechanical phenomena to process information."}
+  ]
+}

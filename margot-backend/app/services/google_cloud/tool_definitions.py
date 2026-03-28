@@ -1,7 +1,8 @@
-"""Google tool definitions shared between subprocess and direct runtimes (DCR-002).
+"""Google tool definitions for LLM consumption (DCR-002).
 
-Extracts tool schemas from the MCP server so both runtimes expose
-identical tool names, descriptions, and inputSchemas to the LLM.
+Imports tool schemas from tool_schemas.py (the single source of truth)
+and formats them with the gcloud_ prefix and banned-tool filtering
+for the LLM tool list.
 """
 
 import logging
@@ -24,7 +25,7 @@ def get_google_tool_definitions_for_llm() -> list[dict]:
     Applies the gcloud_ prefix and banned-tools filtering that
     chat_tools.py currently does, so tool names match across runtimes.
     """
-    from app.mcp.google_cloud_mcp_server import TOOLS
+    from app.services.google_cloud.tool_schemas import TOOLS
 
     llm_tools = []
     for tool in TOOLS:

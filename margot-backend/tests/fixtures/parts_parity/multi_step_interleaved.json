@@ -1,0 +1,35 @@
+{
+  "name": "multi_step_interleaved",
+  "description": "Two-step response: step 1 uses a tool, step 2 produces final text",
+  "events": [
+    {"type": "trace", "event": "step_start", "data": {"step": 1}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 1, "text": "Checking current evidence for: Tell me about Bitcoin", "is_partial": false}},
+    {"type": "trace", "event": "tool_start", "data": {"step": 1, "call_id": "tc_s1", "tool_name": "search_web", "display_name": "Web Search", "category": "search", "input_summary": "Searching: \"bitcoin price\""}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 1, "text": "Using Web Search to gather the missing evidence for this step.", "is_partial": true}},
+    {"type": "trace", "event": "tool_complete", "data": {"call_id": "tc_s1", "status": "success", "duration_ms": 800, "output_summary": "Found 3 results", "output_type": "json"}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 1, "text": "Found: Web Search: Collected 3 search results. Continuing to cross-check before answering.", "is_partial": true}},
+    {"type": "trace", "event": "step_complete", "data": {"step": 1, "has_more": true}},
+
+    {"type": "trace", "event": "step_start", "data": {"step": 2}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 2, "text": "Using the latest findings to keep narrowing in on: Tell me about Bitcoin", "is_partial": false}},
+    {"type": "trace", "event": "tool_start", "data": {"step": 2, "call_id": "tc_s2", "tool_name": "firecrawl_scrape", "display_name": "Read Page", "category": "search", "input_summary": "https://example.com/bitcoin"}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 2, "text": "Using Read Page to gather the missing evidence for this step.", "is_partial": true}},
+    {"type": "trace", "event": "tool_complete", "data": {"call_id": "tc_s2", "status": "success", "duration_ms": 2100, "output_summary": "Scraped page content", "output_type": "text"}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 2, "text": "Found: Read Page: Scraped page content. Ready to write the response.", "is_partial": true}},
+    {"type": "trace", "event": "step_complete", "data": {"step": 2, "has_more": false}},
+
+    {"type": "content", "content": "Bitcoin is currently trading at "},
+    {"type": "content", "content": "$67,000. Here's a detailed analysis..."}
+  ],
+  "expected_parts": [
+    {"type": "reasoning", "text": "Checking current evidence for: Tell me about Bitcoin", "source": "coordinator", "step": 1},
+    {"type": "tool", "callId": "tc_s1", "toolName": "search_web", "displayName": "Web Search", "category": "search", "status": "success", "inputSummary": "Searching: \"bitcoin price\"", "outputSummary": "Found 3 results", "outputType": "json", "durationMs": 800, "step": 1},
+    {"type": "reasoning", "text": "Using Web Search to gather the missing evidence for this step.\nFound: Web Search: Collected 3 search results. Continuing to cross-check before answering.", "source": "coordinator", "step": 1},
+
+    {"type": "reasoning", "text": "Using the latest findings to keep narrowing in on: Tell me about Bitcoin", "source": "coordinator", "step": 2},
+    {"type": "tool", "callId": "tc_s2", "toolName": "firecrawl_scrape", "displayName": "Read Page", "category": "search", "status": "success", "inputSummary": "https://example.com/bitcoin", "outputSummary": "Scraped page content", "outputType": "text", "durationMs": 2100, "step": 2},
+    {"type": "reasoning", "text": "Using Read Page to gather the missing evidence for this step.\nFound: Read Page: Scraped page content. Ready to write the response.", "source": "coordinator", "step": 2},
+
+    {"type": "text", "content": "Bitcoin is currently trading at $67,000. Here's a detailed analysis..."}
+  ]
+}

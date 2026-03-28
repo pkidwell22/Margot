@@ -1226,20 +1226,23 @@ async def _maybe_run_pagespeed_api_writeback(
     )
 
     try:
-        from app.mcp.google_cloud_client import get_google_cloud_client
+        from app.services.google_cloud.runtime_selector import (
+            execute_with_fallback,
+            get_google_runtime,
+        )
 
-        gcloud = await get_google_cloud_client()
-        tool_args_base: Dict[str, Any] = {"user_id": user_id}
-        if connection_id:
-            tool_args_base["connection_id"] = connection_id
+        runtime = get_google_runtime()
 
         # Step 1: Run PageSpeed API for all URLs and normalize payload.
         current_step = 1
         entries: List[Dict[str, Any]] = []
         for url in urls:
-            compare_result = await gcloud.call_tool(
+            compare_result = await execute_with_fallback(
+                runtime,
                 "gcloud_pagespeed_compare_mobile_desktop",
-                {**tool_args_base, "url": url, "categories": ["PERFORMANCE"]},
+                {"url": url, "categories": ["PERFORMANCE"]},
+                user_id=user_id,
+                connection_id=connection_id,
             )
             if not compare_result.get("success"):
                 raise _WorkflowStepError(
@@ -1278,9 +1281,12 @@ async def _maybe_run_pagespeed_api_writeback(
             f"name = '{drive_query_name}' and mimeType = "
             "'application/vnd.google-apps.spreadsheet' and trashed = false"
         )
-        drive_result = await gcloud.call_tool(
+        drive_result = await execute_with_fallback(
+            runtime,
             "gcloud_drive_search_files",
-            {**tool_args_base, "query": drive_query, "max_results": 10},
+            {"query": drive_query, "max_results": 10},
+            user_id=user_id,
+            connection_id=connection_id,
         )
         if not drive_result.get("success"):
             raise _WorkflowStepError(
@@ -1309,12 +1315,12 @@ async def _maybe_run_pagespeed_api_writeback(
                 last_successful_step,
             )
 
-        metadata_result = await gcloud.call_tool(
+        metadata_result = await execute_with_fallback(
+            runtime,
             "gcloud_sheets_get_metadata",
-            {
-                **tool_args_base,
-                "spreadsheet_id": spreadsheet_id,
-            },
+            {"spreadsheet_id": spreadsheet_id},
+            user_id=user_id,
+            connection_id=connection_id,
         )
         if not metadata_result.get("success"):
             raise _WorkflowStepError(
@@ -1342,14 +1348,16 @@ async def _maybe_run_pagespeed_api_writeback(
                 last_successful_step,
             )
 
-        template_header_result = await gcloud.call_tool(
+        template_header_result = await execute_with_fallback(
+            runtime,
             "gcloud_sheets_get_values",
             {
-                **tool_args_base,
                 "spreadsheet_id": spreadsheet_id,
                 "range": _sheet_range_with_tab(resolved_tab, "A1:V1"),
                 "value_render_option": "FORMATTED_VALUE",
             },
+            user_id=user_id,
+            connection_id=connection_id,
         )
         template_v2_mode = False
         if template_header_result.get("success"):
@@ -1365,14 +1373,16 @@ async def _maybe_run_pagespeed_api_writeback(
 
         template_reference_row: List[Any] = []
         if template_v2_mode:
-            reference_result = await gcloud.call_tool(
+            reference_result = await execute_with_fallback(
+                runtime,
                 "gcloud_sheets_get_values",
                 {
-                    **tool_args_base,
                     "spreadsheet_id": spreadsheet_id,
                     "range": "'Template v2'!A2:V2",
                     "value_render_option": "FORMATTED_VALUE",
                 },
+                user_id=user_id,
+                connection_id=connection_id,
             )
             if reference_result.get("success"):
                 reference_payload = _parse_json_content(
@@ -1398,15 +1408,17 @@ async def _maybe_run_pagespeed_api_writeback(
             template_reference_row=template_reference_row,
         )
 
-        update_result = await gcloud.call_tool(
+        update_result = await execute_with_fallback(
+            runtime,
             "gcloud_sheets_update_values",
             {
-                **tool_args_base,
                 "spreadsheet_id": spreadsheet_id,
                 "range": sheet_range,
                 "values": rows,
                 "value_input_option": "RAW",
             },
+            user_id=user_id,
+            connection_id=connection_id,
         )
         if not update_result.get("success"):
             raise _WorkflowStepError(
@@ -1418,14 +1430,16 @@ async def _maybe_run_pagespeed_api_writeback(
 
         # Step 5: API-level verification of writeback values.
         current_step = 5
-        confirm_result = await gcloud.call_tool(
+        confirm_result = await execute_with_fallback(
+            runtime,
             "gcloud_sheets_get_values",
             {
-                **tool_args_base,
                 "spreadsheet_id": spreadsheet_id,
                 "range": sheet_range,
                 "value_render_option": "FORMATTED_VALUE",
             },
+            user_id=user_id,
+            connection_id=connection_id,
         )
         if not confirm_result.get("success"):
             raise _WorkflowStepError(

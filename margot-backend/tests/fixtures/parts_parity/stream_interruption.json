@@ -1,0 +1,19 @@
+{
+  "name": "stream_interruption",
+  "description": "Stream interrupted mid-response with a running tool that never completes",
+  "events": [
+    {"type": "trace", "event": "step_start", "data": {"step": 1}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 1, "text": "Checking current evidence for: Research this topic", "is_partial": false}},
+    {"type": "trace", "event": "tool_start", "data": {"step": 1, "call_id": "tc_int1", "tool_name": "firecrawl_scrape", "display_name": "Read Page", "category": "search", "input_summary": "https://example.com/article"}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 1, "text": "Using Read Page to gather the missing evidence for this step.", "is_partial": true}},
+    {"type": "content", "content": "I'm researching this "},
+    {"type": "content", "content": "topic for you..."}
+  ],
+  "note": "finalize() is called after these events; the running tool should be marked as error",
+  "expected_parts": [
+    {"type": "reasoning", "text": "Checking current evidence for: Research this topic", "source": "coordinator", "step": 1},
+    {"type": "tool", "callId": "tc_int1", "toolName": "firecrawl_scrape", "displayName": "Read Page", "category": "search", "status": "error", "inputSummary": "https://example.com/article", "step": 1},
+    {"type": "reasoning", "text": "Using Read Page to gather the missing evidence for this step.", "source": "coordinator", "step": 1},
+    {"type": "text", "content": "I'm researching this topic for you..."}
+  ]
+}

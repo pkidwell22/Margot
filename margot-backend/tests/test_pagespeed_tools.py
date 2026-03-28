@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 from googleapiclient.errors import HttpError
 from google.oauth2.credentials import Credentials
 
-from app.mcp.tools.pagespeed_tools import PageSpeedTools, get_pagespeed_tools
+from app.services.google_cloud.tools.pagespeed_tools import PageSpeedTools
 
 
 @pytest.fixture
@@ -17,7 +17,7 @@ def mock_credentials():
 @pytest.fixture
 def pagespeed_tools(mock_credentials):
     """Create PageSpeedTools instance with mock credentials."""
-    with patch('app.mcp.tools.pagespeed_tools.build') as mock_build:
+    with patch('app.services.google_cloud.tools.pagespeed_tools.build') as mock_build:
         mock_service = Mock()
         mock_build.return_value = mock_service
         tools = PageSpeedTools(mock_credentials)
@@ -81,7 +81,7 @@ class TestPageSpeedTools:
 
     def test_init(self, mock_credentials):
         """Test PageSpeedTools initialization."""
-        with patch('app.mcp.tools.pagespeed_tools.build') as mock_build:
+        with patch('app.services.google_cloud.tools.pagespeed_tools.build') as mock_build:
             tools = PageSpeedTools(mock_credentials)
             mock_build.assert_called_once_with('pagespeedonline', 'v5', credentials=mock_credentials)
 
@@ -319,28 +319,3 @@ class TestPageSpeedTools:
         assert diagnostics[0]["title"] == "Use HTTP/2"
 
 
-class TestGetPageSpeedTools:
-    """Test get_pagespeed_tools helper function."""
-
-    @patch('app.mcp.google_cloud_mcp_server.load_credentials')
-    @patch('app.mcp.tools.pagespeed_tools.build')
-    def test_get_pagespeed_tools(self, mock_build, mock_load_credentials):
-        """Test get_pagespeed_tools helper."""
-        mock_credentials = Mock(spec=Credentials)
-        mock_load_credentials.return_value = mock_credentials
-
-        tools = get_pagespeed_tools(user_id="test-user", connection_id="conn-123")
-
-        # Verify credentials loaded
-        mock_load_credentials.assert_called_once_with(
-            user_id="test-user",
-            connection_id="conn-123"
-        )
-
-        # Verify service built
-        mock_build.assert_called_once_with(
-            'pagespeedonline', 'v5', credentials=mock_credentials
-        )
-
-        # Verify instance returned
-        assert isinstance(tools, PageSpeedTools)

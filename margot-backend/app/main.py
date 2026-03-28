@@ -12,7 +12,6 @@ from app.config import settings
 from app.routers import (
     health,
     chat,
-    search,
     auth,
     tts,
     conversations,
@@ -446,7 +445,6 @@ app.add_middleware(RawLogMiddleware)
 # Include routers
 app.include_router(health.router, prefix="/api", tags=["health"])
 app.include_router(chat.router, prefix="/api", tags=["chat"])
-app.include_router(search.router, prefix="/api", tags=["search"])
 app.include_router(auth.router, tags=["auth"])
 app.include_router(
     google_cloud_connections.router, tags=["google-cloud"]

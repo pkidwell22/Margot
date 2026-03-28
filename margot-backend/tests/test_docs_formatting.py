@@ -2,8 +2,8 @@
 
 import pytest
 from unittest.mock import Mock, MagicMock, patch
-from app.mcp.tools.docs_tools import DocsTools, _parse_hex_color
-from app.mcp.tools.workspace_helpers import (
+from app.services.google_cloud.tools.docs_tools import DocsTools, _parse_hex_color
+from app.services.google_cloud.tools.workspace_helpers import (
     AnchorResolutionError,
     resolve_formatting_target,
 )
@@ -20,7 +20,7 @@ def mock_credentials():
 @pytest.fixture
 def docs_tools(mock_credentials):
     """Create DocsTools instance with mocked credentials."""
-    with patch("app.mcp.tools.docs_tools.build") as mock_build:
+    with patch("app.services.google_cloud.tools.docs_tools.build") as mock_build:
         mock_service = MagicMock()
         mock_build.return_value = mock_service
         tools = DocsTools(credentials=mock_credentials)
@@ -474,10 +474,10 @@ class TestApplyList:
 
 def _extract_blocks_and_content():
     """Extract blocks and content from SAMPLE_FORMAT_DOC for direct testing."""
-    from app.mcp.tools.docs_tools import DocsTools
+    from app.services.google_cloud.tools.docs_tools import DocsTools
     content = SAMPLE_FORMAT_DOC["body"]["content"]
     # Use a temporary instance to extract blocks
-    with patch("app.mcp.tools.docs_tools.build"):
+    with patch("app.services.google_cloud.tools.docs_tools.build"):
         tools = DocsTools(credentials=Mock())
         blocks = tools._extract_blocks(content)
     doc_end = content[-1]["endIndex"]
@@ -737,7 +737,7 @@ class TestCrossRunMatching:
     def test_match_spanning_two_runs(self):
         """'the submit' spans run boundary between 'Click the ' and 'submit'."""
         content = CROSS_RUN_DOC["body"]["content"]
-        with patch("app.mcp.tools.docs_tools.build"):
+        with patch("app.services.google_cloud.tools.docs_tools.build"):
             tools = DocsTools(credentials=Mock())
             blocks = tools._extract_blocks(content)
         doc_end = content[-1]["endIndex"]
@@ -755,7 +755,7 @@ class TestCrossRunMatching:
     def test_match_spanning_three_runs(self):
         """'submit button' spans the bold run and next run."""
         content = CROSS_RUN_DOC["body"]["content"]
-        with patch("app.mcp.tools.docs_tools.build"):
+        with patch("app.services.google_cloud.tools.docs_tools.build"):
             tools = DocsTools(credentials=Mock())
             blocks = tools._extract_blocks(content)
         doc_end = content[-1]["endIndex"]

@@ -24,13 +24,13 @@ from google.oauth2.credentials import Credentials
 from app.services.google_cloud.connection_manager import GoogleAuthError
 from app.services.google_cloud.credential_provider import get_credential_provider
 
-from app.mcp.tools.gmail_tools import GmailTools
-from app.mcp.tools.drive_tools import DriveTools
-from app.mcp.tools.sheets_tools import SheetsTools
-from app.mcp.tools.calendar_tools import CalendarTools
-from app.mcp.tools.pagespeed_tools import PageSpeedTools
-from app.mcp.tools.docs_tools import DocsTools
-from app.mcp.tools.slides_tools import SlidesTools
+from app.services.google_cloud.tools.gmail_tools import GmailTools
+from app.services.google_cloud.tools.drive_tools import DriveTools
+from app.services.google_cloud.tools.sheets_tools import SheetsTools
+from app.services.google_cloud.tools.calendar_tools import CalendarTools
+from app.services.google_cloud.tools.pagespeed_tools import PageSpeedTools
+from app.services.google_cloud.tools.docs_tools import DocsTools
+from app.services.google_cloud.tools.slides_tools import SlidesTools
 
 logger = logging.getLogger(__name__)
 

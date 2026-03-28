@@ -3,7 +3,7 @@
 import pytest
 from unittest.mock import Mock, MagicMock, patch
 from googleapiclient.errors import HttpError
-from app.mcp.tools.docs_tools import DocsTools
+from app.services.google_cloud.tools.docs_tools import DocsTools
 
 
 @pytest.fixture
@@ -15,7 +15,7 @@ def mock_credentials():
 
 @pytest.fixture
 def docs_tools(mock_credentials):
-    with patch("app.mcp.tools.docs_tools.build") as mock_build:
+    with patch("app.services.google_cloud.tools.docs_tools.build") as mock_build:
         mock_service = MagicMock()
         mock_build.return_value = mock_service
         tools = DocsTools(credentials=mock_credentials)

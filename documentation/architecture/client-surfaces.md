@@ -61,11 +61,9 @@ This document maps the active desktop/web and iOS product surfaces and highlight
 
 ### Important Seam
 
-- live rendering uses parts-first trace state
-- persisted conversations still depend partly on compatibility hydration paths:
-  - `margot-ui/src/utils/legacyAdapter.ts`
-  - `margot-ui/src/utils/hydrateTraceEntries.ts`
-  - `margot-ui/src/utils/COMPATIBILITY.md`
+- live rendering uses parts-first trace state (via partsBuilder)
+- persisted conversations use `metadata.parts` directly (via turnAdapter + deserializePersistedParts)
+- iOS persisted rendering still uses `metadata.trace` (CONV-001 gap)
 
 Loaded conversations may not preserve full live interleaving exactly the way streaming sessions do.
 

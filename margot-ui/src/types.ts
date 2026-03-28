@@ -51,6 +51,8 @@ export interface Message {
   video?: GeneratedVideo;         // Veo 3.1 generated video
   reasoningBlocks?: string[];     // Streamed reasoning steps from specialized responses
   toolCalls?: { id: string; name: string; result?: Record<string, unknown> }[];  // Streamed tool calls from specialized responses
+  /** Backend-persisted rendering timeline from metadata.parts. */
+  persistedParts?: import('./types/parts').AssistantPart[];
 }
 
 // Conversation types for chat history

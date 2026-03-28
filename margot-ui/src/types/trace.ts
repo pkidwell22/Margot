@@ -139,12 +139,6 @@ export interface ExecutionTrace {
   fallbackInfo?: FallbackInfo;
 }
 
-export interface ConversationTraceEntry {
-  traceId: string;
-  anchorMessageIndex: number;
-  trace: ExecutionTrace;
-}
-
 // ---------------------------------------------------------------------------
 // Component Props
 // ---------------------------------------------------------------------------

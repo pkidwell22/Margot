@@ -111,6 +111,6 @@ Current architecture emphasizes procedural retrieval plus learning-pipeline writ
 
 ## Legacy Warnings
 
-- deprecated `/api/chat/memory/*` routes still exist for compatibility
-- do not build new tooling or debugging flow on those deprecated routes
+- the deprecated `/api/chat/memory/*` routes have been removed (ARC-002a)
+- all memory access uses canonical `/api/memory/*` routes
 - do not use stale docs that reference `default-user` as the active identity pattern

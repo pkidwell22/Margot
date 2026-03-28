@@ -25,7 +25,7 @@ services/
 ├── google_oauth.py          # OAuth flow
 ├── image_service.py         # Image generation
 ├── llm_service.py           # LLM API wrapper
-├── tool_summarizer.py       # Tool output summarization
+
 └── video_service.py         # Video processing
 ```
 
@@ -57,12 +57,6 @@ Nano Banana image generation:
 - Prompt processing
 - Image generation API
 - Result caching
-
-### Tool Summarizer (`tool_summarizer.py`)
-Summarizes verbose tool outputs:
-- Token reduction
-- Key information extraction
-- Context preservation
 
 ## Research Services
 

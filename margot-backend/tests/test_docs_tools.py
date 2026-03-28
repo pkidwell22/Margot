@@ -2,8 +2,8 @@
 
 import pytest
 from unittest.mock import Mock, MagicMock, patch
-from app.mcp.tools.docs_tools import DocsTools
-from app.mcp.tools.workspace_helpers import (
+from app.services.google_cloud.tools.docs_tools import DocsTools
+from app.services.google_cloud.tools.workspace_helpers import (
     AnchorResolutionError,
     ExpectedTextMismatchError,
 )
@@ -20,7 +20,7 @@ def mock_credentials():
 @pytest.fixture
 def docs_tools(mock_credentials):
     """Create DocsTools instance with mocked credentials."""
-    with patch("app.mcp.tools.docs_tools.build") as mock_build:
+    with patch("app.services.google_cloud.tools.docs_tools.build") as mock_build:
         mock_service = MagicMock()
         mock_build.return_value = mock_service
         tools = DocsTools(credentials=mock_credentials)

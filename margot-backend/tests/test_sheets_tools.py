@@ -2,7 +2,7 @@
 
 import pytest
 from unittest.mock import Mock, MagicMock, patch
-from app.mcp.tools.sheets_tools import SheetsTools
+from app.services.google_cloud.tools.sheets_tools import SheetsTools
 
 
 @pytest.fixture
@@ -16,7 +16,7 @@ def mock_credentials():
 @pytest.fixture
 def sheets_tools(mock_credentials):
     """Create SheetsTools instance with mocked credentials."""
-    with patch('app.mcp.tools.sheets_tools.build') as mock_build:
+    with patch('app.services.google_cloud.tools.sheets_tools.build') as mock_build:
         mock_service = MagicMock()
         mock_build.return_value = mock_service
         tools = SheetsTools(credentials=mock_credentials)
@@ -1042,7 +1042,7 @@ class TestSemanticEdgeCases:
 
     def test_quote_sheet_name_static(self):
         """Unit test for the _quote_sheet_name helper."""
-        from app.mcp.tools.sheets_tools import SheetsTools
+        from app.services.google_cloud.tools.sheets_tools import SheetsTools
         assert SheetsTools._quote_sheet_name("Sheet1") == "'Sheet1'"
         assert SheetsTools._quote_sheet_name("Patrick's Sheet") == "'Patrick''s Sheet'"
         assert SheetsTools._quote_sheet_name("It's a 'test'") == "'It''s a ''test'''"

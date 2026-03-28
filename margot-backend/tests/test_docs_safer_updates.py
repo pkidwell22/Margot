@@ -2,8 +2,8 @@
 
 import pytest
 from unittest.mock import Mock, MagicMock, patch
-from app.mcp.tools.docs_tools import DocsTools
-from app.mcp.tools.workspace_helpers import AnchorResolutionError
+from app.services.google_cloud.tools.docs_tools import DocsTools
+from app.services.google_cloud.tools.workspace_helpers import AnchorResolutionError
 
 
 # ---------------------------------------------------------------------------
@@ -84,7 +84,7 @@ SUBTITLE_DOC = _build_doc([
 
 @pytest.fixture
 def docs_tools(mock_credentials):
-    with patch("app.mcp.tools.docs_tools.build") as mock_build:
+    with patch("app.services.google_cloud.tools.docs_tools.build") as mock_build:
         mock_docs = MagicMock()
         mock_drive = MagicMock()
         mock_build.side_effect = [mock_docs, mock_drive]

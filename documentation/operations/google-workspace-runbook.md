@@ -8,9 +8,13 @@ Operate and troubleshoot Google OAuth connections plus the active API-first Goog
 
 - `margot-backend/app/routers/google_cloud_connections.py`
 - `margot-backend/app/services/google_cloud/credential_provider.py`
-- `margot-backend/app/services/google_cloud/runtime.py`
+- `margot-backend/app/services/google_cloud/runtime.py` — canonical runtime
+- `margot-backend/app/services/google_cloud/compat_runtime.py` — fallback/migration runtimes
+- `margot-backend/app/services/google_cloud/runtime_selector.py`
+- `margot-backend/app/services/google_cloud/tool_schemas.py` — single source of truth for tool definitions
+- `margot-backend/app/services/google_cloud/marketing_tools.py`
 - `margot-backend/app/services/google_cloud/productivity_tools.py`
-- `margot-backend/app/mcp/tools/docs_tools.py`
+- `margot-backend/app/services/google_cloud/tools/docs_tools.py`
 - `margot-backend/skills/google-workspace-api/SKILL.md`
 - `margot-backend/skills/google-docs-formatting/SKILL.md`
 

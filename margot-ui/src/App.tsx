@@ -23,7 +23,7 @@ import { useToast } from './contexts/ToastContext';
 import { setupKeyboardShortcuts } from './utils/keyboardShortcuts';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { AssistantTurnView } from './components/AssistantTurnView';
-import { buildTurnsFromLegacy, buildStreamingTurn } from './utils/legacyAdapter';
+import { buildTurnsFromMessages, buildStreamingTurn } from './utils/turnAdapter';
 import type { AssistantTurn } from './types/parts';
 import { LightResearchProgress } from './components/LightResearchProgress';
 import { DeepResearchV2Progress } from './components/DeepResearchV2Progress';
@@ -130,7 +130,7 @@ function App() {
     modelResetRef.current();
   }, []);
 
-  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId, lightResearchProgress, deepResearchV2Progress, continueDeepResearchV2, traceEntries, hasMoreMessages, isLoadingOlderMessages, loadOlderMessages, activeParts } = useChat({
+  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId, lightResearchProgress, deepResearchV2Progress, continueDeepResearchV2, hasMoreMessages, isLoadingOlderMessages, loadOlderMessages, activeParts } = useChat({
     onConversationUpdate: handleConversationUpdate,
     selectedModel,
     onModelReset: handleModelReset,
@@ -257,7 +257,8 @@ function App() {
 
   // Check if currently searching
   const isSearching = messages.some(m => m.isSearching);
-  // Parts-based turn model (ICF-003)
+  // Parts-based turn model: persisted turns from metadata.parts,
+  // live streaming turn from partsBuilder.
   const assistantTurns = useMemo(() => {
     const latestMessage = messages[messages.length - 1];
     const shouldUseLivePartsForLatestTurn = (
@@ -266,11 +267,11 @@ function App() {
     );
 
     if (shouldUseLivePartsForLatestTurn) {
-      return buildTurnsFromLegacy(messages.slice(0, -1), traceEntries)
+      return buildTurnsFromMessages(messages.slice(0, -1))
         .concat(buildStreamingTurn(messages, activeParts));
     }
-    return buildTurnsFromLegacy(messages, traceEntries);
-  }, [messages, traceEntries, activeParts]);
+    return buildTurnsFromMessages(messages);
+  }, [messages, activeParts]);
 
   // O(1) lookup by assistant message index
   const assistantTurnMap = useMemo(() => {
@@ -896,7 +897,7 @@ function App() {
     requestAnimationFrame(() => {
       scrollLatestWorkIntoView('auto');
     });
-  }, [isStreaming, traceEntries, toolStatus, statusInfo, scrollLatestWorkIntoView]);
+  }, [isStreaming, toolStatus, statusInfo, scrollLatestWorkIntoView]);
 
   useEffect(() => {
     if (!isStreaming) return;

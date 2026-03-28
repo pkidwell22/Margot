@@ -230,15 +230,21 @@ async def test_hybrid_writeback_completes_backend_only(monkeypatch):
             }
         raise AssertionError(f"Unexpected tool: {tool_name}")
 
-    fake_client = AsyncMock()
-    fake_client.call_tool = AsyncMock(side_effect=fake_call_tool)
+    captured_connection_ids = []
 
-    async def fake_get_google_cloud_client():
-        return fake_client
+    async def fake_execute_with_fallback(
+        runtime, tool_name, arguments, user_id, connection_id=None
+    ):
+        captured_connection_ids.append(connection_id)
+        return await fake_call_tool(tool_name, arguments)
 
     monkeypatch.setattr(
-        "app.mcp.google_cloud_client.get_google_cloud_client",
-        fake_get_google_cloud_client,
+        "app.services.google_cloud.runtime_selector.execute_with_fallback",
+        fake_execute_with_fallback,
+    )
+    monkeypatch.setattr(
+        "app.services.google_cloud.runtime_selector.get_google_runtime",
+        lambda: "mock-runtime",
     )
 
     task = """[BROWSER CONTROL MODE]
@@ -264,6 +270,11 @@ write A2:G6
     assert result["applied"] is True
     assert result["backend_only_completed"] is True
     assert "no browser" in result["result_summary"].lower()
+    # Verify connection_id is forwarded unchanged through every tool call
+    assert all(
+        cid == "1d4d4c3d-d301-401d-b50a-81f6d132f575"
+        for cid in captured_connection_ids
+    ), f"connection_id not forwarded: {captured_connection_ids}"
     assert output_path.exists()
     saved = json.loads(output_path.read_text())
     assert len(saved) == 5
@@ -416,15 +427,18 @@ async def test_hybrid_writeback_uses_current_month_tab_when_prompt_requests_it(
 
         raise AssertionError(f"Unexpected tool: {tool_name}")
 
-    fake_client = AsyncMock()
-    fake_client.call_tool = AsyncMock(side_effect=fake_call_tool)
-
-    async def fake_get_google_cloud_client():
-        return fake_client
+    async def fake_execute_with_fallback(
+        runtime, tool_name, arguments, user_id, connection_id=None
+    ):
+        return await fake_call_tool(tool_name, arguments)
 
     monkeypatch.setattr(
-        "app.mcp.google_cloud_client.get_google_cloud_client",
-        fake_get_google_cloud_client,
+        "app.services.google_cloud.runtime_selector.execute_with_fallback",
+        fake_execute_with_fallback,
+    )
+    monkeypatch.setattr(
+        "app.services.google_cloud.runtime_selector.get_google_runtime",
+        lambda: "mock-runtime",
     )
 
     task = """[BROWSER CONTROL MODE]

@@ -91,9 +91,9 @@ struct ChatView: View {
                             // Messages
                             ForEach(viewModel.messages) { message in
                                 // Trace summary above the answer (thinking -> doing -> answer)
-                                if let trace = message.metadata?.trace,
-                                   trace.toolCallCount > 0 || trace.hasReasoning {
-                                    ToolTraceSummary(trace: trace)
+                                // Prefers parts (CONV-001) with trace fallback for historical messages
+                                if message.hasTraceContent {
+                                    ToolTraceSummary(items: message.traceDisplayItems)
                                         .id("trace-\(message.id)")
                                 }
 

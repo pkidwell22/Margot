@@ -164,19 +164,30 @@ struct ToolTraceFeed: View {
 // MARK: - ToolTraceSummary (post-completion collapsed)
 
 struct ToolTraceSummary: View {
-    let trace: MessageTrace
+    let displayItems: [DisplayTraceItem]
     @State private var isExpanded = false
 
+    /// Legacy initializer: derive display items from MessageTrace.
+    init(trace: MessageTrace) {
+        self.displayItems = trace.displayItems
+    }
+
+    /// Parts-based initializer: use pre-computed display items (CONV-001).
+    init(items: [DisplayTraceItem]) {
+        self.displayItems = items
+    }
+
     private var summaryText: String {
-        let toolCount = trace.toolCallCount
-        let stepCount = trace.stepCount
+        let toolCalls = displayItems.compactMap { item -> DisplayToolCall? in
+            if case .toolCall(let call) = item { return call }
+            return nil
+        }
+        let toolCount = toolCalls.count
+        let totalDurationMs = toolCalls.compactMap(\.durationMs).reduce(0, +)
         if toolCount > 0 {
             var text = "\(toolCount) tool\(toolCount == 1 ? "" : "s")"
-            if stepCount >= 2 {
-                text += ", \(stepCount) steps"
-            }
-            if trace.totalDurationMs > 0 {
-                text += " \u{00B7} \(formatDuration(trace.totalDurationMs))"
+            if totalDurationMs > 0 {
+                text += " \u{00B7} \(formatDuration(totalDurationMs))"
             }
             return text
         }
@@ -211,7 +222,7 @@ struct ToolTraceSummary: View {
             // Expanded: step headers, reasoning + tool rows interleaved
             if isExpanded {
                 VStack(alignment: .leading, spacing: 4) {
-                    let items = trace.displayItems
+                    let items = displayItems
                     ForEach(Array(items.enumerated()), id: \.element.id) { _, item in
                         Group {
                             switch item {

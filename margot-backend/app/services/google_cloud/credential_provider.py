@@ -24,8 +24,27 @@ logger = logging.getLogger(__name__)
 
 TOKEN_URI = "https://oauth2.googleapis.com/token"
 
-# Canonical mapping of every tool name to its required connection type.
-# Derived from TOOL_FUNCTIONS in google_cloud_mcp_server.py + audit DCR-001.
+# -------------------------------------------------------------------------
+# Google Tool Connection Routing Contract
+# -------------------------------------------------------------------------
+#
+# Every tool defined in tool_schemas.py must have an entry below.
+# Parity is enforced by test_gdu2_connection_resolution.py.
+#
+# Routing rules:
+#   marketing  — GA4, GSC, GMC, PageSpeed, summary helper
+#   productivity — Gmail, Drive, Sheets, Docs, Slides, Calendar
+#
+# Prefix conventions (enforced by tests):
+#   gmail_*, drive_*, sheets_*, docs_*, slides_*, gcal_* → productivity
+#   gsc_*, gmc_*, pagespeed_* → marketing
+#   GA4 tools use varied prefixes (get_*, list_*, run_*, find_*) → marketing
+#
+# If you add a new tool:
+#   1. Add its schema to tool_schemas.py
+#   2. Add its routing entry below
+#   3. Register its handler in marketing_tools.py or productivity_tools.py
+# -------------------------------------------------------------------------
 TOOL_CONNECTION_TYPE: Dict[str, str] = {
     # GA4 Account & Property (3)
     "get_account_summaries": "marketing",
@@ -263,6 +282,17 @@ class GoogleCredentialProvider:
                     error_type="no_connection",
                 )
             else:
+                # TRANSITIONAL: unmapped tools should not occur — parity
+                # tests in test_gdu2_connection_resolution.py enforce
+                # schema↔routing completeness. This warning is a defensive
+                # guardrail, not an acceptable normal path.
+                logger.warning(
+                    "[CRED] Tool %s not in TOOL_CONNECTION_TYPE — "
+                    "falling back to default connection for user %s. "
+                    "Add the tool to TOOL_CONNECTION_TYPE to fix this.",
+                    tool_name,
+                    user_id,
+                )
                 connection = await cm.get_default_connection(db, user_id)
                 if not connection:
                     raise GoogleAuthError(

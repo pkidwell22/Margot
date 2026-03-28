@@ -1,14 +1,16 @@
-"""Device registration router for iOS push notifications.
+"""Device and notification registration router.
 
-Table: device_registrations — Legacy WS connection tracking (synthetic ios-local-* tokens).
-    Written by /devices/register on every WS connect. Used to track which devices
-    have active WebSocket connections.
+Table: device_registrations — WS connection tracking (synthetic ios-local-* tokens).
+    Written by POST /devices/register on every iOS WS connect.
+    Currently write-only: no production code reads this table (ARC-002 Phase 3,
+    2026-03-28). The table and endpoint remain because iOS actively calls the
+    endpoint on every reconnect. Future cleanup: either start reading the table
+    for presence/targeting, or remove both the endpoint and the table after
+    updating iOS to stop calling it.
 
-Table: device_push_tokens  — APNs token storage (real Apple device tokens).
-    Written by /devices/apns-token. Used by ApnsService to send real push
+Table: device_push_tokens — APNs token storage (real Apple device tokens).
+    Written by POST /devices/apns-token. Read by ApnsService to send real push
     notifications via Apple Push Notification service.
-
-These tables serve different purposes and should NOT be merged yet.
 """
 
 import hashlib
@@ -67,17 +69,19 @@ class DeviceRegistrationResponse(BaseModel):
     device_id: Optional[str] = None
 
 
-@router.post(
-    "/devices/register", response_model=DeviceRegistrationResponse, deprecated=True
-)
+@router.post("/devices/register", response_model=DeviceRegistrationResponse)
 async def register_device(
     registration: DeviceRegistration,
     resolved_user_id: str = Depends(get_user_id),
 ):
-    """Register a device for push notifications (DB-backed).
+    """Record iOS WS connection in device_registrations.
 
-    Deprecated: Writes to legacy device_registrations table (WS tracking).
-    For APNs push tokens, use POST /devices/apns-token instead.
+    Called by iOS WebSocketManager on every reconnect. Writes to
+    device_registrations (WS tracking). This is NOT the same as APNs token
+    registration — for push tokens, use POST /devices/apns-token.
+
+    The device_registrations table is currently write-only (no production
+    reads). See module docstring for cleanup path.
     """
     if registration.user_id != resolved_user_id:
         raise HTTPException(status_code=401, detail="User identity mismatch")
@@ -103,50 +107,6 @@ async def register_device(
     except Exception as e:
         logger.error(f"[DEVICES] Registration failed: {e}")
         raise HTTPException(status_code=500, detail=str(e))
-
-
-@router.delete("/devices/{device_token}", deprecated=True)
-async def unregister_device(
-    device_token: str,
-    user_id: str = Depends(get_user_id),
-):
-    """Unregister a device from push notifications.
-
-    Deprecated: Operates on legacy device_registrations table.
-    For APNs tokens, use DELETE /devices/apns-token/{token_hash} instead.
-    """
-    service = get_notification_service()
-    count = await service.unregister_device(device_token, user_id=user_id)
-
-    if count > 0:
-        return {"success": True, "message": f"Deactivated {count} device(s)"}
-    else:
-        return {"success": False, "message": "Device not found"}
-
-
-@router.get("/devices/user/{user_id}", deprecated=True)
-async def get_user_devices(
-    user_id: str,
-    x_user_id: Optional[str] = Header(None),
-):
-    """Get all registered devices for a user.
-
-    Deprecated: Reads from legacy device_registrations table.
-    """
-    header_user = (x_user_id or "").strip()
-    if not header_user:
-        raise HTTPException(status_code=401, detail="Missing user identification")
-    if user_id != header_user:
-        raise HTTPException(status_code=401, detail="User identity mismatch")
-
-    service = get_notification_service()
-    devices = await service.get_user_devices(user_id)
-
-    return {
-        "user_id": user_id,
-        "device_count": len(devices),
-        "devices": devices,
-    }
 
 
 # ── APNs Token Registration ──

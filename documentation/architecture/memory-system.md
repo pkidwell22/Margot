@@ -93,11 +93,9 @@ This document maps Margot's active memory architecture, how it integrates with c
 
 from `margot-backend/app/routers/memory.py`
 
-### Compatibility
+### Routes
 
-- deprecated `/api/chat/memory/*` shims still exist in `margot-backend/app/routers/chat.py`
-
-Do not build new memory features on those deprecated chat-prefixed shims.
+The deprecated `/api/chat/memory/*` shims have been removed (ARC-002a). All memory access uses the canonical `/api/memory/*` routes.
 
 ## Client Reality
 
@@ -132,8 +130,7 @@ Do not build new memory features on those deprecated chat-prefixed shims.
 - learning-pipeline procedural writeback
 - canonical `/api/memory/*` routes
 
-### Compatibility / Partial
+### Partial
 
-- deprecated `/api/chat/memory/*` routes
 - conversation-text-based procedural extraction inside the chat memory path
 - limited/no dedicated user-facing memory management UI

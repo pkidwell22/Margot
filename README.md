@@ -186,7 +186,7 @@ Notable feature flags/config toggles:
 | `GET` | `/api/models/coordinator/{model_id}` | Coordinator model detail |
 | `GET` | `/api/conversations` | Conversation list |
 | `GET` | `/api/conversations/{id}` | Conversation detail |
-| `GET` | `/api/chat/conversations` | Legacy compatibility conversation route |
+
 | `POST` | `/api/files/upload` | File upload |
 | `GET` | `/api/skills` | Skill list |
 | `POST` | `/api/scheduled-tasks` | Create scheduled task |
@@ -199,7 +199,7 @@ Notable feature flags/config toggles:
 - Google Cloud tooling runs from a backend-local runtime; a separate Cloud Run MCP service is not required by the active code path.
 - Normal coordinator sessions now prefer non-browser tools for ordinary web reading/research; browser control is reserved for explicit browser tasks or workflows that truly require rendered-page interaction.
 - The old Freya coding subagent is not part of the active runtime.
-- `tool_summarizer.py` still exists as a compatibility shim, but the canonical tool-result reinjection path is now `context_launderer.py`.
+- Tool-result shaping uses `context_launderer.py` as the single canonical path.
 - Trace observability now records both `processing_mode` and `processing_strategy` for laundered tool results.
 - `token_count` still exists in conversation schema/service responses, but it is not an active surfaced UI feature.
 

@@ -428,34 +428,6 @@ class TestProcessingModeEnum:
 
 
 # ---------------------------------------------------------------------------
-# CLO-001: Backward-compat shim
-# ---------------------------------------------------------------------------
-
-
-class TestBackwardCompatShim:
-    """ToolResultSummarizer.summarize_if_needed() should delegate to launderer."""
-
-    @pytest.mark.asyncio
-    async def test_shim_returns_string(self, mock_llm_service):
-        from app.services.tool_summarizer import ToolResultSummarizer
-
-        summarizer = ToolResultSummarizer(mock_llm_service)
-        # Small result — should return JSON string
-        result = await summarizer.summarize_if_needed("search_web", {"data": "small"})
-        assert isinstance(result, str)
-
-    @pytest.mark.asyncio
-    async def test_shim_summarizes_large(self, mock_llm_service):
-        from app.services.tool_summarizer import ToolResultSummarizer
-
-        summarizer = ToolResultSummarizer(mock_llm_service)
-        large = {"data": "x" * 10000}
-        result = await summarizer.summarize_if_needed("search_web", large)
-        assert isinstance(result, str)
-        assert result.startswith("[SUMMARIZED]")
-
-
-# ---------------------------------------------------------------------------
 # CLO-005: Metrics
 # ---------------------------------------------------------------------------
 

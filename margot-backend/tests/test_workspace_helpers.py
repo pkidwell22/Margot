@@ -1,7 +1,7 @@
 """Unit tests for workspace_helpers shared utilities."""
 
 import pytest
-from app.mcp.tools.workspace_helpers import (
+from app.services.google_cloud.tools.workspace_helpers import (
     AnchorResolutionError,
     ExpectedTextMismatchError,
     normalize_text,

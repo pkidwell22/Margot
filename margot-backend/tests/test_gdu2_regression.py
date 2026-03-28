@@ -21,18 +21,20 @@ from app.services.google_cloud.runtime import (
 
 
 class TestRuntimeDefaults:
-
     def test_config_defaults_to_direct(self):
         from app.config import Settings
+
         s = Settings()
         assert s.google_tool_runtime_mode == "direct"
 
     def test_get_google_runtime_returns_direct(self):
         from app.services.google_cloud import runtime_selector
+
         runtime_selector.reset_runtime()
         try:
             with patch.object(
-                runtime_selector, "settings",
+                runtime_selector,
+                "settings",
                 MagicMock(google_tool_runtime_mode="direct"),
             ):
                 rt = runtime_selector.get_google_runtime()
@@ -47,13 +49,14 @@ class TestRuntimeDefaults:
 
 
 class TestNoEagerSubprocess:
-
     def test_subprocess_instance_none_in_direct_mode(self):
         from app.services.google_cloud import runtime_selector
+
         runtime_selector.reset_runtime()
         try:
             with patch.object(
-                runtime_selector, "settings",
+                runtime_selector,
+                "settings",
                 MagicMock(google_tool_runtime_mode="direct"),
             ):
                 runtime_selector.get_google_runtime()
@@ -63,10 +66,12 @@ class TestNoEagerSubprocess:
 
     def test_subprocess_instance_set_in_subprocess_mode(self):
         from app.services.google_cloud import runtime_selector
+
         runtime_selector.reset_runtime()
         try:
             with patch.object(
-                runtime_selector, "settings",
+                runtime_selector,
+                "settings",
                 MagicMock(google_tool_runtime_mode="subprocess"),
             ):
                 runtime_selector.get_google_runtime()
@@ -81,7 +86,6 @@ class TestNoEagerSubprocess:
 
 
 class TestPerTypeResolution:
-
     def test_gmail_resolves_to_productivity(self):
         assert TOOL_CONNECTION_TYPE.get("gmail_send_message") == "productivity"
 
@@ -110,7 +114,6 @@ class TestPerTypeResolution:
 
 
 class TestMappingCompleteness:
-
     def test_all_tools_have_mapping(self):
         assert len(TOOL_CONNECTION_TYPE) >= 95
 
@@ -124,7 +127,7 @@ class TestMappingCompleteness:
 
     def test_productivity_count(self):
         count = sum(1 for v in TOOL_CONNECTION_TYPE.values() if v == "productivity")
-        assert count == 69
+        assert count == 70
 
 
 # ---------------------------------------------------------------------------
@@ -133,13 +136,14 @@ class TestMappingCompleteness:
 
 
 class TestMappingDedup:
-
     def test_no_tool_connection_mapping_attribute(self):
         from app.mcp import google_cloud_client
+
         assert not hasattr(google_cloud_client, "TOOL_CONNECTION_MAPPING")
 
     def test_client_uses_credential_provider_mapping(self):
         from app.mcp import google_cloud_client
+
         assert google_cloud_client.TOOL_CONNECTION_TYPE is TOOL_CONNECTION_TYPE
 
 
@@ -149,7 +153,6 @@ class TestMappingDedup:
 
 
 class TestMutatingToolFallback:
-
     def test_mutating_tools_set_is_not_empty(self):
         assert len(MUTATING_TOOLS) > 0
 
@@ -171,7 +174,10 @@ class TestMutatingToolFallback:
         from app.services.google_cloud.runtime_selector import execute_with_fallback
 
         mock_runtime = AsyncMock()
-        mock_runtime.call_tool.return_value = {"success": False, "content": '{"error": "test"}'}
+        mock_runtime.call_tool.return_value = {
+            "success": False,
+            "content": '{"error": "test"}',
+        }
 
         with patch(
             "app.services.google_cloud.runtime_selector.settings",
@@ -200,7 +206,6 @@ class TestMutatingToolFallback:
 
 
 class TestPageSpeedRegistration:
-
     def test_pagespeed_in_credential_mapping_as_marketing(self):
         assert TOOL_CONNECTION_TYPE["pagespeed_run_analysis"] == "marketing"
         assert TOOL_CONNECTION_TYPE["pagespeed_compare_mobile_desktop"] == "marketing"
@@ -223,10 +228,16 @@ class TestGetConnectionForType:
         from app.services.google_cloud.connection_manager import (
             GoogleCloudConnectionManager,
         )
+
         # Constructor reads encryption_key from settings; mock it
-        with patch("app.services.google_cloud.connection_manager.settings") as mock_settings:
-            mock_settings.encryption_key = "dGVzdC1rZXktMzItYnl0ZXMtbG9uZy1wYWQ="  # valid base64 Fernet key
+        with patch(
+            "app.services.google_cloud.connection_manager.settings"
+        ) as mock_settings:
+            mock_settings.encryption_key = (
+                "dGVzdC1rZXktMzItYnl0ZXMtbG9uZy1wYWQ="  # valid base64 Fernet key
+            )
             from cryptography.fernet import Fernet
+
             mock_settings.encryption_key = Fernet.generate_key().decode()
             return GoogleCloudConnectionManager()
 
@@ -293,7 +304,11 @@ class TestGetConnectionForType:
 
         # Check the query parameters
         call_args = mock_db.execute.call_args
-        params = call_args[0][1] if len(call_args[0]) > 1 else call_args[1].get("parameters", {})
+        params = (
+            call_args[0][1]
+            if len(call_args[0]) > 1
+            else call_args[1].get("parameters", {})
+        )
         assert params["user_id"] == "user-1"
         assert params["connection_type"] == "marketing"
 
@@ -318,15 +333,13 @@ class TestGetConnectionForType:
 
 
 class TestIsDefaultLimitation:
-
     def test_limitation_documented_in_code(self):
         import inspect
         from app.services.google_cloud.connection_manager import (
             GoogleCloudConnectionManager,
         )
-        source = inspect.getsource(
-            GoogleCloudConnectionManager._unset_other_defaults
-        )
+
+        source = inspect.getsource(GoogleCloudConnectionManager._unset_other_defaults)
         assert "GDU2-002" in source
         assert "connection_type" in source
         assert "KNOWN LIMITATION" in source
@@ -338,7 +351,6 @@ class TestIsDefaultLimitation:
 
 
 class TestPromptGuidance:
-
     def test_coordinator_prompt_has_account_architecture(self):
         with open("prompts/coordinator.txt", "r") as f:
             content = f.read()
@@ -360,9 +372,11 @@ class TestPromptGuidance:
             if "default Google connection" in line.lower()
         ]
         for line in lines_with_phrase:
-            assert "not" in line.lower() or "don't" in line.lower() or "never" in line.lower(), (
-                f"Found positive 'default Google connection' guidance: {line}"
-            )
+            assert (
+                "not" in line.lower()
+                or "don't" in line.lower()
+                or "never" in line.lower()
+            ), f"Found positive 'default Google connection' guidance: {line}"
 
     def test_workspace_skill_has_routing_note(self):
         with open("skills/google-workspace-api/SKILL.md", "r") as f:

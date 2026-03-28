@@ -164,7 +164,7 @@ class TestMarkdownDetection:
     @pytest.fixture
     def gmail_tools_class(self):
         """Get GmailTools class without instantiating (no credentials needed)."""
-        from app.mcp.tools.gmail_tools import GmailTools
+        from app.services.google_cloud.tools.gmail_tools import GmailTools
 
         return GmailTools
 

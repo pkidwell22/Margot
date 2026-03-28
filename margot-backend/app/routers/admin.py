@@ -160,27 +160,6 @@ async def require_admin_key(x_admin_key: Optional[str] = Header(None)):
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-@router.get("/cache-stats")
-async def get_cache_stats():
-    """
-    DEPRECATED: Client-side caching removed in favor of OpenRouter's automatic caching.
-
-    Returns:
-        Deprecation notice
-    """
-    return {
-        "deprecated": True,
-        "message": "Client-side prompt caching has been removed. OpenRouter now handles caching automatically.",
-        "details": "Use /api/admin/cache-performance endpoint (coming in Phase 3) for OpenRouter cache metrics",
-        "automatic_caching": {
-            "enabled": True,
-            "provider": "OpenRouter",
-            "ttl_seconds": 300,
-            "description": "Grok 4.1 Fast uses automatic prompt caching with 5-minute TTL",
-        },
-    }
-
-
 @router.get("/tool-metrics")
 async def get_tool_metrics():
     """

@@ -9,7 +9,7 @@ from typing import Optional, List, Dict, Any, AsyncGenerator, cast
 from app.services.llm_service import get_llm_service
 from app.services.memory import MemoryManager
 from app.services.context_manager import get_context_manager
-from app.services.tool_summarizer import get_tool_summarizer
+
 from app.services.coordinator_prompts import build_system_prompt
 from app.database import get_db_session
 from app.services.title_generator import maybe_generate_title
@@ -68,6 +68,7 @@ from app.services.trace import (
     is_recoverable,
     TRACE_ENABLED,
 )
+from app.services.parts_accumulator import PartsAccumulator
 from app.routers.chat_tools import (
     summarize_tool_arguments,
     _parse_browser_control_evidence,
@@ -443,9 +444,8 @@ def get_system_prompt_with_date() -> str:
 router = APIRouter(prefix="/chat", tags=["chat"])
 llm_service = get_llm_service()
 
-# Context management and summarization services
+# Context management
 context_manager = get_context_manager()
-tool_summarizer = get_tool_summarizer(llm_service)
 
 # ReAct loop configuration
 from app.config import settings as _settings
@@ -730,6 +730,8 @@ async def stream_with_tool_calling(
     # Trace ID for interactive reasoning traces
     trace_id = generate_trace_id() if TRACE_ENABLED else ""
     persisted_trace = create_execution_trace(trace_id) if trace_id else None
+    # CONV-001: Ordered rendering timeline, persisted alongside metadata.trace
+    parts_acc = PartsAccumulator()
     # Track search images for saving to database
     collected_search_images = []
     # Track token usage across all iterations
@@ -760,6 +762,8 @@ async def stream_with_tool_calling(
                 data,
                 timestamp=timestamp,
             )
+            # CONV-001: Feed the same event to the parts accumulator
+            parts_acc.ingest_trace_event(event_name, data)
             return emit_trace(
                 event_name,
                 trace_id,
@@ -838,6 +842,13 @@ async def stream_with_tool_calling(
 
                     if persisted_trace and persisted_trace.get("steps"):
                         message_metadata["trace"] = persisted_trace
+
+                    # CONV-001: Always persist ordered rendering timeline
+                    # for new messages so "parts is canonical" holds
+                    # universally, including text-only responses.
+                    finalized_parts = parts_acc.finalize()
+                    if finalized_parts:
+                        message_metadata["parts"] = finalized_parts
 
                     if interrupted:
                         message_metadata["streamInterrupted"] = True
@@ -1170,6 +1181,7 @@ async def stream_with_tool_calling(
                         )
                     # Accumulate complete response
                     complete_assistant_response += chunk.content_delta
+                    parts_acc.ingest_text(chunk.content_delta)
                     yield emit_content_chunk(chunk.content_delta)
 
                 # Check finish reason
@@ -1812,6 +1824,7 @@ async def stream_with_tool_calling(
                 streamed_content = (
                     "\n\n" + forced_content if had_existing_content else forced_content
                 )
+                parts_acc.ingest_text(streamed_content)
                 yield emit_content_chunk(streamed_content)
             browser_control_executed = True
 
@@ -1845,6 +1858,7 @@ async def stream_with_tool_calling(
                 fallback_message += f" Last tool output: {last_tool_result_preview}"
 
             complete_assistant_response = fallback_message
+            parts_acc.ingest_text(fallback_message)
             yield emit_content_chunk(fallback_message)
 
         if browser_control_executed and last_browser_evidence:
@@ -1854,6 +1868,7 @@ async def stream_with_tool_calling(
                 complete_assistant_response = (
                     complete_assistant_response.rstrip() + evidence_chunk
                 )
+                parts_acc.ingest_text(evidence_chunk)
                 yield emit_content_chunk(evidence_chunk)
 
         # Save assistant's response to database (if memory enabled)
@@ -3547,136 +3562,3 @@ Write the essay:"""
 
         return result
 
-
-# === Conversation Management Endpoints ===
-# MOVED (IDES-002A): Canonical implementations now in app.routers.conversations
-# Shims below forward to the new router for backward compatibility.
-
-
-@router.get("/conversations", deprecated=True)
-async def list_conversations_shim(
-    user_id: str,
-    page: int = 1,
-    limit: int = 20,
-    sort: str = "recent",
-    pinned_only: bool = False,
-    cursor: Optional[str] = None,
-):
-    """Deprecated: Use /api/conversations instead."""
-    from app.routers.conversations import (
-        list_conversations,
-        get_conversation_service,
-    )
-    from sqlalchemy import select
-    from app.models.memory import Conversation
-
-    async with get_db_session() as db:
-        response = await list_conversations(
-            user_id=user_id,
-            page=page,
-            limit=limit,
-            sort=sort,
-            pinned_only=pinned_only,
-            cursor=cursor,
-            db=db,
-            service=get_conversation_service(),
-        )
-
-        # Legacy compatibility: old /api/chat/conversations response included
-        # per-conversation `metadata` in list payloads.
-        response_payload = cast(
-            Dict[str, Any],
-            response if isinstance(response, dict) else response.model_dump(),
-        )
-        raw_conversations = cast(List[Any], response_payload.get("conversations", []))
-        conversations_payload = [
-            item.model_dump() if hasattr(item, "model_dump") else item
-            for item in raw_conversations
-        ]
-        total = response_payload.get("total", 0)
-        current_page = response_payload.get("page", page)
-        current_limit = response_payload.get("limit", limit)
-        has_more = response_payload.get("has_more", False)
-        next_cursor = response_payload.get("next_cursor")
-
-        conversation_ids = [item["id"] for item in conversations_payload]
-        metadata_by_id: Dict[str, Dict[str, Any]] = {}
-
-        if conversation_ids:
-            stmt = select(Conversation.id, Conversation.meta).where(
-                Conversation.id.in_(conversation_ids)
-            )
-            result = await db.execute(stmt)
-            metadata_by_id = {
-                str(conv_id): (meta or {}) for conv_id, meta in result.all()
-            }
-
-        for item in conversations_payload:
-            item["metadata"] = metadata_by_id.get(str(item["id"]), {})
-
-        return {
-            "conversations": conversations_payload,
-            "total": total,
-            "page": current_page,
-            "limit": current_limit,
-            "has_more": has_more,
-            "next_cursor": next_cursor,
-        }
-
-
-@router.get("/conversations/{conversation_id}", deprecated=True)
-async def get_conversation_shim(conversation_id: str, user_id: str):
-    """Deprecated: Use /api/conversations/{conversation_id} instead."""
-    from app.routers.conversations import get_conversation, get_conversation_service
-
-    async with get_db_session() as db:
-        return await get_conversation(
-            conversation_id=uuid.UUID(conversation_id),
-            user_id=user_id,
-            db=db,
-            service=get_conversation_service(),
-        )
-
-
-@router.delete("/conversations/{conversation_id}", deprecated=True)
-async def delete_conversation_shim(conversation_id: str, user_id: str):
-    """Deprecated: Use /api/conversations/{conversation_id} instead."""
-    from app.routers.conversations import delete_conversation
-
-    async with get_db_session() as db:
-        return await delete_conversation(
-            conversation_id=uuid.UUID(conversation_id),
-            user_id=user_id,
-            db=db,
-        )
-
-
-# === Memory Management Endpoints ===
-# MOVED (IDES-002A): Canonical implementations now in app.routers.memory
-# Shims below forward to the new router for backward compatibility.
-
-
-@router.get("/memory/stats", deprecated=True)
-async def get_memory_stats_shim(user_id: str):
-    """Deprecated: Use /api/memory/stats instead."""
-    from app.routers.memory import get_memory_stats
-
-    return await get_memory_stats(user_id=user_id)
-
-
-@router.get("/memory/semantic", deprecated=True)
-async def get_semantic_memories_shim(
-    user_id: str, category: Optional[str] = None, limit: int = 50
-):
-    """Deprecated: Use /api/memory/semantic instead."""
-    from app.routers.memory import get_semantic_memories
-
-    return await get_semantic_memories(user_id=user_id, category=category, limit=limit)
-
-
-@router.delete("/memory/semantic/{memory_id}", deprecated=True)
-async def delete_semantic_memory_shim(memory_id: str, user_id: str):
-    """Deprecated: Use /api/memory/semantic/{memory_id} instead."""
-    from app.routers.memory import delete_semantic_memory
-
-    return await delete_semantic_memory(memory_id=memory_id, user_id=user_id)

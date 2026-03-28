@@ -2,8 +2,8 @@
 
 import pytest
 from unittest.mock import Mock, MagicMock, patch
-from app.mcp.tools.slides_tools import SlidesTools
-from app.mcp.tools.workspace_helpers import (
+from app.services.google_cloud.tools.slides_tools import SlidesTools
+from app.services.google_cloud.tools.workspace_helpers import (
     AnchorResolutionError,
     ExpectedTextMismatchError,
 )
@@ -20,7 +20,7 @@ def mock_credentials():
 @pytest.fixture
 def slides_tools(mock_credentials):
     """Create SlidesTools instance with mocked credentials."""
-    with patch("app.mcp.tools.slides_tools.build") as mock_build:
+    with patch("app.services.google_cloud.tools.slides_tools.build") as mock_build:
         mock_service = MagicMock()
         mock_build.return_value = mock_service
         tools = SlidesTools(credentials=mock_credentials)

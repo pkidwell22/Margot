@@ -3,7 +3,7 @@
 import base64
 import pytest
 from unittest.mock import Mock, MagicMock, patch
-from app.mcp.tools.gmail_tools import GmailTools
+from app.services.google_cloud.tools.gmail_tools import GmailTools
 
 
 @pytest.fixture
@@ -17,7 +17,7 @@ def mock_credentials():
 @pytest.fixture
 def gmail_tools(mock_credentials):
     """Create GmailTools instance with mocked credentials."""
-    with patch("app.mcp.tools.gmail_tools.build") as mock_build:
+    with patch("app.services.google_cloud.tools.gmail_tools.build") as mock_build:
         mock_service = MagicMock()
         mock_build.return_value = mock_service
         tools = GmailTools(credentials=mock_credentials)
@@ -568,9 +568,9 @@ class TestSendMessageWithAttachments:
 
         # Mock file reading and mimetypes
         pdf_content = b"%PDF-1.4 fake pdf content"
-        with patch("app.mcp.tools.gmail_tools.open", mock_open(read_data=pdf_content)):
+        with patch("app.services.google_cloud.tools.gmail_tools.open", mock_open(read_data=pdf_content)):
             with patch(
-                "app.mcp.tools.gmail_tools.mimetypes.guess_type",
+                "app.services.google_cloud.tools.gmail_tools.mimetypes.guess_type",
                 return_value=("application/pdf", None),
             ):
                 result = gmail_tools.send_message(
@@ -634,10 +634,10 @@ class TestSendMessageWithAttachments:
         }
 
         with patch(
-            "app.mcp.tools.gmail_tools.open", mock_open(read_data=b"file content")
+            "app.services.google_cloud.tools.gmail_tools.open", mock_open(read_data=b"file content")
         ):
             with patch(
-                "app.mcp.tools.gmail_tools.mimetypes.guess_type",
+                "app.services.google_cloud.tools.gmail_tools.mimetypes.guess_type",
                 return_value=("application/octet-stream", None),
             ):
                 result = gmail_tools.send_message(
@@ -695,10 +695,10 @@ class TestSendMessageWithAttachments:
         }
 
         with patch(
-            "app.mcp.tools.gmail_tools.open", mock_open(read_data=b"attachment data")
+            "app.services.google_cloud.tools.gmail_tools.open", mock_open(read_data=b"attachment data")
         ):
             with patch(
-                "app.mcp.tools.gmail_tools.mimetypes.guess_type",
+                "app.services.google_cloud.tools.gmail_tools.mimetypes.guess_type",
                 return_value=("text/csv", None),
             ):
                 result = gmail_tools.send_message(
@@ -732,10 +732,10 @@ class TestSendMessageWithAttachments:
         }
 
         with patch(
-            "app.mcp.tools.gmail_tools.open", mock_open(read_data=b"doc content")
+            "app.services.google_cloud.tools.gmail_tools.open", mock_open(read_data=b"doc content")
         ):
             with patch(
-                "app.mcp.tools.gmail_tools.mimetypes.guess_type",
+                "app.services.google_cloud.tools.gmail_tools.mimetypes.guess_type",
                 return_value=("application/pdf", None),
             ):
                 result = gmail_tools.send_message(
@@ -935,8 +935,8 @@ class TestResolveDriveAttachmentDirect:
         }
         pdf_bytes = b"%PDF-fake-content"
 
-        with patch("app.mcp.tools.gmail_tools.build", return_value=mock_drive):
-            with patch("app.mcp.tools.gmail_tools.MediaIoBaseDownload") as mock_dl_cls:
+        with patch("app.services.google_cloud.tools.gmail_tools.build", return_value=mock_drive):
+            with patch("app.services.google_cloud.tools.gmail_tools.MediaIoBaseDownload") as mock_dl_cls:
                 mock_dl_instance = MagicMock()
                 mock_dl_instance.next_chunk.return_value = (None, True)
                 mock_dl_cls.side_effect = lambda buf, req: (buf.write(pdf_bytes), mock_dl_instance)[1]
@@ -958,8 +958,8 @@ class TestResolveDriveAttachmentDirect:
         }
         xlsx_bytes = b"PK-fake-xlsx"
 
-        with patch("app.mcp.tools.gmail_tools.build", return_value=mock_drive):
-            with patch("app.mcp.tools.gmail_tools.MediaIoBaseDownload") as mock_dl_cls:
+        with patch("app.services.google_cloud.tools.gmail_tools.build", return_value=mock_drive):
+            with patch("app.services.google_cloud.tools.gmail_tools.MediaIoBaseDownload") as mock_dl_cls:
                 mock_dl_instance = MagicMock()
                 mock_dl_instance.next_chunk.return_value = (None, True)
                 mock_dl_cls.side_effect = lambda buf, req: (buf.write(xlsx_bytes), mock_dl_instance)[1]
@@ -981,8 +981,8 @@ class TestResolveDriveAttachmentDirect:
         }
         docx_bytes = b"PK-fake-docx"
 
-        with patch("app.mcp.tools.gmail_tools.build", return_value=mock_drive):
-            with patch("app.mcp.tools.gmail_tools.MediaIoBaseDownload") as mock_dl_cls:
+        with patch("app.services.google_cloud.tools.gmail_tools.build", return_value=mock_drive):
+            with patch("app.services.google_cloud.tools.gmail_tools.MediaIoBaseDownload") as mock_dl_cls:
                 mock_dl_instance = MagicMock()
                 mock_dl_instance.next_chunk.return_value = (None, True)
                 mock_dl_cls.side_effect = lambda buf, req: (buf.write(docx_bytes), mock_dl_instance)[1]
@@ -1002,7 +1002,7 @@ class TestResolveDriveAttachmentDirect:
             "mimeType": "application/vnd.google-apps.document",
         }
 
-        with patch("app.mcp.tools.gmail_tools.build", return_value=mock_drive):
+        with patch("app.services.google_cloud.tools.gmail_tools.build", return_value=mock_drive):
             with pytest.raises(ValueError, match="Unsupported export_format"):
                 gmail_tools._resolve_drive_attachment(
                     {"drive_file_id": "doc_123", "export_format": "mp4"}
@@ -1017,8 +1017,8 @@ class TestResolveDriveAttachmentDirect:
         }
         pdf_bytes = b"%PDF-real-file"
 
-        with patch("app.mcp.tools.gmail_tools.build", return_value=mock_drive):
-            with patch("app.mcp.tools.gmail_tools.MediaIoBaseDownload") as mock_dl_cls:
+        with patch("app.services.google_cloud.tools.gmail_tools.build", return_value=mock_drive):
+            with patch("app.services.google_cloud.tools.gmail_tools.MediaIoBaseDownload") as mock_dl_cls:
                 mock_dl_instance = MagicMock()
                 mock_dl_instance.next_chunk.return_value = (None, True)
                 mock_dl_cls.side_effect = lambda buf, req: (buf.write(pdf_bytes), mock_dl_instance)[1]
@@ -1039,8 +1039,8 @@ class TestResolveDriveAttachmentDirect:
             "mimeType": "application/pdf",
         }
 
-        with patch("app.mcp.tools.gmail_tools.build", return_value=mock_drive):
-            with patch("app.mcp.tools.gmail_tools.MediaIoBaseDownload") as mock_dl_cls:
+        with patch("app.services.google_cloud.tools.gmail_tools.build", return_value=mock_drive):
+            with patch("app.services.google_cloud.tools.gmail_tools.MediaIoBaseDownload") as mock_dl_cls:
                 mock_dl_instance = MagicMock()
                 mock_dl_instance.next_chunk.return_value = (None, True)
                 mock_dl_cls.side_effect = lambda buf, req: (buf.write(b"data"), mock_dl_instance)[1]
@@ -1059,8 +1059,8 @@ class TestResolveDriveAttachmentDirect:
             "mimeType": "application/vnd.google-apps.document",
         }
 
-        with patch("app.mcp.tools.gmail_tools.build", return_value=mock_drive):
-            with patch("app.mcp.tools.gmail_tools.MediaIoBaseDownload") as mock_dl_cls:
+        with patch("app.services.google_cloud.tools.gmail_tools.build", return_value=mock_drive):
+            with patch("app.services.google_cloud.tools.gmail_tools.MediaIoBaseDownload") as mock_dl_cls:
                 mock_dl_instance = MagicMock()
                 mock_dl_instance.next_chunk.return_value = (None, True)
                 mock_dl_cls.side_effect = lambda buf, req: (buf.write(b"data"), mock_dl_instance)[1]

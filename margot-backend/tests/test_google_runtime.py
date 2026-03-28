@@ -6,12 +6,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.services.google_cloud.compat_runtime import (
+    ShadowGoogleRuntime,
+    SubprocessGoogleRuntime,
+)
 from app.services.google_cloud.runtime import (
     MUTATING_TOOLS,
     DirectGoogleRuntime,
     GoogleRuntimeMode,
-    ShadowGoogleRuntime,
-    SubprocessGoogleRuntime,
     _strip_gcloud_prefix,
 )
 from app.services.google_cloud.runtime_selector import (

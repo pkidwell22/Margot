@@ -59,13 +59,13 @@ This document maps how conversations, messages, traces, and conversation lists p
 - `margot-ui/src/store/conversationStore.ts`
 - `margot-ui/src/services/conversationsApi.ts`
 - `margot-ui/src/hooks/useChat.ts`
-- `margot-ui/src/utils/hydrateTraceEntries.ts`
-- `margot-ui/src/utils/legacyAdapter.ts`
+- `margot-ui/src/utils/turnAdapter.ts`
+- `margot-ui/src/utils/deserializePersistedParts.ts`
 
 ### Current Reality
 
-- live rendering is parts-first
-- persisted/reloaded rendering still uses compatibility hydration/adaptation paths
+- live rendering is parts-first (via partsBuilder)
+- persisted/reloaded rendering uses `metadata.parts` directly (via deserializePersistedParts + turnAdapter)
 - conversation UI state also persists locally for selected conversation and expansion state
 
 ### Important Seam
@@ -114,9 +114,8 @@ This document maps how conversations, messages, traces, and conversation lists p
 
 ### Compatibility / Transitional
 
-- deprecated conversation shims in `margot-backend/app/routers/chat.py`
-- `margot-ui/src/utils/legacyAdapter.ts`
-- dual-mode live-vs-reloaded trace rendering on desktop/web
+- iOS still renders completed turns from `metadata.trace` (CONV-001 gap)
+- database `tool_calls`/`tool_results` columns still exist but unused for rendering
 
 ## Engineering Rule
 

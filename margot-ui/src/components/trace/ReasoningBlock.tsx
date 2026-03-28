@@ -189,11 +189,27 @@ function buildReasoningSections(text: string): ReasoningSection[] {
     }
 
     flushList();
-    sections.push({ type: 'line', text: line });
+    const paragraphs = splitReasoningParagraphs(line);
+    for (const paragraph of paragraphs) {
+      sections.push({ type: 'line', text: paragraph });
+    }
   }
 
   flushList();
   return sections;
+}
+
+function splitReasoningParagraphs(text: string): string[] {
+  const normalized = text.trim();
+  if (!normalized) return [];
+  if (normalized.includes('## ') || /^[-*]\s+/.test(normalized)) return [normalized];
+
+  const paragraphs = normalized
+    .split(/(?<=[.!?])\s+(?=(?:[A-Z"'`]|First\b|Next\b|Then\b|Finally\b|Meanwhile\b|However\b|Instead\b|So\b))/)
+    .map(paragraph => paragraph.trim())
+    .filter(Boolean);
+
+  return paragraphs.length > 0 ? paragraphs : [normalized];
 }
 
 function normalizeSentence(text: string): string {

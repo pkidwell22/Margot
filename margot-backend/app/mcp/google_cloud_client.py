@@ -1,7 +1,9 @@
-"""
-Google Cloud MCP Client
+"""Google Cloud MCP Client — compatibility/fallback surface.
 
-Manages subprocess connection to custom FastMCP server.
+Subprocess client that spawns google_cloud_mcp_server.py for JSON-RPC
+tool execution. The canonical runtime is DirectGoogleRuntime in
+services/google_cloud/runtime.py. This client is used by
+SubprocessGoogleRuntime for fallback and by browser_control.py (legacy).
 """
 
 import asyncio

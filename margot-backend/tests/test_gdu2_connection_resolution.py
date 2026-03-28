@@ -1,7 +1,8 @@
-"""Tests for GDU2-002: Per-connection-type resolution and defaults.
+"""Google connection routing contract tests (GDU2-002, GCLR-002).
 
-Tests the TOOL_CONNECTION_TYPE mapping correctness, per-type resolution
-behavior, error message quality, and the is_default limitation documentation.
+Tests the TOOL_CONNECTION_TYPE mapping correctness, schema↔routing parity,
+prefix-based routing rules, per-type resolution behavior, and the
+is_default limitation documentation.
 """
 
 import pytest
@@ -91,6 +92,58 @@ class TestToolConnectionTypeMapping:
     def test_only_marketing_and_productivity_types(self):
         types = set(TOOL_CONNECTION_TYPE.values())
         assert types == {"marketing", "productivity"}
+
+
+# ---------------------------------------------------------------------------
+# Schema ↔ routing parity (GCLR-002)
+# ---------------------------------------------------------------------------
+
+
+class TestSchemaRoutingParity:
+    """Every tool in tool_schemas.py must have a TOOL_CONNECTION_TYPE entry."""
+
+    def test_tool_schemas_parity(self):
+        from app.services.google_cloud.tool_schemas import TOOLS
+
+        schema_names = {t["name"] for t in TOOLS}
+        mapping_names = set(TOOL_CONNECTION_TYPE.keys())
+
+        missing = schema_names - mapping_names
+        extra = mapping_names - schema_names
+
+        assert not missing, f"Tools in schemas but not in routing map: {missing}"
+        assert not extra, f"Tools in routing map but not in schemas: {extra}"
+
+
+# ---------------------------------------------------------------------------
+# Prefix-based routing rules (GCLR-002)
+# ---------------------------------------------------------------------------
+
+
+class TestPrefixRoutingRules:
+    """Verify that tool name prefixes consistently map to expected types."""
+
+    @pytest.mark.parametrize(
+        "prefix,expected",
+        [
+            ("gmail_", "productivity"),
+            ("drive_", "productivity"),
+            ("sheets_", "productivity"),
+            ("docs_", "productivity"),
+            ("slides_", "productivity"),
+            ("gcal_", "productivity"),
+            ("gsc_", "marketing"),
+            ("gmc_", "marketing"),
+            ("pagespeed_", "marketing"),
+        ],
+    )
+    def test_prefix_routes_to_expected_type(self, prefix, expected):
+        matching = {
+            k: v for k, v in TOOL_CONNECTION_TYPE.items() if k.startswith(prefix)
+        }
+        assert matching, f"No tools found with prefix {prefix}"
+        wrong = {k: v for k, v in matching.items() if v != expected}
+        assert not wrong, f"Tools with prefix {prefix} mapped to wrong type: {wrong}"
 
 
 # ---------------------------------------------------------------------------
