@@ -47,6 +47,9 @@ allowed_tools:
   - browser_wait_for
 force_inject: false
 available_only: false
+slash_commands:
+  - job-boards
+
 ---
 
 # Job Board Automation (Non-LinkedIn)

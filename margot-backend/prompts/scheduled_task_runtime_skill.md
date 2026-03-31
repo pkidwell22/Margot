@@ -8,6 +8,8 @@ Scheduled Task Runtime Skill
 - Default mutation mode is non-destructive: append or targeted upsert.
 - Do not overwrite/replace entire files, tabs, or existing entries unless prompt explicitly says to do full replacement.
 - After each write or mutation, read back and verify the exact target state.
+- For email tasks, the message body must be standalone and self-contained; never reference "above in chat" or similar chat-only context.
+- Do not create local files or attachments for email tasks unless the prompt explicitly requests a file output path or attachment.
 - If verification fails, run RESET protocol before final output:
   1) Re-read prompt and constraints
   2) Re-read current target state
@@ -41,13 +43,17 @@ Scheduled Task Runtime Skill
 - Keep IDs/keys deterministic (for example URL + period + task key) so reruns are idempotent.
 - If data is incomplete for any required item, mark run as not verified and continue correction flow.
 
-### 2.5) Artifact-First Mode (required for large Google Cloud payloads)
+### 2.5) Artifact-First Mode (required for large tool payloads)
 
-- For high-volume runs (PageSpeed, GA4, multi-range Sheets), persist normalized raw payload to a temporary artifact file before final writeback.
+- For high-volume runs (PageSpeed, GA4, multi-range Sheets, large Firecrawl/web-search result sets), persist normalized raw payload to a temporary artifact file before final writeback/composition.
 - Preferred artifact path is `/tmp/...json` unless prompt specifies a different path.
 - Treat artifact as source-of-truth for the current run; summarize and write outputs from artifact content, not memory alone.
 - Do not skip artifact creation just because model context window is large; context size is not a verification mechanism.
 - Include artifact path in final status output when available.
+
+For multi-pass research/newsletter tasks:
+- Create one artifact per pass (e.g., pass1/pass2/pass3) and a final merged artifact.
+- Use the final merged artifact as the only source for final drafting/sending.
 
 ### 3) Apply
 

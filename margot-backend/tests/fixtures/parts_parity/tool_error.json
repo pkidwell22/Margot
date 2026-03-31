@@ -1,0 +1,20 @@
+{
+  "name": "tool_error",
+  "description": "A tool call that fails with an error",
+  "events": [
+    {"type": "trace", "event": "step_start", "data": {"step": 1}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 1, "text": "Checking current evidence for: Read this file", "is_partial": false}},
+    {"type": "trace", "event": "tool_start", "data": {"step": 1, "call_id": "tc_err1", "tool_name": "read_file", "display_name": "Read File", "category": "file", "input_summary": "/path/to/missing.txt"}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 1, "text": "Using Read File to gather the missing evidence for this step.", "is_partial": true}},
+    {"type": "trace", "event": "tool_error", "data": {"call_id": "tc_err1", "tool_name": "read_file", "display_name": "Read File", "error": "File not found: /path/to/missing.txt", "error_type": "not_found", "duration_ms": 50}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 1, "text": "Read File error: File not found. Ready to write the response.", "is_partial": true}},
+    {"type": "trace", "event": "step_complete", "data": {"step": 1, "has_more": false}},
+    {"type": "content", "content": "I wasn't able to find that file. It doesn't appear to exist at that path."}
+  ],
+  "expected_parts": [
+    {"type": "reasoning", "text": "Checking current evidence for: Read this file", "source": "coordinator", "step": 1},
+    {"type": "tool", "callId": "tc_err1", "toolName": "read_file", "displayName": "Read File", "category": "file", "status": "error", "inputSummary": "/path/to/missing.txt", "error": "File not found: /path/to/missing.txt", "errorType": "not_found", "durationMs": 50, "step": 1},
+    {"type": "reasoning", "text": "Using Read File to gather the missing evidence for this step.\nRead File error: File not found. Ready to write the response.", "source": "coordinator", "step": 1},
+    {"type": "text", "content": "I wasn't able to find that file. It doesn't appear to exist at that path."}
+  ]
+}

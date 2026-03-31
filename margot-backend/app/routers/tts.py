@@ -1,4 +1,5 @@
 """Text-to-speech endpoints using ElevenLabs."""
+
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -18,6 +19,7 @@ tts_service = ElevenLabsService()
 
 class TTSRequest(BaseModel):
     """Request model for text-to-speech."""
+
     text: str
     voice_id: Optional[str] = None
     model: Optional[str] = "eleven_turbo_v2_5"
@@ -25,6 +27,7 @@ class TTSRequest(BaseModel):
 
 class TTSVoice(BaseModel):
     """Voice information model."""
+
     voice_id: str
     name: str
     preview_url: Optional[str] = None
@@ -33,9 +36,7 @@ class TTSVoice(BaseModel):
 
 
 async def stream_audio_sse(
-    text: str,
-    voice_id: Optional[str] = None,
-    model: Optional[str] = None
+    text: str, voice_id: Optional[str] = None, model: Optional[str] = None
 ):
     """
     Stream audio as Server-Sent Events with base64 encoding.
@@ -52,7 +53,9 @@ async def stream_audio_sse(
         buffer_size = 8192  # Send chunks in 8KB batches
 
         chunk_count = 0
-        async for audio_chunk in tts_service.stream_text_to_speech(text, voice_id, model):
+        async for audio_chunk in tts_service.stream_text_to_speech(
+            text, voice_id, model
+        ):
             # Check if empty (indicates error/fallback)
             if not audio_chunk:
                 logger.warning("[TTS] Received empty audio chunk, signaling fallback")
@@ -65,14 +68,10 @@ async def stream_audio_sse(
             if len(buffer) >= buffer_size:
                 chunk_count += 1
                 # Encode to base64 for JSON transport
-                audio_b64 = base64.b64encode(bytes(buffer)).decode('utf-8')
+                audio_b64 = base64.b64encode(bytes(buffer)).decode("utf-8")
 
                 # Send SSE event
-                event_data = {
-                    "audio": audio_b64,
-                    "done": False,
-                    "chunk": chunk_count
-                }
+                event_data = {"audio": audio_b64, "done": False, "chunk": chunk_count}
                 yield f"data: {json.dumps(event_data)}\n\n"
 
                 # Clear buffer
@@ -84,12 +83,8 @@ async def stream_audio_sse(
         # Send any remaining buffered audio
         if buffer:
             chunk_count += 1
-            audio_b64 = base64.b64encode(bytes(buffer)).decode('utf-8')
-            event_data = {
-                "audio": audio_b64,
-                "done": False,
-                "chunk": chunk_count
-            }
+            audio_b64 = base64.b64encode(bytes(buffer)).decode("utf-8")
+            event_data = {"audio": audio_b64, "done": False, "chunk": chunk_count}
             yield f"data: {json.dumps(event_data)}\n\n"
 
         # Send completion event
@@ -112,28 +107,28 @@ async def stream_tts(request: TTSRequest):
     Returns:
         StreamingResponse with SSE audio chunks
     """
-    logger.info(f"[TTS API] POST /tts/stream: text_length={len(request.text)}, voice={request.voice_id}")
+    logger.info(
+        f"[TTS API] POST /tts/stream: text_length={len(request.text)}, voice={request.voice_id}"
+    )
 
     if not request.text or not request.text.strip():
         raise HTTPException(status_code=400, detail="Text is required")
 
     return StreamingResponse(
         stream_audio_sse(
-            text=request.text,
-            voice_id=request.voice_id,
-            model=request.model
+            text=request.text, voice_id=request.voice_id, model=request.model
         ),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",  # Disable nginx buffering
-        }
+        },
     )
 
 
 @router.get("/voices")
-async def get_voices() -> Dict[str, List[TTSVoice]]:
+async def get_voices() -> Dict[str, Any]:
     """
     Get list of available ElevenLabs voices.
 
@@ -150,15 +145,12 @@ async def get_voices() -> Dict[str, List[TTSVoice]]:
 
         return {
             "voices": [voice.model_dump() for voice in voice_models],
-            "count": len(voice_models)
+            "count": len(voice_models),
         }
 
     except Exception as e:
         logger.error(f"[TTS API] Error fetching voices: {e}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to fetch voices: {str(e)}"
-        )
+        raise HTTPException(status_code=500, detail=f"Failed to fetch voices: {str(e)}")
 
 
 @router.get("/voices/{voice_id}")
@@ -177,16 +169,13 @@ async def get_voice_info(voice_id: str) -> Dict[str, Any]:
     voice_info = await tts_service.get_voice_info(voice_id)
 
     if not voice_info:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Voice not found: {voice_id}"
-        )
+        raise HTTPException(status_code=404, detail=f"Voice not found: {voice_id}")
 
     return voice_info
 
 
 @router.get("/validate")
-async def validate_api_key() -> Dict[str, bool]:
+async def validate_api_key() -> Dict[str, Any]:
     """
     Validate that the ElevenLabs API key is configured and working.
 
@@ -199,5 +188,7 @@ async def validate_api_key() -> Dict[str, bool]:
 
     return {
         "valid": is_valid,
-        "message": "API key is valid" if is_valid else "API key is invalid or not configured"
+        "message": "API key is valid"
+        if is_valid
+        else "API key is invalid or not configured",
     }

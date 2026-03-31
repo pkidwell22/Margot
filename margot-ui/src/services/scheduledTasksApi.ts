@@ -1,6 +1,7 @@
 import { getUserId } from '../utils/userManager';
+import { API_URL } from '../config/api';
 
-const API_BASE_URL = 'http://127.0.0.1:8000/api';
+const API_BASE_URL = API_URL;
 
 export interface ScheduledTask {
   id: string;
@@ -31,6 +32,7 @@ export interface ScheduledTask {
   consecutive_errors: number;
   notify_on_failure: boolean;
   notify_on_success: boolean;
+  tags: string[];
   metadata: Record<string, unknown>;
   cancellation_requested_at: string | null;
   // V2 fields
@@ -60,6 +62,18 @@ export interface TaskExecution {
   slice_count: number;
   continuation_count: number;
   max_runtime_reached: boolean;
+  run_diagnostics?: {
+    execution_id?: string;
+    status?: string;
+    duration_ms?: number;
+    tool_calls?: number;
+    iterations?: number;
+    task_tags?: string[];
+    auto_derived_tags?: string[];
+    injected_skills?: string[];
+    available_skills?: string[];
+    skill_context_chars?: number;
+  };
   started_at: string;
   completed_at: string | null;
   created_at: string;
@@ -93,6 +107,7 @@ export interface CreateTaskRequest {
   timeout_seconds?: number;
   notify_on_failure?: boolean;
   notify_on_success?: boolean;
+  tags?: string[];
   execution_preset?: string;
   continuation_enabled?: boolean;
   max_total_runtime_seconds?: number;
@@ -112,6 +127,7 @@ export interface UpdateTaskRequest {
   prompt?: string;
   notify_on_failure?: boolean;
   notify_on_success?: boolean;
+  tags?: string[];
   execution_preset?: string;
   continuation_enabled?: boolean;
   max_total_runtime_seconds?: number;

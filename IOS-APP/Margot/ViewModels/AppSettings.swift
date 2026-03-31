@@ -12,16 +12,42 @@ final class AppSettings {
     @AppStorage("serverBaseURL") var serverBaseURL = Constants.API.defaultBaseURL
 
     // MARK: - User Identity
-    // Must match desktop app user ID for shared OAuth connections
-    static let primaryUserId = "c1d707fd-3cee-4ad4-a20d-3ba4eda2258e"
+    static let canonicalUserId = "c1d707fd-3cee-4ad4-a20d-3ba4eda2258e"
+    static let primaryUserId = canonicalUserId
 
     @ObservationIgnored
     @AppStorage("userId") var userId = AppSettings.primaryUserId
+
+    init() {
+        normalizeUserIdentity()
+        migrateReasoningSettings()
+    }
+
+    /// Migrate boolean-only reasoning to level-based. If the old toggle was
+    /// on but no level was ever set, bump the level to "default".
+    private func migrateReasoningSettings() {
+        if enableReasoning && selectedReasoningLevel == "none" {
+            selectedReasoningLevel = "default"
+        }
+    }
+
+    private func normalizeUserIdentity() {
+        if userId != Self.canonicalUserId {
+            userId = Self.canonicalUserId
+        }
+
+        if UserDefaults.standard.string(forKey: "margot_user_id") != Self.canonicalUserId {
+            UserDefaults.standard.set(Self.canonicalUserId, forKey: "margot_user_id")
+        }
+    }
 
     // MARK: - Feature Toggles
 
     @ObservationIgnored
     @AppStorage("enableReasoning") var enableReasoning = false
+
+    @ObservationIgnored
+    @AppStorage("selectedReasoningLevel") var selectedReasoningLevel: String = "none"
 
     @ObservationIgnored
     @AppStorage("enableMemory") var enableMemory = true
@@ -35,9 +61,6 @@ final class AppSettings {
     // MARK: - Specialized Agents
 
     @ObservationIgnored
-    @AppStorage("useFreya") var useFreya = false
-
-    @ObservationIgnored
     @AppStorage("useNanoBanana") var useNanoBanana = false
 
     @ObservationIgnored
@@ -45,6 +68,19 @@ final class AppSettings {
 
     @ObservationIgnored
     @AppStorage("useBrowserControl") var useBrowserControl = false
+
+    // MARK: - Internet Provider
+
+    @ObservationIgnored
+    @AppStorage("defaultInternetProvider") var defaultInternetProvider: String = "brave"
+
+    // MARK: - Coordinator Model Selection (Phase 3)
+
+    @ObservationIgnored
+    @AppStorage("selectedCoordinatorModel") var selectedCoordinatorModel: String = ""
+
+    @ObservationIgnored
+    @AppStorage("showExperimentalModels") var showExperimentalModels: Bool = false
 
     // MARK: - Model Parameters
 

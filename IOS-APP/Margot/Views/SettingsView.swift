@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct SettingsView: View {
+    var dismissToChat: () -> Void = {}
+
     @Environment(\.dismiss) private var dismiss
     @Environment(AppSettings.self) private var settings
     @Environment(AppState.self) private var appState
@@ -8,6 +10,7 @@ struct SettingsView: View {
     @State private var serverURL: String = ""
     @State private var isTestingConnection = false
     @State private var connectionTestResult: ConnectionTestResult?
+    @State private var memoryEnabled = true
 
     enum ConnectionTestResult {
         case success
@@ -82,43 +85,52 @@ struct SettingsView: View {
 
                     SettingsSectionFooter(text: "Tailscale IP address of your Margot backend. Changes take effect immediately.")
 
-                    // MARK: - AI Features Section
-                    SettingsSectionHeader(title: "AI FEATURES")
+                    // MARK: - Skills Section
+                    SettingsSectionHeader(title: "SKILLS")
 
                     SettingsCard {
-                        SettingsToggleRow(
-                            title: "Extended Thinking",
-                            subtitle: "Chain-of-thought reasoning",
-                            isOn: Binding(
-                                get: { settings.enableReasoning },
-                                set: { settings.enableReasoning = $0 }
-                            )
-                        )
-
-                        SettingsDivider()
-
-                        SettingsToggleRow(
-                            title: "AI Memory",
-                            subtitle: "Learn from past conversations",
-                            isOn: Binding(
-                                get: { settings.enableMemory },
-                                set: { settings.enableMemory = $0 }
-                            )
-                        )
-
-                        SettingsDivider()
-
-                        SettingsToggleRow(
-                            title: "Light Research",
-                            subtitle: "Enhanced web search",
-                            isOn: Binding(
-                                get: { settings.useLightResearch },
-                                set: { settings.useLightResearch = $0 }
-                            )
-                        )
+                        NavigationLink {
+                            SkillsLibraryView(dismissToChat: dismissToChat)
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Skills Library")
+                                        .font(.custom("BricolageGrotesque-Medium", size: 15))
+                                        .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
+                                    Text("Browse and queue skills for chat")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(.white.opacity(0.35))
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.3))
+                            }
+                        }
                     }
 
-                    SettingsSectionFooter(text: "Changes apply to the next message you send.")
+                    SettingsCard {
+                        NavigationLink {
+                            InjectionDebuggerView()
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Injection Debugger")
+                                        .font(.custom("BricolageGrotesque-Medium", size: 15))
+                                        .foregroundStyle(.white.opacity(Constants.UI.textPrimary))
+                                    Text("Test how skills are selected for tasks")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(.white.opacity(0.35))
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.3))
+                            }
+                        }
+                    }
+
+                    SettingsSectionFooter(text: "Skills extend Margot's capabilities. Queue a skill to include it in your next message.")
 
                     // MARK: - Notifications Section
                     SettingsSectionHeader(title: "NOTIFICATIONS")
@@ -215,11 +227,15 @@ struct SettingsView: View {
             .toolbarColorScheme(.dark, for: .navigationBar)
             .onAppear {
                 serverURL = settings.serverBaseURL
+                memoryEnabled = settings.enableMemory
             }
             .onChange(of: serverURL) { _, newValue in
                 if settings.setServerURL(newValue) {
                     connectionTestResult = nil
                 }
+            }
+            .onChange(of: memoryEnabled) { _, newValue in
+                settings.enableMemory = newValue
             }
         }
         .presentationBackground(Constants.UI.backgroundMain)
@@ -340,7 +356,7 @@ private struct SettingsToggleRow: View {
                     .foregroundStyle(.white.opacity(0.35))
             }
         }
-        .tint(.brandGreen)
+        .tint(.blue)
         .onChange(of: isOn) { _, _ in Haptics.light() }
     }
 }
@@ -517,9 +533,10 @@ struct NotificationStreamRow: View {
 }
 
 #Preview {
-    SettingsView()
+    SettingsView(dismissToChat: {})
         .environment(AppSettings())
         .environment(AppState())
+        .environment(ChatViewModel())
         .environment(NotificationManager.shared)
         .environment(WebSocketManager.shared)
 }

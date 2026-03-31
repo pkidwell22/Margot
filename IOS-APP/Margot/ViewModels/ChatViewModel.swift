@@ -26,6 +26,12 @@ final class ChatViewModel {
     /// Whether we're loading conversation history
     private(set) var isLoadingHistory = false
 
+    /// Pagination state for older messages
+    private(set) var hasMoreMessages = false
+    private(set) var isLoadingOlderMessages = false
+    private(set) var nextMessageCursor: String?
+    private(set) var scrollAnchorAfterPrepend: String?
+
     /// Whether we're uploading files
     private(set) var isUploading = false
 
@@ -38,6 +44,12 @@ final class ChatViewModel {
     /// Error message to display (auto-clears)
     private(set) var errorMessage: String?
 
+    /// Skills queued for the next message
+    var queuedSkills: [SkillSummary] = []
+
+    /// Conversation-scoped internet provider (e.g. "brave", "firecrawl")
+    var internetProvider: String = "brave"
+
     // MARK: - Dependencies
 
     private let apiClient = APIClient.shared
@@ -47,6 +59,12 @@ final class ChatViewModel {
 
     /// Background task identifier for protecting initial stream request
     private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+
+    // MARK: - Watchdog Timer
+
+    private var watchdogTask: Task<Void, Never>?
+    private var lastEventAt: Date = Date()
+    private let watchdogTimeout: TimeInterval = 30
 
     // MARK: - Settings Reference (read dynamically on each send)
 
@@ -78,6 +96,13 @@ final class ChatViewModel {
         errorMessage = nil
         isUploading = false
         uploadProgress = nil
+        isLoadingHistory = false
+        queuedSkills = []
+        internetProvider = settings?.defaultInternetProvider ?? "brave"
+        hasMoreMessages = false
+        isLoadingOlderMessages = false
+        nextMessageCursor = nil
+        scrollAnchorAfterPrepend = nil
 
         // Clear video cache when starting new conversation
         VideoCacheManager.shared.clearCache()
@@ -98,16 +123,31 @@ final class ChatViewModel {
         messages = []
         conversationId = conversation.id
         conversationTitle = conversation.title
+        queuedSkills = []
         streamingState = nil
+        hasMoreMessages = false
+        isLoadingOlderMessages = false
+        nextMessageCursor = nil
+        scrollAnchorAfterPrepend = nil
+
+        // Restore conversation-scoped provider from saved metadata
+        if let savedProvider = conversation.metadata?.internetProvider,
+           savedProvider == "brave" || savedProvider == "firecrawl" {
+            internetProvider = savedProvider
+        } else {
+            internetProvider = settings?.defaultInternetProvider ?? "brave"
+        }
 
         do {
-            let loadedMessages = try await apiClient.getConversationMessages(
+            let response = try await apiClient.getConversationMessages(
                 conversationId: conversation.id,
                 userId: settings?.userId ?? "default"
             )
 
-            messages = loadedMessages
-            prefetchMediaAssets(for: loadedMessages)
+            messages = response.messages
+            hasMoreMessages = response.hasMore
+            nextMessageCursor = response.nextCursor
+            prefetchMediaAssets(for: response.messages)
 
         } catch {
             errorMessage = "Failed to load conversation: \(error.localizedDescription)"
@@ -119,16 +159,54 @@ final class ChatViewModel {
         isLoadingHistory = false
     }
 
-    /// Send a message with optional attachments and stream the response
-    func sendMessage(_ content: String, attachments: [PendingAttachment] = []) {
+    /// Load older messages (pagination)
+    func loadOlderMessages() async {
+        guard let conversationId,
+              hasMoreMessages,
+              !isLoadingOlderMessages,
+              let cursor = nextMessageCursor else { return }
+
+        let anchorId = messages.first?.id
+
+        isLoadingOlderMessages = true
+
+        do {
+            let response = try await apiClient.getConversationMessages(
+                conversationId: conversationId,
+                userId: settings?.userId ?? "default",
+                limit: 50,
+                before: cursor
+            )
+
+            messages = response.messages + messages
+            hasMoreMessages = response.hasMore
+            nextMessageCursor = response.nextCursor
+            scrollAnchorAfterPrepend = anchorId
+            prefetchMediaAssets(for: response.messages)
+        } catch {
+            errorMessage = "Failed to load older messages: \(error.localizedDescription)"
+        }
+
+        isLoadingOlderMessages = false
+    }
+
+    /// Clear scroll anchor after ChatView has scrolled to it
+    func clearScrollAnchor() {
+        scrollAnchorAfterPrepend = nil
+    }
+
+    /// Send a message with optional attachments and stream the response.
+    /// Returns true if the send was accepted, false if rejected by guards.
+    @discardableResult
+    func sendMessage(_ content: String, attachments: [PendingAttachment] = [], manualSkillNames: [String] = []) -> Bool {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty || !attachments.isEmpty else { return }
-        guard !isStreaming && !isUploading else { return }
+        guard !trimmed.isEmpty || !attachments.isEmpty else { return false }
+        guard !isStreaming && !isUploading else { return false }
 
         // Rate limiting
         if let lastSend = lastSendTime,
            Date().timeIntervalSince(lastSend) < minSendInterval {
-            return
+            return false
         }
         lastSendTime = Date()
 
@@ -137,14 +215,20 @@ final class ChatViewModel {
             conversationId = UUID().uuidString
         }
 
+        streamingState = makeOptimisticStreamingState(hasAttachments: !attachments.isEmpty)
+        errorMessage = nil
+
         // Start the send task
         streamTask = Task {
-            await performSendMessage(trimmed, attachments: attachments)
+            await performSendMessage(trimmed, attachments: attachments, manualSkillNames: manualSkillNames)
         }
+
+        return true
     }
 
-    /// Cancel the current streaming response
+    /// Cancel the current streaming response (user-initiated)
     func cancelStream() {
+        stopWatchdog()
         streamTask?.cancel()
         streamTask = nil
         apiClient.cancelStream()
@@ -152,9 +236,9 @@ final class ChatViewModel {
         // End background task if active
         endBackgroundTaskIfNeeded()
 
-        // If we were streaming, finalize the partial message
+        // If we were streaming, mark as interrupted and finalize
         if var state = streamingState, !state.isComplete {
-            state.complete()
+            state.interrupt()
             finalizeStreamingMessage(state)
         }
 
@@ -174,6 +258,33 @@ final class ChatViewModel {
         errorMessage = nil
     }
 
+    // MARK: - Queued Skills
+
+    /// Toggle a skill in the queue: adds if not present, removes if already queued
+    func queueSkill(_ skill: SkillSummary) {
+        if let index = queuedSkills.firstIndex(where: { $0.name == skill.name }) {
+            queuedSkills.remove(at: index)
+        } else {
+            queuedSkills.append(skill)
+        }
+    }
+
+    /// Idempotent: adds the skill if not already queued, no-op otherwise.
+    func ensureSkillQueued(_ skill: SkillSummary) {
+        guard !queuedSkills.contains(where: { $0.name == skill.name }) else { return }
+        queuedSkills.append(skill)
+    }
+
+    /// Remove a specific skill from the queue by name
+    func removeQueuedSkill(name: String) {
+        queuedSkills.removeAll { $0.name == name }
+    }
+
+    /// Clear all queued skills
+    func clearQueuedSkills() {
+        queuedSkills = []
+    }
+
     /// Update title (called when sidebar refreshes)
     func updateTitle(_ newTitle: String) {
         conversationTitle = newTitle
@@ -188,7 +299,50 @@ final class ChatViewModel {
         backgroundTaskID = .invalid
     }
 
-    private func performSendMessage(_ content: String, attachments: [PendingAttachment]) async {
+    // MARK: - Watchdog
+
+    private func startWatchdog() {
+        lastEventAt = Date()
+        watchdogTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(10))
+                guard !Task.isCancelled, let self = self else { return }
+                if Date().timeIntervalSince(self.lastEventAt) > self.watchdogTimeout {
+                    self.handleStreamStall()
+                    return
+                }
+            }
+        }
+    }
+
+    private func resetWatchdog() {
+        lastEventAt = Date()
+    }
+
+    private func stopWatchdog() {
+        watchdogTask?.cancel()
+        watchdogTask = nil
+    }
+
+    /// Handle a stalled stream (no events received within watchdog timeout)
+    private func handleStreamStall() {
+        streamingState?.fail(with: "The response stalled before it finished. Please retry.")
+        streamingState?.interrupt()
+        errorMessage = "The response stalled before it finished. Please retry."
+
+        streamTask?.cancel()
+        streamTask = nil
+        apiClient.cancelStream()
+        stopWatchdog()
+        endBackgroundTaskIfNeeded()
+
+        if let state = streamingState {
+            finalizeStreamingMessage(state)
+        }
+        streamingState = nil
+    }
+
+    private func performSendMessage(_ content: String, attachments: [PendingAttachment], manualSkillNames: [String] = []) async {
         // Begin background task to protect the initial request until backend acknowledges
         // This prevents data loss when user backgrounds app immediately after sending
         backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "MargotSendMessage") { [weak self] in
@@ -211,6 +365,8 @@ final class ChatViewModel {
                     guard !Task.isCancelled else {
                         isUploading = false
                         uploadProgress = nil
+                        streamingState = nil
+                        endBackgroundTaskIfNeeded()
                         return
                     }
 
@@ -223,12 +379,16 @@ final class ChatViewModel {
                 // Intentional cancellation - silent exit
                 isUploading = false
                 uploadProgress = nil
+                streamingState = nil
+                endBackgroundTaskIfNeeded()
                 return
             } catch {
                 // Actual error - show message
                 isUploading = false
                 uploadProgress = nil
+                streamingState = nil
                 errorMessage = "Upload failed: \(error.localizedDescription)"
+                endBackgroundTaskIfNeeded()
                 Haptics.error()
                 return
             }
@@ -244,6 +404,13 @@ final class ChatViewModel {
             displayContent = "[Attached \(attachments.count) file\(attachments.count == 1 ? "" : "s")]"
         }
 
+        // Bail if cancelled (e.g. user tapped New Chat before we got here)
+        guard !Task.isCancelled else {
+            streamingState = nil
+            endBackgroundTaskIfNeeded()
+            return
+        }
+
         let userMessage = Message(
             id: UUID().uuidString,
             role: .user,
@@ -251,10 +418,6 @@ final class ChatViewModel {
             createdAt: Date()
         )
         messages.append(userMessage)
-
-        // Initialize streaming state
-        streamingState = StreamingState()
-        errorMessage = nil
 
         // Build request with CURRENT settings (read dynamically)
         // Only the last message gets attachment IDs
@@ -269,20 +432,42 @@ final class ChatViewModel {
             ))
         }
 
+        // Derive reasoning settings from reasoning level
+        let level = settings?.selectedReasoningLevel ?? "none"
+        let derivedEnableReasoning: Bool
+        let derivedReasoningLevel: String?
+
+        switch level {
+        case "none":
+            derivedEnableReasoning = false
+            derivedReasoningLevel = nil
+        case "default":
+            derivedEnableReasoning = true
+            derivedReasoningLevel = nil
+        default:
+            derivedEnableReasoning = true
+            derivedReasoningLevel = level
+        }
+
+        let provider = internetProvider.isEmpty ? nil : internetProvider
         let request = ChatRequest(
             messages: chatMessages,
+            model: settings?.selectedCoordinatorModel.isEmpty == false
+                ? settings?.selectedCoordinatorModel : nil,
             temperature: settings?.temperature ?? 0.3,
             maxTokens: settings?.maxTokens ?? 4096,
             userId: userId,
             conversationId: conversationId,
             enableMemory: settings?.enableMemory ?? true,
-            enableReasoning: settings?.enableReasoning ?? false,
+            enableReasoning: derivedEnableReasoning,
+            reasoningLevel: derivedReasoningLevel,
             useLightResearch: settings?.useLightResearch ?? false,
             useDeepResearchV2: settings?.useDeepResearch ?? false,
-            useFreya: settings?.useFreya ?? false,
             useNanoBanana: settings?.useNanoBanana ?? false,
             useVeo: settings?.useVeo ?? false,
-            useBrowserControl: settings?.useBrowserControl ?? false
+            useBrowserControl: settings?.useBrowserControl ?? false,
+            manualSkillNames: manualSkillNames.isEmpty ? nil : manualSkillNames,
+            internetProvider: provider
         )
 
         await streamResponse(request: request)
@@ -290,6 +475,7 @@ final class ChatViewModel {
 
     private func streamResponse(request: ChatRequest) async {
         let stream = apiClient.streamChat(request: request)
+        startWatchdog()
 
         do {
             for try await event in stream {
@@ -300,13 +486,26 @@ final class ChatViewModel {
             }
         } catch {
             if !Task.isCancelled {
-                streamingState?.fail(with: error.localizedDescription)
-                errorMessage = error.localizedDescription
+                // Handle unsupported coordinator model — parse error code specifically (Phase 3)
+                if case SSEError.httpErrorWithBody(400, let body) = error,
+                   Self.isUnsupportedModelError(body) {
+                    settings?.selectedCoordinatorModel = ""
+                    streamingState?.fail(with: "Selected model is no longer available. Reset to default.")
+                    errorMessage = "Selected model is no longer available. Reset to default."
+                } else {
+                    streamingState?.fail(with: error.localizedDescription)
+                    errorMessage = error.localizedDescription
+                }
             }
         }
 
+        stopWatchdog()
+
         // Ensure background task is ended when streaming completes
         endBackgroundTaskIfNeeded()
+
+        // Don't finalize if cancelled — newConversation() already cleaned up
+        guard !Task.isCancelled else { return }
 
         // Finalize the streaming message
         if let state = streamingState {
@@ -316,17 +515,45 @@ final class ChatViewModel {
         streamingState = nil
     }
 
-    private func handleSSEEvent(_ event: SSEEvent) {
-        // End background task protection once backend has acknowledged the request
-        // (any meaningful event means the conversation was created on backend)
-        if streamingState?.isInitializing == true {
-            switch event {
-            case .content, .status, .searchImages, .images, .video, .done, .error:
-                endBackgroundTaskIfNeeded()
-            default:
-                break
-            }
+    /// Check if a 400 response body contains the unsupported_coordinator_model error code.
+    private static func isUnsupportedModelError(_ body: String) -> Bool {
+        guard let data = body.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let error = json["error"] as? [String: Any],
+              let code = error["code"] as? String else {
+            return false
         }
+        return code == "unsupported_coordinator_model"
+    }
+
+    private func makeOptimisticStreamingState(hasAttachments: Bool) -> StreamingState {
+        var state = StreamingState()
+
+        if isUploading || hasAttachments {
+            state.setLocalPending(detail: "Preparing attachments...")
+        } else if settings?.useDeepResearch == true {
+            state.setLocalPending(detail: "Starting deep research...")
+        } else if settings?.useLightResearch == true {
+            state.setLocalPending(detail: "Starting research...")
+        } else if settings?.useNanoBanana == true {
+            state.setLocalPending(detail: "Starting image generation...")
+        } else if settings?.useVeo == true {
+            state.setLocalPending(detail: "Starting video generation...")
+        } else {
+            state.currentStatus = ToolStatus(
+                tool: "working",
+                status: .running,
+                detail: nil,
+                timestamp: Date()
+            )
+        }
+
+        return state
+    }
+
+    private func handleSSEEvent(_ event: SSEEvent) {
+        // Reset watchdog on every event
+        resetWatchdog()
 
         switch event {
         case .content(let text):
@@ -354,22 +581,48 @@ final class ChatViewModel {
                 userInfo: ["conversationId": conversationId ?? "", "title": title]
             )
 
-        case .done(let usage):
+        case .done(let usage, let reason, let model):
             if let usage = usage {
                 Logger.chat.info("Usage stats: prompt=\(usage.promptTokens ?? 0), completion=\(usage.completionTokens ?? 0)")
-            } else {
-                Logger.chat.debug("Done event received with no usage stats")
             }
             lastUsageStats = usage
-            streamingState?.complete(with: usage)
+            streamingState?.complete(with: usage, reason: reason, model: model)
+
+            // Interpret the reason: completed or nil = success, anything else = abnormal
+            if let reason = reason, reason != "completed" {
+                streamingState?.interrupt()
+                errorMessage = "Response ended unexpectedly (\(reason))"
+            }
 
         case .error(let message):
             Haptics.error()
             streamingState?.fail(with: message)
+            if let state = streamingState,
+               !state.content.isEmpty || !state.images.isEmpty || !state.searchImages.isEmpty || state.video != nil {
+                streamingState?.interrupt()
+            }
             errorMessage = message
 
+        case .heartbeat:
+            break // Watchdog already reset above
+
         case .keepalive:
-            break // Handled by SSEClient, shouldn't reach here
+            break // Filtered by SSEClient, shouldn't reach here
+
+        case .trace(let payload):
+            switch payload {
+            case .toolStart(let p): streamingState?.handleToolStart(p)
+            case .toolComplete(let p): streamingState?.handleToolComplete(p)
+            case .toolError(let p): streamingState?.handleToolError(p)
+            case .stepComplete: streamingState?.handleStepComplete()
+            case .reasoning(let p): streamingState?.handleReasoning(p)
+            case .providerReasoning(let p): streamingState?.handleProviderReasoning(p)
+            case .stepStart(let step): streamingState?.handleStepStart(step)
+            case .unhandled: break
+            }
+
+        case .ignored:
+            break // Filtered by SSEClient, shouldn't reach here
 
         case .unknown(let type, _):
             Logger.chat.warning("Unknown SSE event type: \(type)")
@@ -377,26 +630,56 @@ final class ChatViewModel {
     }
 
     private func finalizeStreamingMessage(_ state: StreamingState) {
-        // Don't create empty messages
-        guard !state.content.isEmpty || !state.images.isEmpty || !state.searchImages.isEmpty || state.video != nil else {
+        // Don't create empty messages — use fullContent to capture pre-trace + post-trace text
+        let finalContent = state.fullContent
+        guard !finalContent.isEmpty || !state.images.isEmpty || !state.searchImages.isEmpty || state.video != nil else {
             return
         }
 
-        // Build metadata if we have attachments
+        // Build metadata
+        let hasMedia = !state.images.isEmpty || !state.searchImages.isEmpty || state.video != nil
+        let hasInterruption = state.isInterrupted
+        let hasTrace = !state.toolCalls.isEmpty || !state.reasoningSegments.isEmpty
+
+        // Derive interruption reason from stream state:
+        // - abnormal done.reason → use the backend's reason
+        // - stall/local failure → "stream_timeout"
+        // - user cancel → "client_cancelled"
+        var interruptionReason: String? = nil
+        if hasInterruption {
+            if let doneReason = state.doneReason, doneReason != "completed" {
+                interruptionReason = doneReason
+            } else if state.error != nil {
+                interruptionReason = "stream_timeout"
+            } else {
+                interruptionReason = "client_cancelled"
+            }
+        }
+
+        // Build client-side trace from streaming tool calls + reasoning
+        let clientTrace: MessageTrace? = hasTrace
+            ? buildClientTrace(from: state.toolCalls, reasoning: state.reasoningSegments)
+            : nil
+
         var metadata: MessageMetadata? = nil
-        if !state.images.isEmpty || !state.searchImages.isEmpty || state.video != nil {
+        let hasModel = state.modelId != nil
+        if hasMedia || hasInterruption || hasTrace || hasModel {
             metadata = MessageMetadata(
                 images: state.images.isEmpty ? nil : state.images,
                 searchImages: state.searchImages.isEmpty ? nil : state.searchImages,
                 video: state.video,
-                files: nil
+                files: nil,
+                streamInterrupted: hasInterruption ? true : nil,
+                streamInterruptionReason: interruptionReason,
+                trace: clientTrace,
+                model: state.modelId
             )
         }
 
         let assistantMessage = Message(
             id: UUID().uuidString,
             role: .assistant,
-            content: state.content,
+            content: finalContent,
             createdAt: Date(),
             metadata: metadata
         )
@@ -405,9 +688,60 @@ final class ChatViewModel {
         prefetchMediaAssets(for: [assistantMessage])
 
         // Haptic feedback on successful completion
-        if state.error == nil {
+        if state.error == nil && !state.isInterrupted {
             Haptics.success()
         }
+    }
+
+    private func buildClientTrace(from toolCalls: [LiveToolCall], reasoning: [ReasoningSegment]) -> MessageTrace {
+        // Collect all step numbers from both tool calls and reasoning
+        var stepNumbers = Set<Int>()
+        for call in toolCalls { stepNumbers.insert(call.step) }
+        for seg in reasoning { stepNumbers.insert(seg.step) }
+
+        let sortedSteps = stepNumbers.sorted()
+
+        let steps: [TraceStep] = sortedSteps.map { stepNum in
+            let stepTools = toolCalls.filter { $0.step == stepNum }
+            let persisted = stepTools.map { call -> PersistedToolCall in
+                let inputFullWrapped: [String: AnyCodableValue]? = call.inputFull.isEmpty
+                    ? nil
+                    : call.inputFull.mapValues { .string($0) }
+                return PersistedToolCall(
+                    callId: call.id, toolName: call.toolName,
+                    displayName: call.displayName, category: call.category,
+                    status: call.status.rawValue, inputSummary: call.inputSummary,
+                    inputFull: inputFullWrapped,
+                    outputSummary: call.outputSummary, outputType: nil,
+                    durationMs: call.durationMs, error: call.error, errorType: call.errorType
+                )
+            }
+
+            let seg = reasoning.first(where: { $0.step == stepNum })
+            let reasoningText = seg?.text
+            let reasoningIsPartial = seg?.isPartial
+
+            // Persist provider reasoning if it passed meaningful threshold
+            let providerText: String? = seg?.providerUnlocked == true && !(seg?.providerText.isEmpty ?? true)
+                ? seg?.providerText : nil
+            let hasOpaque: Bool? = seg?.hasOpaque == true ? true : nil
+
+            return TraceStep(
+                step: stepNum,
+                toolCalls: persisted.isEmpty ? nil : persisted,
+                status: "complete",
+                reasoning: reasoningText,
+                reasoningPartial: reasoningIsPartial,
+                providerReasoningText: providerText,
+                hasOpaqueReasoning: hasOpaque
+            )
+        }
+
+        return MessageTrace(
+            traceId: nil,
+            steps: steps.isEmpty ? nil : steps,
+            status: "complete"
+        )
     }
 
     private func prefetchMediaAssets(for messages: [Message]) {

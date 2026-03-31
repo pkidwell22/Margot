@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { logger } from './utils/logger';
 import { useChat } from './hooks/useChat';
 import { useConversationStore } from './store/conversationStore';
 import { useConversationSearch } from './hooks/useConversationSearch';
@@ -11,24 +12,28 @@ import { EmptyState } from './components/EmptyState';
 import { TypingIndicator } from './components/TypingIndicator';
 import { Sidebar, SidebarPage } from './components/Sidebar';
 import { ScheduledTasksPage } from './components/ScheduledTasksPage';
+import { CodePage } from './components/CodePage';
+import { ConfigurationPage } from './components/ConfigurationPage';
 import { ConversationList, ConversationListHandle } from './components/ConversationList';
 import { ChatLibraryHeader, ChatLibraryHeaderHandle } from './components/ChatLibraryHeader';
 import { EditTitleModal } from './components/EditTitleModal';
 import { DeleteConfirmModal } from './components/DeleteConfirmModal';
-import { BulkDeleteConfirmModal } from './components/BulkDeleteConfirmModal';
 import { ToastContainer } from './components/Toast';
 import { useToast } from './contexts/ToastContext';
 import { setupKeyboardShortcuts } from './utils/keyboardShortcuts';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { LoadingIndicator } from './components/LoadingIndicator';
+import { AssistantTurnView } from './components/AssistantTurnView';
+import { buildTurnsFromMessages, buildStreamingTurn } from './utils/turnAdapter';
+import type { AssistantTurn } from './types/parts';
 import { LightResearchProgress } from './components/LightResearchProgress';
 import { DeepResearchV2Progress } from './components/DeepResearchV2Progress';
 import { useAudioPlayback } from './hooks/useAudioPlayback';
 import { useLocalStorage } from './hooks/useLocalStorage';
+import { clearConversationUIState, useConversationUIState } from './hooks/useConversationUIState';
 import { VoiceInputButton } from './components/VoiceInputButton';
+import { CODE_PROJECTS } from './components/codeWorkspaceData';
+import { HeaderToolsMenu } from './components/HeaderToolsMenu';
 import {
-  bulkDeleteConversations as apiBulkDeleteConversations,
-  bulkExportConversations as apiBulkExportConversations,
   exportConversation as apiExportConversation,
 } from './services/conversationsApi';
 import { useContacts } from './hooks/useContacts';
@@ -36,8 +41,13 @@ import { ContactsPanel } from './components/ContactsPanel';
 import { SkillsPanel } from './components/skills/SkillsPanel';
 import { recordingApi, RecordingStopResponse } from './services/recordingApi';
 import { FlowPreviewModal } from './components/skills/FlowPreviewModal';
+import { skillsApi, SkillSummary } from './services/skillsApi';
+import { loadSelectedModel, saveSelectedModel } from './services/modelSettings';
+import { ModelPicker } from './components/ModelPicker';
+import { fetchCoordinatorModels, getCachedModelEntry } from './services/modelCatalogApi';
+import { WebProviderPicker, loadProvider, saveProvider } from './components/WebProviderPicker';
+import { ThinkingLevelPicker, loadThinkingLevel, saveThinkingLevel, type ThinkingLevel } from './components/ThinkingLevelPicker';
 
-const MAX_BULK_SELECTION = 50;
 const USE_REST_RECORDING = String(import.meta.env.VITE_USE_REST_RECORDING ?? 'true').toLowerCase() !== 'false';
 
 const HeaderClock = React.memo(function HeaderClock() {
@@ -68,15 +78,10 @@ function App() {
   const {
     conversations,
     currentId,
-    isSelectMode,
-    selectedConversationIds,
     loading: conversationsLoading,
     error: conversationsError,
     loadConversations,
-    setSelectMode,
-    clearSelection,
-    toggleConversationSelection,
-    toggleGroupSelection,
+    loadAllConversations,
     togglePin,
     deleteConversation,
     editTitle,
@@ -89,20 +94,55 @@ function App() {
     reorderPinnedConversations,
   } = useConversationStore();
 
-  // Chat hook with conversation update callback
-  const handleConversationUpdate = useCallback((conversationId: string) => {
-    console.log('[APP] Conversation update:', conversationId);
-    // Refresh conversation list to show new/updated conversation
-    loadConversations(true);
-    // Set as current conversation
-    setCurrentId(conversationId);
-  }, [loadConversations, setCurrentId]);
-
-  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId, chatMode, setChatMode, lightResearchProgress, deepResearchV2Progress, continueDeepResearchV2 } = useChat({
-    onConversationUpdate: handleConversationUpdate
+  // Coordinator model selection (Phase 3)
+  const [selectedModel, setSelectedModel] = useState<string | null>(() => loadSelectedModel());
+  // Web provider selection
+  const [selectedWebProvider, setSelectedWebProvider] = useState<string>(() => loadProvider());
+  // Thinking level selection
+  const [selectedThinkingLevel, setSelectedThinkingLevel] = useState<ThinkingLevel>(() => loadThinkingLevel());
+  // Catalog state for reasoning level capability (eagerly fetched on mount)
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
+  useEffect(() => {
+    fetchCoordinatorModels(false).then(() => setCatalogLoaded(true)).catch(() => {});
+  }, []);
+  // Derive levelsSupported reactively from catalog + selected model
+  const levelsSupported = catalogLoaded
+    ? (getCachedModelEntry(selectedModel)?.reasoning?.levels_supported ?? false)
+    : false;
+  // Ref-based reset callback so useChat can call it without circular deps
+  const modelResetRef = useRef<() => void>(() => {
+    saveSelectedModel(null);
+    setSelectedModel(null);
   });
 
-  const [inputValue, setInputValue] = useState('');
+  // Chat hook with conversation update callback
+  const handleConversationUpdate = useCallback((conversationId: string) => {
+    logger.debug('[APP] Conversation update:', conversationId);
+    // Keep sidebar state stable; useChat already updates the local conversation list.
+    // Only ensure the active conversation stays selected here.
+    // Mark it as already restored so we do not immediately reload it from disk
+    // when a stream finishes.
+    restoredConversationRef.current = conversationId;
+    setCurrentId(conversationId);
+  }, [setCurrentId]);
+
+  const handleModelReset = useCallback(() => {
+    modelResetRef.current();
+  }, []);
+
+  const { messages, sendMessage, isStreaming, newConversation, loadConversation, toolStatus, statusInfo, conversationId, lightResearchProgress, deepResearchV2Progress, continueDeepResearchV2, hasMoreMessages, isLoadingOlderMessages, loadOlderMessages, activeParts } = useChat({
+    onConversationUpdate: handleConversationUpdate,
+    selectedModel,
+    onModelReset: handleModelReset,
+  });
+
+  const {
+    draft: inputValue,
+    setDraft: setInputValue,
+    clearDraft,
+    isTraceItemExpanded,
+    setTraceItemExpanded,
+  } = useConversationUIState(currentId);
 
   // File upload hook
   const {
@@ -123,6 +163,7 @@ function App() {
       });
     },
   });
+
   const [reasoningEnabled, setReasoningEnabled] = useState(false);
   const [nanoBananaEnabled, setNanoBananaEnabled] = useState(false);
   const [veoEnabled, setVeoEnabled] = useState(false);
@@ -135,13 +176,24 @@ function App() {
   const { status: browserStatus } = useBrowserConnection(controlMode === 'browser');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const latestTraceRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const chatLibraryHeaderRef = useRef<ChatLibraryHeaderHandle>(null);
   const conversationListRef = useRef<ConversationListHandle>(null);
   const [sidebarContentElement, setSidebarContentElement] = useState<HTMLDivElement | null>(null);
+  const restoredConversationRef = useRef<string | null>(null);
 
   // Toast notifications
   const { showToast } = useToast();
+
+  // Wire showToast into model reset callback now that it's available
+  useEffect(() => {
+    modelResetRef.current = () => {
+      saveSelectedModel(null);
+      setSelectedModel(null);
+      showToast('warning', 'Selected model is no longer available. Reset to default.');
+    };
+  }, [showToast]);
 
   // Sidebar state with localStorage persistence
   const [sidebarOpen, setSidebarOpen] = useLocalStorage('sidebar-open', true);
@@ -149,7 +201,6 @@ function App() {
   // Modal state
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
-  const [bulkDeleteModalOpen, setBulkDeleteModalOpen] = useState(false);
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
 
   // Search functionality
@@ -162,50 +213,13 @@ function App() {
     hasQuery,
   } = useConversationSearch();
 
-  // Filters state
-  const [pinnedOnly, setPinnedOnly] = useState(false);
-
-  const selectedConversations = useMemo(
-    () =>
-      selectedConversationIds
-        .map((conversationId) =>
-          conversations.find((conversation) => conversation.id === conversationId)
-        )
-        .filter((conversation): conversation is (typeof conversations)[number] =>
-          Boolean(conversation)
-        ),
-    [selectedConversationIds, conversations]
-  );
-
-  const selectedPinnedCount = useMemo(
-    () => selectedConversations.filter((conversation) => conversation.is_pinned).length,
-    [selectedConversations]
-  );
-
-  const isSelectionOverLimit = selectedConversationIds.length > MAX_BULK_SELECTION;
-
-  useEffect(() => {
-    if (!isSelectMode || selectedConversationIds.length === 0) {
-      setBulkDeleteModalOpen(false);
-    }
-  }, [isSelectMode, selectedConversationIds.length]);
-
-  // Ads toggle (persisted in localStorage)
-  const [adsEnabled, setAdsEnabled] = useState(() => {
-    const saved = localStorage.getItem('margot-ads-enabled');
-    return saved !== null ? saved === 'true' : true; // Default to enabled
-  });
-
-  const handleAdsToggle = () => {
-    setAdsEnabled(prev => {
-      const newValue = !prev;
-      localStorage.setItem('margot-ads-enabled', String(newValue));
-      return newValue;
-    });
-  };
-
   // Page navigation
   const [currentPage, setCurrentPage] = useState<SidebarPage>('chat');
+  const [selectedCodeSessionId] = useState(CODE_PROJECTS[0].sessions[0].id);
+  const isCodePage = currentPage === 'code';
+  const isTasksPage = currentPage === 'tasks';
+  const isConfigurationPage = currentPage === 'configuration';
+  const isChatSurfacePage = currentPage === 'chat' || currentPage === 'code';
 
   // Contacts
   const { contacts, addContact, removeContact, updateContact } = useContacts();
@@ -213,6 +227,8 @@ function App() {
 
   // Skills panel
   const [skillsPanelOpen, setSkillsPanelOpen] = useState(false);
+  const [availableSkills, setAvailableSkills] = useState<SkillSummary[]>([]);
+  const [queuedSkills, setQueuedSkills] = useState<SkillSummary[]>([]);
   const [teachRecording, setTeachRecording] = useState<{
     active: boolean;
     flowName: string | null;
@@ -236,20 +252,98 @@ function App() {
       return searchResults;
     }
 
-    if (!pinnedOnly) {
-      return conversations;
-    }
-
-    return conversations.filter((conversation) => conversation.is_pinned);
-  }, [hasQuery, searchResults, conversations, pinnedOnly]);
+    return conversations;
+  }, [hasQuery, searchResults, conversations]);
 
   // Check if currently searching
   const isSearching = messages.some(m => m.isSearching);
+  // Parts-based turn model: persisted turns from metadata.parts,
+  // live streaming turn from partsBuilder.
+  const assistantTurns = useMemo(() => {
+    const latestMessage = messages[messages.length - 1];
+    const shouldUseLivePartsForLatestTurn = (
+      activeParts.length > 0
+      && latestMessage?.role === 'assistant'
+    );
+
+    if (shouldUseLivePartsForLatestTurn) {
+      return buildTurnsFromMessages(messages.slice(0, -1))
+        .concat(buildStreamingTurn(messages, activeParts));
+    }
+    return buildTurnsFromMessages(messages);
+  }, [messages, activeParts]);
+
+  // O(1) lookup by assistant message index
+  const assistantTurnMap = useMemo(() => {
+    const map = new Map<number, AssistantTurn>();
+    for (const turn of assistantTurns) {
+      if (turn.assistantMessageIndex != null) {
+        map.set(turn.assistantMessageIndex, turn);
+      }
+    }
+    return map;
+  }, [assistantTurns]);
+
+  const latestRunningWorkTarget = useMemo(() => {
+    for (let i = assistantTurns.length - 1; i >= 0; i--) {
+      for (let j = assistantTurns[i].parts.length - 1; j >= 0; j--) {
+        const part = assistantTurns[i].parts[j];
+        if (part.type === 'tool' && part.tool.status === 'running') {
+          return { kind: 'tool' as const, id: part.tool.callId };
+        }
+        if (part.type === 'reasoning' && part.running) {
+          return { kind: 'reasoning' as const, id: part.id };
+        }
+      }
+    }
+    return null;
+  }, [assistantTurns]);
 
   // Load conversations on mount
   useEffect(() => {
-    loadConversations();
-  }, [loadConversations]);
+    loadAllConversations();
+  }, [loadAllConversations]);
+
+  const loadAvailableSkills = useCallback(async () => {
+    try {
+      const data = await skillsApi.listSkills();
+      setAvailableSkills(data);
+    } catch (error) {
+      logger.warn('[APP] Failed to load skills for chat-side injection', error);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAvailableSkills();
+  }, [loadAvailableSkills]);
+
+  // Restore web provider from conversation metadata (shared helper)
+  const restoreWebProvider = useCallback((conversationId: string) => {
+    const conv = conversations.find((c) => c.id === conversationId);
+    const savedProvider = conv?.metadata?.internet_provider as string | undefined;
+    if (savedProvider && (savedProvider === 'brave' || savedProvider === 'firecrawl')) {
+      saveProvider(savedProvider);
+      setSelectedWebProvider(savedProvider);
+    } else {
+      saveProvider('brave');
+      setSelectedWebProvider('brave');
+    }
+  }, [conversations]);
+
+  useEffect(() => {
+    if (!currentId || conversations.length === 0 || restoredConversationRef.current === currentId) {
+      return;
+    }
+
+    const hasCurrentConversation = conversations.some((conversation) => conversation.id === currentId);
+    if (!hasCurrentConversation) {
+      return;
+    }
+
+    restoredConversationRef.current = currentId;
+    loadConversation(currentId);
+    restoreWebProvider(currentId);
+  }, [currentId, conversations, loadConversation, restoreWebProvider]);
 
   // Show error toast when conversation error occurs
   useEffect(() => {
@@ -265,7 +359,7 @@ function App() {
         const window = getCurrentWindow();
         const isFullscreen = await window.isFullscreen();
         document.body.classList.toggle('is-fullscreen', isFullscreen);
-      } catch (e) {
+      } catch {
         // Fallback for non-Tauri environments
       }
     };
@@ -282,13 +376,61 @@ function App() {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  const scrollToBottom = (behavior: ScrollBehavior = 'smooth') => {
+    const container = messagesContainerRef.current;
+    if (!container) {
+      messagesEndRef.current?.scrollIntoView({ behavior });
+      return;
+    }
+
+    container.scrollTo({
+      top: container.scrollHeight,
+      behavior,
+    });
   };
+
+  const scrollLatestWorkIntoView = useCallback((behavior: ScrollBehavior = 'auto') => {
+    const latestMessage = messages[messages.length - 1];
+    const assistantStreamingTextStarted = (
+      latestMessage?.role === 'assistant'
+      && typeof latestMessage.content === 'string'
+      && latestMessage.content.trim().length > 0
+    );
+
+    if (assistantStreamingTextStarted) {
+      scrollToBottom(behavior);
+      return;
+    }
+
+    if (latestRunningWorkTarget && latestTraceRef.current) {
+      latestTraceRef.current.scrollIntoView({
+        behavior,
+        block: 'end',
+      });
+      return;
+    }
+
+    scrollToBottom(behavior);
+  }, [latestRunningWorkTarget, messages]);
 
   const handleScroll = useCallback(() => {
     // Scroll handling for auto-scroll behavior
   }, []);
+
+  const handleLoadOlderMessages = useCallback(async () => {
+    const container = messagesContainerRef.current;
+    const previousScrollHeight = container?.scrollHeight ?? 0;
+    const previousScrollTop = container?.scrollTop ?? 0;
+
+    await loadOlderMessages();
+
+    requestAnimationFrame(() => {
+      const nextContainer = messagesContainerRef.current;
+      if (!nextContainer) return;
+      const nextScrollHeight = nextContainer.scrollHeight;
+      nextContainer.scrollTop = previousScrollTop + (nextScrollHeight - previousScrollHeight);
+    });
+  }, [loadOlderMessages]);
 
   const handleSubmit = useCallback(async () => {
     if (inputValue.trim() && !isStreaming && !isSearching) {
@@ -313,41 +455,53 @@ function App() {
             .filter(f => f.textContent) // Only include those with content
             .map(f => f.textContent as string);
 
-          console.log(`[APP] Nano Banana: ${attachedImageData.length} image(s) attached for editing`);
+          logger.debug(`[APP] Nano Banana: ${attachedImageData.length} image(s) attached for editing`);
         }
       }
 
-      // Build message content with file context (for non-image files or when not using Nano Banana)
-      let messageContent = inputValue;
+      // Build attachment references for server-side resolution (non-image files when not in Nano Banana mode)
+      let attachmentRefs: Array<{ id: string; filename: string; mimeType: string }> | undefined;
       if (fileAttachments.length > 0 && !nanoBananaEnabled) {
-        // Standard file attachment: add text content as context
-        const fileContext = fileAttachments
-          .map((f) => {
-            const content = f.textContent || f.previewText || '[Unable to extract content]';
-            return `\n\n---\n**Attached File: ${f.filename}**\n\`\`\`\n${content}\n\`\`\``;
-          })
-          .join('');
-        messageContent = inputValue + fileContext;
+        attachmentRefs = fileAttachments.map((f) => ({
+          id: f.id,
+          filename: f.filename,
+          mimeType: f.mimeType,
+        }));
+        logger.debug(`[APP] Built ${attachmentRefs.length} attachment ref(s) for server-side resolution`);
       }
+
+      let messageContent = inputValue;
 
       // Inject control mode prefix if active (one-shot mode)
       if (controlMode === 'mac') {
         messageContent = `[MAC CONTROL MODE]\n${messageContent}`;
-        console.log('[APP] Injecting MAC CONTROL MODE prefix');
+        logger.debug('[APP] Injecting MAC CONTROL MODE prefix');
       } else if (controlMode === 'browser') {
         messageContent = `[BROWSER CONTROL MODE]\n${messageContent}`;
-        console.log('[APP] Injecting BROWSER CONTROL MODE prefix');
+        logger.debug('[APP] Injecting BROWSER CONTROL MODE prefix');
       }
 
-      const useCodingMode = chatMode === 'coding';
-      sendMessage(messageContent, reasoningEnabled, nanoBananaEnabled, attachedImageData, useCodingMode, deepResearchEnabled, veoEnabled, deepResearchV2Enabled, sora2Enabled);
-      setInputValue('');
+      sendMessage(
+        messageContent,
+        reasoningEnabled,
+        nanoBananaEnabled,
+        attachedImageData,
+        deepResearchEnabled,
+        veoEnabled,
+        deepResearchV2Enabled,
+        sora2Enabled,
+        attachmentRefs,
+        queuedSkills.map((skill) => skill.name),
+        selectedThinkingLevel,
+        selectedWebProvider,
+        inputValue,
+      );
+      clearDraft();
 
       // Clear attachments after sending
       clearAttachments();
 
       // Reset Nano Banana after sending (one-shot mode)
-      // NOTE: Freya mode is persistent (doesn't reset after sending)
       if (nanoBananaEnabled) {
         setNanoBananaEnabled(false);
       }
@@ -366,8 +520,36 @@ function App() {
       if (controlMode !== 'none') {
         setControlMode('none');
       }
+
+      if (queuedSkills.length > 0) {
+        setQueuedSkills([]);
+      }
     }
-  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, nanoBananaEnabled, deepResearchEnabled, deepResearchV2Enabled, controlMode, chatMode, getAttachmentsForMessage, clearAttachments]);
+  }, [inputValue, isStreaming, isSearching, sendMessage, stopPlayback, reasoningEnabled, nanoBananaEnabled, deepResearchEnabled, deepResearchV2Enabled, controlMode, getAttachmentsForMessage, clearAttachments, queuedSkills, veoEnabled, sora2Enabled, clearDraft, selectedThinkingLevel, selectedWebProvider]);
+
+  const queueSkillForChat = useCallback((skill: SkillSummary) => {
+    const alreadyQueued = queuedSkills.some((queued) => queued.name === skill.name);
+    setQueuedSkills((current) => {
+      if (current.some((queued) => queued.name === skill.name)) {
+        return current;
+      }
+      return [...current, skill];
+    });
+    showToast(
+      alreadyQueued ? 'info' : 'success',
+      alreadyQueued
+        ? `${skill.name} is already queued in the composer`
+        : `${skill.name} is ready for the next message`
+    );
+  }, [queuedSkills, showToast]);
+
+  const removeQueuedSkill = useCallback((skillName: string) => {
+    setQueuedSkills((current) => current.filter((skill) => skill.name !== skillName));
+  }, []);
+
+  const clearQueuedSkills = useCallback(() => {
+    setQueuedSkills([]);
+  }, []);
 
   const handleVoiceTranscript = useCallback((text: string) => {
     setInputValue((prev) => prev + (prev ? ' ' : '') + text);
@@ -380,14 +562,16 @@ function App() {
   }, []);
 
   const handleNewChat = useCallback(() => {
-    console.log('[NEW_CHAT] Starting new chat...');
+    logger.debug('[NEW_CHAT] Starting new chat...');
 
     // Clear current conversation (no confirmation needed - history is saved)
+    restoredConversationRef.current = null;
     newConversation();
-    setSelectMode(false);
     setCurrentId(null); // Deselect in sidebar
-    loadConversations(true); // Refresh conversation list
+    clearConversationUIState(null);
+    loadAllConversations(true); // Refresh full conversation history
     clearAttachments(); // Clear any pending file attachments
+    setQueuedSkills([]); // Clear any one-shot skill injections
 
     // Focus input and scroll to top for better UX
     setTimeout(() => {
@@ -395,20 +579,20 @@ function App() {
       messagesContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     }, 100);
 
-    console.log('[NEW_CHAT] New chat started');
-  }, [newConversation, setSelectMode, loadConversations, setCurrentId, clearAttachments]);
+    logger.debug('[NEW_CHAT] New chat started');
+  }, [newConversation, loadAllConversations, setCurrentId, clearAttachments]);
 
   const handleSidebarToggle = useCallback(() => {
     setSidebarOpen((prev) => !prev);
   }, [setSidebarOpen]);
 
   const handleSelectConversation = useCallback((conversationId: string) => {
-    console.log('[APP] Selecting conversation:', conversationId);
-    // Set current conversation
+    logger.debug('[APP] Selecting conversation:', conversationId);
+    restoredConversationRef.current = conversationId;
     setCurrentId(conversationId);
-    // Load conversation messages
     loadConversation(conversationId);
-  }, [setCurrentId, loadConversation]);
+    restoreWebProvider(conversationId);
+  }, [setCurrentId, loadConversation, restoreWebProvider]);
 
   const handleTeachMargotStart = useCallback(async (skillName: string) => {
     if (isStreaming) {
@@ -422,7 +606,7 @@ function App() {
       handleNewChat();
       setTeachPendingFlow(flowName);
       const message = `[BROWSER CONTROL MODE]\nstart recording ${flowName} --skill ${skillName}`;
-      await sendMessage(message);
+      await sendMessage(message, false, false, undefined, false, false, false, false, undefined, undefined, undefined, undefined, `start recording ${flowName} --skill ${skillName}`);
       return;
     }
 
@@ -447,17 +631,17 @@ function App() {
           `Recording already active${result.active_session ? ` (${result.active_session})` : ''}. Use Stop to continue.`
         );
       } else {
-        console.error('[TEACH] Start recording failed:', result.error, result.message);
+        logger.error('[TEACH] Start recording failed:', result.error, result.message);
         showToast('error', result.message || result.error || 'Failed to start Teach recording');
       }
     } catch (err) {
-      console.error('[TEACH] Start recording error:', err);
+      logger.error('[TEACH] Start recording error:', err);
       showToast('error', 'Teach recording start failed; falling back to chat mode');
       // Fallback to chat-message path
       handleNewChat();
       setTeachPendingFlow(flowName);
       const message = `[BROWSER CONTROL MODE]\nstart recording ${flowName} --skill ${skillName}`;
-      sendMessage(message);
+      sendMessage(message, false, false, undefined, false, false, false, false, undefined, undefined, undefined, undefined, `start recording ${flowName} --skill ${skillName}`);
     }
   }, [isStreaming, handleNewChat, sendMessage, showToast]);
 
@@ -472,9 +656,9 @@ function App() {
           setCurrentId(teachRecording.conversationId);
           await loadConversation(teachRecording.conversationId);
         }
-        await sendMessage('[BROWSER CONTROL MODE]\nstop recording');
+        await sendMessage('[BROWSER CONTROL MODE]\nstop recording', false, false, undefined, false, false, false, false, undefined, undefined, undefined, undefined, 'stop recording');
       } else {
-        console.warn('[TEACH] Stop requested without recording conversation in fallback mode');
+        logger.warn('[TEACH] Stop requested without recording conversation in fallback mode');
       }
       setTeachRecording((prev) => ({ ...prev, active: false }));
       return;
@@ -490,7 +674,7 @@ function App() {
         setFlowPreviewOpen(true);
         shouldDeactivate = true;
       } else if (result.success) {
-        console.warn('[TEACH] No steps recorded');
+        logger.warn('[TEACH] No steps recorded');
         const detail = typeof result.raw_event_count === 'number' ? ` (${result.raw_event_count} raw events)` : '';
         showToast('warning', `Recording stopped, but no steps were captured${detail}`);
         shouldDeactivate = true;
@@ -506,18 +690,18 @@ function App() {
           showToast('error', 'Teach recording session was stale and could not be cleared automatically');
         }
       } else {
-        console.error('[TEACH] Stop recording failed:', result.error);
+        logger.error('[TEACH] Stop recording failed:', result.error);
         showToast('error', result.message || result.error || 'Failed to stop Teach recording');
       }
     } catch (err) {
-      console.error('[TEACH] Stop recording error:', err);
+      logger.error('[TEACH] Stop recording error:', err);
       // Fallback to chat-message path
       if (teachRecording.conversationId) {
         if (currentId !== teachRecording.conversationId) {
           setCurrentId(teachRecording.conversationId);
           await loadConversation(teachRecording.conversationId);
         }
-        await sendMessage('[BROWSER CONTROL MODE]\nstop recording');
+        await sendMessage('[BROWSER CONTROL MODE]\nstop recording', false, false, undefined, false, false, false, false, undefined, undefined, undefined, undefined, 'stop recording');
         shouldDeactivate = true;
       }
     } finally {
@@ -560,7 +744,7 @@ function App() {
   }, []);
 
   const handleFlowPreviewSaved = useCallback((flowName: string, version: number) => {
-    console.log(`[TEACH] Flow saved: ${flowName} v${version}`);
+    logger.debug(`[TEACH] Flow saved: ${flowName} v${version}`);
     setFlowPreviewOpen(false);
     setFlowPreviewData(null);
   }, []);
@@ -617,7 +801,7 @@ function App() {
       try {
         await editTitle(selectedConversationId, newTitle);
         showToast('success', 'Title updated');
-      } catch (err) {
+      } catch {
         // Error toast already shown by useEffect
       }
     }
@@ -632,9 +816,10 @@ function App() {
     if (selectedConversationId) {
       try {
         await deleteConversation(selectedConversationId);
+        clearConversationUIState(selectedConversationId);
         showToast('success', 'Conversation deleted');
         setDeleteModalOpen(false);
-      } catch (err) {
+      } catch {
         // Error toast already shown by useEffect
       }
     }
@@ -649,28 +834,10 @@ function App() {
     try {
       await togglePin(conversationId);
       showToast('success', wasPinned ? 'Conversation unpinned' : 'Conversation pinned');
-    } catch (err) {
+    } catch {
       // Error toast already shown by useEffect
     }
   }, [togglePin, conversations, showToast]);
-
-  const handleToggleSelectMode = useCallback(() => {
-    setSelectMode(!isSelectMode);
-  }, [isSelectMode, setSelectMode]);
-
-  const handleToggleConversationSelection = useCallback(
-    (id: string, orderedConversationIds: string[], options?: { shiftKey?: boolean }) => {
-      toggleConversationSelection(id, orderedConversationIds, options);
-    },
-    [toggleConversationSelection]
-  );
-
-  const handleToggleSelectGroup = useCallback(
-    (ids: string[]) => {
-      toggleGroupSelection(ids);
-    },
-    [toggleGroupSelection]
-  );
 
   const handleReorderPinned = useCallback(async (orderedIds: string[]) => {
     try {
@@ -687,92 +854,29 @@ function App() {
       // For now, export as JSON by default. Could add a menu for format selection.
       await apiExportConversation(conversationId, 'json');
       showToast('success', 'Conversation exported as JSON');
-    } catch (err) {
+    } catch {
       showToast('error', 'Failed to export conversation');
     }
   }, [showToast]);
 
-  const handleBulkExportSelected = useCallback(async () => {
-    if (selectedConversationIds.length === 0) {
-      return;
-    }
-
-    if (isSelectionOverLimit) {
-      showToast('error', `Select at most ${MAX_BULK_SELECTION} conversations at a time`);
-      return;
-    }
-
-    try {
-      await apiBulkExportConversations(selectedConversationIds, 'json');
-      showToast(
-        'success',
-        `Exported ${selectedConversationIds.length} ${selectedConversationIds.length === 1 ? 'conversation' : 'conversations'}`
-      );
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to export selected conversations';
-      showToast('error', message);
-    }
-  }, [selectedConversationIds, isSelectionOverLimit, showToast]);
-
-  const handleBulkDeleteClick = useCallback(() => {
-    if (selectedConversationIds.length === 0) {
-      return;
-    }
-
-    if (isSelectionOverLimit) {
-      showToast('error', `Select at most ${MAX_BULK_SELECTION} conversations at a time`);
-      return;
-    }
-
-    if (selectedPinnedCount > 0) {
-      showToast(
-        'warning',
-        `Unpin ${selectedPinnedCount} selected ${selectedPinnedCount === 1 ? 'conversation' : 'conversations'} before bulk delete`
-      );
-      return;
-    }
-
-    setBulkDeleteModalOpen(true);
-  }, [selectedConversationIds.length, isSelectionOverLimit, selectedPinnedCount, showToast]);
-
-  const handleBulkDeleteConfirm = useCallback(async () => {
-    const idsToDelete = [...selectedConversationIds];
-    if (idsToDelete.length === 0) {
-      setBulkDeleteModalOpen(false);
-      return;
-    }
-
-    try {
-      const result = await apiBulkDeleteConversations(idsToDelete);
-
-      if (currentId && result.deleted_ids.includes(currentId)) {
-        setCurrentId(null);
-      }
-
-      clearSelection();
-      setBulkDeleteModalOpen(false);
-      await loadConversations(true);
-
-      showToast(
-        'success',
-        `Deleted ${result.deleted_count} ${result.deleted_count === 1 ? 'conversation' : 'conversations'}`
-      );
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to delete selected conversations';
-      showToast('error', message);
-    }
-  }, [selectedConversationIds, currentId, setCurrentId, clearSelection, loadConversations, showToast]);
-
   const handleFocusSearch = useCallback(() => {
+    if (currentPage !== 'chat') {
+      return;
+    }
+
     // Open sidebar if closed
     if (!sidebarOpen) {
       setSidebarOpen(true);
     }
 
     chatLibraryHeaderRef.current?.openSearch();
-  }, [sidebarOpen, setSidebarOpen]);
+  }, [currentPage, sidebarOpen, setSidebarOpen]);
 
   const handleClearSearch = useCallback(() => {
+    if (currentPage !== 'chat') {
+      return;
+    }
+
     const wasSearchOpen = chatLibraryHeaderRef.current?.closeSearch?.() ?? false;
 
     if (hasQuery || wasSearchOpen) {
@@ -782,11 +886,50 @@ function App() {
         conversationListRef.current?.focusActiveEntry();
       }, 50);
     }
-  }, [hasQuery, clearSearch]);
+  }, [currentPage, hasQuery, clearSearch]);
 
   useEffect(() => {
     scrollToBottom();
   }, [messages]);
+
+  useEffect(() => {
+    if (!isStreaming) return;
+
+    requestAnimationFrame(() => {
+      scrollLatestWorkIntoView('auto');
+    });
+  }, [isStreaming, toolStatus, statusInfo, scrollLatestWorkIntoView]);
+
+  useEffect(() => {
+    if (!isStreaming) return;
+
+    const container = messagesContainerRef.current;
+    if (!container || typeof MutationObserver === 'undefined') return;
+
+    let rafId: number | null = null;
+    const observer = new MutationObserver(() => {
+      if (rafId != null) {
+        cancelAnimationFrame(rafId);
+      }
+      rafId = requestAnimationFrame(() => {
+        scrollLatestWorkIntoView('auto');
+      });
+    });
+
+    observer.observe(container, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+    });
+
+    return () => {
+      observer.disconnect();
+      if (rafId != null) {
+        cancelAnimationFrame(rafId);
+      }
+    };
+  }, [isStreaming, scrollLatestWorkIntoView]);
 
   useEffect(() => {
     const container = messagesContainerRef.current;
@@ -819,11 +962,247 @@ function App() {
         await appWindow.setTitleBarStyle('overlay');
       } catch (error) {
         // Ignore errors (e.g., on non-macOS platforms)
-        console.log('Could not set title bar style:', error);
+        logger.debug('Could not set title bar style:', error);
       }
     };
     setTitleBarStyle();
   }, []);
+
+  const chatSurface = <>
+    <div className="chat-header">
+      <div className="chat-header-left"></div>
+      <div className="chat-header-actions">
+        <button
+          className="header-new-chat"
+          onClick={handleNewChat}
+          title="New Chat (Cmd+N)"
+          aria-label="New Chat"
+        >
+          New Chat
+        </button>
+        <HeaderClock />
+        <HeaderToolsMenu
+          onContacts={() => setContactsPanelOpen(true)}
+          onSkills={() => setSkillsPanelOpen(true)}
+          onTeachMargotStart={handleTeachMargotStart}
+        />
+
+      </div>
+    </div>
+
+    <div 
+      ref={messagesContainerRef}
+      className="flex-1 overflow-y-auto px-6 py-4 messages-container"
+      style={{ scrollBehavior: 'smooth' }}
+    >
+      {messages.length === 0 ? (
+        <EmptyState onPromptClick={handlePromptClick} />
+      ) : (
+        <>
+          {hasMoreMessages && (
+            <div className="load-older-messages-row">
+              <button
+                type="button"
+                className="load-older-messages-btn"
+                onClick={handleLoadOlderMessages}
+                disabled={isLoadingOlderMessages}
+              >
+                {isLoadingOlderMessages ? 'Loading older messages...' : 'Load older messages'}
+              </button>
+            </div>
+          )}
+          {messages.map((message: Message, index: number) => {
+            const isSecondToLast = index === messages.length - 2;
+            const isLastUserMessage = message.role === 'user' &&
+              (index === messages.length - 1 || (isSecondToLast && messages[messages.length - 1]?.role === 'assistant'));
+            const showLightResearchAfter = lightResearchProgress.isActive && isLastUserMessage;
+            const hasTriggerIndex = deepResearchV2Progress.triggerMessageIndex != null;
+            const showDeepResearchV2After = deepResearchV2Progress.isActive && (
+              hasTriggerIndex
+                ? index === deepResearchV2Progress.triggerMessageIndex
+                : isLastUserMessage
+            );
+
+            // User messages: render with ChatMessage + research progress
+            if (message.role === 'user') {
+              return (
+                <React.Fragment key={index}>
+                  <ChatMessage message={message} index={index} />
+                  {showLightResearchAfter && (
+                    <LightResearchProgress progress={lightResearchProgress} />
+                  )}
+                  {showDeepResearchV2After && (
+                    <DeepResearchV2Progress
+                      progress={deepResearchV2Progress}
+                      onContinueResearch={continueDeepResearchV2}
+                    />
+                  )}
+                </React.Fragment>
+              );
+            }
+
+            // Assistant messages: render via parts-based timeline
+            const turn = assistantTurnMap.get(index);
+            if (turn) {
+              return (
+                <AssistantTurnView
+                  key={turn.turnId}
+                  turn={turn}
+                  isItemExpanded={isTraceItemExpanded}
+                  onItemExpandedChange={setTraceItemExpanded}
+                  isLastTurn={index === messages.length - 1}
+                  latestRunningWorkTarget={latestRunningWorkTarget}
+                  scrollRef={latestTraceRef}
+                />
+              );
+            }
+
+            // Fallback: orphaned assistant message without a matching turn
+            return <ChatMessage key={index} message={message} index={index} />;
+          })}
+          {isStreaming && !messages[messages.length - 1]?.content && !toolStatus && !statusInfo &&
+           !deepResearchV2Progress.isActive && !lightResearchProgress.isActive && (
+            <div className="flex justify-start">
+              <div className="message message-assistant">
+                <TypingIndicator />
+              </div>
+            </div>
+            )}
+          <div ref={messagesEndRef} />
+        </>
+      )}
+    </div>
+
+    {teachRecording.active && (
+      <div className="teach-recording-banner">
+        <span className="teach-recording-dot" />
+        <span className="teach-recording-text">
+          Recording: {teachRecording.flowName}
+          {teachEventCount > 0 && ` (${teachEventCount} events)`}
+        </span>
+        <button className="teach-recording-stop" onClick={handleTeachMargotStop} disabled={teachStopInFlight}>
+          {teachStopInFlight ? 'Stopping...' : 'Stop'}
+        </button>
+      </div>
+    )}
+
+    <div className="input-container">
+      <ChatInput
+        modelPicker={
+          <ModelPicker
+            selectedModel={selectedModel}
+            onModelChange={(id) => {
+              saveSelectedModel(id);
+              setSelectedModel(id);
+            }}
+          />
+        }
+        thinkingLevelPicker={
+          <ThinkingLevelPicker
+            selectedLevel={selectedThinkingLevel}
+            onLevelChange={(level) => {
+              saveThinkingLevel(level);
+              setSelectedThinkingLevel(level);
+            }}
+            levelsSupported={levelsSupported}
+          />
+        }
+        webProviderPicker={
+          <WebProviderPicker
+            selectedProvider={selectedWebProvider}
+            onProviderChange={(id) => {
+              saveProvider(id);
+              setSelectedWebProvider(id);
+            }}
+          />
+        }
+        browserToggle={
+          <button
+            type="button"
+            className={`model-picker-button browser-toggle-button ${controlMode === 'browser' ? 'browser-toggle-button--active' : ''} ${!browserStatus.connected ? 'browser-toggle-button--offline' : ''}`}
+            onClick={() => setControlMode(controlMode === 'browser' ? 'none' : 'browser')}
+            title={browserStatus.connected ? 'Toggle browser mode' : 'Chrome not connected. Launch margot-chrome to use browser mode reliably.'}
+          >
+            <span>{controlMode === 'browser' ? 'Browser On' : 'Browser Off'}</span>
+          </button>
+        }
+        value={inputValue}
+        onChange={setInputValue}
+        onSubmit={handleSubmit}
+        disabled={isSearching || uploading}
+        placeholder={
+          controlMode === 'mac'
+            ? 'Tell me what to do on your Mac...'
+            : controlMode === 'browser'
+              ? 'Tell me what to do in Chrome...'
+              : isSearching
+                ? 'Searching...'
+                : uploading
+                  ? 'Uploading files...'
+                  : 'The work is mysterious and important...'
+        }
+        inputRef={inputRef}
+        voiceButton={
+          <VoiceInputButton
+            onTranscript={handleVoiceTranscript}
+            disabled={isStreaming || isSearching}
+          />
+        }
+        reasoningEnabled={reasoningEnabled}
+        onReasoningToggle={() => setReasoningEnabled(!reasoningEnabled)}
+        nanoBananaEnabled={nanoBananaEnabled}
+        onNanoBananaToggle={() => setNanoBananaEnabled(!nanoBananaEnabled)}
+        veoEnabled={veoEnabled}
+        onVeoToggle={() => setVeoEnabled(!veoEnabled)}
+        sora2Enabled={sora2Enabled}
+        onSora2Toggle={() => setSora2Enabled(!sora2Enabled)}
+        deepResearchEnabled={deepResearchEnabled}
+        onDeepResearchToggle={() => setDeepResearchEnabled(!deepResearchEnabled)}
+        deepResearchV2Active={deepResearchV2Enabled}
+        onDeepResearchV2Toggle={() => setDeepResearchV2Enabled(!deepResearchV2Enabled)}
+        onFilesSelected={uploadFiles}
+        attachments={attachments}
+        onRemoveAttachment={removeAttachment}
+        contacts={contacts}
+        controlMode={controlMode}
+        onControlModeChange={setControlMode}
+        queuedSkills={queuedSkills}
+        onQueueSkill={queueSkillForChat}
+        onRemoveQueuedSkill={removeQueuedSkill}
+        onClearQueuedSkills={clearQueuedSkills}
+        slashSkills={availableSkills}
+      />
+    </div>
+  </>;
+
+  const sidebarNav = (
+    <div className="sidebar-nav">
+      <button
+        className={`sidebar-nav-item ${currentPage === 'chat' ? 'active' : ''}`}
+        onClick={() => setCurrentPage('chat')}
+      >
+        <span>Chat</span>
+      </button>
+      <button
+        className={`sidebar-nav-item ${isCodePage ? 'active' : ''}`}
+        onClick={() => setCurrentPage('code')}
+      >
+        <span>Code</span>
+      </button>
+      <button
+        className={`sidebar-nav-item ${isTasksPage ? 'active' : ''}`}
+        onClick={() => setCurrentPage('tasks')}
+      >
+        <span>Scheduled Tasks</span>
+      </button>
+      <button
+        className={`sidebar-nav-item ${isConfigurationPage ? 'active' : ''}`}
+        onClick={() => setCurrentPage('configuration')}
+      >
+        <span>Configuration</span>
+      </button>
+    </div>
+  );
 
   return (
     <>
@@ -840,134 +1219,40 @@ function App() {
         onToggle={handleSidebarToggle}
         onContentElement={setSidebarContentElement}
       >
-        {isSelectMode && (
-          <div className="conversation-select-toolbar" role="status" aria-live="polite">
-            <div className="conversation-select-status">
-              <span className="conversation-select-count">
-                {selectedConversationIds.length} selected
-              </span>
-              {isSelectionOverLimit && (
-                <span className="conversation-select-warning">
-                  Max {MAX_BULK_SELECTION} per action
-                </span>
-              )}
-              {!isSelectionOverLimit && selectedPinnedCount > 0 && (
-                <span className="conversation-select-warning">
-                  Unpin {selectedPinnedCount} to bulk delete
-                </span>
-              )}
-            </div>
-            <div className="conversation-select-actions">
-              <button
-                type="button"
-                className="conversation-select-action"
-                onClick={handleBulkExportSelected}
-                disabled={selectedConversationIds.length === 0 || isSelectionOverLimit}
-              >
-                Export Selected
-              </button>
-              <button
-                type="button"
-                className="conversation-select-action conversation-select-action-danger"
-                onClick={handleBulkDeleteClick}
-                disabled={
-                  selectedConversationIds.length === 0 ||
-                  isSelectionOverLimit ||
-                  selectedPinnedCount > 0
-                }
-              >
-                Delete Selected
-              </button>
-              <button
-                type="button"
-                className="conversation-select-action"
-                onClick={clearSelection}
-                disabled={selectedConversationIds.length === 0}
-              >
-                Clear All
-              </button>
-              <button
-                type="button"
-                className="conversation-select-action"
-                onClick={() => {
-                  setBulkDeleteModalOpen(false);
-                  setSelectMode(false);
-                }}
-              >
-                Done
-              </button>
-            </div>
-          </div>
+        {isChatSurfacePage && (
+          <ConversationList
+            navSlot={sidebarNav}
+            headerSlot={
+              <ChatLibraryHeader
+                ref={chatLibraryHeaderRef}
+                query={searchQuery}
+                onSearch={setSearchQuery}
+                isSearching={isSearchingConversations}
+              />
+            }
+            ref={conversationListRef}
+            conversations={sidebarConversations}
+            currentId={currentId}
+            onSelect={handleSelectConversation}
+            onDelete={handleDeleteClick}
+            onPin={handleTogglePin}
+            onEdit={handleEditTitle}
+            onExport={handleExportClick}
+            recordingConversationId={teachRecording.active ? teachRecording.conversationId : null}
+            loading={hasQuery ? isSearchingConversations : conversationsLoading}
+            error={conversationsError}
+            onRetry={() => loadConversations(true)}
+            isSearching={hasQuery}
+            hasMore={hasQuery ? false : hasMore}
+            isLoadingMore={isLoadingMore}
+            onLoadMore={loadMoreConversations}
+            accordionState={accordionState}
+            onToggleAccordion={toggleAccordionSection}
+            onReorderPinned={handleReorderPinned}
+            scrollParent={sidebarContentElement}
+          />
         )}
-
-        {/* Conversation List - show search results if searching, otherwise show all */}
-        <ConversationList
-          navSlot={
-            <div className="sidebar-nav">
-              <button
-                className={`sidebar-nav-item ${currentPage === 'chat' ? 'active' : ''}`}
-                onClick={() => setCurrentPage('chat')}
-              >
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                  <path d="M2 3h12v8H4l-2 2V3z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-                <span>Chat</span>
-              </button>
-              <button
-                className={`sidebar-nav-item ${currentPage === 'tasks' ? 'active' : ''}`}
-                onClick={() => setCurrentPage('tasks')}
-              >
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                  <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.5" />
-                  <path d="M8 5v3l2 2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-                <span>Scheduled Tasks</span>
-              </button>
-            </div>
-          }
-          headerSlot={
-            <ChatLibraryHeader
-              ref={chatLibraryHeaderRef}
-              query={searchQuery}
-              onSearch={setSearchQuery}
-              isSearching={isSearchingConversations}
-              pinnedOnly={pinnedOnly}
-              onPinnedToggle={() => setPinnedOnly(!pinnedOnly)}
-              isSelectMode={isSelectMode}
-              onSelectModeToggle={handleToggleSelectMode}
-              onScheduledTasks={() => setCurrentPage('tasks')}
-              onContacts={() => setContactsPanelOpen(true)}
-              onSkills={() => setSkillsPanelOpen(true)}
-              onTeachMargotStart={handleTeachMargotStart}
-              adsEnabled={adsEnabled}
-              onAdsToggle={handleAdsToggle}
-            />
-          }
-          ref={conversationListRef}
-          conversations={sidebarConversations}
-          currentId={currentId}
-          isSelectMode={isSelectMode}
-          selectedConversationIds={selectedConversationIds}
-          onSelect={handleSelectConversation}
-          onToggleSelectConversation={handleToggleConversationSelection}
-          onToggleSelectGroup={handleToggleSelectGroup}
-          onDelete={handleDeleteClick}
-          onPin={handleTogglePin}
-          onEdit={handleEditTitle}
-          onExport={handleExportClick}
-          recordingConversationId={teachRecording.active ? teachRecording.conversationId : null}
-          loading={hasQuery ? isSearchingConversations : conversationsLoading}
-          error={conversationsError}
-          onRetry={() => loadConversations(true)}
-          isSearching={hasQuery}
-          hasMore={hasQuery || pinnedOnly ? false : hasMore}
-          isLoadingMore={isLoadingMore}
-          onLoadMore={loadMoreConversations}
-          accordionState={accordionState}
-          onToggleAccordion={toggleAccordionSection}
-          onReorderPinned={handleReorderPinned}
-          scrollParent={sidebarContentElement}
-        />
+        {!isChatSurfacePage && <div className="sidebar-static-panel">{sidebarNav}</div>}
       </Sidebar>
 
       {/* Fixed Title Bar Controls - next to traffic lights */}
@@ -993,165 +1278,25 @@ function App() {
             />
           </svg>
         </button>
-        <span className="titlebar-title">Mountain Meadow Systems</span>
       </div>
 
       {/* Main App Container */}
       <div className={`flex flex-col h-screen app-container ${sidebarOpen ? 'app-with-sidebar' : 'app-without-sidebar'}`} style={{ fontFamily: 'inherit' }}>
 
-        {currentPage === 'tasks' && <ScheduledTasksPage />}
+        {isTasksPage && <ScheduledTasksPage />}
 
-        {currentPage === 'chat' && <>
-        {/* Header - just for new chat button */}
-        <div className="chat-header">
-          <div className="chat-header-left"></div>
-          <div className="chat-header-actions">
-            {/* New Chat Button */}
-            <button
-              className="header-new-chat"
-              onClick={handleNewChat}
-              title="New Chat (Cmd+N)"
-              aria-label="New Chat"
-            >
-              New Chat
-            </button>
-            {/* Digital Clock */}
-            <HeaderClock />
+        {isConfigurationPage && <ConfigurationPage />}
 
-          </div>
-        </div>
-
-      {/* Messages Container */}
-      <div 
-        ref={messagesContainerRef}
-        className="flex-1 overflow-y-auto px-6 py-4 messages-container"
-        style={{ scrollBehavior: 'smooth' }}
-      >
-        {messages.length === 0 ? (
-          <EmptyState onPromptClick={handlePromptClick} />
-        ) : (
-          <>
-            {messages.map((message: Message, index: number) => {
-              // Check if we should show research dashboard after this message
-              // Show after the second-to-last message if it's a user message and research is active
-              const isSecondToLast = index === messages.length - 2;
-              const isLastUserMessage = message.role === 'user' &&
-                (index === messages.length - 1 || (isSecondToLast && messages[messages.length - 1]?.role === 'assistant'));
-              const showLightResearchAfter = lightResearchProgress.isActive && isLastUserMessage;
-
-              // For Deep Research V2, show after the message that triggered the research (persists across follow-ups)
-              // Fall back to last user message if no trigger index set (for backwards compatibility with saved progress)
-              const hasTriggerIndex = deepResearchV2Progress.triggerMessageIndex != null; // handles both null and undefined
-              const showDeepResearchV2After = deepResearchV2Progress.isActive && (
-                hasTriggerIndex
-                  ? index === deepResearchV2Progress.triggerMessageIndex
-                  : isLastUserMessage
-              );
-
-              return (
-                <React.Fragment key={index}>
-                  <ChatMessage message={message} index={index} />
-                  {showLightResearchAfter && (
-                    <LightResearchProgress progress={lightResearchProgress} />
-                  )}
-                  {showDeepResearchV2After && (
-                    <DeepResearchV2Progress
-                      progress={deepResearchV2Progress}
-                      onContinueResearch={continueDeepResearchV2}
-                    />
-                  )}
-                </React.Fragment>
-              );
-            })}
-            {/* Typing Indicator - shows when waiting for initial response (but not during research) */}
-            {isStreaming && !messages[messages.length - 1]?.content && !toolStatus && !statusInfo &&
-             !deepResearchV2Progress.isActive && !lightResearchProgress.isActive && (
-              <div className="flex justify-start">
-                <div className="message message-assistant">
-                  <TypingIndicator />
-                </div>
-              </div>
-            )}
-            <div ref={messagesEndRef} />
-          </>
+        {isChatSurfacePage && (
+          isCodePage ? (
+            <div className="code-workspace-shell">
+              <section className="code-pane code-pane-main code-chat-surface">
+                {chatSurface}
+              </section>
+              <CodePage selectedSessionId={selectedCodeSessionId} sidePanelsOnly />
+            </div>
+          ) : chatSurface
         )}
-      </div>
-
-      {/* SSE Status Indicator - Fixed above input */}
-      {isStreaming && statusInfo && (
-        <div className="sse-status-container">
-          <LoadingIndicator
-            status={statusInfo.status}
-            detail={statusInfo.detail}
-          />
-        </div>
-      )}
-
-      {teachRecording.active && (
-        <div className="teach-recording-banner">
-          <span className="teach-recording-dot" />
-          <span className="teach-recording-text">
-            Recording: {teachRecording.flowName}
-            {teachEventCount > 0 && ` (${teachEventCount} events)`}
-          </span>
-          <button className="teach-recording-stop" onClick={handleTeachMargotStop} disabled={teachStopInFlight}>
-            {teachStopInFlight ? 'Stopping...' : 'Stop'}
-          </button>
-        </div>
-      )}
-
-      {/* Input Container */}
-      <div className="input-container">
-        <ChatInput
-          value={inputValue}
-          onChange={setInputValue}
-          onSubmit={handleSubmit}
-          disabled={isSearching || uploading}
-          placeholder={
-            chatMode === 'coding'
-              ? 'Ask Freya to write code...'
-              : controlMode === 'mac'
-                ? 'Tell me what to do on your Mac...'
-                : controlMode === 'browser'
-                  ? 'Tell me what to do in Chrome...'
-                  : isSearching
-                    ? 'Searching...'
-                    : uploading
-                      ? 'Uploading files...'
-                      : 'The work is mysterious and important...'
-          }
-          inputRef={inputRef}
-          voiceButton={
-            <VoiceInputButton
-              onTranscript={handleVoiceTranscript}
-              disabled={isStreaming || isSearching}
-            />
-          }
-          reasoningEnabled={reasoningEnabled}
-          onReasoningToggle={() => setReasoningEnabled(!reasoningEnabled)}
-          nanoBananaEnabled={nanoBananaEnabled}
-          onNanoBananaToggle={() => setNanoBananaEnabled(!nanoBananaEnabled)}
-          veoEnabled={veoEnabled}
-          onVeoToggle={() => setVeoEnabled(!veoEnabled)}
-          sora2Enabled={sora2Enabled}
-          onSora2Toggle={() => setSora2Enabled(!sora2Enabled)}
-          deepResearchEnabled={deepResearchEnabled}
-          onDeepResearchToggle={() => setDeepResearchEnabled(!deepResearchEnabled)}
-          deepResearchV2Active={deepResearchV2Enabled}
-          onDeepResearchV2Toggle={() => setDeepResearchV2Enabled(!deepResearchV2Enabled)}
-          chatMode={chatMode}
-          onChatModeChange={setChatMode}
-          onFilesSelected={uploadFiles}
-          attachments={attachments}
-          onRemoveAttachment={removeAttachment}
-          contacts={contacts}
-          adsEnabled={adsEnabled}
-          controlMode={controlMode}
-          onControlModeChange={setControlMode}
-          browserConnected={browserStatus.connected}
-        />
-      </div>
-      </>}
       </div>
 
       {/* Modals */}
@@ -1171,13 +1316,6 @@ function App() {
           />
         </>
       )}
-
-      <BulkDeleteConfirmModal
-        isOpen={bulkDeleteModalOpen}
-        selectedCount={selectedConversationIds.length}
-        onConfirm={handleBulkDeleteConfirm}
-        onCancel={() => setBulkDeleteModalOpen(false)}
-      />
 
       {/* Flow Preview Modal */}
       <FlowPreviewModal
@@ -1202,7 +1340,7 @@ function App() {
         <div className="contacts-panel-overlay" onClick={() => setSkillsPanelOpen(false)}>
           <div
             className="contacts-panel"
-            style={{ width: '600px', maxHeight: '85vh' }}
+            style={{ width: 'min(1120px, 92vw)', maxHeight: '90vh' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="contacts-panel-header">
@@ -1213,8 +1351,8 @@ function App() {
                 </svg>
               </button>
             </div>
-            <div style={{ flex: 1, overflow: 'auto' }}>
-              <SkillsPanel onSkillsChange={() => {}} />
+            <div className="contacts-panel-body contacts-panel-body-skills">
+              <SkillsPanel onSkillsChange={loadAvailableSkills} onUseInChat={queueSkillForChat} />
             </div>
           </div>
         </div>

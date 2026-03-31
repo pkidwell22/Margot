@@ -27,6 +27,9 @@ tags:
   - applications
   - launch
 max_context_tokens: 1200
+slash_commands:
+  - applescript-app-launch
+
 ---
 
 # Application Management with AppleScript

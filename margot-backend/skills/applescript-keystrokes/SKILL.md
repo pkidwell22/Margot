@@ -22,6 +22,9 @@ tags:
   - automation
   - ui
 max_context_tokens: 1200
+slash_commands:
+  - applescript-keystrokes
+
 ---
 
 # Keyboard Simulation with AppleScript

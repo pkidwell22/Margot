@@ -1,0 +1,21 @@
+{
+  "name": "single_tool_with_reasoning",
+  "description": "One step with coordinator reasoning, a single tool call, and a text response",
+  "events": [
+    {"type": "trace", "event": "step_start", "data": {"step": 1}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 1, "text": "Checking current evidence for: What is the weather?", "is_partial": false}},
+    {"type": "trace", "event": "tool_start", "data": {"step": 1, "call_id": "tc_abc123", "tool_name": "search_web", "display_name": "Web Search", "category": "search", "input_summary": "Searching: \"weather today\"", "input_full": {"query": "weather today"}}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 1, "text": "Using Web Search to gather the missing evidence for this step.", "is_partial": true}},
+    {"type": "trace", "event": "tool_complete", "data": {"call_id": "tc_abc123", "tool_name": "search_web", "display_name": "Web Search", "status": "success", "duration_ms": 1200, "output_summary": "Found 5 results", "output_type": "json"}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 1, "text": "Found: Web Search: Collected 5 search results for \"weather today\". Ready to write the response.", "is_partial": true}},
+    {"type": "trace", "event": "step_complete", "data": {"step": 1, "has_more": false}},
+    {"type": "content", "content": "Based on the search results, "},
+    {"type": "content", "content": "the weather today is sunny with a high of 75°F."}
+  ],
+  "expected_parts": [
+    {"type": "reasoning", "text": "Checking current evidence for: What is the weather?", "source": "coordinator", "step": 1},
+    {"type": "tool", "callId": "tc_abc123", "toolName": "search_web", "displayName": "Web Search", "category": "search", "status": "success", "inputSummary": "Searching: \"weather today\"", "outputSummary": "Found 5 results", "outputType": "json", "durationMs": 1200, "step": 1},
+    {"type": "reasoning", "text": "Using Web Search to gather the missing evidence for this step.\nFound: Web Search: Collected 5 search results for \"weather today\". Ready to write the response.", "source": "coordinator", "step": 1},
+    {"type": "text", "content": "Based on the search results, the weather today is sunny with a high of 75°F."}
+  ]
+}

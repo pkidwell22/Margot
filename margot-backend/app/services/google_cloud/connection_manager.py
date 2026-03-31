@@ -31,7 +31,7 @@ class GoogleAuthError(Exception):
         connection_name: Optional[str] = None,
         google_email: Optional[str] = None,
         connection_type: Optional[str] = None,
-        error_type: str = "auth_expired"
+        error_type: str = "auth_expired",
     ):
         super().__init__(message)
         self.connection_id = connection_id
@@ -51,7 +51,9 @@ class GoogleAuthError(Exception):
             "connection_name": self.connection_name,
             "google_email": self.google_email,
             "connection_type": self.connection_type,
-            "reauth_endpoint": f"/api/google-cloud/connections/{self.connection_id}/oauth/refresh" if self.connection_id else None
+            "reauth_endpoint": f"/api/google-cloud/connections/{self.connection_id}/oauth/refresh"
+            if self.connection_id
+            else None,
         }
 
 
@@ -74,7 +76,7 @@ class GoogleCloudConnectionManager:
         connection_type: str = "custom",
         description: Optional[str] = None,
         google_user_id: Optional[str] = None,
-        set_as_default: bool = False
+        set_as_default: bool = False,
     ) -> dict:
         """
         Create a new Google Cloud connection.
@@ -130,8 +132,8 @@ class GoogleCloudConnectionManager:
                 "is_active": True,
                 "is_default": set_as_default,
                 "created_at": now,
-                "updated_at": now
-            }
+                "updated_at": now,
+            },
         )
 
         await db.commit()
@@ -142,10 +144,7 @@ class GoogleCloudConnectionManager:
         return self._row_to_dict(row)
 
     async def get_connection(
-        self,
-        db: AsyncSession,
-        connection_id: uuid.UUID,
-        user_id: str
+        self, db: AsyncSession, connection_id: uuid.UUID, user_id: str
     ) -> Optional[dict]:
         """
         Get a specific connection.
@@ -175,9 +174,7 @@ class GoogleCloudConnectionManager:
         return self._row_to_dict(row)
 
     async def get_default_connection(
-        self,
-        db: AsyncSession,
-        user_id: str
+        self, db: AsyncSession, user_id: str
     ) -> Optional[dict]:
         """
         Get user's default connection.
@@ -205,11 +202,46 @@ class GoogleCloudConnectionManager:
 
         return self._row_to_dict(row)
 
+    async def get_connection_for_type(
+        self, db: AsyncSession, user_id: str, connection_type: str
+    ) -> Optional[dict]:
+        """Get the best active connection of a given type for a user.
+
+        Prefers is_default, then most recently used. Returns at most one
+        connection, resolved entirely in the database query.
+
+        Args:
+            db: Database session
+            user_id: User identifier
+            connection_type: Connection type ("marketing" or "productivity")
+
+        Returns:
+            Connection record as dict, or None if no matching connection exists.
+        """
+        query = text("""
+            SELECT id, user_id, name, description, connection_type, google_email,
+                   google_user_id, scopes, is_active, is_default, last_used_at,
+                   created_at, updated_at
+            FROM google_cloud_connections
+            WHERE user_id = :user_id
+              AND connection_type = :connection_type
+              AND is_active = TRUE
+            ORDER BY is_default DESC, last_used_at DESC NULLS LAST
+            LIMIT 1
+        """)
+
+        result = await db.execute(
+            query, {"user_id": user_id, "connection_type": connection_type}
+        )
+        row = result.fetchone()
+
+        if not row:
+            return None
+
+        return self._row_to_dict(row)
+
     async def list_connections(
-        self,
-        db: AsyncSession,
-        user_id: str,
-        active_only: bool = True
+        self, db: AsyncSession, user_id: str, active_only: bool = True
     ) -> List[dict]:
         """
         List all connections for a user.
@@ -231,7 +263,9 @@ class GoogleCloudConnectionManager:
         """
         if active_only:
             query += " AND is_active = TRUE"
-        query += " ORDER BY is_default DESC, last_used_at DESC NULLS LAST, created_at DESC"
+        query += (
+            " ORDER BY is_default DESC, last_used_at DESC NULLS LAST, created_at DESC"
+        )
 
         result = await db.execute(text(query), {"user_id": user_id})
         rows = result.fetchall()
@@ -239,11 +273,7 @@ class GoogleCloudConnectionManager:
         return [self._row_to_dict(row) for row in rows]
 
     async def update_connection(
-        self,
-        db: AsyncSession,
-        connection_id: uuid.UUID,
-        user_id: str,
-        **updates
+        self, db: AsyncSession, connection_id: uuid.UUID, user_id: str, **updates
     ) -> Optional[dict]:
         """
         Update connection metadata.
@@ -257,25 +287,25 @@ class GoogleCloudConnectionManager:
         Returns:
             Updated connection record as dict or None
         """
-        allowed_fields = ['name', 'description', 'is_default', 'is_active']
+        allowed_fields = ["name", "description", "is_default", "is_active"]
         update_fields = {k: v for k, v in updates.items() if k in allowed_fields}
 
         if not update_fields:
             return await self.get_connection(db, connection_id, user_id)
 
-        if 'is_default' in updates and updates['is_default']:
+        if "is_default" in updates and updates["is_default"]:
             await self._unset_other_defaults(db, user_id)
 
-        update_fields['updated_at'] = datetime.utcnow()
+        update_fields["updated_at"] = datetime.utcnow()
 
-        set_clause = ', '.join([f"{k} = :{k}" for k in update_fields.keys()])
+        set_clause = ", ".join([f"{k} = :{k}" for k in update_fields.keys()])
         query = text(f"""
             UPDATE google_cloud_connections
             SET {set_clause}
             WHERE id = :id AND user_id = :user_id
         """)
 
-        params = {**update_fields, 'id': connection_id, 'user_id': user_id}
+        params = {**update_fields, "id": connection_id, "user_id": user_id}
         await db.execute(query, params)
         await db.commit()
 
@@ -284,10 +314,7 @@ class GoogleCloudConnectionManager:
         return await self.get_connection(db, connection_id, user_id)
 
     async def delete_connection(
-        self,
-        db: AsyncSession,
-        connection_id: uuid.UUID,
-        user_id: str
+        self, db: AsyncSession, connection_id: uuid.UUID, user_id: str
     ) -> bool:
         """
         Soft delete a connection.
@@ -318,11 +345,34 @@ class GoogleCloudConnectionManager:
 
         return success
 
+    async def purge_connection(
+        self, db: AsyncSession, connection_id: uuid.UUID, user_id: str
+    ) -> bool:
+        """
+        Permanently delete a connection row.
+
+        Use this for stale OAuth records that must be recreated with the same
+        connection name / Google email under unique constraints.
+        """
+        query = text("""
+            DELETE FROM google_cloud_connections
+            WHERE id = :id AND user_id = :user_id
+            RETURNING id
+        """)
+
+        result = await db.execute(query, {"id": connection_id, "user_id": user_id})
+        await db.commit()
+
+        row = result.fetchone()
+        success = row is not None
+
+        if success:
+            logger.info(f"Purged connection {connection_id} for user {user_id}")
+
+        return success
+
     async def get_credentials(
-        self,
-        db: AsyncSession,
-        connection_id: uuid.UUID,
-        user_id: str
+        self, db: AsyncSession, connection_id: uuid.UUID, user_id: str
     ) -> Optional[dict]:
         """
         Get decrypted credentials for a connection.
@@ -361,7 +411,7 @@ class GoogleCloudConnectionManager:
                 connection_name=row.name,
                 google_email=row.google_email,
                 connection_type=row.connection_type,
-                error_type="token_decryption_failed"
+                error_type="token_decryption_failed",
             )
 
         # Load client credentials based on connection type
@@ -386,7 +436,7 @@ class GoogleCloudConnectionManager:
             "client_secret": client_secret,
             "google_email": row.google_email,
             "connection_name": row.name,
-            "connection_id": str(connection_id)
+            "connection_id": str(connection_id),
         }
 
     async def update_tokens(
@@ -394,7 +444,7 @@ class GoogleCloudConnectionManager:
         db: AsyncSession,
         connection_id: uuid.UUID,
         access_token: str,
-        expiry: datetime
+        expiry: datetime,
     ):
         """
         Update cached access token.
@@ -411,11 +461,9 @@ class GoogleCloudConnectionManager:
             WHERE id = :id
         """)
 
-        await db.execute(query, {
-            "access_token": access_token,
-            "expiry": expiry,
-            "id": connection_id
-        })
+        await db.execute(
+            query, {"access_token": access_token, "expiry": expiry, "id": connection_id}
+        )
         await db.commit()
 
     async def update_refresh_token(
@@ -425,7 +473,7 @@ class GoogleCloudConnectionManager:
         user_id: str,
         refresh_token: str,
         google_email: Optional[str] = None,
-        scopes: Optional[List[str]] = None
+        scopes: Optional[List[str]] = None,
     ) -> Optional[dict]:
         """
         Update refresh token for an existing connection (re-authentication).
@@ -449,7 +497,7 @@ class GoogleCloudConnectionManager:
         params = {
             "refresh_token": encrypted_token,
             "id": connection_id,
-            "user_id": user_id
+            "user_id": user_id,
         }
 
         if google_email:
@@ -462,7 +510,7 @@ class GoogleCloudConnectionManager:
 
         query = text(f"""
             UPDATE google_cloud_connections
-            SET {', '.join(update_fields)}
+            SET {", ".join(update_fields)}
             WHERE id = :id AND user_id = :user_id
             RETURNING id
         """)
@@ -485,7 +533,7 @@ class GoogleCloudConnectionManager:
     def _decrypt_token(self, encrypted_token: str) -> str:
         """Decrypt a stored token. Raises InvalidToken if decryption fails."""
         return self._cipher.decrypt(encrypted_token.encode()).decode()
-    
+
     def _get_client_credentials(self, connection_type: str) -> tuple[str, str]:
         """
         Get client ID and secret for a connection type.
@@ -508,26 +556,44 @@ class GoogleCloudConnectionManager:
             client_secret_path = Path(settings.google_client_secret_path)
 
         try:
-            with open(client_secret_path, 'r') as f:
+            with open(client_secret_path, "r") as f:
                 client_config = json.load(f)
 
             # Desktop app credentials use 'installed' key
-            client_id = client_config['installed']['client_id']
-            client_secret = client_config['installed']['client_secret']
+            client_id = client_config["installed"]["client_id"]
+            client_secret = client_config["installed"]["client_secret"]
 
-            logger.debug(f"Loaded client credentials for {connection_type} from {client_secret_path}")
+            logger.debug(
+                f"Loaded client credentials for {connection_type} from {client_secret_path}"
+            )
 
             return (client_id, client_secret)
 
         except FileNotFoundError:
             logger.error(f"Client secret file not found: {client_secret_path}")
-            raise ValueError(f"Client credentials file not found for connection type: {connection_type}. Expected path: {client_secret_path}")
+            raise ValueError(
+                f"Client credentials file not found for connection type: {connection_type}. Expected path: {client_secret_path}"
+            )
         except (KeyError, json.JSONDecodeError) as e:
             logger.error(f"Error parsing client secret file: {e}")
-            raise ValueError(f"Invalid client credentials file format for {connection_type}: {e}")
+            raise ValueError(
+                f"Invalid client credentials file format for {connection_type}: {e}"
+            )
 
     async def _unset_other_defaults(self, db: AsyncSession, user_id: str):
-        """Unset all other default connections for user."""
+        """Unset all other default connections for user.
+
+        KNOWN LIMITATION (GDU2-002): is_default is a single global flag per
+        user, not per connection_type.  Setting a marketing connection as
+        default unsets the productivity connection's default flag and vice
+        versa.  Runtime credential resolution works correctly regardless
+        because it resolves by connection_type via get_connection_for_type(),
+        not by is_default.  The flag primarily affects UI presentation and
+        the get_default_connection() fallback for unmapped tools.
+
+        Future fix if needed: unique constraint on
+        (user_id, connection_type) WHERE is_default = TRUE.
+        """
         query = text("""
             UPDATE google_cloud_connections
             SET is_default = FALSE
@@ -551,7 +617,7 @@ class GoogleCloudConnectionManager:
             "is_default": row.is_default,
             "last_used_at": row.last_used_at,
             "created_at": row.created_at,
-            "updated_at": row.updated_at
+            "updated_at": row.updated_at,
         }
 
 

@@ -21,6 +21,9 @@ tags:
   - smart-home
   - lights
 max_context_tokens: 800
+slash_commands:
+  - applescript-shortcuts-lights
+
 ---
 
 # Turn Off Lights with Shortcuts

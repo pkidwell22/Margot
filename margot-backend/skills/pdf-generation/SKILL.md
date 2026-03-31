@@ -37,6 +37,9 @@ allowed_tools:
   - browser_pdf
 force_inject: false
 available_only: false
+slash_commands:
+  - pdf-generation
+
 ---
 
 # PDF Generation

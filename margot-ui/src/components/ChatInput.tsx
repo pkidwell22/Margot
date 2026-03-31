@@ -2,11 +2,9 @@ import { useState, useRef, useEffect, KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FileAttachment } from '../types';
 import { formatFileSize } from '../services/fileUploadApi';
-import { Brain, Play, Plus, Paperclip, Zap, Link, Search, Microscope, Video, Monitor, Globe } from 'lucide-react';
+import { Brain, Play, Plus, Paperclip, Link, Search, Microscope, Video, Monitor, CheckCircle2 } from 'lucide-react';
 import { Contact } from '../hooks/useContacts';
-import { CorporateAdBanner } from './CorporateAdBanner';
-
-export type ChatMode = 'main' | 'coding';
+import { SkillSummary } from '../services/skillsApi';
 
 // Control mode type for computer/browser control
 export type ControlMode = 'none' | 'mac' | 'browser';
@@ -19,6 +17,10 @@ interface ChatInputProps {
   placeholder?: string;
   inputRef?: React.RefObject<HTMLTextAreaElement | null>;
   voiceButton?: ReactNode;
+  modelPicker?: ReactNode;
+  thinkingLevelPicker?: ReactNode;
+  webProviderPicker?: ReactNode;
+  browserToggle?: ReactNode;
   reasoningEnabled?: boolean;
   onReasoningToggle?: () => void;
   nanoBananaEnabled?: boolean;
@@ -34,14 +36,15 @@ interface ChatInputProps {
   onFilesSelected?: (files: FileList) => void;
   attachments?: FileAttachment[];
   onRemoveAttachment?: (id: string) => void;
-  chatMode?: ChatMode;
-  onChatModeChange?: (mode: ChatMode) => void;
   contacts?: Contact[];
-  adsEnabled?: boolean;
   // Control modes for computer/browser automation
   controlMode?: ControlMode;
   onControlModeChange?: (mode: ControlMode) => void;
-  browserConnected?: boolean;
+  queuedSkills?: SkillSummary[];
+  onQueueSkill?: (skill: SkillSummary) => void;
+  onRemoveQueuedSkill?: (skillName: string) => void;
+  onClearQueuedSkills?: () => void;
+  slashSkills?: SkillSummary[];
 }
 
 // Truncate filename to max length
@@ -57,9 +60,83 @@ const truncateFilename = (filename: string, maxLength: number = 16): string => {
 interface SlashCommand {
   id: string;
   label: string;
+  description?: string;
+  keywords?: string[];
+  meta?: string;
   action: () => void;
   isActive?: boolean;
+  skill?: SkillSummary;
 }
+
+const getSlashCommandLabel = (skill: SkillSummary): string => {
+  const explicitCommand = skill.slash_commands?.[0]?.trim();
+  if (explicitCommand) {
+    return `/${explicitCommand.replace(/^\//, '')}`;
+  }
+
+  return `/${skill.name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')}`;
+};
+
+const inferSkillArchetype = (skill: SkillSummary): SkillSummary['archetype'] => {
+  if (skill.archetype) return skill.archetype;
+  if (skill.agent_types?.includes('browser')) return 'browser';
+  if (
+    skill.name.includes('email') ||
+    skill.tags?.some((tag) => /email|gmail|inbox|labels?/i.test(tag))
+  ) {
+    return 'email_labels';
+  }
+  if (
+    skill.requires?.connections?.includes('marketing') ||
+    skill.tags?.some((tag) => /analytics|ga4|gsc|gmc|report|pagespeed|marketing/i.test(tag)) ||
+    skill.name.includes('ga4')
+  ) {
+    return 'marketing';
+  }
+  return 'regular';
+};
+
+const getArchetypeOrder = (archetype?: SkillSummary['archetype']): number => {
+  switch (archetype) {
+    case 'regular':
+      return 0;
+    case 'browser':
+      return 1;
+    case 'marketing':
+      return 2;
+    case 'email_labels':
+      return 3;
+    default:
+      return 4;
+  }
+};
+
+const getArchetypeLabel = (skill: SkillSummary): string => {
+  switch (inferSkillArchetype(skill)) {
+    case 'browser':
+      return 'Browser';
+    case 'marketing':
+      return 'Marketing';
+    case 'email_labels':
+      return 'Email Labels';
+    case 'regular':
+      return 'Regular';
+    default:
+      return 'General';
+  }
+};
+
+const getSkillSortScore = (skill: SkillSummary): number => {
+  let score = 0;
+  if ((skill.slash_commands?.length || 0) > 0) score += 100;
+  if (skill.force_inject) score += 25;
+  if (!skill.available_only) score += 10;
+  return score;
+};
 
 export const ChatInput = ({
   value,
@@ -69,6 +146,10 @@ export const ChatInput = ({
   placeholder = 'The work is mysterious and important...',
   inputRef,
   voiceButton,
+  modelPicker,
+  thinkingLevelPicker,
+  webProviderPicker,
+  browserToggle,
   reasoningEnabled = false,
   onReasoningToggle,
   nanoBananaEnabled = false,
@@ -84,30 +165,28 @@ export const ChatInput = ({
   onFilesSelected,
   attachments = [],
   onRemoveAttachment,
-  chatMode = 'main',
-  onChatModeChange,
   contacts = [],
-  adsEnabled = true,
   controlMode = 'none',
   onControlModeChange,
-  browserConnected = false,
+  queuedSkills = [],
+  onQueueSkill,
+  onRemoveQueuedSkill,
+  onClearQueuedSkills,
+  slashSkills = [],
 }: ChatInputProps) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const actualRef = inputRef || textareaRef;
+  const formRef = useRef<HTMLFormElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isFocused, setIsFocused] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [brainMenuOpen, setBrainMenuOpen] = useState(false);
-  const [filesMenuOpen, setFilesMenuOpen] = useState(false);
   const [menuPosition, setMenuPosition] = useState<{ left: number; bottom: number } | null>(null);
   const [brainMenuPosition, setBrainMenuPosition] = useState<{ left: number; bottom: number } | null>(null);
-  const [filesMenuPosition, setFilesMenuPosition] = useState<{ left: number; bottom: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const brainMenuRef = useRef<HTMLDivElement>(null);
   const brainButtonRef = useRef<HTMLButtonElement>(null);
-  const filesMenuRef = useRef<HTMLDivElement>(null);
-  const filesButtonRef = useRef<HTMLButtonElement>(null);
 
   // Slash command menu state
   const [slashMenuOpen, setSlashMenuOpen] = useState(false);
@@ -122,6 +201,18 @@ export const ChatInput = ({
   const [mentionFilter, setMentionFilter] = useState('');
   const [mentionStartIndex, setMentionStartIndex] = useState(-1);
   const mentionMenuRef = useRef<HTMLDivElement>(null);
+
+  const getFloatingMenuAnchor = () => {
+    const inputRect = actualRef.current?.getBoundingClientRect();
+    const formRect = formRef.current?.getBoundingClientRect();
+    if (!inputRect) return null;
+
+    return {
+      left: inputRect.left,
+      width: Math.min(400, inputRect.width),
+      bottom: window.innerHeight - (formRect?.top ?? inputRect.top) + 10,
+    };
+  };
 
   // Close menu when clicking outside
   useEffect(() => {
@@ -155,22 +246,6 @@ export const ChatInput = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [brainMenuOpen]);
 
-  // Close files menu when clicking outside
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as Node;
-      const clickedMenu = filesMenuRef.current?.contains(target);
-      const clickedButton = filesButtonRef.current?.contains(target);
-      if (!clickedMenu && !clickedButton) {
-        setFilesMenuOpen(false);
-      }
-    };
-    if (filesMenuOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [filesMenuOpen]);
-
   // Calculate menu position when it opens
   useEffect(() => {
     if (menuOpen && buttonRef.current) {
@@ -193,86 +268,49 @@ export const ChatInput = ({
     }
   }, [brainMenuOpen]);
 
-  // Calculate files menu position when it opens
-  useEffect(() => {
-    if (filesMenuOpen && filesButtonRef.current) {
-      const rect = filesButtonRef.current.getBoundingClientRect();
-      setFilesMenuPosition({
-        left: rect.left,
-        bottom: window.innerHeight - rect.top + 8
-      });
-    }
-  }, [filesMenuOpen]);
-
   // Build slash commands array
-  const slashCommands: SlashCommand[] = [
-    ...(onDeepResearchToggle ? [{
-      id: 'light-research',
-      label: 'Light Research',
-      action: () => { onDeepResearchToggle(); },
-      isActive: deepResearchEnabled,
-    }] : []),
-    ...(onDeepResearchV2Toggle ? [{
-      id: 'deep-research',
-      label: 'Deep Research',
-      action: () => { onDeepResearchV2Toggle(); },
-      isActive: deepResearchV2Active,
-    }] : []),
-    ...(onReasoningToggle ? [{
-      id: 'reasoning',
-      label: 'Enable Reasoning',
-      action: () => { onReasoningToggle(); },
-      isActive: reasoningEnabled,
-    }] : []),
-    ...(onChatModeChange ? [{
-      id: 'coding',
-      label: 'Coding Agent',
-      action: () => { onChatModeChange(chatMode === 'main' ? 'coding' : 'main'); },
-      isActive: chatMode === 'coding',
-    }] : []),
-    ...(onNanoBananaToggle ? [{
-      id: 'nano-banana',
-      label: 'Nano Banana',
-      action: () => { onNanoBananaToggle(); },
-      isActive: nanoBananaEnabled,
-    }] : []),
-    ...(onVeoToggle ? [{
-      id: 'veo',
-      label: 'Veo 3.1',
-      action: () => { onVeoToggle(); },
-      isActive: veoEnabled,
-    }] : []),
-    ...(onSora2Toggle ? [{
-      id: 'sora2',
-      label: 'Sora 2',
-      action: () => { onSora2Toggle(); },
-      isActive: sora2Enabled,
-    }] : []),
-    // Control mode commands
-    ...(onControlModeChange ? [{
-      id: 'computer',
-      label: 'Computer Control',
-      action: () => { onControlModeChange(controlMode === 'mac' ? 'none' : 'mac'); },
-      isActive: controlMode === 'mac',
-    }] : []),
-    ...(onControlModeChange ? [{
-      id: 'browser',
-      label: 'Browser Control',
-      action: () => { onControlModeChange(controlMode === 'browser' ? 'none' : 'browser'); },
-      isActive: controlMode === 'browser',
-    }] : []),
-    {
-      id: 'files',
-      label: 'Add Files',
-      action: () => { fileInputRef.current?.click(); },
-      isActive: attachments.length > 0,
-    },
-  ];
+  const slashCommands: SlashCommand[] = [...slashSkills]
+    .sort((a, b) => {
+      const archetypeDiff = getArchetypeOrder(inferSkillArchetype(a)) - getArchetypeOrder(inferSkillArchetype(b));
+      if (archetypeDiff !== 0) return archetypeDiff;
+      const usefulnessDiff = getSkillSortScore(b) - getSkillSortScore(a);
+      if (usefulnessDiff !== 0) return usefulnessDiff;
+      return a.name.localeCompare(b.name);
+    })
+    .map((skill) => ({
+      id: `skill-${skill.name}`,
+      label: getSlashCommandLabel(skill),
+      description: skill.description,
+      keywords: [
+        skill.name,
+        skill.description,
+        getArchetypeLabel(skill),
+        ...(skill.slash_commands || []),
+      ],
+      meta: getArchetypeLabel(skill),
+      action: () => { onQueueSkill?.(skill); },
+      isActive: queuedSkills.some((queued) => queued.name === skill.name),
+      skill,
+    }));
 
   // Filter commands based on slash input
   const filteredCommands = slashCommands.filter(cmd =>
-    cmd.label.toLowerCase().includes(slashFilter.toLowerCase())
+    [cmd.label, cmd.description || '', ...(cmd.keywords || [])]
+      .join(' ')
+      .toLowerCase()
+      .includes(slashFilter.toLowerCase())
   );
+
+  const groupedFilteredCommands = filteredCommands.reduce<Array<{ category: string; commands: SlashCommand[] }>>((groups, command) => {
+    const category = command.meta || 'general';
+    const existing = groups.find((group) => group.category === category);
+    if (existing) {
+      existing.commands.push(command);
+    } else {
+      groups.push({ category, commands: [command] });
+    }
+    return groups;
+  }, []);
 
   // Filter contacts based on @ mention
   const filteredContacts = contacts.filter(contact =>
@@ -448,18 +486,18 @@ export const ChatInput = ({
     }
 
     // Handle slash menu navigation
-    if (slashMenuOpen && filteredCommands.length > 0) {
-      if (e.key === 'ArrowDown') {
+    if (slashMenuOpen) {
+      if (filteredCommands.length > 0 && e.key === 'ArrowDown') {
         e.preventDefault();
         setSlashMenuIndex(prev => (prev + 1) % filteredCommands.length);
         return;
       }
-      if (e.key === 'ArrowUp') {
+      if (filteredCommands.length > 0 && e.key === 'ArrowUp') {
         e.preventDefault();
         setSlashMenuIndex(prev => (prev - 1 + filteredCommands.length) % filteredCommands.length);
         return;
       }
-      if (e.key === 'Enter' || e.key === 'Tab') {
+      if (filteredCommands.length > 0 && (e.key === 'Enter' || e.key === 'Tab')) {
         e.preventDefault();
         selectSlashCommand(filteredCommands[slashMenuIndex]);
         return;
@@ -498,17 +536,13 @@ export const ChatInput = ({
   const isDisabled = disabled || !value.trim();
 
   const hasStatusIndicators =
-    chatMode === 'coding' ||
     nanoBananaEnabled ||
     veoEnabled ||
     sora2Enabled ||
     deepResearchEnabled ||
-    deepResearchV2Active ||
-    reasoningEnabled ||
-    controlMode !== 'none' ||
-    attachments.length > 0;
+    deepResearchV2Active;
 
-  const showStatusRow = adsEnabled || hasStatusIndicators;
+  const showStatusRow = hasStatusIndicators;
 
   const handleFileSelect = () => {
     fileInputRef.current?.click();
@@ -525,7 +559,7 @@ export const ChatInput = ({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="chat-input-form">
+    <form ref={formRef} onSubmit={handleSubmit} className="chat-input-form">
       {/* Hidden file input */}
       <input
         type="file"
@@ -534,42 +568,6 @@ export const ChatInput = ({
         style={{ display: 'none' }}
         multiple
       />
-      {/* Files menu rendered via portal so backdrop-filter works */}
-      {filesMenuOpen && attachments.length > 1 && filesMenuPosition && createPortal(
-        <div
-          className="chat-input-files-menu"
-          ref={filesMenuRef}
-          style={{
-            position: 'fixed',
-            left: filesMenuPosition.left,
-            bottom: filesMenuPosition.bottom
-          }}
-        >
-          {attachments.map((file) => (
-            <div
-              key={file.id}
-              className={`chat-input-files-menu-item ${file.status === 'uploading' ? 'uploading' : ''}`}
-            >
-              <span className="chat-input-files-menu-name" title={file.filename}>
-                {truncateFilename(file.filename, 24)} ({formatFileSize(file.fileSizeBytes)})
-                {file.status === 'uploading' && '...'}
-                {file.status === 'error' && ' !'}
-              </span>
-              {onRemoveAttachment && file.status !== 'uploading' && (
-                <button
-                  type="button"
-                  className="chat-input-files-menu-remove"
-                  onClick={() => onRemoveAttachment(file.id)}
-                  aria-label="Remove file"
-                >
-                  x
-                </button>
-              )}
-            </div>
-          ))}
-        </div>,
-        document.body
-      )}
       {menuOpen && menuPosition && createPortal(
         <div
           className="chat-input-menu"
@@ -681,37 +679,6 @@ export const ChatInput = ({
               )}
             </button>
           )}
-          {onChatModeChange && (
-            <button
-              type="button"
-              onClick={() => {
-                onChatModeChange(chatMode === 'main' ? 'coding' : 'main');
-                setMenuOpen(false);
-              }}
-              className={`chat-input-menu-item ${chatMode === 'coding' ? 'active' : ''}`}
-            >
-              <Zap size={14} fill="currentColor" />
-              <span>Coding Agent</span>
-              {chatMode === 'coding' && (
-                <svg
-                  className="chat-input-menu-check"
-                  width="14"
-                  height="14"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  <path
-                    d="M13 4L6 11L3 8"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              )}
-            </button>
-          )}
           {/* Control Mode Buttons */}
           {onControlModeChange && (
             <button
@@ -725,41 +692,6 @@ export const ChatInput = ({
               <Monitor size={14} />
               <span>Computer</span>
               {controlMode === 'mac' && (
-                <svg
-                  className="chat-input-menu-check"
-                  width="14"
-                  height="14"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  <path
-                    d="M13 4L6 11L3 8"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              )}
-            </button>
-          )}
-          {onControlModeChange && (
-            <button
-              type="button"
-              onClick={() => {
-                onControlModeChange(controlMode === 'browser' ? 'none' : 'browser');
-                setMenuOpen(false);
-              }}
-              className={`chat-input-menu-item ${controlMode === 'browser' ? 'active' : ''}`}
-              title={browserConnected ? 'Chrome connected' : 'Chrome not connected - Launch with CDP'}
-            >
-              <Globe size={14} />
-              <span>Browser</span>
-              {!browserConnected && controlMode !== 'browser' && (
-                <span style={{ fontSize: '10px', opacity: 0.6, marginLeft: '4px' }}>(offline)</span>
-              )}
-              {controlMode === 'browser' && (
                 <svg
                   className="chat-input-menu-check"
                   width="14"
@@ -799,13 +731,13 @@ export const ChatInput = ({
                 onReasoningToggle();
                 setBrainMenuOpen(false);
               }}
-              className={`chat-input-menu-item ${reasoningEnabled ? 'active' : ''}`}
+              className={`chat-input-menu-item ${reasoningEnabled ? 'active reasoning-active' : ''}`}
             >
               <Link size={14} />
               <span>Enable Reasoning</span>
               {reasoningEnabled && (
                 <svg
-                  className="chat-input-menu-check"
+                  className="chat-input-menu-check reasoning-active"
                   width="14"
                   height="14"
                   viewBox="0 0 16 16"
@@ -889,58 +821,57 @@ export const ChatInput = ({
         document.body
       )}
       {/* Slash Command Menu */}
-      {slashMenuOpen && filteredCommands.length > 0 && actualRef.current && createPortal(
+      {slashMenuOpen && actualRef.current && getFloatingMenuAnchor() && createPortal(
         <div
           className="slash-command-menu"
           ref={slashMenuRef}
           style={{
             position: 'fixed',
-            left: actualRef.current.getBoundingClientRect().left,
-            bottom: window.innerHeight - actualRef.current.getBoundingClientRect().top + 8,
-            width: Math.min(400, actualRef.current.getBoundingClientRect().width),
+            left: getFloatingMenuAnchor()!.left,
+            bottom: getFloatingMenuAnchor()!.bottom,
+            width: getFloatingMenuAnchor()!.width,
           }}
         >
-          {filteredCommands.map((cmd, index) => (
-            <button
-              key={cmd.id}
-              type="button"
-              className={`slash-command-item ${index === slashMenuIndex ? 'selected' : ''} ${cmd.isActive ? 'active' : ''}`}
-              onClick={() => selectSlashCommand(cmd)}
-              onMouseEnter={() => setSlashMenuIndex(index)}
-            >
-              <span className="slash-command-label">{cmd.label}</span>
-              {cmd.isActive && (
-                <svg
-                  className="slash-command-check"
-                  width="14"
-                  height="14"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                >
-                  <path
-                    d="M13 4L6 11L3 8"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              )}
-            </button>
+          {filteredCommands.length === 0 ? (
+            <div className="slash-command-empty">
+              {slashCommands.length === 0 ? 'No skills are available yet. Add skills from the Skills panel.' : 'No skills match that filter.'}
+            </div>
+          ) : groupedFilteredCommands.map((group) => (
+            <div key={group.category} className="slash-command-group">
+              <div className="slash-command-group-title">{group.category}</div>
+              {group.commands.map((cmd) => {
+                const index = filteredCommands.findIndex((candidate) => candidate.id === cmd.id);
+                return (
+                  <button
+                    key={cmd.id}
+                    type="button"
+                    className={`slash-command-item ${index === slashMenuIndex ? 'selected' : ''} ${cmd.isActive ? 'active' : ''}`}
+                    onClick={() => selectSlashCommand(cmd)}
+                    onMouseEnter={() => setSlashMenuIndex(index)}
+                  >
+                    <span className="slash-command-text">
+                      <span className="slash-command-label">{cmd.label}</span>
+                      {cmd.description ? <span className="slash-command-description">{cmd.description}</span> : null}
+                    </span>
+                    {cmd.meta ? <span className="slash-command-meta">{cmd.meta}</span> : null}
+                  </button>
+                );
+              })}
+            </div>
           ))}
         </div>,
         document.body
       )}
       {/* @ Mention Menu */}
-      {mentionMenuOpen && actualRef.current && createPortal(
+      {mentionMenuOpen && actualRef.current && getFloatingMenuAnchor() && createPortal(
         <div
           className="mention-menu"
           ref={mentionMenuRef}
           style={{
             position: 'fixed',
-            left: actualRef.current.getBoundingClientRect().left,
-            bottom: window.innerHeight - actualRef.current.getBoundingClientRect().top + 8,
-            width: Math.min(300, actualRef.current.getBoundingClientRect().width),
+            left: getFloatingMenuAnchor()!.left,
+            bottom: getFloatingMenuAnchor()!.bottom,
+            width: Math.min(300, getFloatingMenuAnchor()!.width),
           }}
         >
           {filteredContacts.length === 0 ? (
@@ -973,13 +904,90 @@ export const ChatInput = ({
         document.body
       )}
       <div className={`chat-input-wrapper ${isFocused ? 'focused' : ''}`}>
+        {queuedSkills.length > 0 && (
+          <div className="chat-input-queued-skills" aria-label="Skills queued for next message">
+            {queuedSkills.length > 1 ? (
+              <div className="chat-input-queued-skills-header">
+                <span className="chat-input-queued-skills-title">
+                  <CheckCircle2 size={12} />
+                  <span>Queued for next message</span>
+                </span>
+                {onClearQueuedSkills ? (
+                  <button
+                    type="button"
+                    className="chat-input-queued-skills-clear"
+                    onClick={onClearQueuedSkills}
+                  >
+                    Clear all
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            <div className="chat-input-queued-skills-list">
+              {queuedSkills.map((skill) => (
+                <div key={skill.name} className="chat-input-skill-chip" title={skill.description}>
+                  <span className="chat-input-skill-chip-label">Skill Ready</span>
+                  <span className="chat-input-skill-chip-name">{skill.name}</span>
+                  {onRemoveQueuedSkill ? (
+                    <button
+                      type="button"
+                      className="chat-input-skill-chip-remove"
+                      onClick={() => onRemoveQueuedSkill(skill.name)}
+                      aria-label={`Remove queued skill ${skill.name}`}
+                    >
+                      x
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {attachments.length > 0 && (
+          <div className="chat-input-attachments-preview" aria-label="Attached files">
+            {attachments.map((file) => {
+              const isUploading = file.status === 'uploading';
+              const isError = file.status === 'error';
+
+              return (
+                <div
+                  key={file.id}
+                  className={`chat-input-attachment-chip ${isUploading ? 'uploading' : ''} ${isError ? 'error' : ''}`}
+                  title={file.filename}
+                >
+                  <Paperclip size={13} className="chat-input-attachment-icon" />
+                  <div className="chat-input-attachment-content">
+                    <span className="chat-input-attachment-name">{truncateFilename(file.filename, 34)}</span>
+                    <span className={`chat-input-attachment-meta ${isError ? 'error' : ''}`}>
+                      {formatFileSize(file.fileSizeBytes)}
+                      {isUploading && ' • Uploading...'}
+                      {isError && ' • Upload failed'}
+                    </span>
+                  </div>
+                  {onRemoveAttachment && !isUploading && (
+                    <button
+                      type="button"
+                      className="chat-input-attachment-remove"
+                      onClick={() => onRemoveAttachment(file.id)}
+                      aria-label={`Remove ${file.filename}`}
+                    >
+                      x
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         <div className="chat-input-main-row">
           <div className="chat-input-main-left">
             <button
               ref={buttonRef}
               type="button"
               onClick={() => setMenuOpen(!menuOpen)}
-              className={`chat-input-plus-button ${nanoBananaEnabled || veoEnabled || sora2Enabled || chatMode === 'coding' || attachments.length > 0 || controlMode !== 'none' ? 'has-active' : ''}`}
+              className={`chat-input-plus-button ${nanoBananaEnabled || veoEnabled || sora2Enabled || attachments.length > 0 || controlMode === 'mac' ? 'has-active' : ''}`}
               title="Options"
             >
               <Plus size={14} />
@@ -988,7 +996,7 @@ export const ChatInput = ({
               ref={brainButtonRef}
               type="button"
               onClick={() => setBrainMenuOpen(!brainMenuOpen)}
-              className={`chat-input-brain-button ${reasoningEnabled || deepResearchEnabled || deepResearchV2Active ? 'has-active' : ''}`}
+              className={`chat-input-brain-button ${reasoningEnabled || deepResearchEnabled || deepResearchV2Active ? 'has-active' : ''} ${reasoningEnabled ? 'reasoning-active' : ''}`}
               title="Thinking Options"
             >
               <Brain size={14} />
@@ -1023,13 +1031,6 @@ export const ChatInput = ({
 
         {showStatusRow && (
           <div className="chat-input-status-row">
-            {adsEnabled && <CorporateAdBanner />}
-            {chatMode === 'coding' && (
-              <span className="chat-input-active-indicator chat-input-coding-indicator" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <Zap size={12} fill="currentColor" />
-                Coding Agent
-              </span>
-            )}
             {nanoBananaEnabled && (
               <span className="chat-input-active-indicator chat-input-nano-banana-indicator">🍌 Nano Banana</span>
             )}
@@ -1057,66 +1058,38 @@ export const ChatInput = ({
                 Deep Research
               </span>
             )}
-            {reasoningEnabled && (
-              <span className="chat-input-active-indicator chat-input-reasoning-indicator" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <Link size={12} />
-                Reasoning
-              </span>
-            )}
             {controlMode === 'mac' && (
               <span className="chat-input-active-indicator chat-input-control-indicator" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                 <Monitor size={12} />
                 Computer
               </span>
             )}
-            {controlMode === 'browser' && (
-              <span
-                className="chat-input-active-indicator chat-input-control-indicator"
-                style={{ display: 'flex', alignItems: 'center', gap: '4px' }}
-                title={browserConnected ? 'Chrome connected' : 'Chrome not connected'}
-              >
-                <Globe size={12} />
-                Browser
-                {!browserConnected && (
-                  <span style={{ fontSize: '10px', opacity: 0.7, color: '#ff9500' }}>(offline)</span>
-                )}
-              </span>
+          </div>
+        )}
+        {(modelPicker || thinkingLevelPicker || webProviderPicker || browserToggle) && (
+          <div className="chat-input-bottom-bar">
+            {modelPicker && (
+              <div className="chat-input-model-slot">
+                {modelPicker}
+              </div>
             )}
-            {attachments.length === 1 && (
-              <span
-                className={`chat-input-active-indicator chat-input-file-indicator ${attachments[0].status === 'uploading' ? 'uploading' : ''}`}
-                title={attachments[0].filename}
-              >
-                {truncateFilename(attachments[0].filename)} ({formatFileSize(attachments[0].fileSizeBytes)})
-                {attachments[0].status === 'uploading' && '...'}
-                {attachments[0].status === 'error' && ' !'}
-                {onRemoveAttachment && attachments[0].status !== 'uploading' && (
-                  <button
-                    type="button"
-                    className="chat-input-file-remove"
-                    onClick={() => onRemoveAttachment(attachments[0].id)}
-                    aria-label="Remove file"
-                  >
-                    x
-                  </button>
-                )}
-              </span>
+            {thinkingLevelPicker && (
+              <div className="chat-input-model-slot">
+                {thinkingLevelPicker}
+              </div>
             )}
-            {attachments.length > 1 && (
-              <button
-                ref={filesButtonRef}
-                type="button"
-                className="chat-input-active-indicator chat-input-files-button"
-                onClick={() => setFilesMenuOpen(!filesMenuOpen)}
-              >
-                {attachments.length} Files Added
-              </button>
+            {webProviderPicker && (
+              <div className="chat-input-model-slot">
+                {webProviderPicker}
+              </div>
+            )}
+            {browserToggle && (
+              <div className="chat-input-model-slot">
+                {browserToggle}
+              </div>
             )}
           </div>
         )}
-        <div className="chat-input-hint-outer">
-          <span className="chat-input-hint">Shift+Enter for new line</span>
-        </div>
       </div>
     </form>
   );

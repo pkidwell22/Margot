@@ -45,11 +45,18 @@ allowed_tools:
   - browser_select_option
 force_inject: false
 available_only: false
+slash_commands:
+  - google-workspace
+
 ---
 
 # Google Workspace Web Automation
 
+> **For API-native text editing** (Docs, Slides, Sheets content changes, Drive attachments), prefer the `google-workspace-api` skill or `/gdocs` / `/gslides` / `/gsheets-semantic` commands. **For professional formatting workflows** (structure normalization, templates, markdown publishing), prefer the `google-docs-formatting` skill (`/gdf`). This browser skill is for **visual formatting, layout, and UI-only tasks** that neither the API tools nor the formatting skill can handle — use it only after `google-docs-formatting` determines browser escalation is needed.
+
 ## Google Docs
+
+For creating a new Google Doc from generated text or a chat summary, do not use this browser skill as the default path. Prefer the API-native `google-workspace-api` skill and `docs_create_document`, then return here only if visual formatting or layout changes are needed.
 
 **Navigation**: Direct URL format is `https://docs.google.com/document/d/{DOC_ID}/edit`
 

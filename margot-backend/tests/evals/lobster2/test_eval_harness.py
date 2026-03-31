@@ -235,8 +235,9 @@ class TestScenarioStructure:
     def test_pack_a_has_3_scenarios(self):
         assert len(ALL_PACKS["A"]) == 3
 
-    def test_pack_b_has_3_scenarios(self):
-        assert len(ALL_PACKS["B"]) == 3
+    def test_pack_b_removed_in_bar005(self):
+        # BAR-005: Upwork adapter scenarios removed (adapter deleted)
+        assert len(ALL_PACKS["B"]) == 0
 
     def test_pack_c_has_3_scenarios(self):
         assert len(ALL_PACKS["C"]) == 3
@@ -250,9 +251,10 @@ class TestScenarioStructure:
     def test_pack_f_has_3_scenarios(self):
         assert len(ALL_PACKS["F"]) == 3
 
-    def test_total_scenarios_is_20(self):
+    def test_total_scenarios_is_17(self):
+        # Was 20; 3 Upwork adapter scenarios removed in BAR-005
         total = sum(len(v) for v in ALL_PACKS.values())
-        assert total == 20
+        assert total == 17
 
     def test_stage_packs_defined(self):
         assert STAGE_PACKS["stage1"] == ["A", "B"]
@@ -440,23 +442,7 @@ class TestScenarioExecution:
         assert result.failure_code == "form_validation_blocked"
         assert result.graceful_failure is True
 
-    @pytest.mark.asyncio
-    async def test_scenario_b1_job_detail(self, tmp_path):
-        scenario = ALL_PACKS["B"][0]
-        result = await scenario.execute(tmp_path)
-        assert result.passed is True
-
-    @pytest.mark.asyncio
-    async def test_scenario_b2_fields_filled(self, tmp_path):
-        scenario = ALL_PACKS["B"][1]
-        result = await scenario.execute(tmp_path)
-        assert result.passed is True
-
-    @pytest.mark.asyncio
-    async def test_scenario_b3_submit(self, tmp_path):
-        scenario = ALL_PACKS["B"][2]
-        result = await scenario.execute(tmp_path)
-        assert result.passed is True
+    # BAR-005: test_scenario_b1/b2/b3 removed (Upwork adapter deleted)
 
     @pytest.mark.asyncio
     async def test_scenario_c1_auth_required(self, tmp_path):

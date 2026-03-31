@@ -101,7 +101,9 @@ class ResearcherAgent:
         self.worker: Optional[WorkerService] = None
         if WORKER_CONFIG.enabled:
             self.worker = get_worker_service()
-            logger.info(f"[AGENT-{agent_id}] Worker compression enabled (model: {WORKER_CONFIG.model})")
+            logger.info(
+                f"[AGENT-{agent_id}] Worker compression enabled (model: {WORKER_CONFIG.model})"
+            )
 
         # Log available tools
         stats = self.tool_filter.get_statistics()
@@ -135,9 +137,7 @@ class ResearcherAgent:
             base_prompt = self._get_inline_prompt()
 
         # Format key questions
-        key_questions = "\n".join(
-            f"- {q}" for q in self.angle.key_questions
-        )
+        key_questions = "\n".join(f"- {q}" for q in self.angle.key_questions)
 
         # Format suggested search types
         search_types = ", ".join(self.angle.suggested_search_types)
@@ -210,12 +210,12 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
                         "properties": {
                             "query": {
                                 "type": "string",
-                                "description": "The search query"
+                                "description": "The search query",
                             }
                         },
-                        "required": ["query"]
-                    }
-                }
+                        "required": ["query"],
+                    },
+                },
             },
             {
                 "type": "function",
@@ -225,15 +225,12 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
                     "parameters": {
                         "type": "object",
                         "properties": {
-                            "url": {
-                                "type": "string",
-                                "description": "The URL to fetch"
-                            }
+                            "url": {"type": "string", "description": "The URL to fetch"}
                         },
-                        "required": ["url"]
-                    }
-                }
-            }
+                        "required": ["url"],
+                    },
+                },
+            },
         ]
 
     async def execute_tool(self, tool_name: str, arguments: dict) -> Any:
@@ -251,7 +248,9 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
             logger.warning(
                 f"[AGENT-{self.agent_id}] Blocked tool '{tool_name}': {reason}"
             )
-            return {"error": f"Tool '{tool_name}' is not available for research. Reason: {reason}"}
+            return {
+                "error": f"Tool '{tool_name}' is not available for research. Reason: {reason}"
+            }
 
         self.tool_calls_made += 1
 
@@ -263,7 +262,6 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
             "search_arxiv",
             "search_pubmed",
             "search_stackexchange",
-            "search_news",
         }
 
         try:
@@ -293,40 +291,51 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
                 elif isinstance(result, dict) and "results" in result:
                     result_count = len(result.get("results", []))
 
-                self.searches_performed.append(SearchRecord(
-                    query=query,
-                    search_type=search_type,
-                    phase=self._estimate_phase(),
-                    results_count=result_count,
-                    strategy_type=strategy_type,  # DRP3-004
-                    tool_name=tool_name,  # Track which tool was used
-                ))
+                self.searches_performed.append(
+                    SearchRecord(
+                        query=query,
+                        search_type=search_type,
+                        phase=self._estimate_phase(),
+                        results_count=result_count,
+                        strategy_type=strategy_type,  # DRP3-004
+                        tool_name=tool_name,  # Track which tool was used
+                    )
+                )
 
                 # Emit search event for ALL search tools (not just web_search)
                 if self.emit_event:
-                    total_sources = sum(s.results_count for s in self.searches_performed)
-                    await self.emit_event({
-                        "type": "deep_v2_agent_search",
-                        "agent_id": self.agent_id,
-                        "query": query,
-                        "tool": tool_name,
-                        "search_count": len(self.searches_performed),
-                        "source_count": total_sources,
-                    })
+                    total_sources = sum(
+                        s.results_count for s in self.searches_performed
+                    )
+                    await self.emit_event(
+                        {
+                            "type": "deep_v2_agent_search",
+                            "agent_id": self.agent_id,
+                            "query": query,
+                            "tool": tool_name,
+                            "search_count": len(self.searches_performed),
+                            "source_count": total_sources,
+                        }
+                    )
 
                 # Collect images from search results (for essay generation)
                 if isinstance(result, dict) and result.get("images"):
                     for img in result["images"][:3]:  # Max 3 per search
-                        img_url = img.get("imageUrl") or img.get("url") or img.get("src")
+                        img_url = (
+                            img.get("imageUrl") or img.get("url") or img.get("src")
+                        )
                         if img_url and img_url.startswith("http"):
-                            self.collected_images.append({
-                                "url": img_url,
-                                "alt": img.get("title") or img.get("alt", ""),
-                                "source_url": img.get("sourceUrl") or img.get("url", ""),
-                                "source_title": img.get("title", ""),
-                                "width": img.get("imageWidth"),
-                                "height": img.get("imageHeight"),
-                            })
+                            self.collected_images.append(
+                                {
+                                    "url": img_url,
+                                    "alt": img.get("title") or img.get("alt", ""),
+                                    "source_url": img.get("sourceUrl")
+                                    or img.get("url", ""),
+                                    "source_title": img.get("title", ""),
+                                    "width": img.get("imageWidth"),
+                                    "height": img.get("imageHeight"),
+                                }
+                            )
                     if self.collected_images:
                         logger.debug(
                             f"[AGENT-{self.agent_id}] Collected {len(result['images'][:3])} images "
@@ -335,9 +344,11 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
 
                 # Compress ALL search tool results using worker (70-85% token savings)
                 # This includes: web_search, lookup_wikipedia, search_arxiv,
-                # search_pubmed, search_stackexchange, search_news
+                # search_pubmed, search_stackexchange
                 if self.worker and result and tool_name in SEARCH_TOOLS:
-                    result = await self._compress_search_results(result, query, tool_name)
+                    result = await self._compress_search_results(
+                        result, query, tool_name
+                    )
 
             return result
 
@@ -351,17 +362,25 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
 
         # Critical/criticism keywords (highest priority)
         criticism_keywords = [
-            "criticism", "critique", "problems with", "issues with",
-            "arguments against", "drawbacks", "limitations", "failures",
-            "controversy", "debate", "opposition", "skeptic", "wrong"
+            "criticism",
+            "critique",
+            "problems with",
+            "issues with",
+            "arguments against",
+            "drawbacks",
+            "limitations",
+            "failures",
+            "controversy",
+            "debate",
+            "opposition",
+            "skeptic",
+            "wrong",
         ]
         if any(kw in query_lower for kw in criticism_keywords):
             return SearchType.CRITICISM
 
         # Verification keywords
-        verification_keywords = [
-            "verify", "confirm", "fact check", "true or false"
-        ]
+        verification_keywords = ["verify", "confirm", "fact check", "true or false"]
         if any(kw in query_lower for kw in verification_keywords):
             return SearchType.VERIFICATION
 
@@ -379,19 +398,47 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
         query_lower = query.lower()
 
         # Map query content to strategy types
-        if any(kw in query_lower for kw in ["criticism", "problems", "against", "wrong", "failures"]):
+        if any(
+            kw in query_lower
+            for kw in ["criticism", "problems", "against", "wrong", "failures"]
+        ):
             return "critical"
-        if any(kw in query_lower for kw in ["definition", "what is", "explained", "overview"]):
+        if any(
+            kw in query_lower
+            for kw in ["definition", "what is", "explained", "overview"]
+        ):
             return "definitional"
-        if any(kw in query_lower for kw in ["history", "evolution", "timeline", "2024", "2025", "future"]):
+        if any(
+            kw in query_lower
+            for kw in ["history", "evolution", "timeline", "2024", "2025", "future"]
+        ):
             return "temporal"
-        if any(kw in query_lower for kw in ["site:edu", "site:gov", "academic", "peer reviewed", "journal"]):
+        if any(
+            kw in query_lower
+            for kw in ["site:edu", "site:gov", "academic", "peer reviewed", "journal"]
+        ):
             return "expert"
-        if any(kw in query_lower for kw in ["vs", "compared", "pros cons", "advantages", "disadvantages"]):
+        if any(
+            kw in query_lower
+            for kw in ["vs", "compared", "pros cons", "advantages", "disadvantages"]
+        ):
             return "comparative"
-        if any(kw in query_lower for kw in ["data", "statistics", "research", "study", "evidence", "empirical"]):
+        if any(
+            kw in query_lower
+            for kw in [
+                "data",
+                "statistics",
+                "research",
+                "study",
+                "evidence",
+                "empirical",
+            ]
+        ):
             return "evidential"
-        if any(kw in query_lower for kw in ["perspective", "view", "benefits", "opposes", "stakeholder"]):
+        if any(
+            kw in query_lower
+            for kw in ["perspective", "view", "benefits", "opposes", "stakeholder"]
+        ):
             return "stakeholder"
 
         return "general"
@@ -428,7 +475,9 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
         else:
             return 5  # Synthesis
 
-    async def _compress_search_results(self, result: Any, query: str, tool_name: str = "web_search") -> Any:
+    async def _compress_search_results(
+        self, result: Any, query: str, tool_name: str = "web_search"
+    ) -> Any:
         """
         Compress search results using the worker service.
 
@@ -487,13 +536,17 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
                     f"{metrics['chars_saved']:,} chars saved"
                 )
 
+            # Mark as already-processed so the context launderer skips re-summarization
+            from app.services.context_launderer import mark_as_processed
+
             # Return in same format as input
             if isinstance(result, list):
-                return compressed_items
+                marked = {"data": compressed_items}
+                return mark_as_processed(marked)
             else:
                 result["data"] = compressed_items
                 result["compressed"] = True
-                return result
+                return mark_as_processed(result)
 
         except Exception as e:
             logger.warning(
@@ -517,15 +570,17 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
 
         # Emit start event
         if self.emit_event:
-            await self.emit_event({
-                "type": "deep_v2_agent_started",
-                "agent_id": self.agent_id,
-                "angle_title": self.angle.title,
-                "model": self.config.model,
-            })
+            await self.emit_event(
+                {
+                    "type": "deep_v2_agent_started",
+                    "agent_id": self.agent_id,
+                    "angle_title": self.angle.title,
+                    "model": self.config.model,
+                }
+            )
 
         # Build initial messages
-        messages = [
+        messages: List[Dict[str, Any]] = [
             {"role": "system", "content": self.system_prompt},
             {"role": "user", "content": self._build_research_prompt()},
         ]
@@ -583,22 +638,26 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
                             )
                             # Note: SSE search events are now emitted in execute_tool() for ALL search tools
 
-                            tool_results.append({
-                                "tool_call_id": tool_call.id,
-                                "name": tool_call.function.name,
-                                "result": result,
-                            })
+                            tool_results.append(
+                                {
+                                    "tool_call_id": tool_call.id,
+                                    "name": tool_call.function.name,
+                                    "result": result,
+                                }
+                            )
 
                         except Exception as e:
                             logger.error(f"Tool execution error: {e}")
-                            tool_results.append({
-                                "tool_call_id": tool_call.id,
-                                "name": tool_call.function.name,
-                                "result": {"error": str(e)},
-                            })
+                            tool_results.append(
+                                {
+                                    "tool_call_id": tool_call.id,
+                                    "name": tool_call.function.name,
+                                    "result": {"error": str(e)},
+                                }
+                            )
 
                     # Add assistant message with tool calls
-                    messages.append({
+                    assistant_message: Dict[str, Any] = {
                         "role": "assistant",
                         "content": response.get("content", ""),
                         "tool_calls": [
@@ -608,23 +667,31 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
                                 "function": {
                                     "name": tc.function.name,
                                     "arguments": tc.function.arguments,
-                                }
+                                },
                             }
                             for tc in tool_calls
                         ],
-                    })
+                    }
+                    messages.append(assistant_message)
 
-                    # Add tool results
+                    # Add tool results (processed through context launderer)
+                    from app.services.context_launderer import get_context_launderer
+
+                    _v2_cl = get_context_launderer()
                     for tr in tool_results:
-                        result_str = json.dumps(tr["result"], default=str)
-                        if len(result_str) > 15000:
-                            result_str = result_str[:15000] + "... [truncated]"
-
-                        messages.append({
-                            "role": "tool",
-                            "tool_call_id": tr["tool_call_id"],
-                            "content": result_str,
-                        })
+                        _v2_laundered = await _v2_cl.process_for_llm(
+                            tool_name=tr["name"],
+                            raw_result=tr["result"],
+                            source_context="deep_research_v2",
+                            max_output_chars=15000,
+                        )
+                        messages.append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": tr["tool_call_id"],
+                                "content": _v2_laundered.content,
+                            }
+                        )
 
                 else:
                     # No tool calls from model
@@ -636,17 +703,21 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
                             f"[AGENT-{self.agent_id}] Model returned no tool calls with only "
                             f"{search_count} searches. Prompting for more research."
                         )
-                        messages.append({
-                            "role": "assistant",
-                            "content": response.get("content", "")
-                        })
-                        messages.append({
-                            "role": "user",
-                            "content": f"You have only performed {search_count} searches so far. "
-                            f"You MUST use the web_search tool to continue researching. "
-                            f"Perform more searches to gather sufficient evidence before writing your report. "
-                            f"Minimum required: {min_searches_before_stop} searches."
-                        })
+                        messages.append(
+                            {
+                                "role": "assistant",
+                                "content": response.get("content", ""),
+                            }
+                        )
+                        messages.append(
+                            {
+                                "role": "user",
+                                "content": f"You have only performed {search_count} searches so far. "
+                                f"You MUST use the web_search tool to continue researching. "
+                                f"Perform more searches to gather sufficient evidence before writing your report. "
+                                f"Minimum required: {min_searches_before_stop} searches.",
+                            }
+                        )
                         continue
 
                     # Agent has done enough research
@@ -668,13 +739,15 @@ Include: Executive Summary, Findings (with evidence & confidence), Contradiction
 
         # Emit complete event
         if self.emit_event:
-            await self.emit_event({
-                "type": "deep_v2_agent_complete",
-                "agent_id": self.agent_id,
-                "searches": len(self.searches_performed),
-                "word_count": report.word_count,
-                "sources": len(report.sources),
-            })
+            await self.emit_event(
+                {
+                    "type": "deep_v2_agent_complete",
+                    "agent_id": self.agent_id,
+                    "searches": len(self.searches_performed),
+                    "word_count": report.word_count,
+                    "sources": len(report.sources),
+                }
+            )
 
         return report
 
@@ -695,14 +768,14 @@ Start with Phase 1 (Scope Definition), then proceed through the phases.
 """
 
     async def _generate_report(
-        self,
-        messages: List[dict],
-        start_time: float
+        self, messages: List[Dict[str, Any]], start_time: float
     ) -> ResearchReport:
         """Generate the final research report with streaming."""
 
         logger.info(f"[AGENT-{self.agent_id}] === STARTING REPORT GENERATION ===")
-        logger.info(f"[AGENT-{self.agent_id}] emit_event callback present: {self.emit_event is not None}")
+        logger.info(
+            f"[AGENT-{self.agent_id}] emit_event callback present: {self.emit_event is not None}"
+        )
 
         # Ask LLM to produce final report
         report_prompt = """Now produce your final research report following the exact format specified in your system prompt.
@@ -727,7 +800,9 @@ Output the complete markdown report now."""
             chunk_buffer = ""
             CHUNK_SIZE = 80  # Characters to buffer before emitting
 
-            logger.info(f"[AGENT-{self.agent_id}] Starting LLM stream for report (model: {self.config.model})")
+            logger.info(
+                f"[AGENT-{self.agent_id}] Starting LLM stream for report (model: {self.config.model})"
+            )
             chunk_count = 0
 
             # Stream the report generation
@@ -743,36 +818,52 @@ Output the complete markdown report now."""
 
                 # Log first chunk and every 50th chunk
                 if chunk_count == 1 or chunk_count % 50 == 0:
-                    logger.info(f"[AGENT-{self.agent_id}] Stream chunk #{chunk_count}: {len(chunk)} chars")
+                    logger.info(
+                        f"[AGENT-{self.agent_id}] Stream chunk #{chunk_count}: {len(chunk)} chars"
+                    )
 
                 # Emit chunk event when buffer is full
                 if len(chunk_buffer) >= CHUNK_SIZE:
                     if self.emit_event:
-                        logger.info(f"[AGENT-{self.agent_id}] REPORT CHUNK: {len(chunk_buffer)} chars (total: {len(raw_report)})")
-                        await self.emit_event({
-                            "type": "deep_v2_agent_report_chunk",
-                            "agent_id": self.agent_id,
-                            "chunk": chunk_buffer,
-                            "total_length": len(raw_report),
-                        })
+                        logger.info(
+                            f"[AGENT-{self.agent_id}] REPORT CHUNK: {len(chunk_buffer)} chars (total: {len(raw_report)})"
+                        )
+                        await self.emit_event(
+                            {
+                                "type": "deep_v2_agent_report_chunk",
+                                "agent_id": self.agent_id,
+                                "chunk": chunk_buffer,
+                                "total_length": len(raw_report),
+                            }
+                        )
                     else:
-                        logger.warning(f"[AGENT-{self.agent_id}] Report chunk DROPPED (no emit_event): {len(chunk_buffer)} chars")
+                        logger.warning(
+                            f"[AGENT-{self.agent_id}] Report chunk DROPPED (no emit_event): {len(chunk_buffer)} chars"
+                        )
                     chunk_buffer = ""
 
-            logger.info(f"[AGENT-{self.agent_id}] Stream complete: {chunk_count} total chunks, {len(raw_report)} total chars")
+            logger.info(
+                f"[AGENT-{self.agent_id}] Stream complete: {chunk_count} total chunks, {len(raw_report)} total chars"
+            )
 
             # Emit any remaining buffer
             if chunk_buffer:
                 if self.emit_event:
-                    logger.info(f"[AGENT-{self.agent_id}] FINAL REPORT CHUNK: {len(chunk_buffer)} chars (total: {len(raw_report)})")
-                    await self.emit_event({
-                        "type": "deep_v2_agent_report_chunk",
-                        "agent_id": self.agent_id,
-                        "chunk": chunk_buffer,
-                        "total_length": len(raw_report),
-                    })
+                    logger.info(
+                        f"[AGENT-{self.agent_id}] FINAL REPORT CHUNK: {len(chunk_buffer)} chars (total: {len(raw_report)})"
+                    )
+                    await self.emit_event(
+                        {
+                            "type": "deep_v2_agent_report_chunk",
+                            "agent_id": self.agent_id,
+                            "chunk": chunk_buffer,
+                            "total_length": len(raw_report),
+                        }
+                    )
                 else:
-                    logger.warning(f"[AGENT-{self.agent_id}] Final report chunk DROPPED (no emit_event): {len(chunk_buffer)} chars")
+                    logger.warning(
+                        f"[AGENT-{self.agent_id}] Final report chunk DROPPED (no emit_event): {len(chunk_buffer)} chars"
+                    )
 
         except Exception as e:
             logger.error(f"[AGENT-{self.agent_id}] Report generation error: {e}")
@@ -790,14 +881,14 @@ Output the complete markdown report now."""
         word_count = len(raw_report.split())
 
         # Extract title
-        title_match = re.search(r'^#\s+(.+?)(?:\n|$)', raw_report, re.MULTILINE)
+        title_match = re.search(r"^#\s+(.+?)(?:\n|$)", raw_report, re.MULTILINE)
         title = title_match.group(1) if title_match else f"{self.angle.title} Report"
 
         # Extract executive summary
         exec_match = re.search(
-            r'##\s+Executive Summary\s*\n(.*?)(?=\n##|\Z)',
+            r"##\s+Executive Summary\s*\n(.*?)(?=\n##|\Z)",
             raw_report,
-            re.DOTALL | re.IGNORECASE
+            re.DOTALL | re.IGNORECASE,
         )
         executive_summary = exec_match.group(1).strip() if exec_match else ""
 
@@ -809,41 +900,41 @@ Output the complete markdown report now."""
 
         # Extract contradictions
         contra_match = re.search(
-            r'##\s+Contradictions.*?\n(.*?)(?=\n##|\Z)',
+            r"##\s+Contradictions.*?\n(.*?)(?=\n##|\Z)",
             raw_report,
-            re.DOTALL | re.IGNORECASE
+            re.DOTALL | re.IGNORECASE,
         )
         contradictions = []
         if contra_match:
-            for line in contra_match.group(1).strip().split('\n'):
+            for line in contra_match.group(1).strip().split("\n"):
                 line = line.strip()
-                if line.startswith('-') or line.startswith('*'):
+                if line.startswith("-") or line.startswith("*"):
                     contradictions.append(line[1:].strip())
 
         # Extract information gaps
         gaps_match = re.search(
-            r'##\s+Information Gaps\s*\n(.*?)(?=\n##|\Z)',
+            r"##\s+Information Gaps\s*\n(.*?)(?=\n##|\Z)",
             raw_report,
-            re.DOTALL | re.IGNORECASE
+            re.DOTALL | re.IGNORECASE,
         )
         info_gaps = []
         if gaps_match:
-            for line in gaps_match.group(1).strip().split('\n'):
+            for line in gaps_match.group(1).strip().split("\n"):
                 line = line.strip()
-                if line.startswith('-') or line.startswith('*'):
+                if line.startswith("-") or line.startswith("*"):
                     info_gaps.append(line[1:].strip())
 
         # Extract novel insights
         insights_match = re.search(
-            r'##\s+Novel Insights\s*\n(.*?)(?=\n##|\Z)',
+            r"##\s+Novel Insights\s*\n(.*?)(?=\n##|\Z)",
             raw_report,
-            re.DOTALL | re.IGNORECASE
+            re.DOTALL | re.IGNORECASE,
         )
         novel_insights = []
         if insights_match:
-            for line in insights_match.group(1).strip().split('\n'):
+            for line in insights_match.group(1).strip().split("\n"):
                 line = line.strip()
-                if line.startswith('-') or line.startswith('*'):
+                if line.startswith("-") or line.startswith("*"):
                     novel_insights.append(line[1:].strip())
 
         execution_time = time.time() - start_time
@@ -876,66 +967,90 @@ Output the complete markdown report now."""
         # Matches: ## Sources, ### Sources, **Sources**, Sources (standalone)
         # Also matches: References, Citations, Sources Used, Works Cited
         sources_match = re.search(
-            r'(?:#{1,4}\s+|\*\*)?(?:Sources?|References|Citations?|Works\s+Cited)\*?\*?(?:\s+Used|\s+Consulted)?\s*:?\s*\n(.*?)(?=\n#{1,4}\s+[A-Z]|\n\*\*[A-Z]|---|\nResearch Statistics|\n\n#{1,4}|\Z)',
+            r"(?:#{1,4}\s+|\*\*)?(?:Sources?|References|Citations?|Works\s+Cited)\*?\*?(?:\s+Used|\s+Consulted)?\s*:?\s*\n(.*?)(?=\n#{1,4}\s+[A-Z]|\n\*\*[A-Z]|---|\nResearch Statistics|\n\n#{1,4}|\Z)",
             raw_report,
-            re.DOTALL | re.IGNORECASE
+            re.DOTALL | re.IGNORECASE,
         )
 
         if not sources_match:
             # Fallback: Try to find any section with URLs
-            logger.debug(f"[AGENT-{self.agent_id}] No sources section found via regex, trying URL fallback")
+            logger.debug(
+                f"[AGENT-{self.agent_id}] No sources section found via regex, trying URL fallback"
+            )
             # Extract all URLs with surrounding context
-            url_matches = re.findall(r'(?:\d+\.|\-|\*)\s*\[?([^\]]*?)\]?\s*\(?https?://([^\s\)]+)\)?', raw_report)
+            url_matches = re.findall(
+                r"(?:\d+\.|\-|\*)\s*\[?([^\]]*?)\]?\s*\(?https?://([^\s\)]+)\)?",
+                raw_report,
+            )
             for title, url_part in url_matches[:10]:  # Limit to 10 sources
-                title = title.strip(' []()') or f"Source from {url_part.split('/')[0]}"
-                sources.append(Source(
-                    url=f"https://{url_part}",
-                    title=title[:200],
-                    credibility_tier=3,
-                ))
+                title = title.strip(" []()") or f"Source from {url_part.split('/')[0]}"
+                sources.append(
+                    Source(
+                        url=f"https://{url_part}",
+                        title=title[:200],
+                        credibility_tier=3,
+                    )
+                )
             if sources:
-                logger.info(f"[AGENT-{self.agent_id}] Extracted {len(sources)} sources via URL fallback")
+                logger.info(
+                    f"[AGENT-{self.agent_id}] Extracted {len(sources)} sources via URL fallback"
+                )
             return sources
 
         sources_text = sources_match.group(1)
-        logger.debug(f"[AGENT-{self.agent_id}] Found sources section: {len(sources_text)} chars")
+        logger.debug(
+            f"[AGENT-{self.agent_id}] Found sources section: {len(sources_text)} chars"
+        )
 
         # Parse numbered list or bullet list
-        for line in sources_text.strip().split('\n'):
+        for line in sources_text.strip().split("\n"):
             line = line.strip()
             # Skip empty lines or lines that don't look like source entries
             if not line:
                 continue
             # Accept: numbered (1. 2.), bullets (- *), or markdown links [
-            if not (line[0].isdigit() or line.startswith('-') or line.startswith('*') or line.startswith('[')):
+            if not (
+                line[0].isdigit()
+                or line.startswith("-")
+                or line.startswith("*")
+                or line.startswith("[")
+            ):
                 continue
 
             # Try to extract URL - handle both markdown links and bare URLs
-            url_match = re.search(r'\((https?://[^\)]+)\)', line)
+            url_match = re.search(r"\((https?://[^\)]+)\)", line)
             if not url_match:
-                url_match = re.search(r'(https?://[^\s\)]+)', line)
+                url_match = re.search(r"(https?://[^\s\)]+)", line)
             url = url_match.group(1) if url_match else ""
 
             # Try to extract tier
-            tier_match = re.search(r'Tier\s*(\d)', line, re.IGNORECASE)
+            tier_match = re.search(r"Tier\s*(\d)", line, re.IGNORECASE)
             tier = int(tier_match.group(1)) if tier_match else 3
 
             # Get title (text before URL or tier)
-            title = re.sub(r'^[\d\.\-\*\s]+', '', line)  # Remove number/bullet prefix
-            title = re.sub(r'\[([^\]]+)\].*', r'\1', title)  # Extract markdown link text
-            title = re.sub(r'\(https?://[^\)]+\)', '', title)  # Remove URL in parens
-            title = re.sub(r'https?://[^\s]+', '', title)  # Remove bare URLs
-            title = re.sub(r'-?\s*\*?\*?Tier\s*\d.*', '', title, flags=re.IGNORECASE)  # Remove tier
-            title = title.strip(' -:*')
+            title = re.sub(r"^[\d\.\-\*\s]+", "", line)  # Remove number/bullet prefix
+            title = re.sub(
+                r"\[([^\]]+)\].*", r"\1", title
+            )  # Extract markdown link text
+            title = re.sub(r"\(https?://[^\)]+\)", "", title)  # Remove URL in parens
+            title = re.sub(r"https?://[^\s]+", "", title)  # Remove bare URLs
+            title = re.sub(
+                r"-?\s*\*?\*?Tier\s*\d.*", "", title, flags=re.IGNORECASE
+            )  # Remove tier
+            title = title.strip(" -:*")
 
             if title and len(title) > 3:  # Require meaningful title
-                sources.append(Source(
-                    url=url,
-                    title=title[:200],  # Limit length
-                    credibility_tier=tier,
-                ))
+                sources.append(
+                    Source(
+                        url=url,
+                        title=title[:200],  # Limit length
+                        credibility_tier=tier,
+                    )
+                )
 
-        logger.info(f"[AGENT-{self.agent_id}] Extracted {len(sources)} sources from report")
+        logger.info(
+            f"[AGENT-{self.agent_id}] Extracted {len(sources)} sources from report"
+        )
         return sources
 
     def _extract_findings(self, raw_report: str) -> List[Finding]:
@@ -944,9 +1059,9 @@ Output the complete markdown report now."""
 
         # Find findings section - flexible header matching
         findings_match = re.search(
-            r'(?:#{1,4}\s+|\*\*)?(?:Key\s+)?Findings?\*?\*?\s*\n(.*?)(?=\n#{1,4}\s+[A-Z]|\n\*\*[A-Z]|---|\Z)',
+            r"(?:#{1,4}\s+|\*\*)?(?:Key\s+)?Findings?\*?\*?\s*\n(.*?)(?=\n#{1,4}\s+[A-Z]|\n\*\*[A-Z]|---|\Z)",
             raw_report,
-            re.DOTALL | re.IGNORECASE
+            re.DOTALL | re.IGNORECASE,
         )
 
         if not findings_match:
@@ -955,53 +1070,56 @@ Output the complete markdown report now."""
         findings_text = findings_match.group(1)
 
         # Split by ### Finding headers
-        finding_blocks = re.split(r'###\s+Finding\s*\d*:?\s*', findings_text)
+        finding_blocks = re.split(r"###\s+Finding\s*\d*:?\s*", findings_text)
 
         for block in finding_blocks[1:]:  # Skip first empty split
             if not block.strip():
                 continue
 
             # First line is the claim
-            lines = block.strip().split('\n')
+            lines = block.strip().split("\n")
             claim = lines[0].strip()
 
             # Extract evidence
             evidence_match = re.search(
-                r'\*\*Evidence\*\*:?\s*(.*?)(?=\*\*|\Z)',
+                r"\*\*Evidence\*\*:?\s*(.*?)(?=\*\*|\Z)",
                 block,
-                re.DOTALL | re.IGNORECASE
+                re.DOTALL | re.IGNORECASE,
             )
             evidence = evidence_match.group(1).strip() if evidence_match else ""
 
             # Extract confidence
             conf_match = re.search(
-                r'\*\*Confidence\*\*:?\s*(High|Medium|Low)',
-                block,
-                re.IGNORECASE
+                r"\*\*Confidence\*\*:?\s*(High|Medium|Low)", block, re.IGNORECASE
             )
-            confidence = ConfidenceLevel(conf_match.group(1).lower()) if conf_match else ConfidenceLevel.MEDIUM
+            confidence = (
+                ConfidenceLevel(conf_match.group(1).lower())
+                if conf_match
+                else ConfidenceLevel.MEDIUM
+            )
 
             # Extract implications
             impl_match = re.search(
-                r'\*\*Implications\*\*:?\s*(.*?)(?=\*\*|\n\n|\Z)',
+                r"\*\*Implications\*\*:?\s*(.*?)(?=\*\*|\n\n|\Z)",
                 block,
-                re.DOTALL | re.IGNORECASE
+                re.DOTALL | re.IGNORECASE,
             )
             implications = impl_match.group(1).strip() if impl_match else ""
 
             if claim:
-                findings.append(Finding(
-                    claim=claim[:500],
-                    evidence=evidence[:1000],
-                    confidence=confidence,
-                    implications=implications[:500],
-                ))
+                findings.append(
+                    Finding(
+                        claim=claim[:500],
+                        evidence=evidence[:1000],
+                        confidence=confidence,
+                        implications=implications[:500],
+                    )
+                )
 
         return findings
 
     async def cross_reference(
-        self,
-        other_summaries: List[AgentSummary]
+        self, other_summaries: List[AgentSummary]
     ) -> List[CrossReference]:
         """
         Round 2: Research connections to other agents' findings.
@@ -1013,11 +1131,13 @@ Output the complete markdown report now."""
             List of cross-references found
         """
         # Build prompt from summaries
-        summaries_text = "\n\n".join([
-            f"**Agent {s.agent_id}: {s.angle_title}**\n" +
-            "\n".join(f"- {f}" for f in s.key_findings)
-            for s in other_summaries
-        ])
+        summaries_text = "\n\n".join(
+            [
+                f"**Agent {s.agent_id}: {s.angle_title}**\n"
+                + "\n".join(f"- {f}" for f in s.key_findings)
+                for s in other_summaries
+            ]
+        )
 
         prompt = f"""Review your findings on "{self.angle.title}" in relation to these findings from other researchers:
 
@@ -1027,10 +1147,7 @@ Perform 1-3 additional searches to explore connections, then output your cross-r
 
         return await self.cross_reference_with_prompt(prompt)
 
-    async def cross_reference_with_prompt(
-        self,
-        prompt: str
-    ) -> List[CrossReference]:
+    async def cross_reference_with_prompt(self, prompt: str) -> List[CrossReference]:
         """
         Round 2: Research connections using a provided prompt.
 
@@ -1047,7 +1164,7 @@ Perform 1-3 additional searches to explore connections, then output your cross-r
             f"[AGENT-{self.agent_id}] Starting Round 2 cross-reference research"
         )
 
-        messages = [
+        messages: List[Dict[str, Any]] = [
             {"role": "system", "content": self.system_prompt},
             {"role": "user", "content": prompt},
         ]
@@ -1080,13 +1197,15 @@ Perform 1-3 additional searches to explore connections, then output your cross-r
                             tool_name=tool_call.function.name,
                             arguments=args,
                         )
-                        tool_results.append({
-                            "tool_call_id": tool_call.id,
-                            "name": tool_call.function.name,
-                            "result": result,
-                        })
+                        tool_results.append(
+                            {
+                                "tool_call_id": tool_call.id,
+                                "name": tool_call.function.name,
+                                "result": result,
+                            }
+                        )
 
-                    messages.append({
+                    assistant_message: Dict[str, Any] = {
                         "role": "assistant",
                         "content": response.get("content", ""),
                         "tool_calls": [
@@ -1096,19 +1215,30 @@ Perform 1-3 additional searches to explore connections, then output your cross-r
                                 "function": {
                                     "name": tc.function.name,
                                     "arguments": tc.function.arguments,
-                                }
+                                },
                             }
                             for tc in tool_calls
                         ],
-                    })
+                    }
+                    messages.append(assistant_message)
 
+                    from app.services.context_launderer import get_context_launderer
+
+                    _xref_cl = get_context_launderer()
                     for tr in tool_results:
-                        result_str = json.dumps(tr["result"], default=str)[:10000]
-                        messages.append({
-                            "role": "tool",
-                            "tool_call_id": tr["tool_call_id"],
-                            "content": result_str,
-                        })
+                        _xref_laundered = await _xref_cl.process_for_llm(
+                            tool_name=tr["name"],
+                            raw_result=tr["result"],
+                            source_context="deep_research_v2",
+                            max_output_chars=10000,
+                        )
+                        messages.append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": tr["tool_call_id"],
+                                "content": _xref_laundered.content,
+                            }
+                        )
                 else:
                     # No tool calls - agent is done
                     final_response = response.get("content", "")
@@ -1135,7 +1265,7 @@ Perform 1-3 additional searches to explore connections, then output your cross-r
             return connections
 
         # Look for connection sections
-        connection_pattern = r'###\s+Connection to (?:Agent\s+)?(\d+|[A-Za-z\s]+)'
+        connection_pattern = r"###\s+Connection to (?:Agent\s+)?(\d+|[A-Za-z\s]+)"
         matches = list(re.finditer(connection_pattern, response, re.IGNORECASE))
 
         for i, match in enumerate(matches):
@@ -1156,28 +1286,30 @@ Perform 1-3 additional searches to explore connections, then output your cross-r
 
             # Extract connection type
             type_match = re.search(
-                r'\*\*Type\*\*:\s*(supports?|contradicts?|extends?|questions?)',
+                r"\*\*Type\*\*:\s*(supports?|contradicts?|extends?|questions?)",
                 content,
-                re.IGNORECASE
+                re.IGNORECASE,
             )
             connection_type = type_match.group(1).lower() if type_match else "extends"
             # Normalize to base form
-            if connection_type.endswith('s'):
+            if connection_type.endswith("s"):
                 connection_type = connection_type[:-1]
 
             # Get description (first paragraph after type)
             description = content
             if type_match:
-                description = content[type_match.end():].strip()
+                description = content[type_match.end() :].strip()
             # Take first paragraph
-            description = description.split('\n\n')[0].strip()[:500]
+            description = description.split("\n\n")[0].strip()[:500]
 
             if description:
-                connections.append(CrossReference(
-                    other_agent_id=other_agent_id,
-                    connection_type=connection_type,
-                    description=description,
-                ))
+                connections.append(
+                    CrossReference(
+                        other_agent_id=other_agent_id,
+                        connection_type=connection_type,
+                        description=description,
+                    )
+                )
 
         return connections
 
@@ -1185,6 +1317,7 @@ Perform 1-3 additional searches to explore connections, then output your cross-r
 # =============================================================================
 # FACTORY FUNCTION
 # =============================================================================
+
 
 def create_researcher_agent(
     agent_id: int,

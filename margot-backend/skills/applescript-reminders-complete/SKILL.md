@@ -23,6 +23,9 @@ tags:
   - tasks
   - productivity
 max_context_tokens: 1200
+slash_commands:
+  - applescript-reminders-complete
+
 ---
 
 # Complete and Manage Reminders with AppleScript

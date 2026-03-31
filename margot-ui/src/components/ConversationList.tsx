@@ -20,7 +20,6 @@ import {
   useImperativeHandle,
   useMemo,
   useRef,
-  useState,
 } from 'react';
 import { GroupedVirtuoso, GroupedVirtuosoHandle } from 'react-virtuoso';
 import { AccordionState, Conversation, MonthGroup } from '../types';
@@ -29,38 +28,11 @@ import { groupConversationsByTime } from '../utils/monthGrouping';
 import { ConversationItem } from './ConversationItem';
 import { ConversationEmptyState } from './ConversationEmptyState';
 
-function formatMonthKey(monthKey: string): string {
-  const [yearText, monthText] = monthKey.split('-');
-  const year = Number(yearText);
-  const month = Number(monthText);
-
-  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
-    return monthKey;
-  }
-
-  return new Date(year, month - 1, 1).toLocaleDateString('en-US', {
-    month: 'long',
-    year: 'numeric',
-  });
-}
-
-function isValidMonthKey(monthKey: string): boolean {
-  return /^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey);
-}
-
 export interface ConversationListProps {
   conversations: Conversation[];
   currentId: string | null;
-  isSelectMode?: boolean;
-  selectedConversationIds?: string[];
   recordingConversationId?: string | null;
   onSelect: (id: string) => void;
-  onToggleSelectConversation?: (
-    id: string,
-    orderedConversationIds: string[],
-    options?: { shiftKey?: boolean }
-  ) => void;
-  onToggleSelectGroup?: (ids: string[]) => void;
   onDelete: (id: string) => void;
   onPin: (id: string) => void;
   onEdit: (id: string) => void;
@@ -154,73 +126,6 @@ interface SortablePinnedConversationProps {
   ) => React.ReactNode;
 }
 
-function JumpToMonthDropdown({
-  value,
-  options,
-  hasOptions,
-  disabled,
-  onChange,
-}: {
-  value: string;
-  options: { key: string; label: string; count: number }[];
-  hasOptions: boolean;
-  disabled: boolean;
-  onChange: (e: { target: { value: string } }) => void;
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-    if (isOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-      return () => document.removeEventListener('mousedown', handleClickOutside);
-    }
-  }, [isOpen]);
-
-  const selectedLabel = options.find((o) => o.key === value);
-
-  return (
-    <div className="jump-month-dropdown" ref={dropdownRef}>
-      <button
-        type="button"
-        className="jump-month-dropdown-toggle"
-        onClick={() => !disabled && setIsOpen(!isOpen)}
-        disabled={disabled}
-      >
-        <span>{selectedLabel ? `${selectedLabel.label} (${selectedLabel.count})` : (hasOptions ? 'Jump to month' : 'No loaded months yet')}</span>
-        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </button>
-      {isOpen && (
-        <div className="jump-month-dropdown-menu">
-          {options.map((option) => (
-            <button
-              key={option.key}
-              type="button"
-              className={`jump-month-dropdown-item ${option.key === value ? 'active' : ''}`}
-              onClick={() => {
-                onChange({ target: { value: option.key } });
-                setIsOpen(false);
-              }}
-            >
-              {option.label} ({option.count})
-            </button>
-          ))}
-          {options.length === 0 && (
-            <div className="jump-month-dropdown-item" style={{ opacity: 0.5 }}>No months loaded</div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function SortablePinnedConversation({
   conversation,
   entryFocusIndex,
@@ -263,12 +168,8 @@ function SortablePinnedConversation({
 export const ConversationList = forwardRef<ConversationListHandle, ConversationListProps>(function ConversationList({
   conversations,
   currentId,
-  isSelectMode = false,
-  selectedConversationIds = [],
   recordingConversationId,
   onSelect,
-  onToggleSelectConversation,
-  onToggleSelectGroup,
   onDelete,
   onPin,
   onEdit,
@@ -289,24 +190,16 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
 }: ConversationListProps, ref) {
   const listContainerRef = useRef<HTMLDivElement>(null);
   const virtuosoRef = useRef<GroupedVirtuosoHandle | null>(null);
-  const jumpPaginationInFlightRef = useRef(false);
-  const jumpPaginationAttemptsRef = useRef(0);
-  const jumpPaginationCompletedLoadsRef = useRef(0);
-  const jumpPaginationObservedLoadsRef = useRef(0);
-  const jumpPaginationStallCountRef = useRef(0);
-  const jumpPaginationSnapshotRef = useRef<{ monthCount: number; conversationCount: number } | null>(
-    null
-  );
-  const [jumpMonthValue, setJumpMonthValue] = useState('');
-  const [pendingJumpMonthKey, setPendingJumpMonthKey] = useState<string | null>(null);
-  const [jumpToDateStatus, setJumpToDateStatus] = useState<{
-    tone: 'info' | 'warning' | 'error';
-    message: string;
-  } | null>(null);
-  const selectedConversationIdSet = useMemo(
-    () => new Set(selectedConversationIds),
-    [selectedConversationIds]
-  );
+  const formatAccordionTitle = (title: string) => {
+    return title.replace(/[A-Z][A-Z0-9-]*/g, (word) => {
+      if (/^\d+$/.test(word)) {
+        return word;
+      }
+
+      const lower = word.toLowerCase();
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    });
+  };
 
   const renderConversationItem = (
     conversation: Conversation,
@@ -318,17 +211,8 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
       key={conversation.id}
       conversation={conversation}
       isSelected={conversation.id === currentId}
-      isSelectMode={isSelectMode}
-      isChecked={selectedConversationIdSet.has(conversation.id)}
       isRecording={conversation.id === recordingConversationId}
       onSelect={() => onSelect(conversation.id)}
-      onToggleSelect={(shiftKey) =>
-        onToggleSelectConversation?.(
-          conversation.id,
-          orderedSelectableConversationIds,
-          { shiftKey }
-        )
-      }
       onDelete={() => onDelete(conversation.id)}
       onPin={() => onPin(conversation.id)}
       onEdit={() => onEdit(conversation.id)}
@@ -340,7 +224,7 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
       canMoveDown={reorderMeta?.canMoveDown}
       onMoveUp={reorderMeta?.onMoveUp}
       onMoveDown={reorderMeta?.onMoveDown}
-      showDragHandle={!isSelectMode && dragMeta?.showDragHandle}
+      showDragHandle={dragMeta?.showDragHandle}
       dragHandleProps={dragMeta?.dragHandleProps}
       isDragging={dragMeta?.isDragging}
     />
@@ -359,23 +243,7 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
     [conversations]
   );
 
-  const loadedMonthJumpOptions = useMemo(
-    () =>
-      grouped.monthGroups.map((group) => ({
-        key: group.key,
-        label: group.label,
-        count: group.conversations.length,
-      })),
-    [grouped.monthGroups]
-  );
-
-  const loadedMonthKeySet = useMemo(
-    () => new Set(grouped.monthGroups.map((group) => group.key)),
-    [grouped.monthGroups]
-  );
-
-  const shouldRenderLast7DaysSection =
-    grouped.last7Days.conversations.length > 0 || grouped.monthGroups.length > 0;
+  const shouldRenderLast7DaysSection = grouped.last7Days.conversations.length > 0;
 
   const groupedModel = useMemo(() => {
     let nextFocusIndex = 0;
@@ -470,6 +338,18 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
       });
     }
 
+    if (grouped.today.conversations.length > 0) {
+      pushGroup({
+        key: grouped.today.key,
+        title: grouped.today.label,
+        count: grouped.today.conversations.length,
+        isAlwaysExpanded: false,
+        isExpanded: resolveSectionExpanded(grouped.today.key, true),
+        accentColor: '#22c55e',
+        conversations: grouped.today.conversations,
+      });
+    }
+
     if (shouldRenderLast7DaysSection) {
       pushGroup({
         key: grouped.last7Days.key,
@@ -479,7 +359,6 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
         isExpanded: resolveSectionExpanded(grouped.last7Days.key, true),
         accentColor: '#22c55e',
         conversations: grouped.last7Days.conversations,
-        emptyMessage: 'No conversations in the last 7 days',
       });
     }
 
@@ -502,42 +381,9 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
     };
   }, [grouped, shouldRenderLast7DaysSection, accordionState]);
 
-  const orderedSelectableConversationIds = useMemo(() => {
-    if (isSearching) {
-      return conversations.map((conversation) => conversation.id);
-    }
-
-    const orderedIds: string[] = [];
-    groupedModel.groups.forEach((group) => {
-      group.rows.forEach((row) => {
-        if (row.type === 'conversation') {
-          orderedIds.push(row.conversation.id);
-        }
-      });
-    });
-
-    return orderedIds;
-  }, [isSearching, conversations, groupedModel]);
-
   const pinnedConversationIds = useMemo(
     () => grouped.pinned.map((conversation) => conversation.id),
     [grouped.pinned]
-  );
-
-  const groupJumpMetaByKey = useMemo(
-    () =>
-      new Map(
-        groupedModel.groups.map((group, groupIndex) => [
-          group.key,
-          {
-            groupIndex,
-            headerFocusIndex: group.headerFocusIndex,
-            isExpanded: group.isExpanded,
-            isCollapsible: !group.isAlwaysExpanded,
-          },
-        ])
-      ),
-    [groupedModel.groups]
   );
 
   const pinnedPositionById = useMemo(
@@ -569,7 +415,6 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
   );
 
   const canDragPinnedConversations = Boolean(onReorderPinned) && pinnedConversationIds.length > 1;
-  const canDragPinnedConversationsInView = !isSelectMode && canDragPinnedConversations;
 
   const dragSensors = useSensors(
     useSensor(PointerSensor, {
@@ -643,259 +488,6 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
       focusElementByIndex(targetIndex, attempt + 1);
     }, 25);
   }, []);
-
-  const focusAndScrollToGroupHeader = useCallback(
-    (groupKey: string, behavior: 'auto' | 'smooth' = 'auto') => {
-      const targetGroup = groupJumpMetaByKey.get(groupKey);
-      if (!targetGroup) {
-        return;
-      }
-
-      virtuosoRef.current?.scrollToIndex({
-        groupIndex: targetGroup.groupIndex,
-        index: 0,
-        align: 'start',
-        behavior,
-      });
-
-      setFocusIndex(targetGroup.headerFocusIndex);
-      focusElementByIndex(targetGroup.headerFocusIndex);
-    },
-    [focusElementByIndex, groupJumpMetaByKey, setFocusIndex]
-  );
-
-  const jumpToGroup = useCallback(
-    (groupKey: string): boolean => {
-      const targetGroup = groupJumpMetaByKey.get(groupKey);
-      if (!targetGroup) {
-        return false;
-      }
-
-      if (targetGroup.isCollapsible && !targetGroup.isExpanded) {
-        onToggleAccordion?.(groupKey);
-      }
-
-      focusAndScrollToGroupHeader(groupKey);
-      return true;
-    },
-    [focusAndScrollToGroupHeader, groupJumpMetaByKey, onToggleAccordion]
-  );
-
-  const handleJumpToMonthChange = (event: { target: { value: string } }) => {
-    const targetMonthKey = event.target.value;
-    setJumpMonthValue(targetMonthKey);
-    setJumpToDateStatus(null);
-
-    if (!targetMonthKey) {
-      return;
-    }
-
-    if (!jumpToGroup(targetMonthKey)) {
-      setJumpToDateStatus({
-        tone: 'warning',
-        message: `${formatMonthKey(targetMonthKey)} is not currently loaded.`,
-      });
-      setJumpMonthValue('');
-      return;
-    }
-
-    setJumpMonthValue('');
-  };
-
-  const targetMonthInputRef = useRef<HTMLInputElement>(null);
-
-  const handleLoadAndJumpToMonth = () => {
-    if (pendingJumpMonthKey) {
-      return;
-    }
-
-    const normalizedMonth = targetMonthInputRef.current?.value ?? '';
-    if (!normalizedMonth) {
-      setJumpToDateStatus({
-        tone: 'warning',
-        message: 'Select a month first.',
-      });
-      return;
-    }
-
-    if (!isValidMonthKey(normalizedMonth)) {
-      setJumpToDateStatus({
-        tone: 'warning',
-        message: 'Month format must be YYYY-MM.',
-      });
-      return;
-    }
-
-    setJumpToDateStatus(null);
-
-    if (jumpToGroup(normalizedMonth)) {
-      if (targetMonthInputRef.current) targetMonthInputRef.current.value = '';
-      setPendingJumpMonthKey(null);
-      jumpPaginationAttemptsRef.current = 0;
-      return;
-    }
-
-    if (!onLoadMore || !hasMore) {
-      setPendingJumpMonthKey(null);
-      setJumpToDateStatus({
-        tone: 'warning',
-        message: `${formatMonthKey(normalizedMonth)} is outside loaded history and no older pages remain.`,
-      });
-      return;
-    }
-
-    jumpPaginationAttemptsRef.current = 0;
-    jumpPaginationCompletedLoadsRef.current = 0;
-    jumpPaginationObservedLoadsRef.current = 0;
-    jumpPaginationStallCountRef.current = 0;
-    jumpPaginationSnapshotRef.current = {
-      monthCount: loadedMonthJumpOptions.length,
-      conversationCount: conversations.length,
-    };
-    setPendingJumpMonthKey(normalizedMonth);
-    setJumpToDateStatus({
-      tone: 'info',
-      message: `Loading older history for ${formatMonthKey(normalizedMonth)}...`,
-    });
-  };
-
-  const handleCancelPendingJump = () => {
-    if (!pendingJumpMonthKey) {
-      return;
-    }
-
-    setPendingJumpMonthKey(null);
-    jumpPaginationAttemptsRef.current = 0;
-    jumpPaginationCompletedLoadsRef.current = 0;
-    jumpPaginationObservedLoadsRef.current = 0;
-    jumpPaginationStallCountRef.current = 0;
-    jumpPaginationSnapshotRef.current = null;
-    setJumpToDateStatus({
-      tone: 'warning',
-      message: `Canceled jump to ${formatMonthKey(pendingJumpMonthKey)}.`,
-    });
-  };
-
-  useEffect(() => {
-    if (!pendingJumpMonthKey) {
-      jumpPaginationAttemptsRef.current = 0;
-      jumpPaginationCompletedLoadsRef.current = 0;
-      jumpPaginationObservedLoadsRef.current = 0;
-      jumpPaginationStallCountRef.current = 0;
-      jumpPaginationSnapshotRef.current = null;
-      return;
-    }
-
-    if (isSearching) {
-      setPendingJumpMonthKey(null);
-      setJumpToDateStatus(null);
-      return;
-    }
-
-    if (loadedMonthKeySet.has(pendingJumpMonthKey)) {
-      const didJump = jumpToGroup(pendingJumpMonthKey);
-
-      setPendingJumpMonthKey(null);
-      if (targetMonthInputRef.current) targetMonthInputRef.current.value = '';
-      jumpPaginationAttemptsRef.current = 0;
-
-      if (!didJump) {
-        setJumpToDateStatus({
-          tone: 'error',
-          message: `Found ${formatMonthKey(pendingJumpMonthKey)} but failed to navigate to it.`,
-        });
-      } else {
-        setJumpToDateStatus(null);
-      }
-
-      return;
-    }
-
-    if (jumpPaginationCompletedLoadsRef.current > jumpPaginationObservedLoadsRef.current) {
-      const previousSnapshot = jumpPaginationSnapshotRef.current;
-      const currentSnapshot = {
-        monthCount: loadedMonthJumpOptions.length,
-        conversationCount: conversations.length,
-      };
-
-      const addedHistory = previousSnapshot
-        ? currentSnapshot.monthCount > previousSnapshot.monthCount ||
-          currentSnapshot.conversationCount > previousSnapshot.conversationCount
-        : true;
-
-      jumpPaginationObservedLoadsRef.current = jumpPaginationCompletedLoadsRef.current;
-      jumpPaginationSnapshotRef.current = currentSnapshot;
-
-      if (!addedHistory) {
-        jumpPaginationStallCountRef.current += 1;
-
-        if (jumpPaginationStallCountRef.current >= 3) {
-          setPendingJumpMonthKey(null);
-          jumpPaginationAttemptsRef.current = 0;
-          setJumpToDateStatus({
-            tone: 'warning',
-            message:
-              'Older pages loaded but no additional history was returned. Stopped jump to avoid looping.',
-          });
-          return;
-        }
-      } else {
-        jumpPaginationStallCountRef.current = 0;
-      }
-    }
-
-    if (!onLoadMore || !hasMore) {
-      setPendingJumpMonthKey(null);
-      jumpPaginationAttemptsRef.current = 0;
-      setJumpToDateStatus({
-        tone: 'warning',
-        message: `${formatMonthKey(pendingJumpMonthKey)} was not found before reaching the end of history.`,
-      });
-      return;
-    }
-
-    if (isLoadingMore || jumpPaginationInFlightRef.current) {
-      return;
-    }
-
-    if (jumpPaginationAttemptsRef.current >= 25) {
-      setPendingJumpMonthKey(null);
-      jumpPaginationAttemptsRef.current = 0;
-      setJumpToDateStatus({
-        tone: 'warning',
-        message: `Stopped after multiple attempts. ${formatMonthKey(pendingJumpMonthKey)} could not be loaded.`,
-      });
-      return;
-    }
-
-    jumpPaginationAttemptsRef.current += 1;
-    jumpPaginationInFlightRef.current = true;
-
-    Promise.resolve(onLoadMore())
-      .catch((err) => {
-        const errorMessage = err instanceof Error ? err.message : 'Failed to load older history';
-        setPendingJumpMonthKey(null);
-        setJumpToDateStatus({
-          tone: 'error',
-          message: errorMessage,
-        });
-        jumpPaginationAttemptsRef.current = 0;
-      })
-      .finally(() => {
-        jumpPaginationCompletedLoadsRef.current += 1;
-        jumpPaginationInFlightRef.current = false;
-      });
-  }, [
-    pendingJumpMonthKey,
-    loadedMonthKeySet,
-    loadedMonthJumpOptions.length,
-    conversations.length,
-    hasMore,
-    isLoadingMore,
-    isSearching,
-    jumpToGroup,
-    onLoadMore,
-  ]);
 
   const resolvePreferredFocusIndex = useCallback(() => {
     if (activeFocusableEntries.length === 0) {
@@ -1088,9 +680,10 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
     }
   };
 
-  // Loading state
+  let listContent: React.ReactNode;
+
   if (loading) {
-    return (
+    listContent = (
       <div className="conversation-list-loading" role="status" aria-label="Loading conversations">
         {[1, 2, 3, 4, 5].map((i) => (
           <div key={i} className="conversation-skeleton">
@@ -1101,11 +694,8 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
         ))}
       </div>
     );
-  }
-
-  // Error state
-  if (error && conversations.length === 0) {
-    return (
+  } else if (error && conversations.length === 0) {
+    listContent = (
       <ConversationEmptyState
         type="error"
         error={error}
@@ -1119,103 +709,18 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
         }
       />
     );
-  }
-
-  // Empty state - different messages for search vs no conversations
-  if (conversations.length === 0) {
-    return (
+  } else if (conversations.length === 0) {
+    listContent = (
       <ConversationEmptyState
         type={isSearching ? 'no-results' : 'no-conversations'}
       />
     );
-  }
-
-  if (isSearching) {
-    return (
-      <div
-        ref={listContainerRef}
-        className="conversation-list conversation-list-search-results"
-        onKeyDown={handleListKeyDown}
-      >
-        {conversations.map((conversation, index) =>
-          renderConversationItem(conversation, index)
-        )}
-      </div>
+  } else if (isSearching) {
+    listContent = conversations.map((conversation, index) =>
+      renderConversationItem(conversation, index)
     );
-  }
-
-  const isJumpPending = Boolean(pendingJumpMonthKey);
-  const hasLoadedMonthOptions = loadedMonthJumpOptions.length > 0;
-  const shouldShowJumpControls = hasLoadedMonthOptions || hasMore || isJumpPending;
-  const disableMonthSelectors = isLoadingMore || isJumpPending;
-
-  return (
-    <div
-      ref={listContainerRef}
-      className="conversation-list"
-      onKeyDown={handleListKeyDown}
-    >
-      {shouldShowJumpControls && (
-        <div className="conversation-jump-to-date" onKeyDown={(e) => e.stopPropagation()}>
-          <JumpToMonthDropdown
-            value={jumpMonthValue}
-            options={loadedMonthJumpOptions}
-            hasOptions={hasLoadedMonthOptions}
-            disabled={disableMonthSelectors || !hasLoadedMonthOptions}
-            onChange={handleJumpToMonthChange}
-          />
-
-          <div className="conversation-jump-to-date-row">
-            <button
-              type="button"
-              className="conversation-jump-to-date-button"
-              onClick={handleLoadAndJumpToMonth}
-              disabled={isLoadingMore || isJumpPending}
-            >
-              {isJumpPending ? 'Loading...' : 'Load & Jump'}
-            </button>
-            <input
-              ref={targetMonthInputRef}
-              type="month"
-              className="conversation-jump-to-date-input"
-              placeholder="Search"
-              onKeyDown={(event) => {
-                event.stopPropagation();
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  handleLoadAndJumpToMonth();
-                }
-              }}
-              aria-label="Choose a month to load and jump"
-              disabled={disableMonthSelectors}
-            />
-            {isJumpPending && (
-              <button
-                type="button"
-                className="conversation-jump-to-date-button conversation-jump-to-date-button-secondary"
-                onClick={handleCancelPendingJump}
-              >
-                Cancel
-              </button>
-            )}
-          </div>
-
-          {jumpToDateStatus && (
-            <div
-              className={`conversation-jump-to-date-status conversation-jump-to-date-status-${jumpToDateStatus.tone}`}
-              role={jumpToDateStatus.tone === 'error' ? 'alert' : 'status'}
-              aria-live="polite"
-            >
-              {jumpToDateStatus.message}
-            </div>
-          )}
-        </div>
-      )}
-
-      {navSlot}
-
-      {headerSlot}
-
+  } else {
+    listContent = (
       <DndContext
         sensors={dragSensors}
         collisionDetection={closestCenter}
@@ -1238,10 +743,6 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
             groupContent={(groupIndex) => {
               const group = groupedModel.groups[groupIndex];
               const isHeaderFocused = focusIndex === group.headerFocusIndex;
-              const allGroupItemsSelected =
-                group.conversationIds.length > 0 &&
-                group.conversationIds.every((id) => selectedConversationIdSet.has(id));
-
               return (
                 <div className="accordion-header-row">
                   <button
@@ -1260,27 +761,10 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
                     aria-disabled={group.isAlwaysExpanded}
                     style={group.accentColor ? { borderLeftColor: group.accentColor } : undefined}
                   >
-                    <span
-                      className={`accordion-chevron ${group.isExpanded ? 'accordion-chevron-expanded' : ''}`}
-                      aria-hidden="true"
-                    >
-                      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <path d="M4 2L8 6L4 10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                    </span>
-                    <span className="accordion-title">{group.title}</span>
+                    <span className="accordion-title">{formatAccordionTitle(group.title)}</span>
                     <span className="accordion-count">{group.count}</span>
                   </button>
 
-                  {isSelectMode && onToggleSelectGroup && group.conversationIds.length > 0 && (
-                    <button
-                      type="button"
-                      className="accordion-group-select-button"
-                      onClick={() => onToggleSelectGroup(group.conversationIds)}
-                    >
-                      {allGroupItemsSelected ? 'Clear Group' : 'Select All'}
-                    </button>
-                  )}
                 </div>
               );
             }}
@@ -1306,13 +790,13 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
                         onMoveDown: () => handlePinnedReorder(pinnedPosition, pinnedPosition + 1),
                       };
 
-                if (reorderMeta && row.groupKey === 'pinned' && !isSelectMode) {
+                if (reorderMeta && row.groupKey === 'pinned') {
                   return (
                     <SortablePinnedConversation
                       conversation={row.conversation}
                       entryFocusIndex={row.focusIndex}
                       reorderMeta={reorderMeta}
-                      canDrag={canDragPinnedConversationsInView}
+                      canDrag={canDragPinnedConversations}
                       renderConversationItem={renderConversationItem}
                     />
                   );
@@ -1342,7 +826,7 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
                       className="load-more-button"
                       type="button"
                       onClick={onLoadMore}
-                      disabled={isLoadingMore || isJumpPending}
+                      disabled={isLoadingMore}
                       aria-label="Load older conversations"
                     >
                       {isLoadingMore ? (
@@ -1360,6 +844,20 @@ export const ConversationList = forwardRef<ConversationListHandle, ConversationL
           />
         </SortableContext>
       </DndContext>
+    );
+  }
+
+  return (
+    <div
+      ref={listContainerRef}
+      className={`conversation-list ${isSearching ? 'conversation-list-search-results' : ''}`}
+      onKeyDown={handleListKeyDown}
+    >
+      {navSlot}
+
+      {headerSlot}
+
+      {listContent}
     </div>
   );
 });

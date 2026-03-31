@@ -38,6 +38,9 @@ allowed_tools:
   - browser_console_read
 force_inject: false
 available_only: false
+slash_commands:
+  - network-monitoring
+
 ---
 
 # Network Monitoring

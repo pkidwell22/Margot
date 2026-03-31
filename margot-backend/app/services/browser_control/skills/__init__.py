@@ -1,12 +1,10 @@
 """
 Browser Skills Framework
 
-BROWSER-006: Agent-Driven Skill Discovery
+Skill content lives in skills/ SKILL.md files and is injected into
+BrowserUseAgent via extend_system_message. The old SkillRegistry was
+removed in BAR-005; skill selection now uses skills_selector.py.
 
-Skills are markdown files with site-specific knowledge for browser automation.
-The agent decides when to load skills - no programmatic keyword matching.
+Recorded flow storage (recorded_flows.py) and flow files (flows/)
+are present but intentionally non-functional after BAR-005.
 """
-
-from .registry import SkillRegistry, get_skill_registry
-
-__all__ = ["SkillRegistry", "get_skill_registry"]

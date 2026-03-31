@@ -14,7 +14,7 @@ import asyncio
 import json
 import logging
 import uuid
-from typing import Dict, List, Optional, Any, Callable, Awaitable, Tuple
+from typing import Dict, List, Optional, Any, Callable, Awaitable, Tuple, cast
 from datetime import datetime
 
 from pydantic import BaseModel, Field
@@ -59,6 +59,10 @@ from app.services.deep_research_v2.worker_service import (
     reset_worker_service,
     WORKER_CONFIG,
 )
+from app.services.research.memory_store import (
+    InMemorySessionStore,
+    InMemoryEventBufferStore,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -67,8 +71,10 @@ logger = logging.getLogger(__name__)
 # RESULT MODELS
 # =============================================================================
 
+
 class ResearchStartResult(BaseModel):
     """Result of starting a research session."""
+
     research_id: str
     status: str  # "qualifying", "started", "error"
     needs_clarification: bool = False
@@ -81,6 +87,7 @@ class ResearchStartResult(BaseModel):
 
 class ResearchContinueResult(BaseModel):
     """Result of continuing a research session."""
+
     research_id: str
     status: str  # "qualifying", "started", "error"
     needs_clarification: bool = False
@@ -92,6 +99,7 @@ class ResearchContinueResult(BaseModel):
 
 class ResearchStateSnapshot(BaseModel):
     """Snapshot of research state for API responses."""
+
     research_id: str
     phase: ResearchPhase
     progress_percent: int = 0
@@ -103,6 +111,7 @@ class ResearchStateSnapshot(BaseModel):
 # =============================================================================
 # MAIN ORCHESTRATOR
 # =============================================================================
+
 
 class MainOrchestrator:
     """
@@ -126,11 +135,13 @@ class MainOrchestrator:
         self.angle_orchestrator = AngleOrchestrator()
         self.config = DEEP_RESEARCH_V2_CONFIG
 
-        # State storage (in-memory for now)
-        self.active_research: Dict[str, DeepResearchState] = {}
+        # State storage (backed by pluggable stores; in-memory default)
+        self._session_store: InMemorySessionStore[DeepResearchState] = (
+            InMemorySessionStore()
+        )
 
         # Per-session event buffers (for events emitted before SSE connects)
-        self._event_buffers: Dict[str, List[dict]] = {}
+        self._buffer_store: InMemoryEventBufferStore = InMemoryEventBufferStore()
 
         # Round 2 configuration
         self.round2_config = Round2Config(
@@ -162,7 +173,7 @@ class MainOrchestrator:
             ResearchStartResult with status and next steps
         """
         # Run maintenance before creating new session
-        self._run_maintenance("start", reserve_slots=1)
+        await self._run_maintenance("start", reserve_slots=1)
 
         research_id = str(uuid.uuid4())
 
@@ -177,21 +188,24 @@ class MainOrchestrator:
             current_phase=ResearchPhase.QUALIFYING,
             started_at=datetime.utcnow(),
         )
-        self.active_research[research_id] = state
+        await self._session_store.set(research_id, state)
 
         # Emit start event
-        await self._emit_event({
-            "type": EventTypes.QUALIFYING,
-            "research_id": research_id,
-            "query": query,
-        })
+        await self._emit_event(
+            {
+                "type": EventTypes.QUALIFYING,
+                "research_id": research_id,
+                "query": query,
+            }
+        )
 
         try:
             # Process query through angle orchestrator
             angles_result = await self.angle_orchestrator.process_query(
                 query=query,
                 clarifications=None,
-                skip_clarification=skip_clarification or not self.config["enable_qualifying_questions"],
+                skip_clarification=skip_clarification
+                or not self.config["enable_qualifying_questions"],
             )
 
             if angles_result.needs_clarification:
@@ -237,7 +251,7 @@ class MainOrchestrator:
         Returns:
             ResearchContinueResult with next steps
         """
-        state = self.active_research.get(research_id)
+        state = await self._session_store.get(research_id)
         if not state:
             return ResearchContinueResult(
                 research_id=research_id,
@@ -321,19 +335,21 @@ class MainOrchestrator:
         state.current_phase = ResearchPhase.ANGLE_GENERATION
 
         # Emit angles event
-        await self._emit_event({
-            "type": EventTypes.ANGLES_GENERATED,
-            "research_id": state.research_id,
-            "angles": [
-                {
-                    "angle_id": a.angle_id,
-                    "title": a.title,
-                    "description": a.description,
-                    "model": a.assigned_agent,
-                }
-                for a in angles_result.angles or []
-            ],
-        })
+        await self._emit_event(
+            {
+                "type": EventTypes.ANGLES_GENERATED,
+                "research_id": state.research_id,
+                "angles": [
+                    {
+                        "angle_id": a.angle_id,
+                        "title": a.title,
+                        "description": a.description,
+                        "model": a.assigned_agent,
+                    }
+                    for a in angles_result.angles or []
+                ],
+            }
+        )
 
         # Initialize agent progress tracking
         for i, angle in enumerate(angles_result.angles or []):
@@ -367,6 +383,7 @@ class MainOrchestrator:
 
         This runs in the background after angles are generated.
         """
+
         # Create a research-specific event wrapper that injects research_id
         async def research_emit_event(event: dict):
             """Wrapper that ensures research_id is included in all events."""
@@ -391,22 +408,26 @@ class MainOrchestrator:
             # =========================================================
             state.current_phase = ResearchPhase.ROUND_1
 
-            await self._emit_event({
-                "type": EventTypes.ROUND1_STARTED,
-                "research_id": state.research_id,
-                "agent_count": len(state.agents),
-            })
+            await self._emit_event(
+                {
+                    "type": EventTypes.ROUND1_STARTED,
+                    "research_id": state.research_id,
+                    "agent_count": len(state.agents),
+                }
+            )
 
             logger.info(f"[MAIN_ORCH] {state.research_id}: Starting Round 1")
 
             round1_reports = await self._execute_round_1(state, research_emit_event)
 
-            await self._emit_event({
-                "type": EventTypes.ROUND1_COMPLETE,
-                "research_id": state.research_id,
-                "report_count": len(round1_reports),
-                "total_searches": sum(r.searches_performed for r in round1_reports),
-            })
+            await self._emit_event(
+                {
+                    "type": EventTypes.ROUND1_COMPLETE,
+                    "research_id": state.research_id,
+                    "report_count": len(round1_reports),
+                    "total_searches": sum(r.searches_performed for r in round1_reports),
+                }
+            )
 
             logger.info(
                 f"[MAIN_ORCH] {state.research_id}: Round 1 complete, "
@@ -421,11 +442,13 @@ class MainOrchestrator:
             extractor = get_summary_extractor(emit_event=research_emit_event)
             summaries = await extractor.extract_all_summaries(round1_reports)
 
-            await self._emit_event({
-                "type": EventTypes.SUMMARIES_EXTRACTED,
-                "research_id": state.research_id,
-                "summary_count": len(summaries),
-            })
+            await self._emit_event(
+                {
+                    "type": EventTypes.SUMMARIES_EXTRACTED,
+                    "research_id": state.research_id,
+                    "summary_count": len(summaries),
+                }
+            )
 
             logger.info(
                 f"[MAIN_ORCH] {state.research_id}: Extracted {len(summaries)} summaries"
@@ -437,16 +460,25 @@ class MainOrchestrator:
             if self.round2_config.enabled:
                 state.current_phase = ResearchPhase.ROUND_2
 
-                await self._emit_event({
-                    "type": EventTypes.ROUND2_STARTED,
-                    "research_id": state.research_id,
-                })
+                await self._emit_event(
+                    {
+                        "type": EventTypes.ROUND2_STARTED,
+                        "research_id": state.research_id,
+                    }
+                )
 
                 logger.info(f"[MAIN_ORCH] {state.research_id}: Starting Round 2")
 
                 # Recreate agents for Round 2
+                round2_angles: List[AngleAssignment] = []
+                round2_angles_data = state.angles
+                if round2_angles_data is not None:
+                    if round2_angles_data.angles:
+                        round2_angles = cast(
+                            List[AngleAssignment], round2_angles_data.angles
+                        )
                 agents = []
-                for i, angle in enumerate(state.angles.angles or []):
+                for i, angle in enumerate(round2_angles):
                     agent = create_researcher_agent(
                         agent_id=i + 1,
                         angle=angle,
@@ -473,11 +505,13 @@ class MainOrchestrator:
 
                 total_connections = sum(len(r.connections) for r in round2_results)
 
-                await self._emit_event({
-                    "type": EventTypes.ROUND2_COMPLETE,
-                    "research_id": state.research_id,
-                    "total_connections": total_connections,
-                })
+                await self._emit_event(
+                    {
+                        "type": EventTypes.ROUND2_COMPLETE,
+                        "research_id": state.research_id,
+                        "total_connections": total_connections,
+                    }
+                )
 
                 logger.info(
                     f"[MAIN_ORCH] {state.research_id}: Round 2 complete, "
@@ -502,14 +536,18 @@ class MainOrchestrator:
             # =========================================================
             state.current_phase = ResearchPhase.SYNTHESIS
 
-            await self._emit_event({
-                "type": EventTypes.SYNTHESIZING,
-                "research_id": state.research_id,
-            })
+            await self._emit_event(
+                {
+                    "type": EventTypes.SYNTHESIZING,
+                    "research_id": state.research_id,
+                }
+            )
 
             logger.info(f"[MAIN_ORCH] {state.research_id}: Generating synthesis")
 
-            synthesis_result = await self._generate_synthesis(state, final_reports, research_emit_event)
+            synthesis_result = await self._generate_synthesis(
+                state, final_reports, research_emit_event
+            )
 
             # Store synthesis components from SynthesisResult
             state.synthesis = synthesis_result.synthesis_text
@@ -527,7 +565,11 @@ class MainOrchestrator:
             state.current_phase = ResearchPhase.COMPLETE
             state.completed_at = datetime.utcnow()
 
-            elapsed = (state.completed_at - state.started_at).total_seconds() if state.started_at else 0
+            elapsed = (
+                (state.completed_at - state.started_at).total_seconds()
+                if state.started_at
+                else 0
+            )
 
             # Build agent reports for the complete event
             agent_reports = {}
@@ -557,48 +599,49 @@ class MainOrchestrator:
 
             # Deduplicate and rank collected images
             deduped_images = self._dedupe_and_rank_images(
-                state.collected_images,
-                state.original_query
+                state.collected_images, state.original_query
             )
             logger.info(
                 f"[MAIN_ORCH] {state.research_id}: {len(state.collected_images)} images "
                 f"-> {len(deduped_images)} after deduplication"
             )
 
-            await self._emit_event({
-                "type": EventTypes.COMPLETE,
-                "research_id": state.research_id,
-                "total_time_seconds": elapsed,
-                "total_sources": sum(len(r.sources) for r in final_reports),
-                "total_findings": sum(len(r.findings) for r in final_reports),
-                "synthesis": state.synthesis,
-                "consensus_points": state.consensus_points,
-                "disagreements": state.disagreements,
-                "key_insights": state.key_insights,
-                "agent_reports": agent_reports,  # Include all agent reports
-                "worker_metrics": worker_metrics,  # Worker compression stats
-                "collected_images": deduped_images[:8],  # Top 8 images for essay
-            })
-
-            logger.info(
-                f"[MAIN_ORCH] {state.research_id}: Complete in {elapsed:.1f}s"
+            await self._emit_event(
+                {
+                    "type": EventTypes.COMPLETE,
+                    "research_id": state.research_id,
+                    "total_time_seconds": elapsed,
+                    "total_sources": sum(len(r.sources) for r in final_reports),
+                    "total_findings": sum(len(r.findings) for r in final_reports),
+                    "synthesis": state.synthesis,
+                    "consensus_points": state.consensus_points,
+                    "disagreements": state.disagreements,
+                    "key_insights": state.key_insights,
+                    "agent_reports": agent_reports,  # Include all agent reports
+                    "worker_metrics": worker_metrics,  # Worker compression stats
+                    "collected_images": deduped_images[:8],  # Top 8 images for essay
+                }
             )
+
+            logger.info(f"[MAIN_ORCH] {state.research_id}: Complete in {elapsed:.1f}s")
 
         except Exception as e:
             logger.error(
                 f"[MAIN_ORCH] {state.research_id}: Error during research: {e}",
-                exc_info=True
+                exc_info=True,
             )
             state.current_phase = ResearchPhase.ERROR
             state.completed_at = datetime.utcnow()
             state.error = str(e)
 
-            await self._emit_event({
-                "type": EventTypes.ERROR,
-                "research_id": state.research_id,
-                "error": str(e),
-                "phase": state.current_phase.value,
-            })
+            await self._emit_event(
+                {
+                    "type": EventTypes.ERROR,
+                    "research_id": state.research_id,
+                    "error": str(e),
+                    "phase": state.current_phase.value,
+                }
+            )
 
     async def _execute_round_1(
         self,
@@ -616,8 +659,13 @@ class MainOrchestrator:
             List of research reports from all agents
         """
         # Create agents
+        round1_angles: List[AngleAssignment] = []
+        round1_angles_data = state.angles
+        if round1_angles_data is not None:
+            if round1_angles_data.angles:
+                round1_angles = cast(List[AngleAssignment], round1_angles_data.angles)
         agents = []
-        for i, angle in enumerate(state.angles.angles or []):
+        for i, angle in enumerate(round1_angles):
             agent = create_researcher_agent(
                 agent_id=i + 1,
                 angle=angle,
@@ -645,11 +693,15 @@ class MainOrchestrator:
                 if agent_key in state.agents:
                     state.agents[agent_key].status = AgentStatus.COMPLETE
                     state.agents[agent_key].completed_at = datetime.utcnow()
-                    state.agents[agent_key].searches_completed = report.searches_performed
+                    state.agents[
+                        agent_key
+                    ].searches_completed = report.searches_performed
                     state.agents[agent_key].sources_found = len(report.sources)
                     state.agents[agent_key].facts_extracted = len(report.findings)
                     state.agents[agent_key].report_word_count = report.word_count
-                    state.agents[agent_key].report = report.raw_report  # Store the full report
+                    state.agents[
+                        agent_key
+                    ].report = report.raw_report  # Store the full report
                 # Return report and collected images
                 return report, agent.collected_images
             except asyncio.TimeoutError:
@@ -657,7 +709,9 @@ class MainOrchestrator:
                 if agent_key in state.agents:
                     state.agents[agent_key].status = AgentStatus.ERROR
                     state.agents[agent_key].error = "Timeout"
-                return self._create_failed_report(agent, "Timeout"), agent.collected_images
+                return self._create_failed_report(
+                    agent, "Timeout"
+                ), agent.collected_images
             except Exception as e:
                 logger.error(f"[MAIN_ORCH] Agent {agent_key} error: {e}")
                 if agent_key in state.agents:
@@ -708,9 +762,7 @@ class MainOrchestrator:
         )
 
     def _dedupe_and_rank_images(
-        self,
-        images: List[Dict[str, Any]],
-        query: str
+        self, images: List[Dict[str, Any]], query: str
     ) -> List[Dict[str, Any]]:
         """
         Remove duplicate images and rank by relevance.
@@ -730,9 +782,20 @@ class MainOrchestrator:
 
         # Keywords to filter out (icons, logos, tracking pixels, etc.)
         SKIP_PATTERNS = [
-            "icon", "logo", "avatar", "pixel", "tracking", "1x1",
-            "spinner", "loading", "button", "arrow", "badge",
-            "favicon", "emoji", "placeholder"
+            "icon",
+            "logo",
+            "avatar",
+            "pixel",
+            "tracking",
+            "1x1",
+            "spinner",
+            "loading",
+            "button",
+            "arrow",
+            "badge",
+            "favicon",
+            "emoji",
+            "placeholder",
         ]
 
         for img in images:
@@ -806,18 +869,24 @@ class MainOrchestrator:
             SynthesisResult with full synthesis and parsed components
         """
         # Get angles from state
-        angles = state.angles.angles if state.angles else []
+        angles: List[AngleAssignment] = []
+        synthesis_angles_data = state.angles
+        if synthesis_angles_data is not None:
+            if synthesis_angles_data.angles:
+                angles = cast(List[AngleAssignment], synthesis_angles_data.angles)
 
         # Get clarifications
         clarifications = state.clarification_responses or {}
 
         # Create synthesis service with event emitter
-        synthesis_service = get_synthesis_service(emit_event=emit_event or self._emit_event_wrapper)
+        synthesis_service = get_synthesis_service(
+            emit_event=emit_event or self._emit_event_wrapper
+        )
 
         try:
             result = await synthesis_service.generate_synthesis(
                 original_query=state.original_query,
-                angles=angles,
+                angles=cast(List[AngleAssignment], angles),
                 reports=reports,
                 clarifications=clarifications,
             )
@@ -914,13 +983,17 @@ class MainOrchestrator:
         else:
             # Buffer the event for later delivery when SSE connects
             if research_id:
-                if research_id not in self._event_buffers:
-                    self._event_buffers[research_id] = []
-                self._event_buffers[research_id].append(event)
-                self._cap_event_buffer(research_id)
-                logger.info(f"[MAIN_ORCH] Event BUFFERED: {event_type} (total buffered: {len(self._event_buffers[research_id])})")
+                await self._buffer_store.append(research_id, event)
+                await self._cap_event_buffer(research_id)
+                buffered_count = await self._buffer_store.size(research_id)
+                logger.info(
+                    f"[MAIN_ORCH] Event BUFFERED: {event_type} "
+                    f"(total buffered: {buffered_count})"
+                )
             else:
-                logger.warning(f"[MAIN_ORCH] Event DROPPED (no research_id): {event_type}")
+                logger.warning(
+                    f"[MAIN_ORCH] Event DROPPED (no research_id): {event_type}"
+                )
 
     async def _emit_event_wrapper(self, event: dict):
         """Wrapper for emit_event that can be passed to sub-components."""
@@ -932,12 +1005,12 @@ class MainOrchestrator:
     # STATE ACCESS
     # =========================================================================
 
-    def get_state(self, research_id: str) -> Optional[DeepResearchState]:
+    async def get_state(self, research_id: str) -> Optional[DeepResearchState]:
         """Get current state of a research session."""
-        self._run_maintenance("get_state")
-        return self.active_research.get(research_id)
+        await self._run_maintenance("get_state")
+        return await self._session_store.get(research_id)
 
-    def drain_event_buffer(self, research_id: str) -> List[dict]:
+    async def drain_event_buffer(self, research_id: str) -> List[dict]:
         """
         Get and clear all buffered events for a research session.
 
@@ -950,16 +1023,20 @@ class MainOrchestrator:
         Returns:
             List of buffered events (now cleared from buffer)
         """
-        events = self._event_buffers.pop(research_id, [])
+        events = await self._buffer_store.drain(research_id)
         if events:
-            logger.info(f"[MAIN_ORCH] Draining {len(events)} buffered events for {research_id}")
+            logger.info(
+                f"[MAIN_ORCH] Draining {len(events)} buffered events for {research_id}"
+            )
         return events
 
-    def get_state_snapshot(self, research_id: str) -> Optional[ResearchStateSnapshot]:
+    async def get_state_snapshot(
+        self, research_id: str
+    ) -> Optional[ResearchStateSnapshot]:
         """Get a snapshot of research state for API responses."""
-        self._run_maintenance("status_snapshot")
+        await self._run_maintenance("status_snapshot")
 
-        state = self.active_research.get(research_id)
+        state = await self._session_store.get(research_id)
         if not state:
             return None
 
@@ -1009,15 +1086,15 @@ class MainOrchestrator:
         }
         return phase_weights.get(state.current_phase, 0)
 
-    def get_final_report(self, research_id: str) -> Optional[Dict[str, Any]]:
+    async def get_final_report(self, research_id: str) -> Optional[Dict[str, Any]]:
         """
         Get final report if research is complete.
 
         Returns:
             Full research report or None if not complete
         """
-        self._run_maintenance("report")
-        state = self.active_research.get(research_id)
+        await self._run_maintenance("report")
+        state = await self._session_store.get(research_id)
         if not state or state.current_phase != ResearchPhase.COMPLETE:
             return None
 
@@ -1035,7 +1112,9 @@ class MainOrchestrator:
                     "description": a.description,
                 }
                 for a in (state.angles.angles or [])
-            ] if state.angles else [],
+            ]
+            if state.angles
+            else [],
             "agents": {
                 k: {
                     "status": v.status.value,
@@ -1071,16 +1150,21 @@ class MainOrchestrator:
         """Check if a research session is in a terminal phase."""
         return state.current_phase in (ResearchPhase.COMPLETE, ResearchPhase.ERROR)
 
-    def _cap_event_buffer(self, research_id: str) -> int:
+    async def _cap_event_buffer(self, research_id: str) -> int:
         """Trim buffer to max_buffered_events, preserving terminal events at the tail."""
-        buf = self._event_buffers.get(research_id)
+        buf = await self._buffer_store.peek(research_id)
         if not buf or len(buf) <= settings.deep_v2_max_buffered_events:
             return 0
         excess = len(buf) - settings.deep_v2_max_buffered_events
-        self._event_buffers[research_id] = buf[excess:]
+        trimmed = buf[excess:]
+        await self._buffer_store.clear(research_id)
+        for event in trimmed:
+            await self._buffer_store.append(research_id, event)
         return excess
 
-    def cleanup_old_sessions(self, max_age_hours: Optional[int] = None) -> Tuple[int, int]:
+    async def cleanup_old_sessions(
+        self, max_age_hours: Optional[int] = None
+    ) -> Tuple[int, int]:
         """TTL prune + max-size enforce for active_research AND _event_buffers."""
         now = datetime.utcnow()
         if max_age_hours is not None:
@@ -1090,53 +1174,61 @@ class MainOrchestrator:
         cutoff = now.timestamp() - (ttl_hours * 3600)
 
         # Phase 1: TTL prune terminal sessions
+        session_items = await self._session_store.items()
+
         expired_ids = [
-            rid for rid, state in self.active_research.items()
+            rid
+            for rid, state in session_items
             if self._is_terminal(state)
             and (state.completed_at or state.created_at).timestamp() < cutoff
         ]
         for rid in expired_ids:
-            self.active_research.pop(rid, None)
-            self._event_buffers.pop(rid, None)
+            await self._session_store.delete(rid)
+            await self._buffer_store.clear(rid)
 
         # Phase 2: Max-size enforce (evict oldest terminal first)
         max_entries = max(1, settings.deep_v2_registry_max_entries)
         evicted = 0
-        while len(self.active_research) > max_entries:
-            terminal = [
-                (rid, s) for rid, s in self.active_research.items()
-                if self._is_terminal(s)
-            ]
+        while await self._session_store.size() > max_entries:
+            current_items = await self._session_store.items()
+            terminal = [(rid, s) for rid, s in current_items if self._is_terminal(s)]
             if not terminal:
                 break
             oldest_id, _ = min(
                 terminal,
                 key=lambda x: (x[1].completed_at or x[1].created_at),
             )
-            self.active_research.pop(oldest_id, None)
-            self._event_buffers.pop(oldest_id, None)
+            await self._session_store.delete(oldest_id)
+            await self._buffer_store.clear(oldest_id)
             evicted += 1
 
         # Phase 3: Clean orphaned event buffers
-        orphaned = [rid for rid in self._event_buffers if rid not in self.active_research]
+        active_ids = set(await self._session_store.list_ids())
+        buffer_ids = await self._buffer_store.list_ids()
+        orphaned = [rid for rid in buffer_ids if rid not in active_ids]
         for rid in orphaned:
-            self._event_buffers.pop(rid, None)
+            await self._buffer_store.clear(rid)
 
         total_removed = len(expired_ids) + evicted + len(orphaned)
         if total_removed:
+            active_size = await self._session_store.size()
+            buffer_size = len(await self._buffer_store.list_ids())
             logger.info(
                 "[DEEP_V2_REGISTRY_PRUNE] expired=%d evicted=%d orphaned_buffers=%d "
                 "active_research_size=%d event_buffers_size=%d",
-                len(expired_ids), evicted, len(orphaned),
-                len(self.active_research), len(self._event_buffers),
+                len(expired_ids),
+                evicted,
+                len(orphaned),
+                active_size,
+                buffer_size,
             )
         return len(expired_ids), evicted
 
-    def _run_maintenance(self, context: str, reserve_slots: int = 0):
+    async def _run_maintenance(self, context: str, reserve_slots: int = 0):
         """Run cleanup and cap all event buffers."""
-        self.cleanup_old_sessions()
-        for rid in list(self._event_buffers):
-            self._cap_event_buffer(rid)
+        await self.cleanup_old_sessions()
+        for rid in await self._buffer_store.list_ids():
+            await self._cap_event_buffer(rid)
 
 
 # =============================================================================

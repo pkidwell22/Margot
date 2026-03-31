@@ -6,7 +6,6 @@ Provides unified access to multiple knowledge APIs:
 - arXiv: Academic preprints (CS, Physics, Math, etc.)
 - PubMed: Biomedical literature
 - Stack Exchange: Developer Q&A
-- NewsAPI: Current events and news
 
 IMPORTANT: No hardcoded routing - researcher agents have direct access to all
 tools and Grok chooses which sources are relevant based on research context.
@@ -20,7 +19,7 @@ Usage:
 
     # Or use registry for centralized access
     from app.services.deep_research_v2.knowledge_sources import KnowledgeSourceRegistry
-    registry = KnowledgeSourceRegistry(newsapi_key="...")
+    registry = KnowledgeSourceRegistry()
     arxiv = registry.get("arxiv")
 """
 
@@ -30,7 +29,6 @@ from .wikipedia import WikipediaSource
 from .arxiv import ArxivSource
 from .pubmed import PubMedSource
 from .stackexchange import StackExchangeSource
-from .newsapi import NewsAPISource
 
 __all__ = [
     # Base classes
@@ -45,5 +43,4 @@ __all__ = [
     "ArxivSource",
     "PubMedSource",
     "StackExchangeSource",
-    "NewsAPISource",
 ]

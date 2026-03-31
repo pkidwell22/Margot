@@ -23,6 +23,9 @@ tags:
   - media
   - now playing
 max_context_tokens: 1000
+slash_commands:
+  - applescript-now-playing
+
 ---
 
 # Now Playing Information with AppleScript

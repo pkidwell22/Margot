@@ -3,6 +3,7 @@
  * Handles queueing and sequential playback of audio chunks
  */
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { logger } from '../utils/logger';
 
 interface UseAudioPlayback {
   playAudioChunk: (base64Audio: string) => Promise<void>;
@@ -29,7 +30,7 @@ export const useAudioPlayback = (): UseAudioPlayback => {
     if (AudioContextClass) {
       audioContextRef.current = new AudioContextClass();
     } else {
-      console.error('[Audio] Web Audio API not supported');
+      logger.error('[Audio] Web Audio API not supported');
     }
 
     // Cleanup on unmount
@@ -38,7 +39,7 @@ export const useAudioPlayback = (): UseAudioPlayback => {
       sourceNodesRef.current.forEach(node => {
         try {
           node.stop();
-        } catch (e) {
+        } catch {
           // Ignore if already stopped
         }
       });
@@ -62,7 +63,7 @@ export const useAudioPlayback = (): UseAudioPlayback => {
 
     const audioContext = audioContextRef.current;
     if (!audioContext) {
-      console.error('[Audio] AudioContext not initialized');
+      logger.error('[Audio] AudioContext not initialized');
       isPlayingRef.current = false;
       setIsPlaying(false);
       return;
@@ -110,7 +111,7 @@ export const useAudioPlayback = (): UseAudioPlayback => {
   const playAudioChunk = useCallback(async (base64Audio: string) => {
     const audioContext = audioContextRef.current;
     if (!audioContext) {
-      console.error('[Audio] AudioContext not initialized');
+      logger.error('[Audio] AudioContext not initialized');
       return;
     }
 
@@ -135,14 +136,14 @@ export const useAudioPlayback = (): UseAudioPlayback => {
         playQueue();
       }
     } catch (error) {
-      console.error('[Audio] Failed to decode audio chunk:', error);
+      logger.error('[Audio] Failed to decode audio chunk:', error);
     }
   }, [playQueue]);
 
   // Fallback to browser TTS (SpeechSynthesis API)
   const playWithBrowserTTS = useCallback((text: string, speed: number = 1.0) => {
     if (!('speechSynthesis' in window)) {
-      console.error('[Audio] SpeechSynthesis not supported');
+      logger.error('[Audio] SpeechSynthesis not supported');
       return;
     }
 
@@ -170,7 +171,7 @@ export const useAudioPlayback = (): UseAudioPlayback => {
       setIsPlaying(false);
     };
     utterance.onerror = (error) => {
-      console.error('[Audio] Browser TTS error:', error);
+      logger.error('[Audio] Browser TTS error:', error);
       setIsPlaying(false);
     };
 
@@ -183,7 +184,7 @@ export const useAudioPlayback = (): UseAudioPlayback => {
     sourceNodesRef.current.forEach(node => {
       try {
         node.stop();
-      } catch (e) {
+      } catch {
         // Ignore if already stopped
       }
     });

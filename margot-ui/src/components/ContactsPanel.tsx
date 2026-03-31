@@ -106,7 +106,7 @@ export function ContactsPanel({
       <div className="contacts-panel" ref={panelRef}>
         <div className="contacts-panel-header">
           <h3>Contacts</h3>
-          <button className="contacts-panel-close" onClick={onClose}>
+          <button type="button" className="contacts-panel-close" onClick={onClose}>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
               <path d="M12 4L4 12M4 4L12 12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
             </svg>
@@ -132,6 +132,7 @@ export function ContactsPanel({
             className="contacts-input"
           />
           <button
+            type="button"
             className="contacts-add-button"
             onClick={handleAdd}
             disabled={!newName.trim() || !newEmail.trim()}
@@ -165,38 +166,37 @@ export function ContactsPanel({
                       onKeyDown={handleEditKeyDown}
                       className="contacts-input contacts-input-small"
                     />
-                    <button className="contacts-save-button" onClick={saveEdit}>
+                    <button type="button" className="contacts-save-button" onClick={saveEdit}>
                       Save
                     </button>
-                    <button className="contacts-cancel-button" onClick={() => setEditingId(null)}>
+                    <button type="button" className="contacts-cancel-button" onClick={() => setEditingId(null)}>
                       Cancel
                     </button>
                   </div>
                 ) : (
                   <>
                     <div className="contacts-item-info">
-                      <div className="contacts-item-avatar">
-                        {contact.name.charAt(0).toUpperCase()}
-                      </div>
                       <div className="contacts-item-details">
                         <span className="contacts-item-name">{contact.name}</span>
                         <span className="contacts-item-email">{contact.email}</span>
                       </div>
                     </div>
                     <div className="contacts-item-actions">
-                      <button
-                        className="contacts-edit-button"
-                        onClick={() => startEdit(contact)}
-                        title="Edit"
+                        <button
+                          type="button"
+                          className="contacts-edit-button"
+                          onClick={() => startEdit(contact)}
+                          title="Edit"
                       >
                         <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
                           <path d="M11.5 2.5L13.5 4.5L5 13H3V11L11.5 2.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                         </svg>
                       </button>
-                      <button
-                        className="contacts-delete-button"
-                        onClick={() => onRemoveContact(contact.id)}
-                        title="Delete"
+                        <button
+                          type="button"
+                          className="contacts-delete-button"
+                          onClick={() => onRemoveContact(contact.id)}
+                          title="Delete"
                       >
                         <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
                           <path d="M12 4L4 12M4 4L12 12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />

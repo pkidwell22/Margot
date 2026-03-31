@@ -36,6 +36,9 @@ allowed_tools:
   - browser_take_screenshot
 force_inject: false
 available_only: false
+slash_commands:
+  - anti-bot-stealth
+
 ---
 
 # Anti-Bot & Stealth

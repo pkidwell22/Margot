@@ -8,6 +8,8 @@ code search, and issue/PR access.
 import asyncio
 import json
 import logging
+
+from app.mcp.redact import redact_tool_args
 import os
 from typing import Dict, List, Optional, Any
 from app.config import settings
@@ -167,7 +169,7 @@ class GitHubMCPClient:
         if tool_name.startswith("github_"):
             tool_name = tool_name[7:]
 
-        logger.info(f"Calling GitHub tool: {tool_name} with args: {arguments}")
+        logger.info(f"Calling GitHub tool: {tool_name} with args: {redact_tool_args(arguments)}")
 
         # Use lock to serialize MCP requests (stdio can't handle concurrent access)
         async with self._request_lock:

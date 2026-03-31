@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { logger } from '../utils/logger';
 import { Conversation } from '../types';
 import {
   fetchConversations,
@@ -58,11 +59,9 @@ interface ConversationState {
   // State
   conversations: Conversation[];
   currentId: string | null;
-  isSelectMode: boolean;
-  selectedConversationIds: string[];
-  lastSelectedConversationId: string | null;
   loading: boolean;
   error: Error | null;
+  streamingConversationId: string | null;
 
   // Cache metadata
   lastFetchedAt: number | null;
@@ -85,16 +84,8 @@ interface ConversationState {
   setCurrentId: (id: string | null) => void;
   setLoading: (loading: boolean) => void;
   setError: (error: Error | null) => void;
+  setStreamingConversationId: (id: string | null) => void;
   toggleAccordionSection: (key: string) => void;
-  setSelectMode: (enabled: boolean) => void;
-  toggleSelectMode: () => void;
-  clearSelection: () => void;
-  toggleConversationSelection: (
-    id: string,
-    orderedIds: string[],
-    options?: { shiftKey?: boolean }
-  ) => void;
-  toggleGroupSelection: (ids: string[]) => void;
 
   // CRUD actions
   addConversation: (conversation: Conversation) => void;
@@ -104,6 +95,7 @@ interface ConversationState {
   // Async actions
   loadConversations: (force?: boolean) => Promise<void>;
   loadMoreConversations: () => Promise<void>;
+  loadAllConversations: (force?: boolean) => Promise<void>;
   togglePin: (id: string) => Promise<void>;
   reorderPinnedConversations: (orderedIds: string[]) => Promise<void>;
   editTitle: (id: string, newTitle: string) => Promise<void>;
@@ -126,11 +118,9 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
   // Initial state
   conversations: [],
   currentId: null,
-  isSelectMode: false,
-  selectedConversationIds: [],
-  lastSelectedConversationId: null,
   loading: false,
   error: null,
+  streamingConversationId: null,
   lastFetchedAt: null,
   hasMore: false,
   nextCursor: null,
@@ -164,96 +154,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
 
   setError: (error) => set({ error }),
 
-  setSelectMode: (enabled) => {
-    if (!enabled) {
-      set({
-        isSelectMode: false,
-        selectedConversationIds: [],
-        lastSelectedConversationId: null,
-      });
-      return;
-    }
-
-    set({ isSelectMode: true });
-  },
-
-  toggleSelectMode: () => {
-    const { isSelectMode } = get();
-    get().setSelectMode(!isSelectMode);
-  },
-
-  clearSelection: () => {
-    set({
-      selectedConversationIds: [],
-      lastSelectedConversationId: null,
-    });
-  },
-
-  toggleConversationSelection: (id, orderedIds, options) => {
-    set((state) => {
-      const shiftKey = options?.shiftKey ?? false;
-      const selectedIds = new Set(state.selectedConversationIds);
-
-      if (shiftKey && state.lastSelectedConversationId) {
-        const currentIndex = orderedIds.indexOf(id);
-        const anchorIndex = orderedIds.indexOf(state.lastSelectedConversationId);
-
-        if (currentIndex >= 0 && anchorIndex >= 0) {
-          const start = Math.min(anchorIndex, currentIndex);
-          const end = Math.max(anchorIndex, currentIndex);
-
-          for (let index = start; index <= end; index += 1) {
-            selectedIds.add(orderedIds[index]);
-          }
-
-          return {
-            selectedConversationIds: Array.from(selectedIds),
-            lastSelectedConversationId: id,
-          };
-        }
-      }
-
-      if (selectedIds.has(id)) {
-        selectedIds.delete(id);
-      } else {
-        selectedIds.add(id);
-      }
-
-      return {
-        selectedConversationIds: Array.from(selectedIds),
-        lastSelectedConversationId: id,
-      };
-    });
-  },
-
-  toggleGroupSelection: (ids) => {
-    if (ids.length === 0) {
-      return;
-    }
-
-    set((state) => {
-      const normalizedIds = Array.from(new Set(ids));
-      const selectedIds = new Set(state.selectedConversationIds);
-      const areAllSelected = normalizedIds.every((id) => selectedIds.has(id));
-
-      if (areAllSelected) {
-        normalizedIds.forEach((id) => selectedIds.delete(id));
-      } else {
-        normalizedIds.forEach((id) => selectedIds.add(id));
-      }
-
-      const nextLastSelectedConversationId = areAllSelected
-        ? normalizedIds.includes(state.lastSelectedConversationId ?? '')
-          ? null
-          : state.lastSelectedConversationId
-        : normalizedIds[normalizedIds.length - 1];
-
-      return {
-        selectedConversationIds: Array.from(selectedIds),
-        lastSelectedConversationId: nextLastSelectedConversationId,
-      };
-    });
-  },
+  setStreamingConversationId: (id) => set({ streamingConversationId: id }),
 
   toggleAccordionSection: (key) => {
     const previousState = get().accordionState;
@@ -286,13 +187,6 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
     set((state) => ({
       conversations: state.conversations.filter((c) => c.id !== id),
       currentId: state.currentId === id ? null : state.currentId,
-      selectedConversationIds: state.selectedConversationIds.filter(
-        (selectedId) => selectedId !== id
-      ),
-      lastSelectedConversationId:
-        state.lastSelectedConversationId === id
-          ? null
-          : state.lastSelectedConversationId,
     }));
     get().invalidateCache();
   },
@@ -301,9 +195,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
   loadConversations: async (force = false) => {
     // Check cache unless force refresh
     if (!force && get().isCacheValid()) {
-      if (import.meta.env.DEV) {
-        console.log('[ConversationStore] Using cached conversations');
-      }
+      logger.debug('[ConversationStore] Using cached conversations');
       return;
     }
 
@@ -318,19 +210,6 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       const resolvedPaginationMode: PaginationMode =
         response.has_more && !response.next_cursor ? 'offset' : 'cursor';
 
-      const availableConversationIds = new Set(
-        response.conversations.map((conversation) => conversation.id)
-      );
-      const selectedConversationIds = get().selectedConversationIds.filter((id) =>
-        availableConversationIds.has(id)
-      );
-      const currentLastSelectedConversationId = get().lastSelectedConversationId;
-      const lastSelectedConversationId =
-        currentLastSelectedConversationId &&
-        availableConversationIds.has(currentLastSelectedConversationId)
-          ? currentLastSelectedConversationId
-          : null;
-
       set({
         conversations: response.conversations,
         lastFetchedAt: Date.now(),
@@ -340,20 +219,14 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
         paginationMode: resolvedPaginationMode,
         currentPage: 1,
         isLoadingMore: false,
-        selectedConversationIds,
-        lastSelectedConversationId,
       });
 
-      if (import.meta.env.DEV) {
-        console.log('[ConversationStore] Loaded conversations:', response.conversations.length);
-      }
+      logger.debug('[ConversationStore] Loaded conversations:', response.conversations.length);
     } catch (err) {
       const error = err instanceof Error ? err : new Error('Failed to load conversations');
       set({ error, loading: false, isLoadingMore: false });
 
-      if (import.meta.env.DEV) {
-        console.error('[ConversationStore] Failed to load conversations:', error);
-      }
+      logger.error('[ConversationStore] Failed to load conversations:', error);
     }
   },
 
@@ -392,9 +265,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
 
       if (paginationMode === 'cursor') {
         if (!nextCursor) {
-          if (import.meta.env.DEV) {
-            console.warn('[ConversationStore] Missing cursor while hasMore=true, falling back to offset pagination');
-          }
+          logger.warn('[ConversationStore] Missing cursor while hasMore=true, falling back to offset pagination');
           set({ paginationMode: 'offset' });
           await loadMoreOffset();
           return;
@@ -424,9 +295,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
             throw err;
           }
 
-          if (import.meta.env.DEV) {
-            console.warn('[ConversationStore] Cursor pagination request was rejected, retrying with offset pagination');
-          }
+          logger.warn('[ConversationStore] Cursor pagination request was rejected, retrying with offset pagination');
 
           set({ paginationMode: 'offset', nextCursor: null });
           await loadMoreOffset();
@@ -439,9 +308,28 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       const error = err instanceof Error ? err : new Error('Failed to load more conversations');
       set({ error, isLoadingMore: false });
 
-      if (import.meta.env.DEV) {
-        console.error('[ConversationStore] Failed to load more conversations:', error);
+      logger.error('[ConversationStore] Failed to load more conversations:', error);
+    }
+  },
+
+  loadAllConversations: async (force = false) => {
+    await get().loadConversations(force);
+
+    let safetyCounter = 0;
+    while (get().hasMore && safetyCounter < 200) {
+      const beforeCount = get().conversations.length;
+      await get().loadMoreConversations();
+      const afterCount = get().conversations.length;
+      safetyCounter += 1;
+
+      if (afterCount <= beforeCount) {
+        logger.warn('[ConversationStore] loadAllConversations stopped because no new conversations were added');
+        break;
       }
+    }
+
+    if (safetyCounter >= 200) {
+      logger.warn('[ConversationStore] loadAllConversations reached pagination safety limit');
     }
   },
 
@@ -460,9 +348,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       get().updateConversationLocal(id, updated);
       get().invalidateCache();
 
-      if (import.meta.env.DEV) {
-        console.log('[ConversationStore] Toggled pin:', id, updated.is_pinned);
-      }
+      logger.debug('[ConversationStore] Toggled pin:', id, updated.is_pinned);
     } catch (err) {
       // Rollback on error
       get().updateConversationLocal(id, { is_pinned: conversation.is_pinned });
@@ -470,9 +356,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       const error = err instanceof Error ? err : new Error('Failed to toggle pin');
       set({ error });
 
-      if (import.meta.env.DEV) {
-        console.error('[ConversationStore] Failed to toggle pin:', error);
-      }
+      logger.error('[ConversationStore] Failed to toggle pin:', error);
 
       throw error;
     }
@@ -523,9 +407,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
 
       get().invalidateCache();
 
-      if (import.meta.env.DEV) {
-        console.log('[ConversationStore] Reordered pinned conversations:', result.ordered_ids);
-      }
+      logger.debug('[ConversationStore] Reordered pinned conversations:', result.ordered_ids);
     } catch (err) {
       set({
         conversations: previousConversations,
@@ -534,9 +416,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       const error = err instanceof Error ? err : new Error('Failed to reorder pinned conversations');
       set({ error });
 
-      if (import.meta.env.DEV) {
-        console.error('[ConversationStore] Failed to reorder pinned conversations:', error);
-      }
+      logger.error('[ConversationStore] Failed to reorder pinned conversations:', error);
 
       throw error;
     }
@@ -556,9 +436,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       get().updateConversationLocal(id, updated);
       get().invalidateCache();
 
-      if (import.meta.env.DEV) {
-        console.log('[ConversationStore] Updated title:', id, newTitle);
-      }
+      logger.debug('[ConversationStore] Updated title:', id, newTitle);
     } catch (err) {
       // Rollback on error
       get().updateConversationLocal(id, { title: conversation.title });
@@ -566,9 +444,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       const error = err instanceof Error ? err : new Error('Failed to update title');
       set({ error });
 
-      if (import.meta.env.DEV) {
-        console.error('[ConversationStore] Failed to update title:', error);
-      }
+      logger.error('[ConversationStore] Failed to update title:', error);
 
       throw error;
     }
@@ -584,9 +460,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
     try {
       await apiDeleteConversation(id);
 
-      if (import.meta.env.DEV) {
-        console.log('[ConversationStore] Deleted conversation:', id);
-      }
+      logger.debug('[ConversationStore] Deleted conversation:', id);
     } catch (err) {
       // Rollback on error
       set((state) => ({
@@ -598,9 +472,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       const error = err instanceof Error ? err : new Error('Failed to delete conversation');
       set({ error });
 
-      if (import.meta.env.DEV) {
-        console.error('[ConversationStore] Failed to delete conversation:', error);
-      }
+      logger.error('[ConversationStore] Failed to delete conversation:', error);
 
       throw error;
     }
@@ -618,12 +490,10 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       if (stored) {
         set({ currentId: stored });
 
-        if (import.meta.env.DEV) {
-          console.log('[ConversationStore] Loaded current ID from storage:', stored);
-        }
+        logger.debug('[ConversationStore] Loaded current ID from storage:', stored);
       }
     } catch (err) {
-      console.error('[ConversationStore] Failed to load current ID from storage:', err);
+      logger.error('[ConversationStore] Failed to load current ID from storage:', err);
     }
   },
 
@@ -635,11 +505,9 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
         localStorage.removeItem(STORAGE_KEYS.CURRENT_CONVERSATION_ID);
       }
 
-      if (import.meta.env.DEV) {
-        console.log('[ConversationStore] Saved current ID to storage:', id);
-      }
+      logger.debug('[ConversationStore] Saved current ID to storage:', id);
     } catch (err) {
-      console.error('[ConversationStore] Failed to save current ID to storage:', err);
+      logger.error('[ConversationStore] Failed to save current ID to storage:', err);
     }
   },
 
@@ -664,11 +532,9 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
 
       set({ accordionState: normalized });
 
-      if (import.meta.env.DEV) {
-        console.log('[ConversationStore] Loaded accordion state from storage:', normalized);
-      }
+      logger.debug('[ConversationStore] Loaded accordion state from storage:', normalized);
     } catch (err) {
-      console.error('[ConversationStore] Failed to load accordion state from storage:', err);
+      logger.error('[ConversationStore] Failed to load accordion state from storage:', err);
     }
   },
 
@@ -676,11 +542,9 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
     try {
       localStorage.setItem(STORAGE_KEYS.ACCORDION_STATE, JSON.stringify(accordionState));
 
-      if (import.meta.env.DEV) {
-        console.log('[ConversationStore] Saved accordion state to storage:', accordionState);
-      }
+      logger.debug('[ConversationStore] Saved accordion state to storage:', accordionState);
     } catch (err) {
-      console.error('[ConversationStore] Failed to save accordion state to storage:', err);
+      logger.error('[ConversationStore] Failed to save accordion state to storage:', err);
     }
   },
 }));

@@ -1,5 +1,11 @@
 # API Routers (`margot-backend/app/routers/`)
 
+> Legacy note: this directory-local context file is retained for compatibility,
+> but it is no longer the canonical router reference. Endpoint examples here may
+> be stale, including older chat route assumptions. Use
+> `documentation/architecture/backend-runtime.md` and
+> `documentation/architecture/conversations-and-persistence.md` for current state.
+
 FastAPI route handlers for all API endpoints.
 
 ## Directory Structure
@@ -16,8 +22,6 @@ routers/
 ├── tts.py                       # Text-to-speech
 ├── search.py                    # Web search
 ├── admin.py                     # Admin/debug
-├── coding_practices.py          # Freya RAG
-├── coding_agent.py              # Freya subagent
 ├── light_research.py            # Light Research API
 ├── deep_research_v2.py          # Deep Research V2 API
 ├── specialized_research.py      # Legacy research (deprecated)

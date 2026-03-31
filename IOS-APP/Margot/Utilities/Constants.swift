@@ -2,17 +2,11 @@ import SwiftUI
 
 enum Constants {
     enum API {
-        /// Default Tailscale IP - can be changed in Settings
-        ///
-        /// Security Note: HTTP is used for Tailscale connections because:
-        /// - Tailscale provides WireGuard-based encryption at the network layer
-        /// - All traffic between devices is encrypted with Curve25519, ChaCha20, and Poly1305
-        /// - This is equivalent to or better than TLS encryption
-        /// - Using HTTPS would add redundant encryption overhead
+        /// Default Tailscale backend URL - can be changed in Settings
         ///
         /// ATS exceptions are configured in Info.plist for:
         /// - 100.109.119.79 (Tailscale backend)
-        /// - localhost (simulator testing)
+        /// - localhost (simulator/local testing)
         static let defaultBaseURL = "http://100.109.119.79:8000"
         static let chatEndpoint = "/api/chat/completions"
         static let conversationsEndpoint = "/api/conversations"
@@ -22,6 +16,7 @@ enum Constants {
         static let deviceRegisterEndpoint = "/api/devices/register"
         static let apnsTokenEndpoint = "/api/devices/apns-token"
         static let scheduledTasksEndpoint = "/api/scheduled-tasks"
+        static let skillsEndpoint = "/api/skills"
     }
 
     enum UI {
@@ -46,7 +41,7 @@ enum Constants {
 
         // Input bar
         static let inputBackground = Color(hex: "1e1e1e")
-        static let inputBackgroundOpacity: Double = 0.72
+        static let inputBackgroundOpacity: Double = 0.34
         static let inputCornerRadius: CGFloat = 12
 
         // Glass effect

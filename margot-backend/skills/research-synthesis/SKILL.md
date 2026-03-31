@@ -17,6 +17,9 @@ tags:
   - investigation
 max_context_tokens: 1000
 available_only: true
+slash_commands:
+  - research-synthesis
+
 ---
 
 # Research Synthesis Guidelines
@@ -40,7 +43,6 @@ When the user asks you to research a topic, follow a structured approach to gath
 - `lookup_wikipedia` - Background and definitions
 
 **For Current Events:**
-- `search_news` - Recent developments
 - `search_web` - General web results
 
 **For Technical Implementation:**

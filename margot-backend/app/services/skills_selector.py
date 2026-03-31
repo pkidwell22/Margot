@@ -329,6 +329,45 @@ def find_tag_matches(task: str, tags: List[str]) -> List[str]:
     return matches
 
 
+def _normalize_match_text(value: str) -> str:
+    """Normalize freeform text for phrase matching."""
+    return re.sub(r"\s+", " ", value.lower()).strip()
+
+
+def find_force_phrase_matches(task: str, phrases: List[str]) -> List[str]:
+    """Find configured force-inject phrases present in the task text."""
+    if not task or not phrases:
+        return []
+
+    normalized_task = _normalize_match_text(task)
+    matches: List[str] = []
+    for phrase in phrases:
+        normalized_phrase = _normalize_match_text(phrase)
+        if normalized_phrase and normalized_phrase in normalized_task:
+            matches.append(phrase)
+    return matches
+
+
+def find_slash_command_matches(task: str, slash_commands: List[str]) -> List[str]:
+    """Find slash aliases explicitly invoked in the task text."""
+    if not task or not slash_commands:
+        return []
+
+    aliases_in_task = {
+        match.group(1).lower()
+        for match in re.finditer(r"(?<!\S)/([a-z0-9][a-z0-9_-]*)", task.lower())
+    }
+    if not aliases_in_task:
+        return []
+
+    matches: List[str] = []
+    for command in slash_commands:
+        normalized = command.strip().lower().lstrip("/")
+        if normalized and normalized in aliases_in_task:
+            matches.append(command)
+    return matches
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Skill Scoring
 # ─────────────────────────────────────────────────────────────────────────────
@@ -357,6 +396,14 @@ def score_skill(
         allowed_tools=skill.allowed_tools,
     )
 
+    force_phrase_matches = find_force_phrase_matches(
+        task, getattr(skill, "force_inject_phrases", None) or []
+    )
+    slash_alias_matches = find_slash_command_matches(
+        task, getattr(skill, "slash_commands", None) or []
+    )
+    has_explicit_override = bool(force_phrase_matches or slash_alias_matches)
+
     # Check agent type compatibility
     if skill.agent_types:
         agent_type_lower = agent_type.value.lower()
@@ -367,9 +414,10 @@ def score_skill(
                 0,
                 f"Skill is for {skill.agent_types}, not {agent_type.value}",
             )
-            # Set score to 0 explicitly (no positive scoring will apply)
-            match.score = 0
-            return match
+            if not has_explicit_override:
+                # Set score to 0 explicitly (no positive scoring will apply)
+                match.score = 0
+                return match
 
     # Score trigger matches
     if skill.triggers:
@@ -415,6 +463,20 @@ def score_skill(
             match.add_reason(
                 "tag_match", SCORING_WEIGHTS["tag_match"], f"Tag match: '{tag}'"
             )
+
+    for phrase in force_phrase_matches:
+        match.add_reason(
+            "force_phrase",
+            1000,
+            f"Force phrase: '{phrase}'",
+        )
+
+    for alias in slash_alias_matches:
+        match.add_reason(
+            "slash_alias",
+            1000,
+            f"Slash alias: '/{alias.lstrip('/')}'",
+        )
 
     return match
 
@@ -651,9 +713,19 @@ def score_all_candidates(
 
         # Attach metadata flags to match for partition logic
         # We'll store these in a way that partition_skills can access
-        match._force_inject = getattr(skill, "force_inject", False)
-        match._available_only = getattr(skill, "available_only", False)
-        match._description = skill.description
+        setattr(match, "_force_inject", getattr(skill, "force_inject", False))
+        setattr(match, "_available_only", getattr(skill, "available_only", False))
+        setattr(match, "_description", skill.description)
+        setattr(
+            match,
+            "_matched_force_phrase",
+            any(reason.kind == "force_phrase" for reason in match.reasons),
+        )
+        setattr(
+            match,
+            "_matched_slash_alias",
+            any(reason.kind == "slash_alias" for reason in match.reasons),
+        )
 
         candidates.append(match)
 
@@ -717,7 +789,25 @@ def partition_skills(
         description = getattr(candidate, "_description", "")
 
         # Determine tier
-        if available_only:
+        explicit_injection = bool(
+            getattr(candidate, "_matched_force_phrase", False)
+            or getattr(candidate, "_matched_slash_alias", False)
+        )
+
+        if explicit_injection:
+            selected = _load_skill_for_injection(
+                candidate, description, skills_manager, remaining_budget
+            )
+            if selected:
+                inject.append(selected)
+                remaining_budget -= selected.token_estimate
+            else:
+                logger.debug(
+                    f"Skill '{candidate.name}' (explicit injection) over budget, demoting to available"
+                )
+                available.append(candidate)
+
+        elif available_only:
             # Never auto-inject, always goes to available tier if score > 0
             if score > 0:
                 available.append(candidate)

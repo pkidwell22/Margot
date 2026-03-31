@@ -23,25 +23,52 @@ TOOL_ACCESS_CONFIG: Dict[str, Dict[str, Any]] = {
     # =========================================================================
     "web_search": {"allowed": True, "access": "full", "category": "web"},
     "web_fetch": {"allowed": True, "access": "full", "category": "web"},
-
     # =========================================================================
     # GOOGLE CLOUD - READ ONLY
     # =========================================================================
-
     # GA4 Analytics
-    "gcloud_run_ga4_report": {"allowed": True, "access": "read", "category": "analytics"},
-    "gcloud_run_realtime_report": {"allowed": True, "access": "read", "category": "analytics"},
-    "gcloud_list_properties": {"allowed": True, "access": "read", "category": "analytics"},
-    "gcloud_get_property_details": {"allowed": True, "access": "read", "category": "analytics"},
-
+    "gcloud_run_ga4_report": {
+        "allowed": True,
+        "access": "read",
+        "category": "analytics",
+    },
+    "gcloud_run_realtime_report": {
+        "allowed": True,
+        "access": "read",
+        "category": "analytics",
+    },
+    "gcloud_list_properties": {
+        "allowed": True,
+        "access": "read",
+        "category": "analytics",
+    },
+    "gcloud_get_property_details": {
+        "allowed": True,
+        "access": "read",
+        "category": "analytics",
+    },
     # Google Search Console
-    "gcloud_query_gsc_analytics": {"allowed": True, "access": "read", "category": "analytics"},
-    "gcloud_list_gsc_sites": {"allowed": True, "access": "read", "category": "analytics"},
-
+    "gcloud_query_gsc_analytics": {
+        "allowed": True,
+        "access": "read",
+        "category": "analytics",
+    },
+    "gcloud_list_gsc_sites": {
+        "allowed": True,
+        "access": "read",
+        "category": "analytics",
+    },
     # Google Merchant Center
-    "gcloud_list_gmc_products": {"allowed": True, "access": "read", "category": "analytics"},
-    "gcloud_get_gmc_product": {"allowed": True, "access": "read", "category": "analytics"},
-
+    "gcloud_list_gmc_products": {
+        "allowed": True,
+        "access": "read",
+        "category": "analytics",
+    },
+    "gcloud_get_gmc_product": {
+        "allowed": True,
+        "access": "read",
+        "category": "analytics",
+    },
     # =========================================================================
     # GMAIL - READ ONLY
     # =========================================================================
@@ -51,10 +78,24 @@ TOOL_ACCESS_CONFIG: Dict[str, Dict[str, Any]] = {
     "gmail_get_thread": {"allowed": True, "access": "read", "category": "gmail"},
     "gmail_list_labels": {"allowed": True, "access": "read", "category": "gmail"},
     # BLOCKED
-    "gmail_send_message": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "gmail"},
-    "gmail_reply_to_message": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "gmail"},
-    "gmail_create_draft": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "gmail"},
-
+    "gmail_send_message": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "gmail",
+    },
+    "gmail_reply_to_message": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "gmail",
+    },
+    "gmail_create_draft": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "gmail",
+    },
     # =========================================================================
     # GOOGLE DRIVE - READ ONLY
     # =========================================================================
@@ -64,23 +105,65 @@ TOOL_ACCESS_CONFIG: Dict[str, Dict[str, Any]] = {
     "drive_read_file_content": {"allowed": True, "access": "read", "category": "drive"},
     "drive_download_file": {"allowed": True, "access": "read", "category": "drive"},
     # BLOCKED
-    "drive_upload_file": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "drive"},
-    "drive_create_folder": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "drive"},
-    "drive_delete_file": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "drive"},
-    "drive_move_file": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "drive"},
-
+    "drive_upload_file": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "drive",
+    },
+    "drive_create_folder": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "drive",
+    },
+    "drive_delete_file": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "drive",
+    },
+    "drive_move_file": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "drive",
+    },
     # =========================================================================
     # GOOGLE SHEETS - READ ONLY
     # =========================================================================
     "sheets_get_values": {"allowed": True, "access": "read", "category": "sheets"},
-    "sheets_get_multiple_ranges": {"allowed": True, "access": "read", "category": "sheets"},
+    "sheets_get_multiple_ranges": {
+        "allowed": True,
+        "access": "read",
+        "category": "sheets",
+    },
     "sheets_get_metadata": {"allowed": True, "access": "read", "category": "sheets"},
     # BLOCKED
-    "sheets_update_values": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "sheets"},
-    "sheets_append_values": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "sheets"},
-    "sheets_clear_range": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "sheets"},
-    "sheets_create_spreadsheet": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "sheets"},
-
+    "sheets_update_values": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "sheets",
+    },
+    "sheets_append_values": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "sheets",
+    },
+    "sheets_clear_range": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "sheets",
+    },
+    "sheets_create_spreadsheet": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "sheets",
+    },
     # =========================================================================
     # GOOGLE CALENDAR - READ ONLY
     # =========================================================================
@@ -90,11 +173,30 @@ TOOL_ACCESS_CONFIG: Dict[str, Dict[str, Any]] = {
     "gcal_search_events": {"allowed": True, "access": "read", "category": "calendar"},
     "gcal_check_freebusy": {"allowed": True, "access": "read", "category": "calendar"},
     # BLOCKED
-    "gcal_create_event": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "calendar"},
-    "gcal_update_event": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "calendar"},
-    "gcal_delete_event": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "calendar"},
-    "gcal_quick_add_event": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "calendar"},
-
+    "gcal_create_event": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "calendar",
+    },
+    "gcal_update_event": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "calendar",
+    },
+    "gcal_delete_event": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "calendar",
+    },
+    "gcal_quick_add_event": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "calendar",
+    },
     # =========================================================================
     # DESKTOP COMMANDER / FILESYSTEM - READ ONLY
     # =========================================================================
@@ -104,35 +206,109 @@ TOOL_ACCESS_CONFIG: Dict[str, Dict[str, Any]] = {
     "get_file_info": {"allowed": True, "access": "read", "category": "filesystem"},
     "directory_tree": {"allowed": True, "access": "read", "category": "filesystem"},
     # BLOCKED
-    "write_file": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "filesystem"},
-    "create_directory": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "filesystem"},
-    "move_file": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "filesystem"},
-    "delete_file": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "filesystem"},
-    "start_process": {"allowed": False, "access": "blocked", "reason": "Command execution", "category": "filesystem"},
-    "execute_command": {"allowed": False, "access": "blocked", "reason": "Command execution", "category": "filesystem"},
-    "run_command": {"allowed": False, "access": "blocked", "reason": "Command execution", "category": "filesystem"},
-
+    "write_file": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "filesystem",
+    },
+    "create_directory": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "filesystem",
+    },
+    "move_file": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "filesystem",
+    },
+    "delete_file": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "filesystem",
+    },
+    "start_process": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Command execution",
+        "category": "filesystem",
+    },
+    "execute_command": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Command execution",
+        "category": "filesystem",
+    },
+    "run_command": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Command execution",
+        "category": "filesystem",
+    },
     # =========================================================================
     # GITHUB - READ ONLY
     # =========================================================================
-    "github_search_repositories": {"allowed": True, "access": "read", "category": "github"},
+    "github_search_repositories": {
+        "allowed": True,
+        "access": "read",
+        "category": "github",
+    },
     "github_search_code": {"allowed": True, "access": "read", "category": "github"},
-    "github_get_file_contents": {"allowed": True, "access": "read", "category": "github"},
+    "github_get_file_contents": {
+        "allowed": True,
+        "access": "read",
+        "category": "github",
+    },
     "github_get_repository": {"allowed": True, "access": "read", "category": "github"},
     "github_list_commits": {"allowed": True, "access": "read", "category": "github"},
     "github_list_branches": {"allowed": True, "access": "read", "category": "github"},
     "github_get_commit": {"allowed": True, "access": "read", "category": "github"},
     "github_list_issues": {"allowed": True, "access": "read", "category": "github"},
     "github_get_issue": {"allowed": True, "access": "read", "category": "github"},
-    "github_list_pull_requests": {"allowed": True, "access": "read", "category": "github"},
-    "github_get_pull_request": {"allowed": True, "access": "read", "category": "github"},
+    "github_list_pull_requests": {
+        "allowed": True,
+        "access": "read",
+        "category": "github",
+    },
+    "github_get_pull_request": {
+        "allowed": True,
+        "access": "read",
+        "category": "github",
+    },
     # BLOCKED
-    "github_create_issue": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "github"},
-    "github_create_pull_request": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "github"},
-    "github_create_comment": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "github"},
-    "github_create_file": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "github"},
-    "github_update_file": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "github"},
-
+    "github_create_issue": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "github",
+    },
+    "github_create_pull_request": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "github",
+    },
+    "github_create_comment": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "github",
+    },
+    "github_create_file": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "github",
+    },
+    "github_update_file": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "github",
+    },
     # =========================================================================
     # MEMORY / CONTEXT - READ ONLY
     # =========================================================================
@@ -140,9 +316,18 @@ TOOL_ACCESS_CONFIG: Dict[str, Dict[str, Any]] = {
     "memory_get": {"allowed": True, "access": "read", "category": "memory"},
     "memory_list": {"allowed": True, "access": "read", "category": "memory"},
     # BLOCKED
-    "memory_store": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "memory"},
-    "memory_delete": {"allowed": False, "access": "blocked", "reason": "Write operation", "category": "memory"},
-
+    "memory_store": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "memory",
+    },
+    "memory_delete": {
+        "allowed": False,
+        "access": "blocked",
+        "reason": "Write operation",
+        "category": "memory",
+    },
     # =========================================================================
     # KNOWLEDGE SOURCES - FULL ACCESS (Read-only APIs)
     # =========================================================================
@@ -151,8 +336,11 @@ TOOL_ACCESS_CONFIG: Dict[str, Dict[str, Any]] = {
     "lookup_wikipedia": {"allowed": True, "access": "full", "category": "knowledge"},
     "search_arxiv": {"allowed": True, "access": "full", "category": "knowledge"},
     "search_pubmed": {"allowed": True, "access": "full", "category": "knowledge"},
-    "search_stackexchange": {"allowed": True, "access": "full", "category": "knowledge"},
-    "search_news": {"allowed": True, "access": "full", "category": "knowledge"},
+    "search_stackexchange": {
+        "allowed": True,
+        "access": "full",
+        "category": "knowledge",
+    },
 }
 
 
@@ -160,8 +348,10 @@ TOOL_ACCESS_CONFIG: Dict[str, Dict[str, Any]] = {
 # DATA MODELS
 # =============================================================================
 
+
 class BlockedAttempt(BaseModel):
     """Record of a blocked tool execution attempt."""
+
     tool_name: str
     reason: str
     timestamp: datetime
@@ -170,6 +360,7 @@ class BlockedAttempt(BaseModel):
 
 class ToolResult(BaseModel):
     """Result of a tool execution (or blocked attempt)."""
+
     success: bool
     data: Optional[Any] = None
     error: Optional[str] = None
@@ -179,6 +370,7 @@ class ToolResult(BaseModel):
 # READ-ONLY TOOL FILTER
 # =============================================================================
 
+
 class ReadOnlyToolFilter:
     """
     Filters tools to only allow read operations for research agents.
@@ -186,7 +378,7 @@ class ReadOnlyToolFilter:
     Uses an allowlist approach - tools not explicitly allowed are blocked.
     """
 
-    def __init__(self, config: Dict[str, Dict[str, Any]] = None):
+    def __init__(self, config: Dict[str, Dict[str, Any]] | None = None):
         """
         Initialize the filter with tool access configuration.
 
@@ -283,6 +475,7 @@ class ReadOnlyToolFilter:
 # TOOL EXECUTION GUARD
 # =============================================================================
 
+
 class ToolExecutionGuard:
     """
     Runtime guard that prevents execution of blocked tools even if they
@@ -303,7 +496,7 @@ class ToolExecutionGuard:
         self,
         tool_name: str,
         tool_func: Callable[..., Awaitable[Any]],
-        arguments: Dict[str, Any] = None,
+        arguments: Dict[str, Any] | None = None,
     ) -> ToolResult:
         """
         Execute tool only if allowed, otherwise return error.
@@ -321,16 +514,16 @@ class ToolExecutionGuard:
         if not self.filter.is_allowed(tool_name):
             reason = self.filter.get_blocked_reason(tool_name) or "Not allowed"
 
-            self.blocked_attempts.append(BlockedAttempt(
-                tool_name=tool_name,
-                reason=reason,
-                timestamp=datetime.utcnow(),
-                arguments=arguments,
-            ))
-
-            logger.warning(
-                f"[TOOL_GUARD] Blocked execution of '{tool_name}': {reason}"
+            self.blocked_attempts.append(
+                BlockedAttempt(
+                    tool_name=tool_name,
+                    reason=reason,
+                    timestamp=datetime.utcnow(),
+                    arguments=arguments,
+                )
             )
+
+            logger.warning(f"[TOOL_GUARD] Blocked execution of '{tool_name}': {reason}")
 
             return ToolResult(
                 success=False,
@@ -357,6 +550,7 @@ class ToolExecutionGuard:
 # =============================================================================
 # CONVENIENCE FUNCTIONS
 # =============================================================================
+
 
 def get_read_only_filter() -> ReadOnlyToolFilter:
     """Get a new ReadOnlyToolFilter instance."""

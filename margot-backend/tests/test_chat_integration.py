@@ -6,7 +6,10 @@ from sqlalchemy import delete
 from uuid import uuid4
 from app.main import app
 from app.database import get_db_session
-from app.models.memory import Conversation, SemanticMemory as SemanticMemoryModel
+from app.models.memory import Conversation, Message, SemanticMemory as SemanticMemoryModel
+
+
+CANONICAL_USER_ID = "c1d707fd-3cee-4ad4-a20d-3ba4eda2258e"
 
 
 @pytest.fixture
@@ -36,19 +39,19 @@ async def test_chat_endpoint_exists(client):
 
 
 async def test_conversation_endpoints_exist(client):
-    """Test that conversation management endpoints exist."""
-    # List conversations
-    response = await client.get("/api/chat/conversations?user_id=test_user")
+    """Test that canonical conversation and memory endpoints exist."""
+    # List conversations (canonical route)
+    response = await client.get("/api/conversations?user_id=test_user")
     assert response.status_code != 404
     print("✓ List conversations endpoint exists")
 
-    # Get memory stats
-    response = await client.get("/api/chat/memory/stats?user_id=test_user")
+    # Get memory stats (canonical route)
+    response = await client.get("/api/memory/stats?user_id=test_user")
     assert response.status_code != 404
     print("✓ Memory stats endpoint exists")
 
-    # Get semantic memories
-    response = await client.get("/api/chat/memory/semantic?user_id=test_user")
+    # Get semantic memories (canonical route)
+    response = await client.get("/api/memory/semantic?user_id=test_user")
     assert response.status_code != 404
     print("✓ Semantic memories endpoint exists")
 
@@ -72,7 +75,7 @@ async def test_chat_with_memory_disabled(client):
 async def test_conversation_list_empty(client):
     """Test listing conversations for user with no conversations."""
     response = await client.get(
-        "/api/chat/conversations?user_id=nonexistent_user_12345"
+        "/api/conversations?user_id=nonexistent_user_12345"
     )
 
     assert response.status_code == 200
@@ -84,7 +87,7 @@ async def test_conversation_list_empty(client):
 
 async def test_memory_stats(client):
     """Test getting memory stats."""
-    response = await client.get("/api/chat/memory/stats?user_id=test_user_stats")
+    response = await client.get("/api/memory/stats?user_id=test_user_stats")
 
     assert response.status_code == 200
     data = response.json()
@@ -100,13 +103,43 @@ async def test_memory_stats(client):
 
 async def test_semantic_memories_endpoint(client):
     """Test getting semantic memories."""
-    response = await client.get("/api/chat/memory/semantic?user_id=test_user_sem")
+    response = await client.get("/api/memory/semantic?user_id=test_user_sem")
 
     assert response.status_code == 200
     data = response.json()
 
     assert "memories" in data or "error" in data
     print("✓ Semantic memories endpoint is functional")
+
+
+@pytest.mark.asyncio
+async def test_resolve_user_id_returns_canonical_for_non_canonical_candidate(client):
+    """Resolve endpoint should force canonical user_id for cross-device sync."""
+    response = await client.get(
+        "/api/conversations/resolve-user-id",
+        params={"candidate_user_id": f"random_{uuid4().hex}"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["user_id"] == CANONICAL_USER_ID
+    assert payload["source"] == "canonical_lock"
+    assert payload["has_activity"] is True
+
+
+@pytest.mark.asyncio
+async def test_resolve_user_id_keeps_canonical_candidate_source(client):
+    """Resolve endpoint should preserve candidate source when candidate is canonical."""
+    response = await client.get(
+        "/api/conversations/resolve-user-id",
+        params={"candidate_user_id": CANONICAL_USER_ID},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["user_id"] == CANONICAL_USER_ID
+    assert payload["source"] == "candidate"
+    assert payload["has_activity"] is True
 
 
 @pytest.mark.asyncio
@@ -143,7 +176,7 @@ async def test_metadata_serialization_regression_for_chat_endpoints():
             base_url="http://testserver",
         ) as async_client:
             conversations_response = await async_client.get(
-                f"/api/chat/conversations?user_id={user_id}"
+                f"/api/conversations?user_id={user_id}"
             )
         assert conversations_response.status_code == 200
         conversations_payload = conversations_response.json()
@@ -159,7 +192,7 @@ async def test_metadata_serialization_regression_for_chat_endpoints():
             base_url="http://testserver",
         ) as async_client:
             semantic_response = await async_client.get(
-                f"/api/chat/memory/semantic?user_id={user_id}"
+                f"/api/memory/semantic?user_id={user_id}"
             )
         assert semantic_response.status_code == 200
         semantic_payload = semantic_response.json()
@@ -175,6 +208,130 @@ async def test_metadata_serialization_regression_for_chat_endpoints():
                 delete(SemanticMemoryModel).where(
                     SemanticMemoryModel.user_id == user_id
                 )
+            )
+            await db.execute(
+                delete(Conversation).where(Conversation.user_id == user_id)
+            )
+            await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_metadata_parts_roundtrip_persistence():
+    """CONV-001: Verify metadata.parts survives write → read round-trip through JSONB.
+
+    Creates a message with both metadata.trace and metadata.parts,
+    fetches it via the conversations API, and confirms both are returned intact.
+    """
+    user_id = f"test_user_parts_rt_{uuid4().hex}"
+
+    # Build realistic trace and parts payloads
+    sample_trace = {
+        "traceId": "test1234",
+        "steps": [
+            {
+                "step": 1,
+                "status": "complete",
+                "reasoning": "Looking up information.",
+                "toolCalls": [
+                    {
+                        "callId": "tc_rt1",
+                        "toolName": "search_web",
+                        "displayName": "Web Search",
+                        "category": "search",
+                        "status": "success",
+                        "inputSummary": "test query",
+                        "outputSummary": "Found 3 results",
+                        "outputType": "json",
+                        "durationMs": 800,
+                    }
+                ],
+            }
+        ],
+        "status": "complete",
+    }
+    sample_parts = [
+        {"type": "reasoning", "text": "Looking up information.", "source": "coordinator", "step": 1},
+        {
+            "type": "tool",
+            "callId": "tc_rt1",
+            "toolName": "search_web",
+            "displayName": "Web Search",
+            "category": "search",
+            "status": "success",
+            "inputSummary": "test query",
+            "outputSummary": "Found 3 results",
+            "outputType": "json",
+            "durationMs": 800,
+            "step": 1,
+        },
+        {"type": "text", "content": "Here are the search results."},
+    ]
+
+    async with get_db_session() as db:
+        conversation = Conversation(
+            user_id=user_id,
+            title="Parts Round-Trip Test",
+            meta={},
+        )
+        db.add(conversation)
+        await db.flush()
+
+        message = Message(
+            conversation_id=conversation.id,
+            role="assistant",
+            content="Here are the search results.",
+            meta={
+                "model": "test-model",
+                "trace": sample_trace,
+                "parts": sample_parts,
+            },
+        )
+        db.add(message)
+        await db.commit()
+
+        conversation_id = str(conversation.id)
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as async_client:
+            response = await async_client.get(
+                f"/api/conversations/{conversation_id}/messages?user_id={user_id}"
+            )
+
+        assert response.status_code == 200
+        payload = response.json()
+        messages = payload.get("messages", [])
+        assistant_msgs = [m for m in messages if m.get("role") == "assistant"]
+        assert len(assistant_msgs) >= 1
+
+        metadata = assistant_msgs[0].get("metadata", {})
+
+        # Verify trace survived round-trip
+        assert metadata.get("trace") is not None
+        assert metadata["trace"]["traceId"] == "test1234"
+        assert len(metadata["trace"]["steps"]) == 1
+        assert metadata["trace"]["steps"][0]["toolCalls"][0]["callId"] == "tc_rt1"
+
+        # Verify parts survived round-trip
+        assert metadata.get("parts") is not None
+        assert len(metadata["parts"]) == 3
+        assert metadata["parts"][0]["type"] == "reasoning"
+        assert metadata["parts"][0]["source"] == "coordinator"
+        assert metadata["parts"][1]["type"] == "tool"
+        assert metadata["parts"][1]["callId"] == "tc_rt1"
+        assert metadata["parts"][1]["durationMs"] == 800
+        assert metadata["parts"][2]["type"] == "text"
+        assert metadata["parts"][2]["content"] == "Here are the search results."
+
+    finally:
+        async with get_db_session() as db:
+            from sqlalchemy import text as sql_text
+
+            await db.execute(
+                sql_text("DELETE FROM messages WHERE conversation_id = :cid"),
+                {"cid": conversation_id},
             )
             await db.execute(
                 delete(Conversation).where(Conversation.user_id == user_id)

@@ -20,6 +20,9 @@ tags:
   - shell
   - interactive
 max_context_tokens: 1200
+slash_commands:
+  - applescript-terminal
+
 ---
 
 # Terminal.app Control with AppleScript

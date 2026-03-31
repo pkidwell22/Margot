@@ -1,0 +1,15 @@
+{
+  "name": "provider_reasoning_too_short",
+  "description": "Provider reasoning that is too short to be meaningful and gets filtered out",
+  "events": [
+    {"type": "trace", "event": "step_start", "data": {"step": 1}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 1, "text": "Answering directly.", "is_partial": false}},
+    {"type": "trace", "event": "provider_reasoning", "data": {"step": 1, "text": "OK.", "is_partial": true}},
+    {"type": "trace", "event": "provider_reasoning", "data": {"step": 1, "is_partial": false}},
+    {"type": "content", "content": "Sure, here you go."}
+  ],
+  "expected_parts": [
+    {"type": "reasoning", "text": "Answering directly.", "source": "coordinator", "step": 1},
+    {"type": "text", "content": "Sure, here you go."}
+  ]
+}

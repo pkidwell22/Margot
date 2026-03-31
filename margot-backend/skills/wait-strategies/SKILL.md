@@ -35,6 +35,9 @@ allowed_tools:
   - browser_navigate
 force_inject: false
 available_only: false
+slash_commands:
+  - wait-strategies
+
 ---
 
 # Wait Strategies

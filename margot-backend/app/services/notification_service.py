@@ -76,8 +76,9 @@ class NotificationService:
 
         return sent
 
-    # ── Device Registration (DB-backed) ──
-    # Legacy: writes to device_registrations (WS tracking).
+    # ── Device Registration (DB-backed, write-only) ──
+    # Writes to device_registrations table (WS connection tracking).
+    # This table is currently write-only: no production code reads it.
     # APNs tokens use device_push_tokens (see routers/devices.py).
 
     async def register_device(
@@ -87,7 +88,11 @@ class NotificationService:
         platform: str = "ios",
         app_version: Optional[str] = None,
     ) -> str:
-        """Upsert device registration. Returns device ID."""
+        """Upsert device registration. Returns device ID.
+
+        Called by POST /devices/register (iOS WS reconnect).
+        The device_registrations table is currently write-only.
+        """
         async with get_db_session() as db:
             result = await db.execute(
                 text("""
@@ -110,64 +115,6 @@ class NotificationService:
             device_id = str(row[0])
             logger.info(f"[NOTIFY] Registered device {device_id} for user {user_id}")
             return device_id
-
-    async def unregister_device(
-        self, device_token: str, user_id: Optional[str] = None
-    ) -> int:
-        """Deactivate device by token.
-
-        If user_id is provided, deactivation is scoped to that user.
-        Returns count of deactivated devices.
-        """
-        async with get_db_session() as db:
-            if user_id:
-                result = await db.execute(
-                    text(
-                        """
-                        UPDATE device_registrations
-                        SET is_active = false
-                        WHERE device_token = :token
-                          AND user_id = :user_id
-                        """
-                    ),
-                    {"token": device_token, "user_id": user_id},
-                )
-            else:
-                result = await db.execute(
-                    text(
-                        "UPDATE device_registrations SET is_active = false WHERE device_token = :token"
-                    ),
-                    {"token": device_token},
-                )
-            count = int(getattr(result, "rowcount", 0) or 0)
-            logger.info(
-                f"[NOTIFY] Deactivated {count} device(s) with token {device_token[:20]}..."
-            )
-            return count
-
-    async def get_user_devices(self, user_id: str) -> List[Dict[str, Any]]:
-        """Get all active devices for a user."""
-        async with get_db_session() as db:
-            result = await db.execute(
-                text("""
-                    SELECT id, device_token, platform, app_version, last_seen, created_at
-                    FROM device_registrations
-                    WHERE user_id = :user_id AND is_active = true
-                    ORDER BY last_seen DESC
-                """),
-                {"user_id": user_id},
-            )
-            return [
-                {
-                    "device_id": str(row[0]),
-                    "device_token": row[1],
-                    "platform": row[2],
-                    "app_version": row[3],
-                    "last_seen": row[4].isoformat() if row[4] else None,
-                    "created_at": row[5].isoformat() if row[5] else None,
-                }
-                for row in result.fetchall()
-            ]
 
     # ── Notification Queue ──
 

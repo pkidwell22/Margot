@@ -1,13 +1,14 @@
 # Prompt Layer (`margot-backend/prompts/`)
 
-Authoritative prompt files used by chat, deep-research, and heartbeat runtime.
+Authoritative prompt files used by chat and deep-research.
+
+> **Note:** Heartbeat/watch subsystem retired in v2.0. See `docs/archive/HEARTBEAT_RUNBOOK.md` for historical reference.
 
 ## Current Directory
 
 ```
 prompts/
 ├── coordinator.txt
-├── HEARTBEAT.md
 ├── writer.txt
 ├── deep_research_agent.txt
 ├── deep_research_orchestrator.txt
@@ -23,12 +24,6 @@ prompts/
 - **Load behavior**: loaded once at module import into `SYSTEM_PROMPT`
 - **Impact**: governs normal `/api/chat` coordinator behavior
 - **Reload note**: requires process reload (or dev `--reload`) to take effect
-
-### `HEARTBEAT.md`
-- **Used by**: heartbeat scheduler (`app/services/heartbeat_service.py`)
-- **Load behavior**: read from disk each heartbeat run via `_load_checklist()`
-- **Impact**: controls proactive checks and what is considered actionable
-- **Reload note**: file edits take effect on next heartbeat run; no restart required
 
 ### `deep_research_orchestrator.txt`
 - **Used by**: Deep Research V2 prompt manager (`PromptManager.get_orchestrator_prompt`)
@@ -56,8 +51,6 @@ prompts/
 - **Deep Research prompt paths**: `app/services/deep_research_v2/prompt_manager.py`
   - keys: `coordinator`, `orchestrator`, `researcher`, `synthesis`
   - `PromptManager` caches loaded prompts in memory
-- **Heartbeat checklist path**: `app/services/heartbeat_service.py`
-  - `HEARTBEAT_CHECKLIST_FILE = prompts/HEARTBEAT.md`
 
 ## Important Constraints
 
@@ -72,10 +65,7 @@ prompts/
 1. **Coordinator changes**
    - Restart backend (or use `uvicorn --reload`).
    - Run a simple `/api/chat` request and verify tool behavior matches intent.
-2. **Heartbeat changes**
-   - Run authenticated dry-run: `POST /api/admin/heartbeat/dry-run`.
-   - Confirm expected tool calls/status without side effects.
-3. **Deep Research changes**
+2. **Deep Research changes**
    - Trigger a Deep Research V2 run and verify:
      - angle generation,
      - researcher reports,
@@ -84,7 +74,6 @@ prompts/
 ## Related Code
 
 - `app/routers/chat.py`
-- `app/services/heartbeat_service.py`
 - `app/services/deep_research_v2/prompt_manager.py`
 - `app/services/deep_research_v2/researcher_agent.py`
 - `app/services/deep_research_v2/synthesis_service.py`

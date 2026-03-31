@@ -1,0 +1,31 @@
+{
+  "name": "provider_reasoning_with_details",
+  "description": "Provider reasoning delivered via detail objects (reasoning.text and reasoning.summary types)",
+  "events": [
+    {"type": "trace", "event": "step_start", "data": {"step": 1}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 1, "text": "Checking current evidence for: Analyze this data", "is_partial": false}},
+    {"type": "trace", "event": "provider_reasoning", "data": {
+      "step": 1,
+      "details": [
+        {"type": "reasoning.text", "text": "The user wants me to analyze some data. "},
+        {"type": "reasoning.text", "text": "I should look at the trends and patterns."},
+        {"type": "reasoning.encrypted", "data": "enc-abc123"}
+      ],
+      "has_opaque": true,
+      "is_partial": true
+    }},
+    {"type": "trace", "event": "provider_reasoning", "data": {
+      "step": 1,
+      "details": [
+        {"type": "reasoning.summary", "summary": "Planning to examine seasonal patterns in the dataset."}
+      ],
+      "is_partial": false
+    }},
+    {"type": "content", "content": "After analyzing the data, I can see clear seasonal patterns."}
+  ],
+  "expected_parts": [
+    {"type": "reasoning", "text": "Checking current evidence for: Analyze this data", "source": "coordinator", "step": 1},
+    {"type": "reasoning", "text": "The user wants me to analyze some data. I should look at the trends and patterns.\nPlanning to examine seasonal patterns in the dataset.", "source": "provider", "step": 1, "hasOpaque": true},
+    {"type": "text", "content": "After analyzing the data, I can see clear seasonal patterns."}
+  ]
+}

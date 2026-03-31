@@ -21,9 +21,11 @@ logger = logging.getLogger(__name__)
 # CONFIGURATION
 # =============================================================================
 
+
 @dataclass
 class WorkerConfig:
     """Configuration for the worker service."""
+
     model: str = "openai/gpt-4o-mini"
     max_tokens: int = 800
     temperature: float = 0.2
@@ -41,9 +43,11 @@ WORKER_CONFIG = WorkerConfig()
 # RESULT MODELS
 # =============================================================================
 
+
 @dataclass
 class CompressedSource:
     """Structured output from web page compression."""
+
     title: str
     url: str
     date: Optional[str]
@@ -71,6 +75,7 @@ class CompressedSource:
 @dataclass
 class AgentDigest:
     """Compressed summary of an agent's report for cross-pollination."""
+
     agent_id: int
     angle: str
     key_findings: List[str]
@@ -94,6 +99,7 @@ class AgentDigest:
 # =============================================================================
 # WORKER SERVICE
 # =============================================================================
+
 
 class WorkerService:
     """
@@ -128,7 +134,8 @@ class WorkerService:
             "total_output_chars": self.total_output_chars,
             "compression_ratio": (
                 self.total_output_chars / self.total_input_chars
-                if self.total_input_chars > 0 else 0
+                if self.total_input_chars > 0
+                else 0
             ),
             "chars_saved": self.total_input_chars - self.total_output_chars,
         }
@@ -157,7 +164,7 @@ class WorkerService:
             query_context: Research context for relevance scoring
             source_type: The tool that produced this result (for source-specific handling)
                 Options: web_search, lookup_wikipedia, search_arxiv, search_pubmed,
-                         search_stackexchange, search_news
+                         search_stackexchange
 
         Returns:
             CompressedSource with structured extraction
@@ -169,7 +176,9 @@ class WorkerService:
         """
         if not self.config.enabled:
             # Passthrough mode - return minimal structure
-            return self._fallback_web_compression(url, title, content, "Worker disabled")
+            return self._fallback_web_compression(
+                url, title, content, "Worker disabled"
+            )
 
         # Skip compression for small content
         if len(content) < self.config.compress_threshold:
@@ -188,9 +197,13 @@ class WorkerService:
         # Truncate very long content
         original_length = len(content)
         if len(content) > self.config.max_content_chars:
-            content = content[:self.config.max_content_chars] + "\n\n[CONTENT TRUNCATED]"
+            content = (
+                content[: self.config.max_content_chars] + "\n\n[CONTENT TRUNCATED]"
+            )
 
-        prompt = self._build_web_compression_prompt(url, title, content, query_context, source_type)
+        prompt = self._build_web_compression_prompt(
+            url, title, content, query_context, source_type
+        )
 
         async with self._semaphore:
             try:
@@ -202,10 +215,6 @@ class WorkerService:
                 )
 
                 result_text = response.get("content", "")
-                if not result_text:
-                    # Handle response structure variations
-                    if hasattr(response, "choices") and response.choices:
-                        result_text = response.choices[0].message.content
 
                 parsed = self._parse_json_response(result_text)
 
@@ -261,7 +270,9 @@ class WorkerService:
             Savings: 60-80%
         """
         if not self.config.enabled:
-            return self._fallback_report_compression(agent_id, angle, report, "Worker disabled")
+            return self._fallback_report_compression(
+                agent_id, angle, report, "Worker disabled"
+            )
 
         prompt = self._build_report_compression_prompt(agent_id, angle, report)
 
@@ -275,9 +286,6 @@ class WorkerService:
                 )
 
                 result_text = response.get("content", "")
-                if not result_text:
-                    if hasattr(response, "choices") and response.choices:
-                        result_text = response.choices[0].message.content
 
                 parsed = self._parse_json_response(result_text)
 
@@ -306,8 +314,12 @@ class WorkerService:
                 return digest
 
             except Exception as e:
-                logger.warning(f"[WORKER] Report compression failed for agent {agent_id}: {e}")
-                return self._fallback_report_compression(agent_id, angle, report, str(e))
+                logger.warning(
+                    f"[WORKER] Report compression failed for agent {agent_id}: {e}"
+                )
+                return self._fallback_report_compression(
+                    agent_id, angle, report, str(e)
+                )
 
     async def compress_web_results_batch(
         self,
@@ -343,13 +355,17 @@ class WorkerService:
         valid_results = []
         for i, result in enumerate(compressed):
             if isinstance(result, Exception):
-                logger.warning(f"[WORKER] Batch compression failed for item {i}: {result}")
-                valid_results.append(self._fallback_web_compression(
-                    results[i].get("url", ""),
-                    results[i].get("title", ""),
-                    results[i].get("content", results[i].get("snippet", "")),
-                    str(result),
-                ))
+                logger.warning(
+                    f"[WORKER] Batch compression failed for item {i}: {result}"
+                )
+                valid_results.append(
+                    self._fallback_web_compression(
+                        results[i].get("url", ""),
+                        results[i].get("title", ""),
+                        results[i].get("content", results[i].get("snippet", "")),
+                        str(result),
+                    )
+                )
             else:
                 valid_results.append(result)
 
@@ -383,13 +399,17 @@ class WorkerService:
         valid_results = []
         for i, result in enumerate(results):
             if isinstance(result, Exception):
-                logger.warning(f"[WORKER] Batch report compression failed for item {i}: {result}")
-                valid_results.append(self._fallback_report_compression(
-                    reports[i].get("agent_id", i),
-                    reports[i].get("angle", ""),
-                    reports[i].get("report", ""),
-                    str(result),
-                ))
+                logger.warning(
+                    f"[WORKER] Batch report compression failed for item {i}: {result}"
+                )
+                valid_results.append(
+                    self._fallback_report_compression(
+                        reports[i].get("agent_id", i),
+                        reports[i].get("angle", ""),
+                        reports[i].get("report", ""),
+                        str(result),
+                    )
+                )
             else:
                 valid_results.append(result)
 
@@ -404,11 +424,11 @@ class WorkerService:
         source_type: str = "web_search",
     ) -> str:
         """Build the prompt for web page/knowledge source compression."""
-        
+
         # Source-specific guidance for better extraction
         source_guidance = self._get_source_specific_guidance(source_type)
-        
-        return f"""You are a research compression worker. Extract key information from this {source_guidance['source_name']}.
+
+        return f"""You are a research compression worker. Extract key information from this {source_guidance["source_name"]}.
 
 RESEARCH CONTEXT: {query_context}
 
@@ -421,14 +441,14 @@ RAW CONTENT:
 
 ---
 
-{source_guidance['extraction_notes']}
+{source_guidance["extraction_notes"]}
 
 Extract and return ONLY a JSON object (no markdown, no explanation):
 {{
   "title": "Page title",
   "url": "{url}",
   "date": "Publication date if found, else null",
-  "source_tier": "{source_guidance['default_tier']}",
+  "source_tier": "{source_guidance["default_tier"]}",
   "credibility_notes": "Brief assessment of source reliability (1 sentence)",
   "stance": "The source's position/angle on the topic (1 sentence)",
   "key_claims": [
@@ -440,13 +460,13 @@ Extract and return ONLY a JSON object (no markdown, no explanation):
   "relevance_score": 0.0-1.0
 }}
 
-{source_guidance['tier_notes']}
+{source_guidance["tier_notes"]}
 
 CRITICAL: Output ONLY valid JSON. No markdown code blocks. No explanations."""
 
     def _get_source_specific_guidance(self, source_type: str) -> dict:
         """Get source-specific extraction guidance based on tool type."""
-        
+
         guidance = {
             "web_search": {
                 "source_name": "web page",
@@ -456,7 +476,7 @@ CRITICAL: Output ONLY valid JSON. No markdown code blocks. No explanations."""
 - tier_1: Primary sources - official documentation, peer-reviewed research, government sites (.gov), original announcements
 - tier_2: Expert sources - reputable news (NYT, Reuters), industry reports (Gartner, McKinsey), established tech blogs, company engineering blogs
 - tier_3: Community sources - forums, Reddit, Stack Overflow, personal blogs, user-generated content
-- tier_4: Unreliable - outdated (>2 years for tech topics), SEO spam, suspected bias, anonymous sources"""
+- tier_4: Unreliable - outdated (>2 years for tech topics), SEO spam, suspected bias, anonymous sources""",
             },
             "search_arxiv": {
                 "source_name": "arXiv preprint",
@@ -472,7 +492,7 @@ CRITICAL: Output ONLY valid JSON. No markdown code blocks. No explanations."""
 - tier_1: arXiv papers are preprints (not peer-reviewed) but from credible academic sources
 - Assign tier_1 if from major institutions/known researchers
 - Assign tier_2 if methodology seems sound but authors unknown
-- Note: arXiv content may not be peer-reviewed yet"""
+- Note: arXiv content may not be peer-reviewed yet""",
             },
             "search_pubmed": {
                 "source_name": "PubMed/biomedical research paper",
@@ -489,7 +509,7 @@ CRITICAL: Output ONLY valid JSON. No markdown code blocks. No explanations."""
 - tier_1: Peer-reviewed research, meta-analyses, systematic reviews, clinical trials
 - tier_2: Case studies, observational studies from reputable journals
 - tier_3: Conference abstracts, preliminary findings
-- tier_4: Retracted papers, predatory journals"""
+- tier_4: Retracted papers, predatory journals""",
             },
             "search_stackexchange": {
                 "source_name": "Stack Exchange Q&A",
@@ -504,7 +524,7 @@ CRITICAL: Output ONLY valid JSON. No markdown code blocks. No explanations."""
                 "tier_notes": """SOURCE TIER FOR COMMUNITY:
 - tier_2: Highly upvoted answers (100+), answers from recognized experts, with documentation links
 - tier_3: Standard accepted answers with moderate votes (10-99)
-- tier_4: Low-vote answers, disputed solutions, outdated content"""
+- tier_4: Low-vote answers, disputed solutions, outdated content""",
             },
             "lookup_wikipedia": {
                 "source_name": "Wikipedia article",
@@ -519,26 +539,10 @@ CRITICAL: Output ONLY valid JSON. No markdown code blocks. No explanations."""
                 "tier_notes": """SOURCE TIER FOR WIKIPEDIA:
 - tier_2: Well-cited articles on established topics
 - tier_3: Articles with citation needed flags, stubs, or controversial topics
-- Use Wikipedia for overview, but prefer its cited sources for claims"""
-            },
-            "search_news": {
-                "source_name": "news article",
-                "default_tier": "tier_2",
-                "extraction_notes": """NEWS ARTICLE FOCUS:
-- Note publication date prominently (recency matters)
-- Extract primary source quotes and attributions
-- Identify if this is original reporting vs aggregation
-- Note the news outlet's credibility and potential biases
-- Extract specific facts, figures, and named sources
-- Look for official statements or documents cited""",
-                "tier_notes": """SOURCE TIER FOR NEWS:
-- tier_1: Original reporting from established outlets (NYT, Reuters, AP, WSJ)
-- tier_2: Major regional/specialty news, reputable aggregation with attribution
-- tier_3: Tabloids, opinion pieces, blogs with news-style content
-- tier_4: Known partisan sources, clickbait, unverified claims"""
+- Use Wikipedia for overview, but prefer its cited sources for claims""",
             },
         }
-        
+
         return guidance.get(source_type, guidance["web_search"])
 
     def _build_report_compression_prompt(
@@ -625,7 +629,9 @@ CRITICAL: Output ONLY valid JSON. No markdown code blocks. No explanations."""
             source_tier="tier_3",
             credibility_notes=f"{reason} - using raw excerpt",
             stance="Unknown",
-            key_claims=[content[:800] + "..." if len(content) > 800 else content] if content else [],
+            key_claims=[content[:800] + "..." if len(content) > 800 else content]
+            if content
+            else [],
             entities=[],
             relevance_score=0.3,
         )
@@ -641,7 +647,9 @@ CRITICAL: Output ONLY valid JSON. No markdown code blocks. No explanations."""
         return AgentDigest(
             agent_id=agent_id,
             angle=angle,
-            key_findings=[report[:600] + "..." if len(report) > 600 else report] if report else [],
+            key_findings=[report[:600] + "..." if len(report) > 600 else report]
+            if report
+            else [],
             sources_cited=[],
             confidence_level="low",
             gaps_identified=[reason],

@@ -384,13 +384,38 @@ async def update_trace_summarizer_fields(
     trace_id: UUID,
     was_summarized: bool,
     preserved_fields: dict | None = None,
+    processing_mode: str | None = None,
+    processing_strategy: str | None = None,
+    original_chars: int | None = None,
+    laundered_chars: int | None = None,
 ) -> None:
     """Update summarizer fields for buffered or already-flushed traces.
 
     In normal chat flow, tool results can be summarized before buffered traces are
     flushed to DB. Handle that by updating the in-memory trace first when present,
     then fall back to a DB update for already-flushed rows.
+
+    Optional kwargs (processing_mode, original_chars, laundered_chars) are stored
+    in summarizer_preserved_fields for richer observability. Existing callers that
+    only pass was_summarized continue to work unchanged.
     """
+    # Merge new CL metadata into preserved_fields if provided
+    if (
+        processing_mode is not None
+        or processing_strategy is not None
+        or original_chars is not None
+        or laundered_chars is not None
+    ):
+        preserved_fields = preserved_fields or {}
+        if processing_mode is not None:
+            preserved_fields["processing_mode"] = processing_mode
+        if processing_strategy is not None:
+            preserved_fields["processing_strategy"] = processing_strategy
+        if original_chars is not None:
+            preserved_fields["original_chars"] = original_chars
+        if laundered_chars is not None:
+            preserved_fields["laundered_chars"] = laundered_chars
+
     try:
         # First: update in-memory buffered trace (common case before flush).
         async with _buffer_lock:

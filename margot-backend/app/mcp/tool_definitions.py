@@ -103,17 +103,17 @@ def get_web_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "query": {
                             "type": "string",
-                            "description": "The search query (3-10 words works best)"
+                            "description": "The search query (3-10 words works best)",
                         },
                         "num_results": {
                             "type": "integer",
                             "description": "Number of results to return (default 10, max 20)",
-                            "default": 10
-                        }
+                            "default": 10,
+                        },
                     },
-                    "required": ["query"]
-                }
-            }
+                    "required": ["query"],
+                },
+            },
         },
         {
             "type": "function",
@@ -129,13 +129,13 @@ def get_web_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "url": {
                             "type": "string",
-                            "description": "The full URL to fetch"
+                            "description": "The full URL to fetch",
                         }
                     },
-                    "required": ["url"]
-                }
-            }
-        }
+                    "required": ["url"],
+                },
+            },
+        },
     ]
 
 
@@ -159,17 +159,17 @@ def get_google_cloud_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "query": {
                             "type": "string",
-                            "description": "Gmail search query (supports Gmail search operators)"
+                            "description": "Gmail search query (supports Gmail search operators)",
                         },
                         "max_results": {
                             "type": "integer",
                             "description": "Maximum emails to return",
-                            "default": 10
-                        }
+                            "default": 10,
+                        },
                     },
-                    "required": ["query"]
-                }
-            }
+                    "required": ["query"],
+                },
+            },
         },
         {
             "type": "function",
@@ -181,12 +181,12 @@ def get_google_cloud_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "message_id": {
                             "type": "string",
-                            "description": "The Gmail message ID"
+                            "description": "The Gmail message ID",
                         }
                     },
-                    "required": ["message_id"]
-                }
-            }
+                    "required": ["message_id"],
+                },
+            },
         },
         # Drive tools
         {
@@ -199,17 +199,17 @@ def get_google_cloud_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "query": {
                             "type": "string",
-                            "description": "Search query for file names/content"
+                            "description": "Search query for file names/content",
                         },
                         "max_results": {
                             "type": "integer",
                             "description": "Maximum files to return",
-                            "default": 10
-                        }
+                            "default": 10,
+                        },
                     },
-                    "required": ["query"]
-                }
-            }
+                    "required": ["query"],
+                },
+            },
         },
         {
             "type": "function",
@@ -221,12 +221,12 @@ def get_google_cloud_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "file_id": {
                             "type": "string",
-                            "description": "The Google Drive file ID"
+                            "description": "The Google Drive file ID",
                         }
                     },
-                    "required": ["file_id"]
-                }
-            }
+                    "required": ["file_id"],
+                },
+            },
         },
         # GA4 tools
         {
@@ -239,26 +239,26 @@ def get_google_cloud_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "property_id": {
                             "type": "string",
-                            "description": "GA4 property ID"
+                            "description": "GA4 property ID",
                         },
                         "metrics": {
                             "type": "array",
                             "items": {"type": "string"},
-                            "description": "Metrics to include (e.g., sessions, activeUsers)"
+                            "description": "Metrics to include (e.g., sessions, activeUsers)",
                         },
                         "dimensions": {
                             "type": "array",
                             "items": {"type": "string"},
-                            "description": "Dimensions to include (e.g., country, deviceCategory)"
+                            "description": "Dimensions to include (e.g., country, deviceCategory)",
                         },
                         "date_range": {
                             "type": "string",
-                            "description": "Date range (e.g., '7daysAgo', '30daysAgo')"
-                        }
+                            "description": "Date range (e.g., '7daysAgo', '30daysAgo')",
+                        },
                     },
-                    "required": ["property_id", "metrics"]
-                }
-            }
+                    "required": ["property_id", "metrics"],
+                },
+            },
         },
     ]
 
@@ -282,16 +282,16 @@ def get_github_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "query": {
                             "type": "string",
-                            "description": "Search query for repositories"
+                            "description": "Search query for repositories",
                         },
                         "language": {
                             "type": "string",
-                            "description": "Filter by programming language"
-                        }
+                            "description": "Filter by programming language",
+                        },
                     },
-                    "required": ["query"]
-                }
-            }
+                    "required": ["query"],
+                },
+            },
         },
         {
             "type": "function",
@@ -301,18 +301,15 @@ def get_github_tools() -> List[Dict[str, Any]]:
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "query": {
-                            "type": "string",
-                            "description": "Code search query"
-                        },
+                        "query": {"type": "string", "description": "Code search query"},
                         "repo": {
                             "type": "string",
-                            "description": "Optional: limit to specific repo (owner/repo)"
-                        }
+                            "description": "Optional: limit to specific repo (owner/repo)",
+                        },
                     },
-                    "required": ["query"]
-                }
-            }
+                    "required": ["query"],
+                },
+            },
         },
         {
             "type": "function",
@@ -324,16 +321,13 @@ def get_github_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "owner": {
                             "type": "string",
-                            "description": "Repository owner/organization"
+                            "description": "Repository owner/organization",
                         },
-                        "repo": {
-                            "type": "string",
-                            "description": "Repository name"
-                        }
+                        "repo": {"type": "string", "description": "Repository name"},
                     },
-                    "required": ["owner", "repo"]
-                }
-            }
+                    "required": ["owner", "repo"],
+                },
+            },
         },
     ]
 
@@ -358,12 +352,12 @@ def get_desktop_commander_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "path": {
                             "type": "string",
-                            "description": "Path to the file to read"
+                            "description": "Path to the file to read",
                         }
                     },
-                    "required": ["path"]
-                }
-            }
+                    "required": ["path"],
+                },
+            },
         },
         {
             "type": "function",
@@ -375,12 +369,12 @@ def get_desktop_commander_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "path": {
                             "type": "string",
-                            "description": "Path to the directory"
+                            "description": "Path to the directory",
                         }
                     },
-                    "required": ["path"]
-                }
-            }
+                    "required": ["path"],
+                },
+            },
         },
         {
             "type": "function",
@@ -392,16 +386,16 @@ def get_desktop_commander_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "path": {
                             "type": "string",
-                            "description": "Directory to search in"
+                            "description": "Directory to search in",
                         },
                         "pattern": {
                             "type": "string",
-                            "description": "Glob pattern to match (e.g., '*.py')"
-                        }
+                            "description": "Glob pattern to match (e.g., '*.py')",
+                        },
                     },
-                    "required": ["path", "pattern"]
-                }
-            }
+                    "required": ["path", "pattern"],
+                },
+            },
         },
         {
             "type": "function",
@@ -411,14 +405,11 @@ def get_desktop_commander_tools() -> List[Dict[str, Any]]:
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "path": {
-                            "type": "string",
-                            "description": "Path to the file"
-                        }
+                        "path": {"type": "string", "description": "Path to the file"}
                     },
-                    "required": ["path"]
-                }
-            }
+                    "required": ["path"],
+                },
+            },
         },
         {
             "type": "function",
@@ -430,17 +421,17 @@ def get_desktop_commander_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "path": {
                             "type": "string",
-                            "description": "Path to the root directory"
+                            "description": "Path to the root directory",
                         },
                         "depth": {
                             "type": "integer",
                             "description": "Maximum depth to traverse (default: 3)",
-                            "default": 3
-                        }
+                            "default": 3,
+                        },
                     },
-                    "required": ["path"]
-                }
-            }
+                    "required": ["path"],
+                },
+            },
         },
     ]
 
@@ -462,17 +453,17 @@ def get_memory_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "query": {
                             "type": "string",
-                            "description": "Semantic search query"
+                            "description": "Semantic search query",
                         },
                         "top_k": {
                             "type": "integer",
                             "description": "Number of results to return",
-                            "default": 5
-                        }
+                            "default": 5,
+                        },
                     },
-                    "required": ["query"]
-                }
-            }
+                    "required": ["query"],
+                },
+            },
         },
         {
             "type": "function",
@@ -487,21 +478,21 @@ def get_memory_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "query": {
                             "type": "string",
-                            "description": "Search query for past episodes"
+                            "description": "Search query for past episodes",
                         },
                         "top_k": {
                             "type": "integer",
                             "description": "Number of results to return",
-                            "default": 5
+                            "default": 5,
                         },
                         "days_ago": {
                             "type": "integer",
-                            "description": "Limit search to last N days (optional)"
-                        }
+                            "description": "Limit search to last N days (optional)",
+                        },
                     },
-                    "required": ["query"]
-                }
-            }
+                    "required": ["query"],
+                },
+            },
         },
         {
             "type": "function",
@@ -516,12 +507,12 @@ def get_memory_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "query": {
                             "type": "string",
-                            "description": "Query to get context for"
+                            "description": "Query to get context for",
                         }
                     },
-                    "required": ["query"]
-                }
-            }
+                    "required": ["query"],
+                },
+            },
         },
     ]
 
@@ -531,7 +522,7 @@ def get_knowledge_tools() -> List[Dict[str, Any]]:
     Knowledge source tool definitions for academic, medical, and general research.
 
     NO routing logic - agents choose which sources to use based on research context.
-    Includes: Wikipedia, arXiv, PubMed, Stack Exchange, NewsAPI
+    Includes: Wikipedia, arXiv, PubMed, Stack Exchange
     """
     return [
         # Wikipedia - encyclopedic knowledge
@@ -550,17 +541,17 @@ def get_knowledge_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "query": {
                             "type": "string",
-                            "description": "Search query or article title"
+                            "description": "Search query or article title",
                         },
                         "max_results": {
                             "type": "integer",
                             "description": "Maximum results to return (1-5)",
-                            "default": 3
-                        }
+                            "default": 3,
+                        },
                     },
-                    "required": ["query"]
-                }
-            }
+                    "required": ["query"],
+                },
+            },
         },
         # arXiv - academic preprints
         {
@@ -576,23 +567,20 @@ def get_knowledge_tools() -> List[Dict[str, Any]]:
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "query": {
-                            "type": "string",
-                            "description": "Search query"
-                        },
+                        "query": {"type": "string", "description": "Search query"},
                         "category": {
                             "type": "string",
-                            "description": "Optional arXiv category filter (e.g., cs.AI, cs.LG, cs.CL, physics.gen-ph, math.CO)"
+                            "description": "Optional arXiv category filter (e.g., cs.AI, cs.LG, cs.CL, physics.gen-ph, math.CO)",
                         },
                         "max_results": {
                             "type": "integer",
                             "description": "Maximum results (1-10)",
-                            "default": 5
-                        }
+                            "default": 5,
+                        },
                     },
-                    "required": ["query"]
-                }
-            }
+                    "required": ["query"],
+                },
+            },
         },
         # PubMed - medical/biomedical research
         {
@@ -608,19 +596,16 @@ def get_knowledge_tools() -> List[Dict[str, Any]]:
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "query": {
-                            "type": "string",
-                            "description": "Search query"
-                        },
+                        "query": {"type": "string", "description": "Search query"},
                         "max_results": {
                             "type": "integer",
                             "description": "Maximum results (1-10)",
-                            "default": 5
-                        }
+                            "default": 5,
+                        },
                     },
-                    "required": ["query"]
-                }
-            }
+                    "required": ["query"],
+                },
+            },
         },
         # Stack Exchange - technical Q&A
         {
@@ -636,57 +621,21 @@ def get_knowledge_tools() -> List[Dict[str, Any]]:
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "query": {
-                            "type": "string",
-                            "description": "Search query"
-                        },
+                        "query": {"type": "string", "description": "Search query"},
                         "site": {
                             "type": "string",
                             "description": "Stack Exchange site: stackoverflow, serverfault, superuser, dba.stackexchange, security.stackexchange, stats.stackexchange",
-                            "default": "stackoverflow"
+                            "default": "stackoverflow",
                         },
                         "max_results": {
                             "type": "integer",
                             "description": "Maximum results (1-10)",
-                            "default": 5
-                        }
-                    },
-                    "required": ["query"]
-                }
-            }
-        },
-        # NewsAPI - current events
-        {
-            "type": "function",
-            "function": {
-                "name": "search_news",
-                "description": (
-                    "Search NewsAPI for current events and recent news articles. Best for "
-                    "breaking news, recent developments, company announcements, and contemporary topics. "
-                    "Supports AND/OR/NOT operators and phrase search with quotes. "
-                    "Credibility: Tier 2 (reputable news, varies by source)."
-                ),
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "query": {
-                            "type": "string",
-                            "description": "Search query (supports AND/OR/NOT, phrases in quotes)"
+                            "default": 5,
                         },
-                        "days_back": {
-                            "type": "integer",
-                            "description": "How many days back to search (max 30)",
-                            "default": 7
-                        },
-                        "max_results": {
-                            "type": "integer",
-                            "description": "Maximum results (1-10)",
-                            "default": 5
-                        }
                     },
-                    "required": ["query"]
-                }
-            }
+                    "required": ["query"],
+                },
+            },
         },
     ]
 
@@ -709,26 +658,26 @@ def get_skill_tools() -> List[Dict[str, Any]]:
                     "properties": {
                         "name": {
                             "type": "string",
-                            "description": "Skill name (e.g., 'my-skill', 'workflow-config')"
+                            "description": "Skill name (e.g., 'my-skill', 'workflow-config')",
                         },
                         "include_resources": {
                             "type": "boolean",
                             "description": "Include scripts and reference files",
-                            "default": False
-                        }
+                            "default": False,
+                        },
                     },
-                    "required": ["name"]
-                }
-            }
+                    "required": ["name"],
+                },
+            },
         },
         {
             "type": "function",
             "function": {
                 "name": "list_skills",
                 "description": "List all available skills with descriptions.",
-                "parameters": {"type": "object", "properties": {}, "required": []}
-            }
-        }
+                "parameters": {"type": "object", "properties": {}, "required": []},
+            },
+        },
     ]
 
 
@@ -753,12 +702,12 @@ def get_read_skill_tool() -> Dict[str, Any]:
                 "properties": {
                     "skill_name": {
                         "type": "string",
-                        "description": "Name of the skill from <available_skills> section"
+                        "description": "Name of the skill from <available_skills> section",
                     }
                 },
-                "required": ["skill_name"]
-            }
-        }
+                "required": ["skill_name"],
+            },
+        },
     }
 
 
@@ -791,6 +740,7 @@ def get_browser_tools() -> List[Dict[str, Any]]:
     # Direct Playwright tools are used internally by BrowserAgent
     try:
         from app.mcp.tools.browser_control import get_browser_control_tool_definition
+
         tools.append(get_browser_control_tool_definition())
     except ImportError as e:
         logger.warning(f"Failed to load browser_control tool: {e}")

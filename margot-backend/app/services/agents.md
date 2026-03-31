@@ -1,5 +1,11 @@
 # Services (`margot-backend/app/services/`)
 
+> Legacy note: this directory-local context file is retained for compatibility,
+> but it is no longer the system of record for service architecture. Some storage
+> and service details here are outdated. Use `documentation/architecture/backend-runtime.md`,
+> `documentation/architecture/memory-system.md`, and
+> `documentation/architecture/google-workspace-and-docs.md` instead.
+
 Business logic layer containing all major features.
 
 ## Directory Structure
@@ -11,20 +17,15 @@ services/
 ├── light_research/          # Light Research (fast, cheap)
 ├── memory/                  # Multi-tier memory system
 ├── google_cloud/            # Google Cloud integration
-├── coding_agent.py          # Freya coding subagent
-├── coding_chat_service.py   # Freya chat handling
-├── coding_rag.py            # Freya RAG system
 ├── conversation_service.py  # Conversation persistence
 ├── context_manager.py       # Context window management
 ├── elevenlabs_service.py    # TTS integration
 ├── file_processor.py        # File upload processing
 ├── firecrawl_service.py     # Web search service
-├── git_service.py           # Git operations
 ├── google_oauth.py          # OAuth flow
 ├── image_service.py         # Image generation
-├── lint_middleware.py       # Code linting
 ├── llm_service.py           # LLM API wrapper
-├── tool_summarizer.py       # Tool output summarization
+
 └── video_service.py         # Video processing
 ```
 
@@ -51,24 +52,11 @@ Context window optimization:
 
 ## AI Services
 
-### Coding Agent (`coding_agent.py`)
-Freya coding subagent:
-- Code generation
-- Code review
-- Best practices enforcement
-- RAG-based knowledge retrieval
-
 ### Image Service (`image_service.py`)
 Nano Banana image generation:
 - Prompt processing
 - Image generation API
 - Result caching
-
-### Tool Summarizer (`tool_summarizer.py`)
-Summarizes verbose tool outputs:
-- Token reduction
-- Key information extraction
-- Context preservation
 
 ## Research Services
 
@@ -99,13 +87,6 @@ Text-to-speech:
 - Voice selection
 - Audio streaming
 - Cache management
-
-### Git Service (`git_service.py`)
-Git operations:
-- Repository status
-- Commit history
-- Branch management
-- Diff generation
 
 ## File Services
 

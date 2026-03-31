@@ -1,5 +1,10 @@
 # Backend Application (`margot-backend/app/`)
 
+> Legacy note: this directory-local context file is retained for compatibility,
+> but it is no longer the canonical backend architecture reference. Some details
+> here may be stale or simplified. Use `documentation/architecture/backend-runtime.md`
+> and `documentation/inventory/active-surfaces.md` for current backend guidance.
+
 Core FastAPI application for the Margot AI Assistant.
 
 ## Directory Structure
@@ -49,8 +54,6 @@ app/
 | `admin` | `/api` | Admin/debug endpoints |
 | `uploads` | `/api` | File upload handling |
 | `images` | `/` | Image generation (Nano Banana) |
-| `coding_practices` | `/api` | Freya RAG system |
-| `coding_agent` | `/api` | Freya coding subagent |
 | `specialized_research` | `/` | Legacy research (deprecated) |
 | `light_research` | `/` | Light Research (4-agent, fast) |
 | `deep_research_v2` | `/` | Deep Research V2 (premium) |

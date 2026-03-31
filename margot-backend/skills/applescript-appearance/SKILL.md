@@ -24,6 +24,9 @@ tags:
   - appearance
   - dark mode
 max_context_tokens: 1000
+slash_commands:
+  - applescript-appearance
+
 ---
 
 # System Appearance with AppleScript

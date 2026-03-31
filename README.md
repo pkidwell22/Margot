@@ -1,184 +1,128 @@
 # Margot
 
-Margot is a multi-agent AI desktop assistant with a Mem0-inspired four-layer memory system, 140+ tools spanning Google Cloud, GitHub, file operations, and specialized services, and a Coordinator agent (Grok 4.1 Fast, 2M token context) that orchestrates everything through a ReAct reasoning loop. Clients include a React/Tauri desktop app and a native iOS app.
+Margot is an AI assistant platform with three active clients:
 
-## Repository Map
+- `margot-backend/` - FastAPI backend, tool/runtime orchestration, workers, prompts, migrations, tests
+- `margot-ui/` - React + TypeScript desktop/web client (also runs inside Tauri)
+- `IOS-APP/` - Native SwiftUI iOS client
 
+The current product centers on a model-selectable coordinator, chat-scoped internet provider selection, inline reasoning/tool traces, context laundering for large tool payloads, browser automation, research modes, scheduled tasks, skills, media generation, and multi-connection Google Cloud tooling.
+
+Google Docs is now a first-class native workflow in the backend: Margot can compose structured report docs, update existing sections with section-aware tools, insert native tables/images, and run post-edit QA verification.
+
+## Current Product Surface
+
+### Desktop (`margot-ui/`)
+
+- Streaming chat with inline reasoning + tool trace surfaces
+- Trace UI now supports optimistic next-step placeholders, animated step/tool reveal, and tighter assistant-column alignment during streaming
+- Coordinator model picker backed by the backend model catalog
+- Chat-scoped internet provider picker (`brave` or `firecrawl`)
+- Skill-first slash menu, Skills Library, and injection/debug tooling
+- Chat history grouped by recency (`Pinned`, `Today`, `Last 7 Days`, month buckets)
+- Scheduled Tasks page and configuration/admin-facing surfaces
+- Image/video/chat rendering for markdown, traces, uploads, and Vega-Lite content
+
+### iOS (`IOS-APP/`)
+
+- Native SwiftUI chat with SSE streaming, attachments, and grouped conversation history
+- Tool trace summary/feed for standard chat sessions
+- Skills Library, slash-skill queueing, and injection/debug surfaces
+- Coordinator model selection and default internet-provider persistence
+- Scheduled Tasks UI and advanced settings for reasoning/media/browser toggles
+
+### Backend (`margot-backend/`)
+
+- Model-agnostic OpenRouter coordinator with curated model catalog and runtime capability resolution
+- Default certified coordinator: `x-ai/grok-4.1-fast`
+- Interactive chat resilience: pre-first-real-chunk failure classification, retry, and fallback handling
+- Provider reasoning is sanitized before trace emission and reinjection so empty/invalid reasoning blocks do not break frontier-model tool loops
+- Chat-scoped internet provider routing:
+  - `brave` for lower-cost `web_search`
+  - `firecrawl` for search/fetch parity, `web_fetch`, and research runtimes
+- Context laundering service for tool outputs before LLM reinjection
+- Docs/Slides/Sheets outputs now bypass laundering and stay exact for structure-aware mutation workflows
+- Memory system (short-term, semantic, episodic, procedural)
+- Browser automation, Google Cloud, GitHub, file ops, search, media generation, skills, and scheduled tasks
+- Google Docs-native report system: `docs_compose_report`, section-aware update tools, native tables/images, and `docs_qa_check`
+
+## Architecture Highlights
+
+### Coordinator Runtime
+
+- Interactive chat resolves `request.model` through `ModelCatalog` and `ModelProfile`
+- `OpenRouterChatAdapter` normalizes streaming and non-streaming completions
+- Certified coordinator models in `margot-backend/app/services/models/profiles.py`:
+  - `x-ai/grok-4.1-fast`
+  - `anthropic/claude-sonnet-4.6`
+  - `google/gemini-3.1-pro-preview-customtools`
+- Fallback models include `openai/gpt-5.4`, `z-ai/glm-5`, `minimax/minimax-m2.5`, `minimax/minimax-m2.7`, `moonshotai/kimi-k2.5`, `xiaomi/mimo-v2-pro`, and `xiaomi/mimo-v2-omni`
+
+### Context Laundering
+
+- Large tool payloads are processed by `margot-backend/app/services/context_launderer.py` before being appended back into LLM context
+- Integrated across:
+  - streaming chat
+  - non-streaming chat
+  - scheduled task executor
+  - legacy deep research
+  - Deep Research V2
+- Modes currently used: `raw`, `summary`, `truncated`, `already_processed`
+- Search-heavy coordinator turns now distinguish summarization strategy, including deterministic `structured_search_extract` for `search_web` results versus helper-model `llm_summary`
+- Helper-model contract uses `settings.fast_model` (default `openai/gpt-4o-mini`)
+- Admin visibility: `GET /api/admin/launderer-stats`
+
+### Research Tiers
+
+| Mode | Purpose |
+|---|---|
+| Standard chat | Fast general assistant with tools |
+| Light Research | Faster subtopic-based research pipeline |
+| Deep Research V2 | 4-agent premium research with cross-pollination |
+
+Deep Research V2 keeps a dedicated worker-compression path for search-heavy results and marks those payloads as already processed so they are not re-summarized by the shared launderer.
+
+### Scheduled Tasks
+
+- Scheduled tasks are the canonical proactive automation surface
+- Legacy heartbeat/watch runtime is retired
+- Executor supports continuations, cooperative cancellation, verification guardrails, and runtime skill injection
+- Scheduled tasks intentionally remain pinned to the default certified Grok coordinator path rather than user-selected chat models
+
+### Google Workspace and Docs
+
+- Google Cloud tooling runs in a backend-local multi-connection runtime; a separate Cloud Run MCP service is not required by the active path
+- Marketing-style tools (GA4 / GSC / GMC / PageSpeed) route through the marketing connection family; Gmail / Drive / Docs / Slides / Sheets / Calendar route through productivity
+- Preferred Docs report path is now native composition rather than markdown cleanup:
+  - `docs_compose_report` for structured report creation
+  - `docs_append_to_section`, `docs_replace_section_by_heading`, `docs_insert_section_after_heading` for report updates
+  - `docs_qa_check` for post-create/post-edit verification
+  - `docs_create_document` + `docs_format_markdown` remain as fallback for raw markdown/text import workflows
+
+## Repo Layout
+
+```text
+margot-backend/   FastAPI backend, agents, tools, prompts, DB migrations, workers
+margot-ui/        React + TypeScript desktop/web client
+IOS-APP/          Native SwiftUI iOS client
+AGENTS.md         Current architecture and runtime reference
 ```
-margot-backend/          FastAPI backend — agents, tools, memory, prompts, DB migrations
-margot-ui/               React + TypeScript desktop UI (Tauri shell)
-IOS-APP/                 Native iOS client (SwiftUI, iOS 17+)
-agents.md                Full architecture reference (living document)
-```
-
-## Architecture
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│                    Coordinator Agent                         │
-│          (Grok 4.1 Fast via OpenRouter)                      │
-│                                                              │
-│  • ReAct loop orchestration (max 30 iterations)              │
-│  • Tool routing and execution                                │
-│  • Context assembly from memory layers                       │
-│  • Enhanced reasoning (2M token context)                     │
-└──────────────────┬──────────────────────────────────────────┘
-                   │
-       ┌───────────┼───────────────────────────────────┐
-       │           │                                   │
-┌──────▼─────┐ ┌───▼────────────┐ ┌────────────────────▼─────┐
-│  Memory    │ │ Tool Services  │ │  Specialized Subagents   │
-│  Manager   │ │                │ │                          │
-│            │ │ • Web Search   │ │  • Nano Banana (Images)  │
-│ • Short    │ │ • File Ops     │ │  • Veo 3.1 (Video)       │
-│ • Semantic │ │ • GitHub       │ │  • Freya (Coding)        │
-│ • Episodic │ │ • Google Cloud │ │  • Browser Agent (Web)   │
-│ • Procedur │ │ • Voice TTS    │ │  • Light Research V2     │
-└────────────┘ └────────────────┘ └──────────────────────────┘
-```
-
-## Recent Updates (2026-02-27)
-
-- **Scheduled task write-verification hardening**: PageSpeed->Sheets scheduled executions now enforce write/read verification and expected-coverage checks (analyzed URLs vs rows written).
-- **Same-pass deterministic recovery**: for PageSpeed->Sheets scheduled workflows, verification/timeout failures trigger deterministic backend fallback in the same execution pass.
-- **Timezone-aware month tab resolution**: prompts like `select tab: current month in America/New_York timezone` now resolve the report tab dynamically by timezone (no hardcoded month tabs).
-- **Chat behavior alignment**: chat no longer auto-routes PageSpeed requests to deterministic backend writeback; standard coordinator/browser routing remains intact.
-
-## Recent Updates (2026-03-01)
-
-- **Scheduled-task skill injection parity**: when Skills V2 is enabled (`enable_skills_v2=true`), scheduled executor injects selected skills context and supports `read_skill` execution in scheduled loops.
-- **Runtime skill prompt is now file-based**: scheduled runtime behavior loads from editable markdown at `margot-backend/prompts/scheduled_task_runtime_skill.md` (with fallback if missing).
-- **Global mutation verification hardening**: scheduled runs now fail if required writes are missing, writes are unverified, or output self-reports `VERIFIED: false`.
-- **Non-destructive default enforcement**: preserve/append/upsert tasks now fail on suspicious truncation/overwrite unless prompt explicitly requests replacement.
-- **Google Cloud workflow guidance improved**: runtime skill now explicitly documents artifact-first mode (`/tmp/...json`) and comprehensive coverage requirements for PageSpeed->Sheets style tasks.
-
-## Recent Updates (2026-02-22)
-
-- **Teach stop determinism**: stop now focuses the original recording origin before teardown and skips non-http(s) tabs when scanning CDP tabs.
-- **Modal-state resilience**: recorder start/verify now returns a clear `modal_state_blocked` signal when native file chooser dialogs block Playwright evaluate.
-- **No-empty-preview behavior**: stop now returns `no_events_captured` when no events are recorded, preventing ambiguous success paths with empty previews.
-- **Status auto-rearm**: active teach sessions now attempt same-origin listener re-arming and preserve existing events after in-tab navigations.
-- **Frontend stop hardening**: Teach stop uses a single-flight guard (`Stopping...` disabled button) and only deactivates session state on terminal stop outcomes.
-
-## Recent Updates (2026-02-21)
-
-- **Teach Margot upload reliability**: recording now captures `input[type=file]` events as first-class `file_upload` actions and persists deterministic `upload_file` steps.
-- **Replay compatibility**: Ralph loop auto-normalizes legacy upload steps (`fill`/`type` + file-path placeholders) into deterministic uploads.
-- **Safer execution**: recorded uploads now prime likely upload controls, fall back to `resume_path` when placeholders are unresolved, and return clearer upload failure reasons.
-- **Upwork flow alignment**: deterministic Upwork flow definitions were updated to explicit `upload_file` actions for resume attach steps.
-
-## Core Agents
-
-### Coordinator
-
-**Model**: xAI Grok 4.1 Fast (`x-ai/grok-4.1-fast`) via OpenRouter
-
-Primary orchestrator with a 2,000,000-token context window. Runs a ReAct loop (Reason → Act → Observe → Repeat) for up to 30 iterations, routing queries to 140+ tools with parallel execution where safe. Uses a 4-tier tool selection strategy: purpose-built tools (including Desktop Commander file tools) → shell fallback → browser navigation → direct answer. Shell safety guardrails block destructive operations and gate risky commands behind user confirmation. Independent tools run concurrently via `asyncio.gather()` for 30-50% faster multi-tool workflows. Can autonomously generate, validate, and hot-register new Python tools via the skill system. Manages background watches for proactive monitoring with pending alert injection.
-
-### Freya — Coding Subagent
-
-**Model**: MiniMax-M2 (`minimaxai/minimax-m2`) — 230B params, 10B active (MoE), 128K context
-
-RAG-enhanced coding agent with a pgvector-backed best-practices corpus (18 categories). Features lint-on-save middleware (auto-linting with self-correction), git integration, sandboxed file access, and interleaved `<think>` reasoning. User-selected via toggle — bypasses the Coordinator entirely.
-
-### Browser Agent
-
-**Model**: Gemini 3 Flash (loop) / Grok 4.1 Fast (orchestration)
-
-Intelligent browser automation using the **Ralph Loop** pattern — a stateless observe-verify-decide-execute loop with fresh DOM context each iteration. Controls Chrome via Playwright MCP. Multi-step workflows are decomposed by a `BrowserOrchestrator` into cycles of `RalphLoop` executions. Features include modal-aware DOM snapshots, element blacklisting, loop detection, fallback strategies, and a skills framework for recorded flows.
-
-**LOBSTER2 (2026-02-19) completion highlights**:
-- Added deterministic browser failure taxonomy + trace artifacts (`failure_code`, `failure_origin`, `retry_class`, checkpoints).
-- Added bounded self-healing loop (trace -> candidate build -> validation -> shadow replay -> decision) with persisted recovery state.
-- Added deterministic Upwork adapter path and unified browser/runtime telemetry dimensions.
-- Added eval + gate + scorecard tooling for release readiness (`run_lobster2_evals.py`, `run_lobster2_gates.py`, `lobster2_scorecard.py`).
-
-### Nano Banana Pro — Image Generation
-
-**Model**: Gemini 3 Pro Image (`gemini-3-pro-image-preview`) via Google AI Studio
-
-Text-to-image generation, image editing, and multi-image blending. Supports resolutions up to 4K, multiple aspect ratios, text rendering, Google Search grounding, and professional camera controls. One-shot chat integration — toggle enables, image generates, toggle resets.
-
-### Veo 3.1 — Video Generation
-
-**Model**: Veo 3.1 (`veo-3.1-generate-preview`) via Google AI Studio
-
-Text-to-video, image-to-video, and frame interpolation. Generates 4-8 second clips at 720p or 1080p with native AI-generated audio. Supports video extension up to 148 seconds total.
-
-### Light Research V2
-
-Subtopic-based research pipeline: Planning → Parallel Research → Synthesis. Decomposes queries into 2-4 focused subtopics, researches them concurrently, and produces a formatted report with citations. ~$0.01 per query, 30-90 seconds.
-
-### Deep Research V2
-
-Premium 4-agent research system with cross-pollination. Generates 4 distinct research angles, assigns them to independent agents, extracts summaries, then runs a second round where agents review each other's findings. Produces a synthesis with consensus/disagreement analysis. ~$0.016 per query, 2-3 minutes.
-
-## Memory System
-
-Mem0-inspired four-layer architecture achieving 26% accuracy improvement over baseline. All layers use PostgreSQL with pgvector for vector similarity search.
-
-| Layer | Purpose | Storage | Key Feature |
-|-------|---------|---------|-------------|
-| **Short-Term** | Current conversation context | PostgreSQL | Auto-updating metadata, pinning, pagination |
-| **Semantic** | Long-term facts, preferences, entities | pgvector (HNSW) | Deduplication at >0.95 similarity, confidence scoring |
-| **Episodic** | Conversation summaries | pgvector (HNSW) | Importance scoring with boost/decay, hybrid search |
-| **Procedural** | Learned workflows and patterns | pgvector + GIN | Success-rate weighted scoring, versioning |
-
-Context retrieval target: <150ms. Embedding model: OpenAI `text-embedding-3-small` (1536 dims).
-
-## Tool Services
-
-| Category | Count | Includes |
-|----------|-------|----------|
-| **Google Cloud** | 68 | GA4 analytics, Search Console, Merchant Center, Gmail, Drive, Sheets, Calendar, PageSpeed |
-| **GitHub MCP** | 26 | Repos, branches, commits, issues, PRs, code search |
-| **Desktop Commander** | 21 | File read/write/search, directory listing, terminal processes |
-| **Web Search** | — | Firecrawl (scraping, search, content extraction) |
-| **Knowledge Sources** | 5 | arXiv, PubMed, Wikipedia, Stack Exchange, NewsAPI |
-| **ElevenLabs TTS** | — | Text-to-speech with multiple voices and streaming |
-| **Nano Banana Pro** | 3 | Image generation, editing, blending |
-| **Veo 3.1** | 3 | Text-to-video, image-to-video, frame interpolation |
-| **Browser Control** | — | Playwright MCP, skills framework, Ralph Loop, 6 always-available lite tools |
-| **Freya Coding** | 7 | read/write/search files, execute commands, git tools |
-| **Shell Safety** | — | Pre-execution analysis, destructive op blocking, confirmation gates |
-| **Skill System** | 3 | Generator, validator, executor with hot-registration (max 20 skills, feature-flagged) |
-| **Watch System** | 6 | create, list, toggle, delete, acknowledge, resolve watches + 7 evaluator types (feature-flagged) |
-
-Google Cloud uses two OAuth connections: **Mountain Meadow** (productivity — Gmail, Drive, Sheets, Calendar) and **Gate Depot** (marketing — GA4, GSC, GMC).
-
-## Research Tiers
-
-| | Standard Chat | Light Research V2 | Deep Research V2 |
-|---|---|---|---|
-| **Architecture** | Single Grok call | Subtopic pipeline | 4 independent researchers |
-| **Depth** | Single perspective | Subtopic decomposition | Angle-based with cross-pollination |
-| **Criticism search** | Optional | Optional | Required |
-| **Source credibility** | Basic | Basic | 4-tier assessment |
-| **Report format** | Varies | Built-in `to_markdown()` | Structured with consensus |
-| **Est. time** | 5-15s | 30-90s | 90-180s |
-| **Est. cost** | ~$0.001 | ~$0.01 | ~$0.016 |
 
 ## Quick Start
 
-### 1) Backend
+### Backend
 
 ```bash
 cd margot-backend
-
 python3.11 -m venv venv
 source venv/bin/activate
-
 pip install -r requirements.txt
 cp .env.example .env
-
-# Run migrations
 alembic upgrade head
-
-# Start API
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+python run_dev.py
 ```
 
-### 2) Web/Desktop UI
+### Desktop UI
 
 ```bash
 cd margot-ui
@@ -186,25 +130,23 @@ npm install
 npm run dev
 ```
 
-### 3) Tauri Desktop App (optional)
+### Tauri Shell
 
 ```bash
 cd margot-ui
 npm run tauri dev
 ```
 
-### 4) iOS App (optional)
+### iOS
 
 Open `IOS-APP/Margot.xcodeproj` in Xcode and run the `Margot` scheme.
 
-## Environment Variables
+## Minimum Environment
 
-Start with `margot-backend/.env.example`, then set at least:
+Start from `margot-backend/.env.example` and set at least:
 
 ```bash
 OPENROUTER_API_KEY=...
-
-# PostgreSQL
 POSTGRES_HOST=localhost
 POSTGRES_PORT=5432
 POSTGRES_DB=margot
@@ -214,66 +156,59 @@ POSTGRES_PASSWORD=...
 
 Common optional integrations:
 
-- `OPENAI_API_KEY` — embeddings (text-embedding-3-small)
-- `FIRECRAWL_API_KEY` — web search and scraping
-- `GOOGLE_AI_STUDIO_API_KEY` — Nano Banana image gen, Veo 3.1 video gen
-- `ELEVENLABS_API_KEY` — text-to-speech
-- `GITHUB_TOKEN` — GitHub MCP tooling
-- `REPLICATE_API_TOKEN` — legacy image generation
+- `OPENAI_API_KEY` - embeddings
+- `FIRECRAWL_API_KEY` - Firecrawl-backed web search/scraping
+- `BRAVE_SEARCH_API_KEY` - Brave Search discovery
+- `BRAVE_SEARCH_ENABLED=true` - enable Brave provider routing
+- `GOOGLE_AI_STUDIO_API_KEY` - image + video generation
+- `ELEVENLABS_API_KEY` - TTS
+- `GITHUB_TOKEN` - GitHub tooling
 
-Runtime feature toggles (code defaults):
+Notable feature flags/config toggles:
 
-- `TASK_EXECUTOR_ENABLED=false` — scheduled-task executor disabled unless explicitly enabled
-- `WORKER_MODE=off` — reminder worker disabled unless set to `colocated` or `dedicated`
-- `ENABLE_SKILLS_V2=false` — Skills V2 selection/injection disabled unless enabled
-- `ENABLE_GENERATED_SKILLS=false` — generated-skill tool runtime disabled unless enabled
-- `HEARTBEAT_COORDINATOR_TOOLS_ENABLED=false` — watch-management coordinator tools disabled unless enabled
+- `COORDINATOR_FALLBACK_ENABLED=true`
+- `ENABLE_SKILLS_V2=false`
+- `ENABLE_GENERATED_SKILLS=false`
+- `TASK_EXECUTOR_ENABLED=false`
+- `CONTEXT_LAUNDERER_ENABLED=true`
+- `CONTEXT_LAUNDERER_COORDINATOR_ENABLED=true`
+- `CONTEXT_LAUNDERER_TASK_EXECUTOR_ENABLED=true`
+- `CONTEXT_LAUNDERER_RESEARCH_ENABLED=true`
 
-## Core API Routes
+## Important Routes
 
-| Method | Route | Description |
-|--------|-------|-------------|
+| Method | Route | Purpose |
+|---|---|---|
 | `GET` | `/api/health` | Health check |
-| `POST` | `/api/chat/completions` | Main chat (Coordinator, research, browser, image, video modes) |
-| `POST` | `/api/chat/coding` | Freya coding subagent |
-| `POST` | `/api/images/generate` | Nano Banana image generation |
-| `POST` | `/api/images/edit` | Nano Banana image editing |
-| `POST` | `/api/images/blend` | Nano Banana image blending |
-| `GET` | `/api/conversations` | Conversation list and history |
-| `POST` | `/api/files/upload` | File uploads |
-| `POST` | `/api/recording/start` | Start Teach recording session |
-| `POST` | `/api/recording/stop` | Stop recording and build deterministic steps |
-| `POST` | `/api/recording/save` | Save recorded flow to skill JSON/markdown |
-| `POST` | `/api/recording/cancel` | Cancel active recording session |
-| `GET` | `/api/recording/status` | Get active recording session status |
-| `POST` | `/api/light-research/start` | Light Research V2 |
+| `POST` | `/api/chat/stream` | Main streaming chat |
+| `POST` | `/api/chat/completions` | Main non-streaming chat |
+| `GET` | `/api/models/coordinator` | Coordinator model catalog |
+| `GET` | `/api/models/coordinator/{model_id}` | Coordinator model detail |
+| `GET` | `/api/conversations` | Conversation list |
+| `GET` | `/api/conversations/{id}` | Conversation detail |
+
+| `POST` | `/api/files/upload` | File upload |
+| `GET` | `/api/skills` | Skill list |
+| `POST` | `/api/scheduled-tasks` | Create scheduled task |
+| `GET` | `/api/admin/launderer-stats` | Context laundering metrics |
+| `POST` | `/api/images/generate` | Image generation |
 | `POST` | `/api/deep-research-v2/start` | Deep Research V2 |
-| `POST` | `/api/tts/stream` | ElevenLabs text-to-speech streaming |
-| `GET` | `/api/browser/status` | Browser control connection status |
-| `POST` | `/api/devices/register` | Legacy device registration (deprecated) |
-| `POST` | `/api/devices/apns-token` | Register iOS APNs token |
-| `GET` | `/api/skills` | Browser skill definitions |
-| `GET` | `/api/skills/{skill_name}/flows` | List recorded deterministic flows + versions |
-| `POST` | `/api/skills/{skill_name}/flows/{flow_name}/rollback` | Roll back a flow to prior version |
-| `GET` | `/api/generated-skills` | List generated skills (self-extending) |
-| `DELETE` | `/api/generated-skills/{name}` | Delete a generated skill |
-| `GET` | `/api/scheduled-tasks` | List scheduled tasks for a user |
-| `POST` | `/api/scheduled-tasks` | Create a scheduled task |
-| `GET` | `/api/scheduled-tasks/{task_id}` | Get single scheduled task |
-| `PATCH` | `/api/scheduled-tasks/{task_id}` | Update task prompt/schedule/options |
-| `DELETE` | `/api/scheduled-tasks/{task_id}` | Delete scheduled task |
-| `POST` | `/api/scheduled-tasks/{task_id}/pause` | Pause task (and request cancellation if running) |
-| `POST` | `/api/scheduled-tasks/{task_id}/resume` | Resume paused task |
-| `POST` | `/api/scheduled-tasks/{task_id}/run` | Trigger manual run |
-| `POST` | `/api/scheduled-tasks/{task_id}/stop` | Stop current running execution |
 
-## Additional Documentation
+## Current Notes
 
-- [`agents.md`](agents.md) — full architecture, services, and update history
-- [`margot-backend/prompts/README.md`](margot-backend/prompts/README.md) — prompt loading behavior and validation
-- [`margot-backend/MODEL_CONFIGURATION.md`](margot-backend/MODEL_CONFIGURATION.md) — model configuration notes
-- [`margot-backend/docs/runbooks/lobster2-operations.md`](margot-backend/docs/runbooks/lobster2-operations.md) — rollout, rollback, and triage playbook for browser autonomy
-- [`february-sprint/call-of-the-lobster-2/LOBSTER2-IMPLEMENTATION-CONTRACT.md`](february-sprint/call-of-the-lobster-2/LOBSTER2-IMPLEMENTATION-CONTRACT.md) — contract and acceptance criteria for LOBSTER2 tickets 001-012
+- Google Cloud tooling runs from a backend-local runtime; a separate Cloud Run MCP service is not required by the active code path.
+- Normal coordinator sessions now prefer non-browser tools for ordinary web reading/research; browser control is reserved for explicit browser tasks or workflows that truly require rendered-page interaction.
+- The old Freya coding subagent is not part of the active runtime.
+- Tool-result shaping uses `context_launderer.py` as the single canonical path.
+- Trace observability now records both `processing_mode` and `processing_strategy` for laundered tool results.
+- `token_count` still exists in conversation schema/service responses, but it is not an active surfaced UI feature.
+
+## More Documentation
+
+- `agents.md` - current architecture, runtime surfaces, and active subsystem notes
+- `documentation/README.md` - documentation index and system-of-record entry
+- `documentation/cleanup/00-OVERVIEW.md` - cleanup program overview and ticket map
+- `Ide-of-March-sprint/` - historical branch planning notes, not the canonical doc tree
 
 ## License
 

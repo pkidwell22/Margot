@@ -21,6 +21,9 @@ tags:
   - ui
   - alerts
 max_context_tokens: 1000
+slash_commands:
+  - applescript-notifications
+
 ---
 
 # System Notifications with AppleScript

@@ -1,0 +1,30 @@
+{
+  "mcpServers": {
+    "jdocmunch": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "jdocmunch-mcp"
+      ],
+      "env": {}
+    },
+    "jdatamunch": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "jdatamunch-mcp"
+      ],
+      "env": {}
+    },
+    "jcodemunch": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "jcodemunch-mcp"
+      ],
+      "env": {
+        "JCODEMUNCH_MAX_INDEX_FILES": "1000"
+      }
+    }
+  }
+}

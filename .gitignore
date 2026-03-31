@@ -86,3 +86,14 @@ IOS-APP/**/xcuserdata/
 
 # Generated browser traces
 margot-backend/browser_traces/browser-trace-*.json
+
+# Specific artifacts
+design-assets.zip
+*.crash
+claude_tickets/IOS-BROWSER/crash-reports/
+.claude/
+
+# Local-only workspace files
+.local/
+References/
+Ide-of-March-sprint/

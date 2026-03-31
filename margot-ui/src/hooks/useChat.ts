@@ -1,28 +1,149 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { Message, Conversation } from '../types';
-// import { fetch as tauriFetch } from '@tauri-apps/plugin-http';  // Disabled - using browser fetch for better streaming support
 import { getToolMessage } from '../utils/toolMessages';
 import { getUserId } from '../utils/userManager';
 import { fetchConversationMessages } from '../services/conversationsApi';
 import { useConversationStore } from '../store/conversationStore';
+import { logger } from '../utils/logger';
+import {
+  getEndpointUrl,
+  buildRequestBody,
+  openStreamConnection,
+  getDeepResearchContinueUrl,
+  getDeepResearchStreamUrl,
+  UnsupportedModelError,
+} from '../utils/chatStreamTransport';
+import { splitSSEBuffer, parseSSELine, classifyEvent } from '../utils/chatEventParser';
+import { useTrace } from './useTrace';
+import type { AssistantPart, PartsBuilderState } from '../types/parts';
+import {
+  createPartsBuilder,
+  ingestTextChunk,
+  ingestTraceEvent,
+  ingestStatusEvent,
+  clearTrailingStatus,
+  finalizeParts,
+  snapshotParts,
+} from '../utils/partsBuilder';
+import {
+  appendAssistantContent,
+  updateReasoningBlocks,
+  updateWithImages,
+  updateWithVideo,
+  updateWithSearchImages,
+  updateWithError,
+  updateWithSearchState,
+  updateAssistantModel,
+  resolveConversationType,
+} from '../utils/chatStateHelpers';
+import { deserializePersistedParts } from '../utils/deserializePersistedParts';
+import { deserializeTraceFallbackParts } from '../utils/deserializeTraceFallbackParts';
 
-const API_BASE = 'http://127.0.0.1:8000';
-const API_URL = `${API_BASE}/api/chat/completions`;
-const CODING_API_URL = `${API_BASE}/api/chat/coding`;
+/** Stored message shape returned by the backend conversations API. */
+type StoredConversationMessage = {
+  role: string;
+  content: string;
+  timestamp: string;
+  metadata?: any;
+};
 
-// Always use browser fetch for better streaming support
-// Tauri's HTTP plugin may not fully support ReadableStream
-const fetchFn = fetch;
+function mapStoredMessages(messages: StoredConversationMessage[]): Message[] {
+  const visible = messages.filter(msg => {
+    if (msg.role !== 'user' && msg.role !== 'assistant') return false;
+    if (msg.metadata?.type === 'synthesis') return false;
+    return true;
+  });
 
-export type ChatMode = 'main' | 'coding';
+  return visible.map((msg, idx) => {
+      const message: Message = {
+        role: msg.role as 'user' | 'assistant',
+        content: msg.content,
+        timestamp: new Date(msg.timestamp),
+        model: typeof msg.metadata?.model === 'string' ? msg.metadata.model : undefined,
+      };
+
+      if (msg.metadata?.streamInterrupted) {
+        message.interrupted = true;
+        if (typeof msg.metadata?.streamInterruptionReason === 'string') {
+          message.interruptionReason = msg.metadata.streamInterruptionReason;
+        }
+      }
+
+      if (msg.metadata?.images) {
+        message.images = msg.metadata.images;
+      }
+
+      if (msg.metadata?.video) {
+        message.video = msg.metadata.video;
+      }
+
+      if (msg.metadata?.searchImages) {
+        message.searchImages = msg.metadata.searchImages;
+      }
+
+      // Attach backend-persisted rendering parts for completed-turn rendering.
+      // Fallback to persisted metadata.trace when historical messages do not yet
+      // have metadata.parts so desktop trace visibility remains intact.
+      if (msg.role === 'assistant') {
+        if (Array.isArray(msg.metadata?.parts)) {
+          message.persistedParts = deserializePersistedParts(
+            msg.metadata.parts,
+            `msg-${idx}`,
+          );
+        } else if (msg.metadata?.trace && Array.isArray(msg.metadata.trace.steps)) {
+          message.persistedParts = deserializeTraceFallbackParts(
+            msg.metadata.trace,
+            `msg-${idx}`,
+            msg.content,
+          );
+        }
+      }
+
+      return message;
+    });
+}
 
 export interface UseChatOptions {
   onConversationUpdate?: (conversationId: string) => void;
+  selectedModel?: string | null;
+  onModelReset?: () => void;
 }
 
 export interface StatusInfo {
   status: string;
   detail: string;
+}
+
+export type StreamState = 'idle' | 'connecting' | 'streaming' | 'completing' | 'failed';
+
+function getOptimisticStatusInfo(options: {
+  useDeepResearch: boolean;
+  useDeepResearchV2: boolean;
+  useNanoBanana: boolean;
+  useVeo: boolean;
+  useSora2: boolean;
+}): StatusInfo {
+  if (options.useDeepResearchV2) {
+    return { status: 'starting', detail: 'Starting deep research...' };
+  }
+
+  if (options.useDeepResearch) {
+    return { status: 'starting', detail: 'Starting research...' };
+  }
+
+  if (options.useNanoBanana) {
+    return { status: 'starting', detail: 'Starting image generation...' };
+  }
+
+  if (options.useVeo) {
+    return { status: 'starting', detail: 'Starting video generation...' };
+  }
+
+  if (options.useSora2) {
+    return { status: 'starting', detail: 'Starting video generation...' };
+  }
+
+  return { status: 'tool_call', detail: '' };
 }
 
 // V2 Light Research types
@@ -126,7 +247,7 @@ const saveLightResearchProgress = (convId: string, progress: LightResearchProgre
     stored[convId] = progress;
     localStorage.setItem(LIGHT_RESEARCH_STORAGE_KEY, JSON.stringify(stored));
   } catch (e) {
-    console.warn('[LIGHT_RESEARCH] Failed to save progress to localStorage:', e);
+    logger.warn('[LIGHT_RESEARCH] Failed to save progress to localStorage:', e);
   }
 };
 
@@ -135,7 +256,7 @@ const loadLightResearchProgress = (convId: string): LightResearchProgress | null
     const stored = JSON.parse(localStorage.getItem(LIGHT_RESEARCH_STORAGE_KEY) || '{}');
     return stored[convId] || null;
   } catch (e) {
-    console.warn('[LIGHT_RESEARCH] Failed to load progress from localStorage:', e);
+    logger.warn('[LIGHT_RESEARCH] Failed to load progress from localStorage:', e);
     return null;
   }
 };
@@ -149,7 +270,7 @@ const saveDeepResearchV2Progress = (convId: string, progress: DeepResearchV2Prog
     stored[convId] = progress;
     localStorage.setItem(DEEP_RESEARCH_V2_STORAGE_KEY, JSON.stringify(stored));
   } catch (e) {
-    console.warn('[DEEP_RESEARCH_V2] Failed to save progress to localStorage:', e);
+    logger.warn('[DEEP_RESEARCH_V2] Failed to save progress to localStorage:', e);
   }
 };
 
@@ -158,22 +279,32 @@ const loadDeepResearchV2Progress = (convId: string): DeepResearchV2Progress | nu
     const stored = JSON.parse(localStorage.getItem(DEEP_RESEARCH_V2_STORAGE_KEY) || '{}');
     return stored[convId] || null;
   } catch (e) {
-    console.warn('[DEEP_RESEARCH_V2] Failed to load progress from localStorage:', e);
+    logger.warn('[DEEP_RESEARCH_V2] Failed to load progress from localStorage:', e);
     return null;
   }
 };
 
 export const useChat = (options?: UseChatOptions) => {
   const [messages, setMessages] = useState<Message[]>([]);
-  const [isStreaming, setIsStreaming] = useState(false);
+  const [streamState, setStreamState] = useState<StreamState>('idle');
   const [toolStatus, setToolStatus] = useState<string | null>(null);
   const [statusInfo, setStatusInfo] = useState<StatusInfo | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);  // Start null, client generates on first message
-  const [chatMode, setChatMode] = useState<ChatMode>('main');  // 'main' = Grok coordinator, 'coding' = Freya
 
   // Access conversation store for instant sidebar updates
   const addConversation = useConversationStore((state) => state.addConversation);
   const updateConversationLocal = useConversationStore((state) => state.updateConversationLocal);
+  const setStreamingConversationId = useConversationStore((state) => state.setStreamingConversationId);
+
+  // Interactive reasoning trace state
+  const { trace, traceRef, traceSummary, handleTraceEvent, resetTrace, finalizeTrace, restoreTrace, hasTrace, isTracing } = useTrace();
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [olderMessagesCursor, setOlderMessagesCursor] = useState<string | null>(null);
+  const [isLoadingOlderMessages, setIsLoadingOlderMessages] = useState(false);
+
+  // Per-turn ordered parts timeline for interleaved rendering (ICF-001/002)
+  const [activeParts, setActiveParts] = useState<AssistantPart[]>([]);
+  const partsBuilderRef = useRef<PartsBuilderState>(createPartsBuilder());
 
   // Light Research V2 progress state - tracks dynamic subtopics
   const [lightResearchProgress, setLightResearchProgress] = useState<LightResearchProgress>(initialLightResearchProgress);
@@ -181,6 +312,7 @@ export const useChat = (options?: UseChatOptions) => {
   // Deep Research V2 progress state - tracks 4 independent researchers with cross-pollination
   const [deepResearchV2Progress, setDeepResearchV2Progress] = useState<DeepResearchV2Progress>(initialDeepResearchV2Progress);
   const deepResearchV2StartTimeRef = useRef<number | null>(null);
+  const isStreaming = streamState !== 'idle' && streamState !== 'failed';
 
   const messagesRef = useRef<Message[]>([]);
   // Use lazy initialization to prevent getUserId() from running on every render
@@ -188,7 +320,7 @@ export const useChat = (options?: UseChatOptions) => {
   if (userIdRef.current === null) {
     userIdRef.current = getUserId();
   }
-  const { onConversationUpdate } = options || {};
+  const { onConversationUpdate, selectedModel, onModelReset } = options || {};
 
   // Persist light research progress to localStorage when it changes
   useEffect(() => {
@@ -203,6 +335,7 @@ export const useChat = (options?: UseChatOptions) => {
       saveDeepResearchV2Progress(conversationId, deepResearchV2Progress);
     }
   }, [conversationId, deepResearchV2Progress]);
+
 
   // Deep Research V2 elapsed time timer
   useEffect(() => {
@@ -239,76 +372,104 @@ export const useChat = (options?: UseChatOptions) => {
     enableReasoning: boolean = false,
     useNanoBanana: boolean = false,
     attachedImageData?: string[],  // Base64-encoded images for editing (Nano Banana) or video generation (Veo)
-    useCodingMode: boolean = false,  // Route to Freya coding agent
     useDeepResearch: boolean = false,  // Route to Light Research orchestrator (Part 2)
     useVeo: boolean = false,  // Route to Veo 3.1 video generation
     useDeepResearchV2: boolean = false,  // Route to Deep Research V2 orchestrator (Part 3)
-    useSora2: boolean = false  // Route to Sora 2 video generation
+    useSora2: boolean = false,  // Route to Sora 2 video generation
+    attachmentRefs?: Array<{ id: string; filename: string; mimeType: string }>,  // File references for server-side resolution
+    manualSkillNames?: string[],
+    reasoningLevel?: string,  // "default"|"none"|"low"|"medium"|"high"|"xhigh"
+    internetProvider?: string,  // "firecrawl"|"brave"
+    displayContent?: string,
   ) => {
-    console.log('[STREAM] ========== sendMessage called ==========');
-    console.log('[STREAM] Content:', content);
-    console.log('[STREAM] isStreaming:', isStreaming);
-    console.log('[STREAM] useNanoBanana:', useNanoBanana);
-    console.log('[STREAM] useCodingMode:', useCodingMode);
-    console.log('[STREAM] useDeepResearch (Light):', useDeepResearch);
-    console.log('[STREAM] useDeepResearchV2:', useDeepResearchV2);
-    console.log('[STREAM] useVeo:', useVeo);
-    console.log('[STREAM] useSora2:', useSora2);
-    console.log('[STREAM] attachedImageData:', attachedImageData?.length || 0, 'images');
+    logger.debug('[STREAM] ========== sendMessage called ==========');
+    logger.debug('[STREAM] Content:', content);
+    logger.debug('[STREAM] isStreaming:', isStreaming);
+    logger.debug('[STREAM] useNanoBanana:', useNanoBanana);
+    logger.debug('[STREAM] useDeepResearch (Light):', useDeepResearch);
+    logger.debug('[STREAM] useDeepResearchV2:', useDeepResearchV2);
+    logger.debug('[STREAM] useVeo:', useVeo);
+    logger.debug('[STREAM] useSora2:', useSora2);
+    logger.debug('[STREAM] attachedImageData:', attachedImageData?.length || 0, 'images');
+    logger.debug('[STREAM] attachmentRefs:', attachmentRefs?.length || 0, 'refs');
 
     if (!content.trim() || isStreaming) {
-      console.log('[STREAM] Message rejected:', { reason: !content.trim() ? 'empty' : 'already streaming' });
+      logger.debug('[STREAM] Message rejected:', { reason: !content.trim() ? 'empty' : 'already streaming' });
       return;
     }
 
     const trimmedContent = content.trim();
-    console.log('[STREAM] Starting stream for message:', trimmedContent.substring(0, 50) + '...');
+    const trimmedDisplayContent = (displayContent ?? content).trim();
+    const t_send_start = performance.now();
+    logger.debug('[TIMING] sendMessage start', { t: t_send_start });
+    logger.debug('[STREAM] Starting stream for message:', trimmedContent.substring(0, 50) + '...');
 
     // Add user message
     const userMessage: Message = {
       role: 'user',
-      content: trimmedContent,
+      content: trimmedDisplayContent,
       timestamp: new Date()
     };
-    const messagesToSend = [...messagesRef.current, userMessage];
+    const priorMessages = messagesRef.current;
+    const messagesToSend = [...priorMessages, userMessage];
     updateMessages(messagesToSend);
 
     // Determine endpoint based on mode
-    const endpoint = useCodingMode ? CODING_API_URL : API_URL;
-    console.log('[STREAM] Using endpoint:', endpoint);
+    const endpoint = getEndpointUrl();
+    logger.debug('[STREAM] Using endpoint:', endpoint);
 
-    setIsStreaming(true);
+    setStreamState('connecting');
+    resetTrace();
+    partsBuilderRef.current = createPartsBuilder();
+    setActiveParts([]);
+    setStatusInfo(
+      getOptimisticStatusInfo({
+        useDeepResearch,
+        useDeepResearchV2,
+        useNanoBanana,
+        useVeo,
+        useSora2,
+      })
+    );
     let assistantMessage = '';
-    let reasoningBlocks: string[] = [];  // Track reasoning blocks for coding mode
+    const reasoningBlocks: string[] = [];  // Track reasoning blocks for coding mode
     let chunkCount = 0;
     let lineCount = 0;
     let activeConversationId = conversationId;  // Track conversation ID for this request
+    let streamOutcome: 'complete' | 'error' = 'complete';
+    let streamingAssistantIndex = -1;  // SHIM-003 Phase A: Track streamed assistant message for persistedParts
+    const streamAbortController = new AbortController();
+    let idleTimeoutHandle: number | null = null;
+    const clearIdleTimeout = () => {
+      if (idleTimeoutHandle != null) {
+        window.clearTimeout(idleTimeoutHandle);
+        idleTimeoutHandle = null;
+      }
+    };
+
+    const resetIdleTimeout = () => {
+      // No-op: idle timeout disabled. Backend heartbeats (15s) keep the
+      // SSE connection alive. If the backend dies, the reader will get
+      // an error or done=true naturally. Fixed timeouts kill legitimate
+      // slow tool calls (PageSpeed, GA4 reports, etc.).
+    };
 
     // Generate client-side UUID for new conversations (instant sidebar appearance)
     if (!activeConversationId) {
       activeConversationId = crypto.randomUUID();
       setConversationId(activeConversationId);
-      console.log('[STREAM] Generated client conversation ID:', activeConversationId);
+      logger.debug('[STREAM] Generated client conversation ID:', activeConversationId);
 
       // Immediately add to sidebar with temp title (first 40 chars of prompt)
-      const tempTitle = trimmedContent.slice(0, 40) + (trimmedContent.length > 40 ? '...' : '');
+      const tempTitle = trimmedDisplayContent.slice(0, 40) + (trimmedDisplayContent.length > 40 ? '...' : '');
       const now = new Date().toISOString();
-      const tempConversationType =
-        useCodingMode
-          ? 'coding'
-          : useNanoBanana
-            ? 'image'
-            : useVeo
-              ? 'video'
-              : useDeepResearchV2
-                ? 'deep_research_v2'
-                : useDeepResearch
-                  ? 'research'
-                  : 'main';
+      const tempConversationType = resolveConversationType({
+        useNanoBanana, useVeo, useDeepResearchV2, useDeepResearch,
+      });
       const tempConversation: Conversation = {
         id: activeConversationId,
         title: tempTitle,
-        preview_text: trimmedContent.slice(0, 100),
+        preview_text: trimmedDisplayContent.slice(0, 100),
         is_pinned: false,
         pin_order: null,
         last_message_at: now,
@@ -317,12 +478,19 @@ export const useChat = (options?: UseChatOptions) => {
         conversation_type: tempConversationType,
       };
       addConversation(tempConversation);
-      console.log('[STREAM] Added temp conversation to sidebar:', tempConversation.id);
+      logger.debug('[STREAM] Added temp conversation to sidebar:', tempConversation.id);
     }
+
+    setStreamingConversationId(activeConversationId);
+    updateConversationLocal(activeConversationId, {
+      preview_text: trimmedDisplayContent.slice(0, 100),
+      last_message_at: new Date().toISOString(),
+      status: null,
+    });
 
     // Initialize light research V2 progress if enabled
     if (useDeepResearch) {
-      console.log('[STREAM] Initializing light research V2 progress tracking');
+      logger.debug('[STREAM] Initializing light research V2 progress tracking');
       setLightResearchProgress({
         ...initialLightResearchProgress,
         isActive: true,
@@ -331,15 +499,15 @@ export const useChat = (options?: UseChatOptions) => {
 
     // Initialize Deep Research V2 progress if enabled
     if (useDeepResearchV2) {
-      console.log('[STREAM] Initializing Deep Research V2 progress tracking');
+      logger.debug('[STREAM] Initializing Deep Research V2 progress tracking');
       deepResearchV2StartTimeRef.current = Date.now();
       // Track the index of the user message that triggered the research
       const triggerIndex = messagesToSend.length - 1;
-      console.log('[STREAM] Deep Research V2 trigger message index:', triggerIndex);
+      logger.debug('[STREAM] Deep Research V2 trigger message index:', triggerIndex);
       setDeepResearchV2Progress({
         ...initialDeepResearchV2Progress,
         isActive: true,
-        originalQuery: trimmedContent,
+        originalQuery: trimmedDisplayContent,
         triggerMessageIndex: triggerIndex,
         phase: 'qualifying',
         message: 'Analyzing your research query...',
@@ -347,122 +515,72 @@ export const useChat = (options?: UseChatOptions) => {
     }
 
     try {
-      console.log('[STREAM] Fetching from:', endpoint);
-      console.log('[STREAM] Using fetch function: Browser (native fetch)');
-      console.log('[STREAM] User ID:', userIdRef.current);
-      console.log('[STREAM] Conversation ID:', activeConversationId);
+      logger.debug('[STREAM] Fetching from:', endpoint);
+      logger.debug('[STREAM] Using fetch function: Browser (native fetch)');
+      logger.debug('[STREAM] User ID:', userIdRef.current);
+      logger.debug('[STREAM] Conversation ID:', activeConversationId);
 
       // Build request body based on mode
-      let requestBody: any;
-
-      if (useCodingMode) {
-        // Coding mode uses different request format
-        requestBody = {
-          message: trimmedContent,
-          user_id: userIdRef.current,
-          conversation_id: activeConversationId
-        };
-        console.log('[STREAM] Coding mode request body:', requestBody);
-      } else {
-        // Standard chat request
-        requestBody = {
-          messages: messagesToSend.map(m => ({
-            role: m.role,
-            content: m.content
-          })),
-          stream: true,
-          user_id: userIdRef.current,
-          enable_memory: true,  // Always enable memory to save conversation history
-          enable_reasoning: enableReasoning,
-          // Nano Banana image generation
-          use_nano_banana: useNanoBanana,
-          // Light Research (Part 2)
-          use_deep_research: useDeepResearch,
-          // Deep Research V2 (Part 3)
-          use_deep_research_v2: useDeepResearchV2,
-          // Veo 3.1 video generation
-          use_veo: useVeo,
-          // Sora 2 video generation
-          use_sora2: useSora2,
-          ...(useNanoBanana && {
-            image_resolution: '4K',  // Highest resolution for best quality
-            image_aspect_ratio: '16:9',
-            num_images: 1,
-            // Include attached images for editing/blending (only when Nano Banana is active)
-            ...(attachedImageData && attachedImageData.length > 0 && {
-              attached_images: attachedImageData
-            })
-          }),
-          ...(useVeo && {
-            video_resolution: '720p',  // 720p for now (faster), can upgrade to 1080p
-            video_aspect_ratio: '16:9',
-            video_duration: 8,  // Max duration
-            use_fast_video_model: false,  // Use full quality model
-            // Include attached images for image-to-video generation
-            ...(attachedImageData && attachedImageData.length > 0 && {
-              attached_images: attachedImageData
-            })
-          }),
-          ...(useSora2 && {
-            sora_size: '1280x720',  // 720p for faster generation
-            sora_seconds: 8,  // Duration
-            sora_use_pro: false,  // Use standard model for faster iteration
-            // Include attached images for image-to-video generation
-            ...(attachedImageData && attachedImageData.length > 0 && {
-              attached_images: attachedImageData
-            })
-          }),
-          // Always include conversation_id (client generates if new)
-          conversation_id: activeConversationId
-        };
-      }
-      console.log('[STREAM] Reasoning enabled:', enableReasoning);
-      console.log('[STREAM] Nano Banana enabled:', useNanoBanana);
-      console.log('[STREAM] Deep Research enabled:', useDeepResearch);
-      console.log('[STREAM] Veo enabled:', useVeo);
-      console.log('[STREAM] Coding mode enabled:', useCodingMode);
-      console.log('[STREAM] Attached images:', attachedImageData?.length || 0);
-
-      const response = await fetchFn(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(requestBody)
+      const requestBody = buildRequestBody({
+        messages: [
+          ...priorMessages.map(m => ({ role: m.role, content: m.content })),
+          { role: 'user', content: trimmedContent },
+        ],
+        userId: userIdRef.current!,
+        conversationId: activeConversationId!,
+        enableReasoning,
+        useNanoBanana,
+        useDeepResearch,
+        useDeepResearchV2,
+        useVeo,
+        useSora2,
+        attachedImageData,
+        attachmentRefs,
+        manualSkillNames,
+        model: selectedModel || undefined,
+        reasoningLevel,
+        internetProvider,
       });
+      logger.debug('[STREAM] Model:', selectedModel || '(default)');
+      logger.debug('[STREAM] Reasoning enabled:', enableReasoning);
+      logger.debug('[STREAM] Nano Banana enabled:', useNanoBanana);
+      logger.debug('[STREAM] Deep Research enabled:', useDeepResearch);
+      logger.debug('[STREAM] Veo enabled:', useVeo);
+      logger.debug('[STREAM] Attached images:', attachedImageData?.length || 0);
 
-      console.log('[STREAM] Response status:', response.status, response.statusText);
-      console.log('[STREAM] Response headers:', response.headers);
-      console.log('[STREAM] Response body type:', typeof response.body);
-      console.log('[STREAM] Response body:', response.body);
+      logger.debug('[TIMING] before openStreamConnection', { elapsed_ms: performance.now() - t_send_start });
+      resetIdleTimeout();
+      const response = await openStreamConnection(endpoint, requestBody, streamAbortController.signal);
+
+      logger.debug('[TIMING] headers received', { elapsed_ms: performance.now() - t_send_start });
+      logger.debug('[STREAM] Response status:', response.status, response.statusText);
+      logger.debug('[STREAM] Response headers:', response.headers);
+      logger.debug('[STREAM] Response body type:', typeof response.body);
+      logger.debug('[STREAM] Response body:', response.body);
 
       // Read conversation ID from response header
       const serverConversationId = response.headers.get('X-Conversation-ID');
-      console.log('[STREAM] DEBUG: X-Conversation-ID header =', serverConversationId);
+      logger.debug('[STREAM] DEBUG: X-Conversation-ID header =', serverConversationId);
       if (serverConversationId) {
-        console.log('[STREAM] Server returned conversation ID:', serverConversationId);
+        logger.debug('[STREAM] Server returned conversation ID:', serverConversationId);
         activeConversationId = serverConversationId;  // Update local variable
         setConversationId(serverConversationId);
+        setStreamingConversationId(serverConversationId);
       } else {
-        console.log('[STREAM] WARNING: No X-Conversation-ID header in response!');
+        logger.debug('[STREAM] WARNING: No X-Conversation-ID header in response!');
       }
 
-      if (!response.ok) {
-        const errorText = await response.text();
-        console.error('[STREAM] Error response body:', errorText);
-        throw new Error(`HTTP error! status: ${response.status} - ${errorText}`);
-      }
-
+      // response.ok check handled by openStreamConnection()
       const reader = response.body?.getReader();
       if (!reader) {
-        console.error('[STREAM] Response body is not readable');
-        console.error('[STREAM] Attempting to read as text instead...');
+        logger.error('[STREAM] Response body is not readable');
+        logger.error('[STREAM] Attempting to read as text instead...');
         const text = await response.text();
-        console.error('[STREAM] Got text response:', text.substring(0, 200));
+        logger.error('[STREAM] Got text response:', text.substring(0, 200));
         throw new Error('Response body is not readable - streaming not supported');
       }
 
-      console.log('[STREAM] Reader obtained, starting to read stream...');
+      logger.debug('[STREAM] Reader obtained, starting to read stream...');
       const decoder = new TextDecoder();
 
       // Add empty assistant message for streaming
@@ -471,77 +589,92 @@ export const useChat = (options?: UseChatOptions) => {
         content: '',
         timestamp: new Date()
       }]);
+      // SHIM-003 Phase A: Capture index of streamed assistant message for persistedParts attachment
+      streamingAssistantIndex = messagesRef.current.length - 1;
 
       let streamDone = false;
       let buffer = ''; // Buffer for incomplete lines across chunks
+      let t_first_sse_logged = false;
+      let t_first_content_logged = false;
+      let lastContentSeq = 0;
 
       try {
         while (true) {
-          console.log(`[STREAM] Reading chunk #${++chunkCount}...`);
+          logger.debug(`[STREAM] Reading chunk #${++chunkCount}...`);
           const { done, value } = await reader.read();
+          clearIdleTimeout();
 
           if (done) {
-            console.log('[STREAM] [OK] Stream complete (done=true)');
+            logger.debug('[STREAM] [OK] Stream complete (done=true)');
             streamDone = true;
             break;
           }
 
-          console.log(`[STREAM] Chunk #${chunkCount} received, length:`, value?.length || 0);
+          resetIdleTimeout();
+
+          logger.debug(`[STREAM] Chunk #${chunkCount} received, length:`, value?.length || 0);
           const chunk = decoder.decode(value, { stream: true });
-          console.log(`[STREAM] Decoded chunk (first 200 chars):`, chunk.substring(0, 200));
+          logger.debug(`[STREAM] Decoded chunk (first 200 chars):`, chunk.substring(0, 200));
 
           // Append to buffer and split by double newline (SSE event separator)
           buffer += chunk;
-          const events = buffer.split('\n\n');
-          // Keep the last incomplete event in buffer
-          buffer = events.pop() || '';
-
-          // Process complete events
-          const lines: string[] = [];
-          for (const event of events) {
-            const eventLines = event.split('\n');
-            lines.push(...eventLines);
-          }
-          console.log(`[STREAM] Processing ${lines.length} lines from ${events.length} events`);
+          const { lines, remainder } = splitSSEBuffer(buffer);
+          buffer = remainder;
+          logger.debug(`[STREAM] Processing ${lines.length} lines`);
 
           for (const line of lines) {
-            if (!line.trim()) {
+            lineCount++;
+            const lineResult = parseSSELine(line);
+            if (lineResult.kind === 'skip') continue;
+            if (lineResult.kind === 'done') {
+              logger.debug('[STREAM] [OK] Received [DONE] signal');
+              streamDone = true;
+              break;
+            }
+            if (lineResult.kind === 'error') {
+              logger.error(`[STREAM] [ERROR] Parse error on line #${lineCount}:`, lineResult.error);
+              logger.error(`[STREAM] Raw data that failed to parse:`, lineResult.raw);
               continue;
             }
-            
-            lineCount++;
-            if (line.startsWith('data: ')) {
-              const data = line.slice(6).trim();
-              console.log(`[STREAM] Line #${lineCount} - data:`, data.substring(0, 100));
-              
-              if (data === '[DONE]') {
-                console.log('[STREAM] [OK] Received [DONE] signal');
-                streamDone = true;
-                break;
-              }
 
-              if (!data) {
-                console.log(`[STREAM] Line #${lineCount} - empty data, skipping`);
-                continue;
+            {
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              const parsed = lineResult.data as any;
+              const eventType = classifyEvent(parsed);
+              if (!t_first_sse_logged) {
+                logger.debug('[TIMING] first SSE event parsed', { elapsed_ms: performance.now() - t_send_start });
+                t_first_sse_logged = true;
+                setStreamState('streaming');
               }
+              logger.debug(`[STREAM] Line #${lineCount} - parsed JSON:`, JSON.stringify(parsed).substring(0, 200));
 
-              try {
-                const parsed = JSON.parse(data);
-                console.log(`[STREAM] Line #${lineCount} - parsed JSON:`, JSON.stringify(parsed).substring(0, 200));
+                if (eventType === 'heartbeat') {
+                  logger.debug('[STREAM] [HEARTBEAT] Received keepalive event');
+                  continue;
+                }
+
+                // Handle trace events (interactive reasoning traces)
+                if (parsed.type === 'trace') {
+                  handleTraceEvent(parsed as any);
+                  ingestTraceEvent(partsBuilderRef.current, parsed as any, traceRef);
+                  setActiveParts(snapshotParts(partsBuilderRef.current));
+                  continue;
+                }
 
                 // Handle new status event format (type: "status")
                 if (parsed.type === 'status') {
-                  console.log(`[STREAM] [STATUS] ${parsed.status}: ${parsed.detail}`);
+                  logger.debug(`[STREAM] [STATUS] ${parsed.status}: ${parsed.detail}`);
                   setStatusInfo({
                     status: parsed.status,
                     detail: parsed.detail || ''
                   });
                   // Also set legacy toolStatus for backward compatibility
                   setToolStatus(parsed.detail || parsed.status);
+                  // ICF-002: Ingest status into parts builder
+                  ingestStatusEvent(partsBuilderRef.current, parsed.status as string, (parsed.detail as string) || '');
 
-                  // Handle new conversation ID from coding mode
                   if (parsed.conversation_id) {
-                    console.log('[STREAM] Got conversation ID from status:', parsed.conversation_id);
+                    logger.debug('[STREAM] Got conversation ID from status:', parsed.conversation_id);
                     activeConversationId = parsed.conversation_id;
                     setConversationId(parsed.conversation_id);
                   }
@@ -550,7 +683,7 @@ export const useChat = (options?: UseChatOptions) => {
 
                 // Handle title update event (auto-generated title from backend)
                 if (parsed.type === 'title_update') {
-                  console.log('[STREAM] [TITLE_UPDATE] New title:', parsed.title);
+                  logger.debug('[STREAM] [TITLE_UPDATE] New title:', parsed.title);
                   if (parsed.conversation_id && parsed.title) {
                     updateConversationLocal(parsed.conversation_id, { title: parsed.title });
                   }
@@ -560,7 +693,7 @@ export const useChat = (options?: UseChatOptions) => {
                 // Handle V2 Light Research progress events
                 if (parsed.type === 'research_progress') {
                   const data = parsed.data || {};
-                  console.log(`[STREAM] [LIGHT_RESEARCH_V2] ${data.state}: ${data.message}`);
+                  logger.debug(`[STREAM] [LIGHT_RESEARCH_V2] ${data.state}: ${data.message}`);
 
                   // Parse subtopics if present (handles both string array and object array)
                   const subtopics: SubtopicProgress[] = (data.subtopics || []).map((st: any, idx: number) => {
@@ -600,7 +733,7 @@ export const useChat = (options?: UseChatOptions) => {
 
                 // Handle Deep Research V2 qualifying (initial status)
                 if (parsed.type === 'deep_v2_qualifying') {
-                  console.log(`[STREAM] [DEEP_V2] Qualifying phase started for research ${parsed.research_id}`);
+                  logger.debug(`[STREAM] [DEEP_V2] Qualifying phase started for research ${parsed.research_id}`);
                   setDeepResearchV2Progress(prev => ({
                     ...prev,
                     isActive: true,
@@ -615,7 +748,7 @@ export const useChat = (options?: UseChatOptions) => {
 
                 // Handle Deep Research V2 clarification needed
                 if (parsed.type === 'deep_v2_clarification') {
-                  console.log(`[STREAM] [DEEP_V2] Clarification needed: ${parsed.questions?.length || 0} questions`);
+                  logger.debug(`[STREAM] [DEEP_V2] Clarification needed: ${parsed.questions?.length || 0} questions`);
                   setDeepResearchV2Progress(prev => ({
                     ...prev,
                     isActive: true,
@@ -625,13 +758,13 @@ export const useChat = (options?: UseChatOptions) => {
                     message: parsed.message || 'Please answer the following questions to help focus the research:',
                     progress: 5,
                   }));
-                  setIsStreaming(false);
+                  setStreamState('idle');
                   continue;
                 }
 
                 // Handle Deep Research V2 angles generated
                 if (parsed.type === 'deep_v2_angles_generated') {
-                  console.log(`[STREAM] [DEEP_V2] Angles generated:`, parsed.angles);
+                  logger.debug(`[STREAM] [DEEP_V2] Angles generated:`, parsed.angles);
                   setDeepResearchV2Progress(prev => ({
                     ...prev,
                     researchId: parsed.research_id || prev.researchId,
@@ -650,7 +783,7 @@ export const useChat = (options?: UseChatOptions) => {
 
                 // Handle Deep Research V2 Round 1 started
                 if (parsed.type === 'deep_v2_round1_started') {
-                  console.log(`[STREAM] [DEEP_V2] Round 1 started: ${parsed.agent_count} agents`);
+                  logger.debug(`[STREAM] [DEEP_V2] Round 1 started: ${parsed.agent_count} agents`);
                   setDeepResearchV2Progress(prev => ({
                     ...prev,
                     phase: 'round_1' as DeepResearchV2Phase,
@@ -663,7 +796,7 @@ export const useChat = (options?: UseChatOptions) => {
                 // Handle Deep Research V2 agent started
                 if (parsed.type === 'deep_v2_agent_started') {
                   const agentId = `agent_${parsed.agent_id}`;
-                  console.log(`[STREAM] [DEEP_V2] Agent ${parsed.agent_id} started: ${parsed.angle_title}`);
+                  logger.debug(`[STREAM] [DEEP_V2] Agent ${parsed.agent_id} started: ${parsed.angle_title}`);
                   setDeepResearchV2Progress(prev => {
                     // Preserve any existing counts from events that may have arrived first
                     const existingAgent = prev.agents[agentId];
@@ -693,7 +826,7 @@ export const useChat = (options?: UseChatOptions) => {
                 // Handle Deep Research V2 agent search
                 if (parsed.type === 'deep_v2_agent_search') {
                   const agentId = `agent_${parsed.agent_id}`;
-                  console.log(`[STREAM] [DEEP_V2] Agent ${parsed.agent_id} search #${parsed.search_count} (${parsed.source_count} sources): ${parsed.query?.substring(0, 50)}...`);
+                  logger.debug(`[STREAM] [DEEP_V2] Agent ${parsed.agent_id} search #${parsed.search_count} (${parsed.source_count} sources): ${parsed.query?.substring(0, 50)}...`);
                   setDeepResearchV2Progress(prev => {
                     const existingAgent = prev.agents[agentId];
                     // Use source_count from event if available, otherwise keep existing
@@ -782,11 +915,11 @@ export const useChat = (options?: UseChatOptions) => {
                 // Handle Deep Research V2 agent report chunk (streaming)
                 if (parsed.type === 'deep_v2_agent_report_chunk') {
                   const agentId = `agent_${parsed.agent_id}`;
-                  console.log(`[STREAM] [DEEP_V2] Report chunk for ${agentId}: ${(parsed.chunk || '').length} chars`);
+                  logger.debug(`[STREAM] [DEEP_V2] Report chunk for ${agentId}: ${(parsed.chunk || '').length} chars`);
                   setDeepResearchV2Progress(prev => {
                     const existingAgent = prev.agents[agentId];
                     const newContent = (existingAgent?.reportContent || '') + (parsed.chunk || '');
-                    console.log(`[STREAM] [DEEP_V2] ${agentId} reportContent now ${newContent.length} chars`);
+                    logger.debug(`[STREAM] [DEEP_V2] ${agentId} reportContent now ${newContent.length} chars`);
                     return {
                       ...prev,
                       agents: {
@@ -812,7 +945,7 @@ export const useChat = (options?: UseChatOptions) => {
                 // Handle Deep Research V2 agent complete
                 if (parsed.type === 'deep_v2_agent_complete') {
                   const agentId = `agent_${parsed.agent_id}`;
-                  console.log(`[STREAM] [DEEP_V2] Agent ${parsed.agent_id} complete: ${parsed.searches} searches, ${parsed.sources} sources, ${parsed.word_count} words`);
+                  logger.debug(`[STREAM] [DEEP_V2] Agent ${parsed.agent_id} complete: ${parsed.searches} searches, ${parsed.sources} sources, ${parsed.word_count} words`);
                   setDeepResearchV2Progress(prev => {
                     const existingAgent = prev.agents[agentId];
                     return {
@@ -839,7 +972,7 @@ export const useChat = (options?: UseChatOptions) => {
 
                 // Handle Deep Research V2 Round 1 complete
                 if (parsed.type === 'deep_v2_round1_complete') {
-                  console.log(`[STREAM] [DEEP_V2] Round 1 complete`);
+                  logger.debug(`[STREAM] [DEEP_V2] Round 1 complete`);
                   setDeepResearchV2Progress(prev => ({
                     ...prev,
                     phase: 'summary_extraction' as DeepResearchV2Phase,
@@ -851,7 +984,7 @@ export const useChat = (options?: UseChatOptions) => {
 
                 // Handle Deep Research V2 Round 2 started
                 if (parsed.type === 'deep_v2_round2_started') {
-                  console.log(`[STREAM] [DEEP_V2] Round 2 started (cross-pollination)`);
+                  logger.debug(`[STREAM] [DEEP_V2] Round 2 started (cross-pollination)`);
                   setDeepResearchV2Progress(prev => ({
                     ...prev,
                     phase: 'round_2' as DeepResearchV2Phase,
@@ -863,7 +996,7 @@ export const useChat = (options?: UseChatOptions) => {
 
                 // Handle Deep Research V2 Round 2 complete
                 if (parsed.type === 'deep_v2_round2_complete') {
-                  console.log(`[STREAM] [DEEP_V2] Round 2 complete: ${parsed.total_connections} connections`);
+                  logger.debug(`[STREAM] [DEEP_V2] Round 2 complete: ${parsed.total_connections} connections`);
                   setDeepResearchV2Progress(prev => ({
                     ...prev,
                     progress: 80,
@@ -874,7 +1007,7 @@ export const useChat = (options?: UseChatOptions) => {
 
                 // Handle Deep Research V2 synthesizing
                 if (parsed.type === 'deep_v2_synthesizing') {
-                  console.log(`[STREAM] [DEEP_V2] Generating synthesis`);
+                  logger.debug(`[STREAM] [DEEP_V2] Generating synthesis`);
                   setDeepResearchV2Progress(prev => ({
                     ...prev,
                     phase: 'synthesis' as DeepResearchV2Phase,
@@ -900,8 +1033,8 @@ export const useChat = (options?: UseChatOptions) => {
 
                 // Handle Deep Research V2 complete
                 if (parsed.type === 'deep_v2_complete') {
-                  console.log(`[STREAM] [DEEP_V2] Research complete`);
-                  console.log(`[STREAM] [DEEP_V2] Agent reports:`, parsed.agent_reports);
+                  logger.debug(`[STREAM] [DEEP_V2] Research complete`);
+                  logger.debug(`[STREAM] [DEEP_V2] Agent reports:`, parsed.agent_reports);
                   const elapsed = deepResearchV2StartTimeRef.current
                     ? (Date.now() - deepResearchV2StartTimeRef.current) / 1000
                     : parsed.total_time_seconds || 0;
@@ -959,19 +1092,20 @@ export const useChat = (options?: UseChatOptions) => {
 
                 // Handle Deep Research V2 error
                 if (parsed.type === 'deep_v2_error') {
-                  console.error(`[STREAM] [DEEP_V2] Error:`, parsed.error);
+                  const errorMsg = String(parsed.error || 'Unknown error');
+                  logger.error(`[STREAM] [DEEP_V2] Error:`, errorMsg);
                   setDeepResearchV2Progress(prev => ({
                     ...prev,
                     phase: 'error' as DeepResearchV2Phase,
-                    error: parsed.error || 'Unknown error',
-                    message: `Error: ${parsed.error}`,
+                    error: errorMsg,
+                    message: `Error: ${errorMsg}`,
                   }));
                   continue;
                 }
 
                 // Handle Deep Research V2 essay start (1500-word essay after dashboard)
                 if (parsed.type === 'deep_v2_essay_start') {
-                  console.log(`[STREAM] [DEEP_V2] Essay generation starting`);
+                  logger.debug(`[STREAM] [DEEP_V2] Essay generation starting`);
                   setDeepResearchV2Progress(prev => ({
                     ...prev,
                     message: 'Generating comprehensive essay...',
@@ -983,7 +1117,7 @@ export const useChat = (options?: UseChatOptions) => {
 
                 // Handle Deep Research V2 essay complete
                 if (parsed.type === 'deep_v2_essay_complete') {
-                  console.log(`[STREAM] [DEEP_V2] Essay complete: ${parsed.word_count} words`);
+                  logger.debug(`[STREAM] [DEEP_V2] Essay complete: ${parsed.word_count} words`);
                   setDeepResearchV2Progress(prev => ({
                     ...prev,
                     message: `Essay complete (${parsed.word_count} words)`,
@@ -993,45 +1127,27 @@ export const useChat = (options?: UseChatOptions) => {
 
                 // Handle Deep Research V2 essay error
                 if (parsed.type === 'deep_v2_essay_error') {
-                  console.error(`[STREAM] [DEEP_V2] Essay error:`, parsed.error);
+                  const essayErr = String(parsed.error || 'Unknown error');
+                  logger.error(`[STREAM] [DEEP_V2] Essay error:`, essayErr);
                   // Don't set phase to error - the research itself completed successfully
                   setDeepResearchV2Progress(prev => ({
                     ...prev,
-                    message: `Essay generation failed: ${parsed.error}`,
+                    message: `Essay generation failed: ${essayErr}`,
                   }));
                   continue;
                 }
 
-                // Handle reasoning blocks (Freya coding mode)
+                // Handle streamed reasoning blocks
                 if (parsed.type === 'reasoning') {
-                  console.log(`[STREAM] [REASONING] Received reasoning block:`, parsed.text?.substring(0, 100));
-                  reasoningBlocks.push(parsed.text || '');
-
-                  // Update message with reasoning blocks
-                  const current = [...messagesRef.current];
-                  const lastMsg = current[current.length - 1];
-
-                  if (lastMsg?.role === 'assistant') {
-                    current[current.length - 1] = {
-                      ...lastMsg,
-                      reasoningBlocks: [...reasoningBlocks],
-                      timestamp: lastMsg.timestamp || new Date()
-                    };
-                  } else {
-                    current.push({
-                      role: 'assistant',
-                      content: '',
-                      reasoningBlocks: [...reasoningBlocks],
-                      timestamp: new Date()
-                    });
-                  }
-                  updateMessages(current);
+                  logger.debug(`[STREAM] [REASONING] Received reasoning block:`, (parsed.text as string)?.substring(0, 100));
+                  reasoningBlocks.push((parsed.text as string) || '');
+                  updateMessages(updateReasoningBlocks(messagesRef.current, reasoningBlocks));
                   continue;
                 }
 
-                // Handle tool_call events (Freya coding mode)
+                // Handle streamed tool_call events
                 if (parsed.type === 'tool_call') {
-                  console.log(`[STREAM] [TOOL_CALL] ${parsed.name}:`, parsed.arguments?.substring(0, 100));
+                  logger.debug(`[STREAM] [TOOL_CALL] ${parsed.name}:`, String(parsed.arguments || '').substring(0, 100));
                   setToolStatus(`Using ${parsed.name}...`);
                   setStatusInfo({
                     status: 'tool_call',
@@ -1040,39 +1156,22 @@ export const useChat = (options?: UseChatOptions) => {
                   continue;
                 }
 
-                // Handle tool_result events (Freya coding mode)
+                // Handle streamed tool_result events
                 if (parsed.type === 'tool_result') {
-                  console.log(`[STREAM] [TOOL_RESULT] Tool completed:`, parsed.id);
+                  logger.debug(`[STREAM] [TOOL_RESULT] Tool completed:`, parsed.id);
                   setToolStatus(null);
                   setStatusInfo(null);
+                  // ICF-002: Clear trailing status in parts builder
+                  clearTrailingStatus(partsBuilderRef.current);
                   continue;
                 }
 
                 // Handle image generation response (Nano Banana)
                 if (parsed.type === 'images') {
-                  console.log(`[STREAM] [IMAGES] Received ${parsed.images?.length || 0} image(s)`);
+                  logger.debug(`[STREAM] [IMAGES] Received ${(parsed.images as unknown[])?.length || 0} image(s)`);
                   setToolStatus(null);
                   setStatusInfo(null);
-
-                  // Update assistant message with images
-                  const current = [...messagesRef.current];
-                  const lastMsg = current[current.length - 1];
-
-                  if (lastMsg?.role === 'assistant') {
-                    current[current.length - 1] = {
-                      ...lastMsg,
-                      images: parsed.images,
-                      timestamp: lastMsg.timestamp || new Date()
-                    };
-                  } else {
-                    current.push({
-                      role: 'assistant',
-                      content: '',
-                      images: parsed.images,
-                      timestamp: new Date()
-                    });
-                  }
-                  updateMessages(current);
+                  updateMessages(updateWithImages(messagesRef.current, parsed.images as unknown[]));
                   continue;
                 }
 
@@ -1088,127 +1187,85 @@ export const useChat = (options?: UseChatOptions) => {
                     model: parsed.model,
                     mode: parsed.mode
                   };
-                  console.log(`[STREAM] [VIDEO] Received video: ${videoData.duration}s at ${videoData.resolution}`);
+                  logger.debug(`[STREAM] [VIDEO] Received video: ${(videoData as any).duration}s at ${(videoData as any).resolution}`);
                   setToolStatus(null);
                   setStatusInfo(null);
-
-                  // Update assistant message with video
-                  const current = [...messagesRef.current];
-                  const lastMsg = current[current.length - 1];
-
-                  if (lastMsg?.role === 'assistant') {
-                    current[current.length - 1] = {
-                      ...lastMsg,
-                      video: videoData,
-                      timestamp: lastMsg.timestamp || new Date()
-                    };
-                  } else {
-                    current.push({
-                      role: 'assistant',
-                      content: '',
-                      video: videoData,
-                      timestamp: new Date()
-                    });
-                  }
-                  updateMessages(current);
+                  updateMessages(updateWithVideo(messagesRef.current, videoData));
                   continue;
                 }
 
                 // Handle search images from Firecrawl web search
                 if (parsed.type === 'searchImages') {
-                  console.log(`[STREAM] [SEARCH_IMAGES] Received ${parsed.searchImages?.length || 0} image(s)`);
-
-                  // Update assistant message with search images
-                  const current = [...messagesRef.current];
-                  const lastMsg = current[current.length - 1];
-
-                  if (lastMsg?.role === 'assistant') {
-                    current[current.length - 1] = {
-                      ...lastMsg,
-                      searchImages: parsed.searchImages,
-                      timestamp: lastMsg.timestamp || new Date()
-                    };
-                  } else {
-                    current.push({
-                      role: 'assistant',
-                      content: '',
-                      searchImages: parsed.searchImages,
-                      timestamp: new Date()
-                    });
-                  }
-                  updateMessages(current);
+                  logger.debug(`[STREAM] [SEARCH_IMAGES] Received ${(parsed.searchImages as unknown[])?.length || 0} image(s)`);
+                  updateMessages(updateWithSearchImages(messagesRef.current, parsed.searchImages as unknown[]));
                   continue;
                 }
 
                 // Handle content event (including from image generation completion message)
                 if (parsed.type === 'content') {
-                  console.log(`[STREAM] [CONTENT] Received content:`, parsed.content?.substring(0, 100));
+                  if (typeof parsed.seq === 'number') {
+                    if (parsed.seq <= lastContentSeq) {
+                      logger.debug(`[STREAM] [CONTENT] Skipping duplicate seq ${parsed.seq}`);
+                      continue;
+                    }
+                    lastContentSeq = parsed.seq;
+                  }
+                  if (!t_first_content_logged) {
+                    logger.debug('[TIMING] first content chunk received', { elapsed_ms: performance.now() - t_send_start });
+                    t_first_content_logged = true;
+                  }
+                  logger.debug(`[STREAM] [CONTENT] Received content:`, (parsed.content as string)?.substring(0, 100));
                   setToolStatus(null);
                   setStatusInfo(null);
-                  assistantMessage += parsed.content || '';
-
-                  const current = [...messagesRef.current];
-                  const lastMsg = current[current.length - 1];
-
-                  if (lastMsg?.role === 'assistant') {
-                    current[current.length - 1] = {
-                      ...lastMsg,
-                      content: assistantMessage,
-                      // Preserve reasoning blocks if present
-                      reasoningBlocks: reasoningBlocks.length > 0 ? [...reasoningBlocks] : lastMsg.reasoningBlocks,
-                      timestamp: lastMsg.timestamp || new Date()
-                    };
-                  } else {
-                    current.push({
-                      role: 'assistant',
-                      content: assistantMessage,
-                      reasoningBlocks: reasoningBlocks.length > 0 ? [...reasoningBlocks] : undefined,
-                      timestamp: new Date()
-                    });
-                  }
-                  updateMessages(current);
+                  const result = appendAssistantContent(
+                    messagesRef.current,
+                    assistantMessage,
+                    (parsed.content as string) || '',
+                    reasoningBlocks.length > 0 ? { reasoningBlocks: [...reasoningBlocks] } : undefined,
+                  );
+                  assistantMessage = result.accumulatedText;
+                  updateMessages(result.messages);
+                  // ICF-002: Ingest text chunk into parts builder
+                  clearTrailingStatus(partsBuilderRef.current);
+                  ingestTextChunk(partsBuilderRef.current, (parsed.content as string) || '');
+                  setActiveParts(snapshotParts(partsBuilderRef.current));
                   continue;
                 }
 
                 // Handle done event
                 if (parsed.type === 'done') {
-                  console.log('[STREAM] [DONE] Stream complete signal received');
+                  logger.debug('[STREAM] [DONE] Stream complete signal received');
+                  if (typeof parsed.model === 'string' && parsed.model) {
+                    updateMessages(updateAssistantModel(messagesRef.current, parsed.model));
+                  }
+                  if (parsed.reason === 'failed') {
+                    streamOutcome = 'error';
+                    setStreamState('failed');
+                  } else {
+                    setStreamState('completing');
+                  }
                   streamDone = true;
                   break;
                 }
 
                 // Handle error event
                 if (parsed.type === 'error') {
-                  console.error('[STREAM] [ERROR] Server error:', parsed.error);
+                  logger.error('[STREAM] [ERROR] Server error:', parsed.error);
+                  streamOutcome = 'error';
+                  setStreamState('failed');
                   setToolStatus(null);
                   setStatusInfo(null);
-
-                  const current = [...messagesRef.current];
-                  const lastMsg = current[current.length - 1];
-
-                  if (lastMsg?.role === 'assistant') {
-                    current[current.length - 1] = {
-                      ...lastMsg,
-                      content: `Error: ${parsed.error}`,
-                      timestamp: lastMsg.timestamp || new Date()
-                    };
-                  } else {
-                    current.push({
-                      role: 'assistant',
-                      content: `Error: ${parsed.error}`,
-                      timestamp: new Date()
-                    });
-                  }
-                  updateMessages(current);
-                  continue;
+                  updateMessages(updateWithError(messagesRef.current, String(parsed.error)));
+                  streamDone = true;
+                  break;
                 }
 
                 // Handle tool execution status (legacy format)
                 if (parsed.status === 'executing_tool') {
-                  const toolName = parsed.tool || '';
-                  const query = parsed.query || '';
+                  const toolName = String(parsed.tool || '');
+                  const query = String(parsed.query || '');
                   const statusMessage = getToolMessage(toolName, query);
-                  console.log(`[STREAM] [TOOL] Tool execution status: ${statusMessage}`);
+                  logger.debug(`[STREAM] [TOOL] Tool execution status: ${statusMessage}`);
                   setToolStatus(statusMessage);
                   setStatusInfo({
                     status: 'tool_call',
@@ -1219,269 +1276,202 @@ export const useChat = (options?: UseChatOptions) => {
 
                 // Handle status updates (searching, accessing files, etc.)
                 if (parsed.status) {
-                  console.log(`[STREAM] 📊 Status update:`, parsed.status, parsed.query ? `query: ${parsed.query}` : '');
-                  const current = [...messagesRef.current];
-                  const lastMsg = current[current.length - 1];
-                  
-                  // Determine loading message based on status or tool type
-                  let loadingMessage = 'Thinking...';
-                  if (parsed.status === 'searching') {
-                    loadingMessage = 'Searching web...';
-                  } else if (parsed.status === 'accessing_files' || parsed.tool === 'list_directory' || parsed.tool === 'read_file') {
-                    loadingMessage = 'Accessing files...';
-                  }
-                  console.log(`[STREAM] Loading message: ${loadingMessage}`);
-                  
-                  if (lastMsg?.role === 'assistant') {
-                    current[current.length - 1] = {
-                      role: 'assistant',
-                      content: '',
-                      isSearching: parsed.status === 'searching',
-                      searchQuery: parsed.query || '',
-                      timestamp: lastMsg.timestamp || new Date()
-                    };
-                  } else {
-                    current.push({
-                      role: 'assistant',
-                      content: '',
-                      isSearching: parsed.status === 'searching',
-                      searchQuery: parsed.query || '',
-                      timestamp: new Date()
-                    });
-                  }
-                  updateMessages(current);
+                  logger.debug(`[STREAM] Status update:`, parsed.status, parsed.query ? `query: ${parsed.query}` : '');
+                  updateMessages(updateWithSearchState(
+                    messagesRef.current,
+                    parsed.status === 'searching',
+                    (parsed.query as string) || '',
+                  ));
                   continue;
                 }
                 
                 // Handle tool calls (transparent - don't show to user, just keep loading)
-                const toolCalls = parsed.choices?.[0]?.delta?.tool_calls;
+                const choices = parsed.choices as Array<{ delta?: { tool_calls?: Array<{ function?: { name?: string } }>; content?: string } }> | undefined;
+                const toolCalls = choices?.[0]?.delta?.tool_calls;
                 if (toolCalls) {
-                  console.log('[STREAM] [TOOL] Tool call detected:', toolCalls);
-                  
-                  // Detect tool type from function name
-                  const toolCall = toolCalls[0];
-                  const functionName = toolCall?.function?.name || '';
-                  console.log(`[STREAM] Tool function name: ${functionName}`);
-                  
-                  // Update loading message based on tool type
-                  const current = [...messagesRef.current];
-                  const lastMsg = current[current.length - 1];
-                  
-                  // Desktop Commander tools: list_directory, read_file, search_files, start_process, write_file
-                  const desktopCommanderTools = ['list_directory', 'read_file', 'search_files', 'start_process', 'write_file'];
-                  const isDesktopCommander = desktopCommanderTools.includes(functionName);
+                  logger.debug('[STREAM] [TOOL] Tool call detected:', toolCalls);
+                  const functionName = toolCalls[0]?.function?.name || '';
                   const isSearchWeb = functionName === 'search_web';
-                  
-                  console.log(`[STREAM] Tool type - Desktop Commander: ${isDesktopCommander}, Search Web: ${isSearchWeb}`);
-                  
-                  if (lastMsg?.role === 'assistant') {
-                    // Update loading state based on tool type
-                    // Note: tool call arguments may be partial during streaming, so don't parse yet
-                    current[current.length - 1] = {
-                      role: 'assistant',
-                      content: '',
-                      isSearching: isSearchWeb,
-                      searchQuery: '', // Will be set when status update arrives
-                      timestamp: lastMsg.timestamp || new Date()
-                    };
-                    updateMessages(current);
-                  }
-                  
-                  // Keep loading, don't create message - tool execution happens server-side
+                  updateMessages(updateWithSearchState(messagesRef.current, isSearchWeb, ''));
                   continue;
                 }
                 
-                // Handle content (the actual response)
-                const content = parsed.content || parsed.choices?.[0]?.delta?.content;
+                // Handle content (the actual response - legacy format)
+                const content = (parsed.content as string) || choices?.[0]?.delta?.content;
                 if (content) {
-                  console.log(`[STREAM] 📝 Content received (${content.length} chars):`, content.substring(0, 100));
-                  // Clear status when content starts streaming
+                  if (!t_first_content_logged) {
+                    logger.debug('[TIMING] first content chunk received', { elapsed_ms: performance.now() - t_send_start });
+                    t_first_content_logged = true;
+                  }
+                  logger.debug(`[STREAM] Content received (${content.length} chars):`, content.substring(0, 100));
                   setToolStatus(null);
                   setStatusInfo(null);
-                  assistantMessage += content;
-                  console.log(`[STREAM] Total assistant message length: ${assistantMessage.length}`);
-
-                  // Update assistant message in real-time
-                  const current = [...messagesRef.current];
-                  const lastMsg = current[current.length - 1];
-
-                  if (lastMsg?.role === 'assistant') {
-                    current[current.length - 1] = {
-                      ...lastMsg,  // Preserve searchImages, images, video, etc.
-                      content: assistantMessage,
-                      isSearching: false,
-                      timestamp: lastMsg.timestamp || new Date()
-                    };
-                  } else {
-                    current.push({
-                      role: 'assistant',
-                      content: assistantMessage,
-                      isSearching: false,
-                      timestamp: new Date()
-                    });
-                  }
-                  updateMessages(current);
+                  const result = appendAssistantContent(messagesRef.current, assistantMessage, content);
+                  assistantMessage = result.accumulatedText;
+                  updateMessages(result.messages);
                 } else {
-                  console.log(`[STREAM] Line #${lineCount} - No content in parsed data`);
+                  logger.debug(`[STREAM] Line #${lineCount} - No content in parsed data`);
                 }
-              } catch (e) {
-                console.error(`[STREAM] [ERROR] Parse error on line #${lineCount}:`, e);
-                console.error(`[STREAM] Raw data that failed to parse:`, data);
-                // Continue, don't close stream
-              }
-            } else {
-              console.log(`[STREAM] Line #${lineCount} - Not a data line:`, line.substring(0, 50));
             }
           }
           
           // Break outer loop if [DONE] was received
           if (streamDone) {
-            console.log('[STREAM] Breaking outer loop due to streamDone flag');
+            logger.debug('[STREAM] Breaking outer loop due to streamDone flag');
             break;
           }
         }
-        console.log(`[STREAM] [OK] Stream reading loop completed. Total chunks: ${chunkCount}, Total lines: ${lineCount}`);
+        logger.debug(`[STREAM] [OK] Stream reading loop completed. Total chunks: ${chunkCount}, Total lines: ${lineCount}`);
       } finally {
         // CRITICAL: Always release reader lock and clear loading state
-        console.log('[STREAM] Releasing reader lock...');
+        logger.debug('[STREAM] Releasing reader lock...');
         reader.releaseLock();
-        console.log('[STREAM] Reader lock released');
+        logger.debug('[STREAM] Reader lock released');
       }
     } catch (error) {
-      console.error('[STREAM] [ERROR] Chat error:', error);
-      console.error('[STREAM] Error type:', typeof error);
-      console.error('[STREAM] Error constructor:', error?.constructor?.name);
-      console.error('[STREAM] Error instanceof Error:', error instanceof Error);
-      console.error('[STREAM] Error stack:', error instanceof Error ? error.stack : 'No stack trace');
-      console.error('[STREAM] Error keys:', error ? Object.keys(error) : 'null/undefined');
-      console.error('[STREAM] Error JSON:', JSON.stringify(error, null, 2));
+      // Handle unsupported coordinator model — reset to default (Phase 3)
+      if (error instanceof UnsupportedModelError) {
+        logger.warn('[STREAM] Unsupported model, resetting to default:', error.model);
+        onModelReset?.();
+      }
+
+      logger.error('[STREAM] [ERROR] Chat error:', error);
+      logger.error('[STREAM] Error type:', typeof error);
+      logger.error('[STREAM] Error constructor:', error?.constructor?.name);
+      logger.error('[STREAM] Error instanceof Error:', error instanceof Error);
+      logger.error('[STREAM] Error stack:', error instanceof Error ? error.stack : 'No stack trace');
+      logger.error('[STREAM] Error keys:', error ? Object.keys(error) : 'null/undefined');
+      logger.error('[STREAM] Error JSON:', JSON.stringify(error, null, 2));
 
       // Determine error message with more detail
       let errorMessage = 'Unknown error';
-      if (error instanceof Error) {
-        errorMessage = error.message;
+        if (error instanceof UnsupportedModelError) {
+          errorMessage = 'The selected model is no longer available. Resetting to default.';
+        } else if (error instanceof Error) {
+          errorMessage = error.message;
+        if (error.name === 'AbortError' || errorMessage === 'Stream idle timeout') {
+          errorMessage = 'The response stalled before it finished. Please retry.';
+        }
       } else if (error && typeof error === 'object') {
         errorMessage = JSON.stringify(error);
       } else if (error) {
         errorMessage = String(error);
       }
 
+      // Finalize any running trace entries so they stop animating
+      streamOutcome = 'error';
+      finalizeTrace('error');
+      finalizeParts(partsBuilderRef.current, traceRef, 'error');
+      setActiveParts(snapshotParts(partsBuilderRef.current));
       // Clear status on error
+      setStreamState('failed');
       setToolStatus(null);
       setStatusInfo(null);
       // Add error message
-      const current = [...messagesRef.current];
-      const lastMsg = current[current.length - 1];
-      if (lastMsg?.role === 'assistant' && lastMsg.content === '') {
-        current[current.length - 1] = {
-          role: 'assistant',
-          content: `Error: ${errorMessage}`,
-          timestamp: lastMsg.timestamp || new Date()
-        };
-      } else {
-        current.push({
-          role: 'assistant',
-          content: `Error: ${errorMessage}`,
-          timestamp: new Date()
-        });
-      }
-      updateMessages(current);
+      updateMessages(updateWithError(messagesRef.current, errorMessage));
     } finally {
-      console.log('[STREAM] Setting isStreaming to false');
-      setIsStreaming(false);
+      clearIdleTimeout();
+      // Finalize any trace entries still marked running (missed step_complete events)
+      finalizeTrace(streamOutcome);
+      finalizeParts(partsBuilderRef.current, traceRef, streamOutcome);
+      
+      // SHIM-003 Phase A: Attach persistedParts to streamed assistant message
+      // Compute finalized snapshot once and reuse for both UI update and persistence
+      const finalizedParts = snapshotParts(partsBuilderRef.current);
+      const persistedParts = finalizedParts.filter(p => p.type !== 'status');
+      
+      // Only attach if we have meaningful parts (avoid empty arrays)
+      if (persistedParts.length > 0 &&
+          streamingAssistantIndex >= 0 && 
+          messagesRef.current[streamingAssistantIndex]?.role === 'assistant') {
+        const newMessages = messagesRef.current.map((msg, idx) => 
+          idx === streamingAssistantIndex 
+            ? { ...msg, persistedParts: [...persistedParts] }
+            : msg
+        );
+        updateMessages(newMessages);
+      }
+      
+      // Reuse same finalized snapshot for final UI state
+      setActiveParts(finalizedParts);
+      logger.debug('[STREAM] Resetting stream state to idle');
+      setStreamState('idle');
+      setStreamingConversationId(null);
       // Clear status when stream completes
       setToolStatus(null);
       setStatusInfo(null);
       // Keep deep research dashboard visible after completion (don't reset isActive)
-      console.log('[STREAM] [OK] Stream handling complete');
+      logger.debug('[STREAM] [OK] Stream handling complete');
 
       // DEBUG: Log values before callback
-      console.log('[STREAM] DEBUG: activeConversationId =', activeConversationId);
-      console.log('[STREAM] DEBUG: onConversationUpdate =', !!onConversationUpdate);
+      logger.debug('[STREAM] DEBUG: activeConversationId =', activeConversationId);
+      logger.debug('[STREAM] DEBUG: onConversationUpdate =', !!onConversationUpdate);
 
       // Notify conversation update to refresh sidebar
       if (onConversationUpdate && activeConversationId) {
-        console.log('[STREAM] Notifying conversation update:', activeConversationId);
+        logger.debug('[STREAM] Notifying conversation update:', activeConversationId);
         onConversationUpdate(activeConversationId);
       } else {
-        console.log('[STREAM] Callback NOT called - missing:', {
+        logger.debug('[STREAM] Callback NOT called - missing:', {
           hasCallback: !!onConversationUpdate,
           hasConvId: !!activeConversationId
         });
       }
     }
-  }, [isStreaming, conversationId, onConversationUpdate]);
+  }, [isStreaming, conversationId, onConversationUpdate, setStreamingConversationId]);
 
   const clearMessages = useCallback(() => {
     updateMessages([]);
+    setStreamState('idle');
     setToolStatus(null);
     setStatusInfo(null);
-  }, []);
+    resetTrace();
+    setHasMoreMessages(false);
+    setOlderMessagesCursor(null);
+    partsBuilderRef.current = createPartsBuilder();
+    setActiveParts([]);
+  }, [resetTrace]);
 
   const newConversation = useCallback(() => {
     updateMessages([]);
+    setStreamState('idle');
     setToolStatus(null);
     setStatusInfo(null);
     setConversationId(null);  // Clear conversation ID, backend will create new one
+    resetTrace();
+    setHasMoreMessages(false);
+    setOlderMessagesCursor(null);
+    partsBuilderRef.current = createPartsBuilder();
+    setActiveParts([]);
     // Reset light research V2 progress for new conversation
     setLightResearchProgress(initialLightResearchProgress);
     // Reset Deep Research V2 progress for new conversation
     setDeepResearchV2Progress(initialDeepResearchV2Progress);
-    console.log('[MEMORY] Starting new conversation (backend will create ID)');
-  }, []);
+    logger.debug('[MEMORY] Starting new conversation (backend will create ID)');
+  }, [resetTrace]);
 
   const loadConversation = useCallback(async (convId: string) => {
     try {
-      console.log('[MEMORY] Loading conversation:', convId);
-      const data = await fetchConversationMessages(convId);
+      logger.debug('[MEMORY] Loading conversation:', convId);
+      const data = await fetchConversationMessages(convId, { limit: 50 });
+      const loadedMessages = mapStoredMessages(data.messages as StoredConversationMessage[]);
 
-      // Convert backend messages to frontend Message type
-      // Filter out system messages and synthesis messages (shown in dashboard instead)
-      const loadedMessages: Message[] = data.messages
-        .filter(msg => {
-          // Filter out system messages
-          if (msg.role !== 'user' && msg.role !== 'assistant') return false;
-          // Filter out synthesis messages (shown in Deep Research dashboard)
-          if (msg.metadata?.type === 'synthesis') return false;
-          return true;
-        })
-        .map(msg => {
-        const message: Message = {
-          role: msg.role as 'user' | 'assistant',
-          content: msg.content,
-          timestamp: new Date(msg.timestamp)
-        };
-
-        // Restore images from metadata (Nano Banana generations)
-        if (msg.metadata?.images) {
-          console.log('[MEMORY] Restoring', msg.metadata.images.length, 'images from metadata');
-          message.images = msg.metadata.images;
-        }
-
-        // Restore video from metadata (Veo 3.1 generations)
-        if (msg.metadata?.video) {
-          console.log('[MEMORY] Restoring video from metadata:', msg.metadata.video.duration + 's');
-          message.video = msg.metadata.video;
-        }
-
-        // Restore search images from metadata (Firecrawl web searches)
-        if (msg.metadata?.searchImages) {
-          console.log('[MEMORY] Restoring', msg.metadata.searchImages.length, 'search images from metadata');
-          message.searchImages = msg.metadata.searchImages;
-        }
-
-        return message;
-      });
-
-      console.log('[MEMORY] Loaded', loadedMessages.length, 'messages');
+      logger.debug('[MEMORY] Loaded', loadedMessages.length, 'messages');
       updateMessages(loadedMessages);
+      setHasMoreMessages(data.has_more);
+      setOlderMessagesCursor(data.next_cursor);
       setConversationId(convId);
       setToolStatus(null);
+      setStatusInfo(null);
+      // Reset parts builder to prevent stale streaming parts
+      // from leaking when switching conversations.
+      partsBuilderRef.current = createPartsBuilder();
+      setActiveParts([]);
 
       // Restore light research V2 progress from localStorage
       const savedProgress = loadLightResearchProgress(convId);
       if (savedProgress) {
-        console.log('[MEMORY] Restoring light research V2 progress for conversation:', convId);
+        logger.debug('[MEMORY] Restoring light research V2 progress for conversation:', convId);
         setLightResearchProgress(savedProgress);
       } else {
         // Reset to initial state if no saved progress
@@ -1491,11 +1481,11 @@ export const useChat = (options?: UseChatOptions) => {
       // Restore Deep Research V2 progress from localStorage
       const savedDeepV2Progress = loadDeepResearchV2Progress(convId);
       if (savedDeepV2Progress) {
-        console.log('[MEMORY] Restoring Deep Research V2 progress for conversation:', convId);
+        logger.debug('[MEMORY] Restoring Deep Research V2 progress for conversation:', convId);
         // Also check if we have a synthesis message in DB that's not in localStorage
         const synthesisMsg = data.messages.find(msg => msg.metadata?.type === 'synthesis');
         if (synthesisMsg && !savedDeepV2Progress.synthesisText) {
-          console.log('[MEMORY] Restoring synthesis from DB message');
+          logger.debug('[MEMORY] Restoring synthesis from DB message');
           setDeepResearchV2Progress({
             ...savedDeepV2Progress,
             synthesisText: synthesisMsg.content,
@@ -1507,7 +1497,7 @@ export const useChat = (options?: UseChatOptions) => {
         // Check if this is a deep research conversation without localStorage progress
         const synthesisMsg = data.messages.find(msg => msg.metadata?.type === 'synthesis');
         if (synthesisMsg) {
-          console.log('[MEMORY] Found synthesis message, creating minimal deep research state');
+          logger.debug('[MEMORY] Found synthesis message, creating minimal deep research state');
           setDeepResearchV2Progress({
             ...initialDeepResearchV2Progress,
             isActive: true,
@@ -1521,28 +1511,58 @@ export const useChat = (options?: UseChatOptions) => {
         }
       }
     } catch (error) {
-      console.error('[MEMORY] Failed to load conversation:', error);
+      logger.error('[MEMORY] Failed to load conversation:', error);
       // Don't throw - just log error and keep current state
     }
-  }, []);
+  }, [restoreTrace]);
+
+  const loadOlderMessages = useCallback(async () => {
+    if (!conversationId || !olderMessagesCursor || isLoadingOlderMessages) {
+      return;
+    }
+
+    try {
+      setIsLoadingOlderMessages(true);
+      const data = await fetchConversationMessages(conversationId, {
+        limit: 50,
+        before: olderMessagesCursor,
+      });
+
+      const olderMessages = mapStoredMessages(data.messages as StoredConversationMessage[]);
+      if (olderMessages.length > 0) {
+        updateMessages([...olderMessages, ...messagesRef.current]);
+      }
+
+      setHasMoreMessages(data.has_more);
+      setOlderMessagesCursor(data.next_cursor);
+    } catch (error) {
+      logger.error('[MEMORY] Failed to load older messages:', error);
+    } finally {
+      setIsLoadingOlderMessages(false);
+    }
+  }, [conversationId, isLoadingOlderMessages, olderMessagesCursor]);
 
   // Continue Deep Research V2 after user answers clarification questions
   const continueDeepResearchV2 = useCallback(async (userResponse: string) => {
     const researchId = deepResearchV2Progress.researchId;
     if (!researchId) {
-      console.error('[DEEP_V2] No research ID for continue');
+      logger.error('[DEEP_V2] No research ID for continue');
       return;
     }
 
-    console.log('[DEEP_V2] Continuing research with user response:', userResponse);
-    setIsStreaming(true);
+    logger.debug('[DEEP_V2] Continuing research with user response:', userResponse);
+    setStreamState('connecting');
+    if (conversationId) {
+      setStreamingConversationId(conversationId);
+      updateConversationLocal(conversationId, { status: null });
+    }
     setDeepResearchV2Progress(prev => ({
       ...prev,
       message: 'Processing your response...',
     }));
 
     try {
-      const response = await fetch(`${API_BASE}/api/deep-research-v2/continue`, {
+      const response = await fetch(getDeepResearchContinueUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1556,7 +1576,7 @@ export const useChat = (options?: UseChatOptions) => {
       }
 
       const result = await response.json();
-      console.log('[DEEP_V2] Continue response:', result);
+      logger.debug('[DEEP_V2] Continue response:', result);
 
       if (result.status === 'qualifying') {
         // Still needs more clarification
@@ -1565,10 +1585,11 @@ export const useChat = (options?: UseChatOptions) => {
           clarificationQuestions: result.questions || [],
           message: result.message || 'Please answer additional questions:',
         }));
-        setIsStreaming(false);
+        setStreamState('idle');
+        setStreamingConversationId(null);
       } else if (result.status === 'started') {
         // Research started, update with angles
-        console.log('[DEEP_V2] Research started, setting up state and SSE');
+        logger.debug('[DEEP_V2] Research started, setting up state and SSE');
         setDeepResearchV2Progress(prev => ({
           ...prev,
           isActive: true,  // Explicitly keep active
@@ -1585,13 +1606,13 @@ export const useChat = (options?: UseChatOptions) => {
         }));
 
         // Connect to SSE stream for real-time progress updates
-        console.log('[DEEP_V2] Connecting to SSE stream for research:', researchId);
-        const eventSource = new EventSource(`${API_BASE}/api/deep-research-v2/stream/${researchId}`);
+        logger.debug('[DEEP_V2] Connecting to SSE stream for research:', researchId);
+        const eventSource = new EventSource(getDeepResearchStreamUrl(researchId!));
 
         eventSource.onmessage = (event) => {
           try {
             const parsed = JSON.parse(event.data);
-            console.log('[DEEP_V2] SSE event:', parsed.type);
+            logger.debug('[DEEP_V2] SSE event:', parsed.type);
 
             // Handle different event types
             if (parsed.type === 'deep_v2_agent_started') {
@@ -1739,27 +1760,30 @@ export const useChat = (options?: UseChatOptions) => {
                 }, { ...prev.agents } as Record<string, DeepResearchV2Agent>),
               }));
               eventSource.close();
-              setIsStreaming(false);
+              setStreamState('idle');
+              setStreamingConversationId(null);
             } else if (parsed.type === 'deep_v2_error') {
               setDeepResearchV2Progress(prev => ({
                 ...prev,
                 phase: 'error',
-                error: parsed.error || 'Unknown error',
+                error: String(parsed.error || 'Unknown error'),
               }));
               eventSource.close();
-              setIsStreaming(false);
+              setStreamState('failed');
+              setStreamingConversationId(null);
             }
           } catch (e) {
-            console.error('[DEEP_V2] Error parsing SSE event:', e);
+            logger.error('[DEEP_V2] Error parsing SSE event:', e);
           }
         };
 
         eventSource.onerror = (error) => {
-          console.error('[DEEP_V2] SSE error:', error);
+          logger.error('[DEEP_V2] SSE error:', error);
           // Don't hide the component - just log the error
           // The component stays visible so user can see the last state
           eventSource.close();
-          setIsStreaming(false);
+          setStreamState('failed');
+          setStreamingConversationId(null);
           // Set an error state so user knows something went wrong
           setDeepResearchV2Progress(prev => ({
             ...prev,
@@ -1772,33 +1796,43 @@ export const useChat = (options?: UseChatOptions) => {
           phase: 'error' as DeepResearchV2Phase,
           error: result.error || 'Unknown error',
         }));
-        setIsStreaming(false);
+        setStreamState('failed');
+        setStreamingConversationId(null);
       }
     } catch (error) {
-      console.error('[DEEP_V2] Error continuing research:', error);
+      logger.error('[DEEP_V2] Error continuing research:', error);
       setDeepResearchV2Progress(prev => ({
         ...prev,
         phase: 'error' as DeepResearchV2Phase,
         error: error instanceof Error ? error.message : 'Unknown error',
       }));
-      setIsStreaming(false);
+      setStreamState('failed');
+      setStreamingConversationId(null);
     }
-  }, [deepResearchV2Progress.researchId]);
+  }, [conversationId, deepResearchV2Progress.researchId, setStreamingConversationId, updateConversationLocal]);
 
   return {
     messages,
     sendMessage,
     isStreaming,
+    streamState,
     clearMessages,
     newConversation,
     loadConversation,
     conversationId,
     toolStatus,
     statusInfo,
-    chatMode,
-    setChatMode,
     lightResearchProgress,
     deepResearchV2Progress,
     continueDeepResearchV2,
+    trace,
+    hasMoreMessages,
+    isLoadingOlderMessages,
+    loadOlderMessages,
+    traceSummary,
+    hasTrace,
+    isTracing,
+    /** Ordered parts timeline for the current streaming turn (ICF-001/002). */
+    activeParts,
   };
 };

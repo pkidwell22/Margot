@@ -43,6 +43,9 @@ allowed_tools:
   - browser_select_option
 force_inject: false
 available_only: false
+slash_commands:
+  - calendar-scheduling
+
 ---
 
 # Calendar & Scheduling

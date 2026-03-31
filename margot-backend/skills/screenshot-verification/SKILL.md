@@ -36,6 +36,9 @@ allowed_tools:
   - browser_click
 force_inject: false
 available_only: false
+slash_commands:
+  - screenshot-verification
+
 ---
 
 # Screenshot & Verification

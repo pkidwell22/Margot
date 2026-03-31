@@ -1,3 +1,6 @@
 [tool.uvicorn]
 reload = true
 reload_excludes = ["venv/*", ".git/*", "__pycache__/*", "*.pyc", "tests/*"]
+
+[tool.pytest.ini_options]
+timeout = 30

@@ -22,15 +22,26 @@ class MemoryExtractor:
     Inspired by Mem0's extraction pipeline with structured JSON output.
     """
 
-    def __init__(self, llm_service: Optional[LLMService] = None):
+    def __init__(
+        self,
+        llm_service: Optional[LLMService] = None,
+        extraction_model: Optional[str] = None,
+    ):
         """
         Initialize memory extractor.
 
         Args:
             llm_service: Optional LLM service instance (creates new one if not provided)
+            extraction_model: Optional model ID for extraction calls. When None,
+                get_completion() uses its own default (settings.coordinator_model).
         """
         self.llm_service = llm_service or get_llm_service()
-        logger.info("MemoryExtractor initialized")
+        self._extraction_model = extraction_model
+        logger.info(
+            "[MEMORY] MemoryExtractor using model: %s (resolved via %s)",
+            extraction_model or "(default)",
+            "catalog" if extraction_model else "llm_service default",
+        )
 
     def _format_messages(self, messages: List[Dict[str, Any]]) -> str:
         """
@@ -233,6 +244,7 @@ If no clear memories found, return: {{"semantic_memories": []}}
                         "content": extraction_prompt
                     }
                 ],
+                model=self._extraction_model,
                 temperature=0.3,  # Lower temperature for more consistent extraction
                 max_tokens=2000
             )
@@ -343,6 +355,7 @@ Choose 2-5 key topics (use underscores for multi-word topics).
                         "content": summary_prompt
                     }
                 ],
+                model=self._extraction_model,
                 temperature=0.3,
                 max_tokens=500
             )
@@ -480,6 +493,7 @@ Only extract workflows that are:
                         "content": workflow_prompt
                     }
                 ],
+                model=self._extraction_model,
                 temperature=0.4,
                 max_tokens=1500
             )

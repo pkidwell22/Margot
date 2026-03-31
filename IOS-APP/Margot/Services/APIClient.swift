@@ -1,5 +1,21 @@
 import Foundation
 
+struct PaginatedMessagesResponse: Codable, Sendable {
+    let conversationId: String
+    let messages: [Message]
+    let hasMore: Bool
+    let nextCursor: String?
+    let totalCount: Int
+
+    enum CodingKeys: String, CodingKey {
+        case conversationId = "conversation_id"
+        case messages
+        case hasMore = "has_more"
+        case nextCursor = "next_cursor"
+        case totalCount = "total_count"
+    }
+}
+
 struct BulkDeleteConversationsResponse: Codable, Sendable {
     let deletedIds: [String]
     let deletedCount: Int
@@ -77,6 +93,20 @@ final class APIClient: ObservableObject {
         return URL(string: urlString) ?? URL(string: Constants.API.defaultBaseURL)!
     }
 
+    private func resolveSynchronizedUserId(candidate _: String?) async -> String {
+        let canonicalUserId = AppSettings.primaryUserId
+
+        if UserDefaults.standard.string(forKey: "userId") != canonicalUserId {
+            UserDefaults.standard.set(canonicalUserId, forKey: "userId")
+        }
+
+        if UserDefaults.standard.string(forKey: "margot_user_id") != canonicalUserId {
+            UserDefaults.standard.set(canonicalUserId, forKey: "margot_user_id")
+        }
+
+        return canonicalUserId
+    }
+
     // MARK: - Health Check
 
     func checkConnection() async {
@@ -144,15 +174,18 @@ final class APIClient: ObservableObject {
         userId: String = "default",
         page: Int = 1,
         limit: Int = 20,
-        cursor: String? = nil
+        cursor: String? = nil,
+        pinnedOnly: Bool = false
     ) async throws -> ConversationListResponse {
+        let resolvedUserId = await resolveSynchronizedUserId(candidate: userId)
+
         var components = URLComponents(
             url: baseURL.appendingPathComponent(Constants.API.conversationsEndpoint),
             resolvingAgainstBaseURL: false
         )!
 
         var queryItems = [
-            URLQueryItem(name: "user_id", value: userId),
+            URLQueryItem(name: "user_id", value: resolvedUserId),
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "sort", value: "recent")
         ]
@@ -161,6 +194,10 @@ final class APIClient: ObservableObject {
             queryItems.append(URLQueryItem(name: "cursor", value: cursor))
         } else {
             queryItems.append(URLQueryItem(name: "page", value: String(page)))
+        }
+
+        if pinnedOnly {
+            queryItems.append(URLQueryItem(name: "pinned_only", value: "true"))
         }
 
         components.queryItems = queryItems
@@ -182,6 +219,8 @@ final class APIClient: ObservableObject {
         userId: String = "default",
         orderedIds: [String]
     ) async throws {
+        let resolvedUserId = await resolveSynchronizedUserId(candidate: userId)
+
         guard !orderedIds.isEmpty else {
             return
         }
@@ -194,7 +233,7 @@ final class APIClient: ObservableObject {
         )!
 
         components.queryItems = [
-            URLQueryItem(name: "user_id", value: userId)
+            URLQueryItem(name: "user_id", value: resolvedUserId)
         ]
 
         struct PinReorderRequest: Codable {
@@ -225,6 +264,8 @@ final class APIClient: ObservableObject {
         userId: String = "default",
         ids: [String]
     ) async throws -> BulkDeleteConversationsResponse {
+        let resolvedUserId = await resolveSynchronizedUserId(candidate: userId)
+
         guard !ids.isEmpty else {
             return BulkDeleteConversationsResponse(deletedIds: [], deletedCount: 0)
         }
@@ -235,7 +276,7 @@ final class APIClient: ObservableObject {
         )!
 
         components.queryItems = [
-            URLQueryItem(name: "user_id", value: userId)
+            URLQueryItem(name: "user_id", value: resolvedUserId)
         ]
 
         struct BulkDeleteRequest: Codable {
@@ -268,6 +309,8 @@ final class APIClient: ObservableObject {
         ids: [String],
         format: String = "json"
     ) async throws -> BulkExportArchive {
+        let resolvedUserId = await resolveSynchronizedUserId(candidate: userId)
+
         guard !ids.isEmpty else {
             return BulkExportArchive(data: Data(), filename: "conversations-export-0.zip")
         }
@@ -278,7 +321,7 @@ final class APIClient: ObservableObject {
         )!
 
         components.queryItems = [
-            URLQueryItem(name: "user_id", value: userId)
+            URLQueryItem(name: "user_id", value: resolvedUserId)
         ]
 
         struct BulkExportRequest: Codable {
@@ -366,8 +409,12 @@ final class APIClient: ObservableObject {
 
     func getConversationMessages(
         conversationId: String,
-        userId: String = "default"
-    ) async throws -> [Message] {
+        userId: String = "default",
+        limit: Int = 50,
+        before: String? = nil
+    ) async throws -> PaginatedMessagesResponse {
+        let resolvedUserId = await resolveSynchronizedUserId(candidate: userId)
+
         var components = URLComponents(
             url: baseURL
                 .appendingPathComponent(Constants.API.conversationsEndpoint)
@@ -376,9 +423,16 @@ final class APIClient: ObservableObject {
             resolvingAgainstBaseURL: false
         )!
 
-        components.queryItems = [
-            URLQueryItem(name: "user_id", value: userId)
+        var queryItems = [
+            URLQueryItem(name: "user_id", value: resolvedUserId),
+            URLQueryItem(name: "limit", value: String(limit))
         ]
+
+        if let before {
+            queryItems.append(URLQueryItem(name: "before", value: before))
+        }
+
+        components.queryItems = queryItems
 
         let (data, response) = try await URLSession.shared.data(from: components.url!)
 
@@ -390,18 +444,7 @@ final class APIClient: ObservableObject {
             throw APIError.httpError(httpResponse.statusCode)
         }
 
-        struct MessagesResponse: Codable {
-            let conversationId: String
-            let messages: [Message]
-
-            enum CodingKeys: String, CodingKey {
-                case conversationId = "conversation_id"
-                case messages
-            }
-        }
-
-        let decoded = try decoder.decode(MessagesResponse.self, from: data)
-        return decoded.messages
+        return try decoder.decode(PaginatedMessagesResponse.self, from: data)
     }
 
     // MARK: - Scheduled Tasks
@@ -409,7 +452,7 @@ final class APIClient: ObservableObject {
     func fetchScheduledTasks(
         userId: String? = nil
     ) async throws -> ScheduledTaskListResponse {
-        let resolvedUserId = userId ?? UserDefaults.standard.string(forKey: "userId") ?? AppSettings.primaryUserId
+        let resolvedUserId = await resolveSynchronizedUserId(candidate: userId)
 
         var components = URLComponents(
             url: baseURL.appendingPathComponent(Constants.API.scheduledTasksEndpoint),
@@ -428,7 +471,7 @@ final class APIClient: ObservableObject {
         id: String,
         userId: String? = nil
     ) async throws -> ScheduledTask {
-        let resolvedUserId = userId ?? UserDefaults.standard.string(forKey: "userId") ?? AppSettings.primaryUserId
+        let resolvedUserId = await resolveSynchronizedUserId(candidate: userId)
 
         var components = URLComponents(
             url: baseURL.appendingPathComponent(Constants.API.scheduledTasksEndpoint).appendingPathComponent(id),
@@ -447,7 +490,7 @@ final class APIClient: ObservableObject {
         _ createRequest: CreateTaskRequest,
         userId: String? = nil
     ) async throws -> ScheduledTask {
-        let resolvedUserId = userId ?? UserDefaults.standard.string(forKey: "userId") ?? AppSettings.primaryUserId
+        let resolvedUserId = await resolveSynchronizedUserId(candidate: userId)
 
         var components = URLComponents(
             url: baseURL.appendingPathComponent(Constants.API.scheduledTasksEndpoint),
@@ -475,7 +518,7 @@ final class APIClient: ObservableObject {
         updates: UpdateTaskRequest,
         userId: String? = nil
     ) async throws -> ScheduledTask {
-        let resolvedUserId = userId ?? UserDefaults.standard.string(forKey: "userId") ?? AppSettings.primaryUserId
+        let resolvedUserId = await resolveSynchronizedUserId(candidate: userId)
 
         var components = URLComponents(
             url: baseURL.appendingPathComponent(Constants.API.scheduledTasksEndpoint).appendingPathComponent(id),
@@ -502,7 +545,7 @@ final class APIClient: ObservableObject {
         id: String,
         userId: String? = nil
     ) async throws {
-        let resolvedUserId = userId ?? UserDefaults.standard.string(forKey: "userId") ?? AppSettings.primaryUserId
+        let resolvedUserId = await resolveSynchronizedUserId(candidate: userId)
 
         var components = URLComponents(
             url: baseURL.appendingPathComponent(Constants.API.scheduledTasksEndpoint).appendingPathComponent(id),
@@ -523,7 +566,7 @@ final class APIClient: ObservableObject {
         id: String,
         userId: String? = nil
     ) async throws -> ScheduledTask {
-        let resolvedUserId = userId ?? UserDefaults.standard.string(forKey: "userId") ?? AppSettings.primaryUserId
+        let resolvedUserId = await resolveSynchronizedUserId(candidate: userId)
 
         var components = URLComponents(
             url: baseURL.appendingPathComponent(Constants.API.scheduledTasksEndpoint).appendingPathComponent(id).appendingPathComponent("pause"),
@@ -545,7 +588,7 @@ final class APIClient: ObservableObject {
         id: String,
         userId: String? = nil
     ) async throws -> ScheduledTask {
-        let resolvedUserId = userId ?? UserDefaults.standard.string(forKey: "userId") ?? AppSettings.primaryUserId
+        let resolvedUserId = await resolveSynchronizedUserId(candidate: userId)
 
         var components = URLComponents(
             url: baseURL.appendingPathComponent(Constants.API.scheduledTasksEndpoint).appendingPathComponent(id).appendingPathComponent("resume"),
@@ -580,7 +623,7 @@ final class APIClient: ObservableObject {
         id: String,
         userId: String? = nil
     ) async throws -> RunTaskResponse {
-        let resolvedUserId = userId ?? UserDefaults.standard.string(forKey: "userId") ?? AppSettings.primaryUserId
+        let resolvedUserId = await resolveSynchronizedUserId(candidate: userId)
 
         var components = URLComponents(
             url: baseURL.appendingPathComponent(Constants.API.scheduledTasksEndpoint).appendingPathComponent(id).appendingPathComponent("run"),
@@ -615,7 +658,7 @@ final class APIClient: ObservableObject {
         id: String,
         userId: String? = nil
     ) async throws -> StopTaskResponse {
-        let resolvedUserId = userId ?? UserDefaults.standard.string(forKey: "userId") ?? AppSettings.primaryUserId
+        let resolvedUserId = await resolveSynchronizedUserId(candidate: userId)
 
         var components = URLComponents(
             url: baseURL.appendingPathComponent(Constants.API.scheduledTasksEndpoint).appendingPathComponent(id).appendingPathComponent("stop"),

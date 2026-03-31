@@ -35,6 +35,9 @@ allowed_tools:
   - browser_snapshot
 force_inject: false
 available_only: false
+slash_commands:
+  - google-search
+
 ---
 
 # Google Search Automation

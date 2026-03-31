@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
@@ -19,6 +20,42 @@ from typing import Any, Dict, List, Optional
 from app.config import settings
 
 logger = logging.getLogger(__name__)
+
+
+# ── PII redaction (inlined from browser_v2/telemetry/tracer.py) ───────────
+
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_PHONE_RE = re.compile(r"\b\+?\d[\d\-() ]{7,}\b")
+_URL_QUERY_RE = re.compile(r"(https?://[^\s\"'>]+)\?[^\s\"'>]+")
+
+_SENSITIVE_KEYS = frozenset({
+    "token", "auth", "auth_token", "access_token", "refresh_token",
+    "session", "session_id", "account_id", "user_id", "api_key",
+    "password", "secret", "credential", "cookie",
+})
+
+
+def redact_text(text: str) -> str:
+    """Redact PII patterns (email, phone, URL query strings) from text."""
+    text = _EMAIL_RE.sub("<redacted-email>", text)
+    text = _PHONE_RE.sub("<redacted-phone>", text)
+    text = _URL_QUERY_RE.sub(r"\1?<redacted>", text)
+    return text
+
+
+def redact_value(value: Any, _key: str = "") -> Any:
+    """Recursively redact PII from arbitrary values."""
+    if isinstance(value, str):
+        if _key.lower() in _SENSITIVE_KEYS:
+            return "<redacted>"
+        return redact_text(value)
+    if isinstance(value, dict):
+        return {k: redact_value(v, _key=k) for k, v in value.items()}
+    if isinstance(value, list):
+        return [redact_value(item, _key=_key) for item in value]
+    if _key.lower() in _SENSITIVE_KEYS:
+        return "<redacted>"
+    return value
 
 
 # ── Dataclasses ──────────────────────────────────────────────────────────────
@@ -128,9 +165,6 @@ class Lobster2TraceCollector:
         recovery_attempts) to avoid false-positive scrubbing of
         timestamps and identifiers.
         """
-        # Lazy import to avoid circular dependency (cross-package)
-        from app.services.browser_v2.telemetry.tracer import redact_text, redact_value
-
         checkpoint = self.checkpoint or {
             "checkpoint_id": "runtime:finalize",
             "last_verified_state": {

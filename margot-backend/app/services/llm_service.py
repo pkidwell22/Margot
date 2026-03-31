@@ -2,6 +2,7 @@
 from openai import AsyncOpenAI
 from typing import AsyncGenerator, Optional
 import asyncio
+import time
 from app.config import settings
 import logging
 
@@ -34,6 +35,7 @@ class LLMService:
         tools: Optional[list] = None,
         tool_choice: Optional[str] = None,
         reasoning_enabled: bool = False,
+        extra_body: Optional[dict] = None,
     ) -> AsyncGenerator[str, None]:
         """
         Stream completion from OpenRouter API.
@@ -74,7 +76,9 @@ class LLMService:
                     params["tool_choice"] = tool_choice
 
             # Control reasoning for Grok models (OpenRouter-specific)
-            if "grok" in model.lower():
+            if extra_body is not None:
+                params["extra_body"] = extra_body
+            elif "grok" in model.lower():
                 params["extra_body"] = {
                     "reasoning": {"enabled": reasoning_enabled}
                 }
@@ -102,6 +106,8 @@ class LLMService:
         tool_choice: Optional[str] = None,
         reasoning_enabled: bool = False,
         response_format: Optional[dict] = None,
+        extra_body: Optional[dict] = None,
+        include_stream_usage: bool = True,
     ):
         """
         Stream completion with tool call support.
@@ -132,7 +138,7 @@ class LLMService:
                 "temperature": temperature,
                 "max_tokens": max_tokens,
                 "stream": True,
-                "stream_options": {"include_usage": True},  # Get token usage in final chunk
+                **({"stream_options": {"include_usage": True}} if include_stream_usage else {}),
             }
 
             # Add tools if provided
@@ -143,16 +149,29 @@ class LLMService:
             if response_format:
                 params["response_format"] = response_format
 
-            # Control reasoning for Grok models (OpenRouter-specific)
-            if "grok" in model.lower():
+            # Legacy Grok check — used by non-coordinator consumers (deep research,
+            # light research). Coordinator path uses adapter via profile-driven
+            # extra_body instead.
+            if extra_body is not None:
+                params["extra_body"] = extra_body
+            elif "grok" in model.lower():
                 params["extra_body"] = {
                     "reasoning": {"enabled": reasoning_enabled}
                 }
                 logger.info(f"[LLM] Grok reasoning: {'ENABLED' if reasoning_enabled else 'DISABLED'}")
 
+            t_create = time.time()
             stream = await self.client.chat.completions.create(**params)
+            create_ms = (time.time() - t_create) * 1000
+            logger.info(f"[PERF] openrouter_request_start_ms: {create_ms:.1f}ms model={model}")
 
+            t_first_iter = time.time()
+            first_yielded = False
             async for chunk in stream:
+                if not first_yielded:
+                    iter_ms = (time.time() - t_first_iter) * 1000
+                    logger.info(f"[PERF] openrouter_first_chunk_ms: {iter_ms:.1f}ms model={model}")
+                    first_yielded = True
                 yield chunk
                 await asyncio.sleep(0)
 
@@ -175,6 +194,7 @@ class LLMService:
         tool_choice: Optional[str] = None,
         reasoning_enabled: bool = False,
         response_format: Optional[dict] = None,
+        extra_body: Optional[dict] = None,
     ) -> dict:
         """
         Get non-streaming completion from OpenRouter.
@@ -216,8 +236,11 @@ class LLMService:
         if response_format:
             params["response_format"] = response_format
 
-        # Control reasoning for Grok models (OpenRouter-specific)
-        if "grok" in model.lower():
+        # Legacy Grok check — used by non-coordinator consumers (deep research,
+        # light research, memory extraction). Coordinator path uses adapter.
+        if extra_body is not None:
+            params["extra_body"] = extra_body
+        elif "grok" in model.lower():
             params["extra_body"] = {
                 "reasoning": {"enabled": reasoning_enabled}
             }
@@ -268,6 +291,7 @@ class LLMService:
         result = {
             "content": response.choices[0].message.content,
             "model": response.model,
+            "finish_reason": response.choices[0].finish_reason,
             "usage": {
                 "prompt_tokens": prompt_tokens,
                 "completion_tokens": completion_tokens,
@@ -280,6 +304,19 @@ class LLMService:
         # Add tool calls if present
         if response.choices[0].message.tool_calls:
             result["tool_calls"] = response.choices[0].message.tool_calls
+
+        # Pass through provider reasoning fields for adapter normalization
+        msg = response.choices[0].message
+        if hasattr(msg, 'reasoning') and msg.reasoning:
+            result["reasoning"] = msg.reasoning
+        if hasattr(msg, 'reasoning_details') and msg.reasoning_details:
+            result["reasoning_details"] = msg.reasoning_details
+        if hasattr(msg, 'reasoning_text') and msg.reasoning_text:
+            result["reasoning_text"] = msg.reasoning_text
+        if hasattr(msg, 'reasoning_opaque') and msg.reasoning_opaque:
+            result["reasoning_opaque"] = msg.reasoning_opaque
+        if hasattr(msg, 'reasoning_content') and msg.reasoning_content:
+            result["reasoning_content"] = msg.reasoning_content
 
         return result
 

@@ -25,6 +25,9 @@ tags:
   - sleep
   - restart
 max_context_tokens: 1000
+slash_commands:
+  - applescript-power
+
 ---
 
 # Power Management with AppleScript

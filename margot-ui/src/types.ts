@@ -38,6 +38,9 @@ export interface SearchImage {
 export interface Message {
   role: 'user' | 'assistant';
   content: string;
+  model?: string;
+  interrupted?: boolean;
+  interruptionReason?: string;
   searchResults?: SearchResult[];
   searchQuery?: string;
   isSearching?: boolean;
@@ -46,8 +49,10 @@ export interface Message {
   images?: GeneratedImage[];      // Nano Banana generated images (base64)
   searchImages?: SearchImage[];   // Web search images (URLs)
   video?: GeneratedVideo;         // Veo 3.1 generated video
-  reasoningBlocks?: string[];     // Freya coding mode reasoning steps
-  toolCalls?: { id: string; name: string; result?: Record<string, unknown> }[];  // Tool calls from coding mode
+  reasoningBlocks?: string[];     // Streamed reasoning steps from specialized responses
+  toolCalls?: { id: string; name: string; result?: Record<string, unknown> }[];  // Streamed tool calls from specialized responses
+  /** Backend-persisted rendering timeline from metadata.parts. */
+  persistedParts?: import('./types/parts').AssistantPart[];
 }
 
 // Conversation types for chat history
@@ -55,12 +60,14 @@ export interface Conversation {
   id: string;
   title: string;
   preview_text: string | null;
+  status?: 'running' | 'failed' | 'interrupted' | 'needs_input' | 'new' | null;
   is_pinned: boolean;
   pin_order: number | null;
   last_message_at: string;
   message_count: number;
   created_at: string;
   conversation_type: 'main' | 'coding' | 'image' | 'video' | 'research' | 'deep_research_v2';
+  metadata?: Record<string, unknown>;
 }
 
 export interface ConversationListResponse {
@@ -95,6 +102,7 @@ export interface MonthGroup {
 
 export interface GroupedConversationsByTime {
   pinned: Conversation[];
+  today: MonthGroup;
   last7Days: MonthGroup;
   monthGroups: MonthGroup[];
 }

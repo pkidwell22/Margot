@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Mountain Meadow Systems",
+        "title": "",
         "width": 800,
         "height": 600,
         "titleBarStyle": "Overlay",

@@ -23,6 +23,9 @@ tags:
   - events
   - scheduling
 max_context_tokens: 1500
+slash_commands:
+  - applescript-calendar
+
 ---
 
 # Calendar Events with AppleScript

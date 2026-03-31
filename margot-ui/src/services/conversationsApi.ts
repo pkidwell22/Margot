@@ -1,13 +1,29 @@
 import { ConversationListResponse, Conversation } from '../types';
 import { getUserId } from '../utils/userManager';
+import { API_URL } from '../config/api';
 
-const API_BASE_URL = 'http://127.0.0.1:8000/api';
+const API_BASE_URL = API_URL;
 
 export type PaginationMode = 'cursor' | 'offset';
 
 export interface ConversationFetchOptions {
   cursor?: string | null;
   paginationMode?: PaginationMode;
+}
+
+export interface ConversationMessageRecord {
+  role: string;
+  content: string;
+  timestamp: string;
+  metadata?: any;
+}
+
+export interface ConversationMessagesResponse {
+  conversation_id: string;
+  messages: ConversationMessageRecord[];
+  has_more: boolean;
+  next_cursor: string | null;
+  total_count: number;
 }
 
 type HttpError = Error & { status?: number };
@@ -271,10 +287,17 @@ export async function searchConversations(
  * Fetch messages for a conversation
  */
 export async function fetchConversationMessages(
-  conversationId: string
-): Promise<{ conversation_id: string; messages: Array<{ role: string; content: string; timestamp: string; metadata?: any }> }> {
+  conversationId: string,
+  options: { limit?: number; before?: string | null } = {}
+): Promise<ConversationMessagesResponse> {
   const userId = getUserId();
   const params = new URLSearchParams({ user_id: userId });
+  if (options.limit) {
+    params.set('limit', String(options.limit));
+  }
+  if (options.before) {
+    params.set('before', options.before);
+  }
 
   const response = await fetch(`${API_BASE_URL}/conversations/${conversationId}/messages?${params}`, {
     method: 'GET',

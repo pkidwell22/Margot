@@ -22,16 +22,20 @@ class Settings(BaseSettings):
     # Firecrawl Configuration
     firecrawl_api_key: str = ""
 
+    # Brave Search Configuration
+    brave_search_api_key: str = ""
+    brave_search_enabled: bool = False  # Kill switch — falls back to Firecrawl when False
+
     # GitHub Configuration
     github_token: str = ""
 
     # Google Cloud Configuration - Marketing (GA4, GSC, GMC) - default path
-    google_client_secret_path: str = "/Users/user/Projects/Margot/margot/margot-backend/secrets/marketing/marketing.json"
+    google_client_secret_path: str = ""  # Set GOOGLE_CLIENT_SECRET_PATH in .env
 
     # Google Cloud Multi-Connection Configuration
     encryption_key: str = ""  # 32-byte Fernet encryption key for storing OAuth tokens
     default_user_id: str = "default-user"  # Default user ID for migration
-    google_client_secret_path_2: str = "/Users/user/Projects/Margot/margot/margot-backend/secrets/productivity.json"  # Productivity (Gmail, Drive, Sheets)
+    google_client_secret_path_2: str = ""  # Set GOOGLE_CLIENT_SECRET_PATH_2 in .env – Productivity (Gmail, Drive, Sheets)
 
     # ElevenLabs TTS Configuration
     elevenlabs_api_key: str = ""
@@ -77,6 +81,17 @@ class Settings(BaseSettings):
     default_temperature: float = 0.3  # Lower = more deterministic tool calling
     default_max_tokens: int = 4096
 
+    # Model-agnostic coordinator (Phase 1)
+    coordinator_default_model: str = ""  # Empty = use coordinator_model (backward compat)
+    memory_extraction_model: str = ""  # Empty = use coordinator model
+    coordinator_allow_experimental: bool = False  # Gate experimental models from catalog listing
+
+    # Phase 2: Coordinator resilience
+    coordinator_fallback_enabled: bool = True  # Kill switch for fallback behavior
+
+    # Research state backend ("memory" or future "redis")
+    research_state_backend: str = "memory"
+
     # Runtime registry retention (in-memory maps)
     runtime_registry_max_entries: int = 500
     runtime_registry_ttl_hours: int = 24
@@ -94,6 +109,9 @@ class Settings(BaseSettings):
     # Context token cache bounds
     context_token_cache_maxsize: int = 20000
 
+    # Interactive reasoning traces
+    emit_trace_events: bool = True
+
     # Periodic maintenance (opt-in)
     enable_periodic_maintenance: bool = False
     periodic_maintenance_interval_seconds: int = 600
@@ -108,7 +126,6 @@ class Settings(BaseSettings):
 
     # Knowledge Source APIs (Deep Research V2)
     pubmed_api_key: str = ""  # Optional, increases rate limit from 3/s to 10/s
-    newsapi_key: str = ""  # Required for news search
 
     # CORS Settings
     # Development: Allow all localhost/127.0.0.1 ports for easier dev workflow
@@ -131,11 +148,6 @@ class Settings(BaseSettings):
 
     # Allow all localhost origins in development
     allow_all_localhost: bool = True  # Set to False in production
-
-    # Coding Agent (Freya) Sandbox Configuration
-    # Restricts file system access to specified directories only
-    coding_agent_sandbox_enabled: bool = True
-    coding_agent_allowed_paths: list[str] = ["/Users/user/Desktop/Freya"]
 
     # Reminder Worker Configuration
     # "off" = no worker, "colocated" = runs inside uvicorn, "dedicated" = external process only
@@ -170,15 +182,13 @@ class Settings(BaseSettings):
     notification_orchestrator_enabled: bool = False
     dual_send_critical_enabled: bool = False
 
-    # Heartbeat Service
+    # Deprecated heartbeat/watch flags retained as no-op env compatibility.
     heartbeat_enabled: bool = False
-    heartbeat_user_id: str = "c1d707fd-3cee-4ad4-a20d-3ba4eda2258e"
-    admin_api_key: str = ""
-
-    # Interval/Cron Watches (LOBSTER-07)
+    heartbeat_user_id: str = ""
     heartbeat_interval_watches_enabled: bool = False
-    # Coordinator Watch Tools (LOBSTER-09)
     heartbeat_coordinator_tools_enabled: bool = False
+
+    admin_api_key: str = ""
 
     # Generated Skills (LOBSTER-04/05/06)
     enable_generated_skills: bool = False
@@ -196,18 +206,51 @@ class Settings(BaseSettings):
     skill_coordinator_low_threshold: int = 60
     skill_inject_budget_tokens: int = 3000  # Token budget for auto-injected skills
 
+    # Context Launderer (CLO) — tool result processing before LLM context
+    context_launderer_enabled: bool = True
+    context_launderer_coordinator_enabled: bool = True
+    context_launderer_task_executor_enabled: bool = True
+    context_launderer_research_enabled: bool = True
+
+    # DCR: Google Tool Runtime Configuration
+    google_tool_runtime_mode: str = "direct"  # subprocess | direct | shadow
+    google_tool_fallback_enabled: bool = (
+        True  # per-tool fallback from direct to subprocess
+    )
+    google_tool_direct_allowlist: str = (
+        ""  # comma-separated tools allowed in direct mode (empty = all)
+    )
+    google_tool_subprocess_forced: str = (
+        ""  # comma-separated tools always forced to subprocess
+    )
+    google_tool_canary_enabled: bool = (
+        False  # enable canary rollout (percentage-based direct mode)
+    )
+    google_tool_canary_percentage: int = (
+        0  # 0-100, percentage of requests using direct mode
+    )
+
     # LOBSTER2 Configuration (locked defaults per implementation contract)
     enable_unified_skill_runtime: bool = False
     enable_browser_self_healing: bool = False
-    enable_upwork_adapter: bool = False
+
     skills_policy_mode: Literal["monitor", "enforce"] = "monitor"
     browser_trace_enabled: bool = False
     browser_trace_output_dir: str = "./browser_traces"
     browser_trace_retention_days: int = 7
     max_recovery_attempts: int = 2
     enable_candidate_skill_promotion: bool = False
-    enable_checkpoint_execution: bool = False  # TEACH-007: checkpoint gates in ralph_loop
+    enable_checkpoint_execution: bool = (
+        False  # TEACH-007: checkpoint gates in ralph_loop
+    )
     lobster2_artifacts_dir: str = "test-artifacts/lobster2"
+
+    # Browser Use agent settings (BAR-002)
+    browser_use_connection_strategy: str = "cdp_url"  # "cdp_url" or "system_chrome"
+    browser_use_cdp_url: str = "http://localhost:9222"
+    browser_use_headless: bool = False
+    browser_use_use_vision: str = "auto"  # "auto", "true", "false"
+    browser_use_max_steps: int = 75
 
     @field_validator(
         "openrouter_api_key",
@@ -220,12 +263,22 @@ class Settings(BaseSettings):
     def validate_api_keys(cls, v: str, info: ValidationInfo) -> str:
         """Validate that API keys are present and warn if missing."""
         if not v or v.strip() == "":
-            field_name = info.field_name
+            field_name = str(info.field_name or "unknown_field")
             logging.warning(
                 f"[WARNING]  {field_name} is not set! "
-                f"Set {field_name.upper()} in .env file for full functionality."
+                f"Set {field_name} in .env file for full functionality."
             )
             # Allow empty in development, but warn
+        return v
+
+    @field_validator("google_tool_runtime_mode")
+    @classmethod
+    def validate_runtime_mode(cls, v: str) -> str:
+        valid = {"subprocess", "direct", "shadow"}
+        if v not in valid:
+            raise ValueError(
+                f"google_tool_runtime_mode must be one of {valid}, got '{v}'"
+            )
         return v
 
     @field_validator("default_max_tokens")
@@ -243,3 +296,15 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+# Startup validation: warn about empty secret paths
+if not settings.google_client_secret_path:
+    logging.warning(
+        "[CONFIG] GOOGLE_CLIENT_SECRET_PATH is not set. "
+        "Google Cloud marketing tools (GA4, GSC, GMC) will not work."
+    )
+if not settings.google_client_secret_path_2:
+    logging.warning(
+        "[CONFIG] GOOGLE_CLIENT_SECRET_PATH_2 is not set. "
+        "Google Cloud productivity tools (Gmail, Drive, Sheets) will not work."
+    )

@@ -254,17 +254,20 @@ class BaseResearchSubagent(ABC):
                         ],
                     })
 
-                    # Add tool results
-                    for tr in tool_results:
-                        # Truncate large results
-                        result_str = json.dumps(tr["result"], default=str)
-                        if len(result_str) > 10000:
-                            result_str = result_str[:10000] + "... [truncated]"
+                    # Add tool results (processed through context launderer)
+                    from app.services.context_launderer import get_context_launderer
 
+                    _dr_cl = get_context_launderer()
+                    for tr in tool_results:
+                        _dr_laundered = await _dr_cl.process_for_llm(
+                            tool_name=tr["name"] if "name" in tr else "unknown",
+                            raw_result=tr["result"],
+                            source_context="deep_research",
+                        )
                         messages.append({
                             "role": "tool",
                             "tool_call_id": tr["tool_call_id"],
-                            "content": result_str,
+                            "content": _dr_laundered.content,
                         })
 
                     # Emit progress

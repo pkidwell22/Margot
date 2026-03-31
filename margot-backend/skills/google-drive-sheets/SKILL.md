@@ -40,6 +40,9 @@ tags:
   - sheets
   - spreadsheets
 success_criteria: Target sheet range updated and verified via Sheets API readback
+slash_commands:
+  - google-drive-sheets
+
 ---
 
 # Skill: Google Drive + Sheets Update

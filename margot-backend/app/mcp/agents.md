@@ -1,5 +1,11 @@
 # MCP Tools (`margot-backend/app/mcp/`)
 
+> Legacy note: this directory-local context file is retained for compatibility,
+> but it predates the current Google direct-runtime architecture and may overstate
+> older MCP-client paths as canonical. Use
+> `documentation/architecture/google-workspace-and-docs.md` and
+> `documentation/architecture/backend-runtime.md` for current guidance.
+
 Model Context Protocol (MCP) tool clients and integrations.
 
 ## Directory Structure

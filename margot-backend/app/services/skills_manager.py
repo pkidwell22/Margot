@@ -57,6 +57,10 @@ class SkillMetadata:
     max_context_tokens: Optional[int] = None  # Token limit for this skill's content
     success_criteria: Optional[str] = None  # How to determine skill execution success
     browser: Optional[Dict[str, Any]] = None  # Browser-specific fields
+    archetype: Optional[str] = None  # Frontend authoring archetype
+    force_inject_phrases: Optional[List[str]] = None  # Phrase-based injection
+    slash_commands: Optional[List[str]] = None  # Slash-command aliases
+    ui: Optional[Dict[str, str]] = None  # Frontend display metadata
 
     # Partitioning behavior flags
     force_inject: bool = False  # Always inject when score > 0 (bypass high threshold)
@@ -130,6 +134,13 @@ class SkillsManager:
         "success-criteria",
         "success_criteria",
         "browser",
+        # Frontend authoring/runtime UX fields
+        "archetype",
+        "force-inject-phrases",
+        "force_inject_phrases",
+        "slash-commands",
+        "slash_commands",
+        "ui",
         # Partitioning behavior flags
         "force-inject",
         "force_inject",
@@ -275,9 +286,38 @@ class SkillsManager:
                 return None
             if isinstance(val, str):
                 return [v.strip() for v in val.split(",")]
-            if isinstance(val, list):
+            if isinstance(val, list) and all(isinstance(v, str) for v in val):
                 return val
             return None
+
+        def parse_optional_str(key: str) -> Optional[str]:
+            val = normalized.get(key)
+            if val is None:
+                return None
+            if isinstance(val, str):
+                return val
+            raise SkillValidationError(f"{key} must be a string")
+
+        def parse_ui() -> Optional[Dict[str, str]]:
+            value = normalized.get("ui")
+            if value is None:
+                return None
+            if not isinstance(value, dict):
+                raise SkillValidationError("ui must be a mapping")
+
+            allowed_keys = {"icon", "color", "summary"}
+            normalized_ui = {self._normalize_key(k): v for k, v in value.items()}
+            unexpected = set(normalized_ui.keys()) - allowed_keys
+            if unexpected:
+                raise SkillValidationError(f"Unexpected keys in ui: {unexpected}")
+
+            parsed_ui: Dict[str, str] = {}
+            for key, val in normalized_ui.items():
+                if not isinstance(val, str):
+                    raise SkillValidationError(f"ui.{key} must be a string")
+                parsed_ui[key] = val
+
+            return parsed_ui or None
 
         # Parse boolean flags
         def parse_bool(key: str, default: bool = False) -> bool:
@@ -447,8 +487,12 @@ class SkillsManager:
             required_context=parse_list("required_context"),
             tags=parse_list("tags"),
             max_context_tokens=normalized.get("max_context_tokens"),
-            success_criteria=normalized.get("success_criteria"),
+            success_criteria=parse_optional_str("success_criteria"),
             browser=browser_section,
+            archetype=parse_optional_str("archetype"),
+            force_inject_phrases=parse_list("force_inject_phrases"),
+            slash_commands=parse_list("slash_commands"),
+            ui=parse_ui(),
             # Partitioning behavior flags
             force_inject=force_inject,
             available_only=available_only,
@@ -633,6 +677,10 @@ class SkillsManager:
                 "tags": m.tags,
                 "max_context_tokens": m.max_context_tokens,
                 "browser": m.browser,
+                "archetype": m.archetype,
+                "force_inject_phrases": m.force_inject_phrases,
+                "slash_commands": m.slash_commands,
+                "ui": m.ui,
                 # Partitioning flags
                 "force_inject": m.force_inject,
                 "available_only": m.available_only,
@@ -703,6 +751,10 @@ class SkillsManager:
             "max_context_tokens": metadata.max_context_tokens,
             "success_criteria": metadata.success_criteria,
             "browser": metadata.browser,
+            "archetype": metadata.archetype,
+            "force_inject_phrases": metadata.force_inject_phrases,
+            "slash_commands": metadata.slash_commands,
+            "ui": metadata.ui,
             "force_inject": metadata.force_inject,
             "available_only": metadata.available_only,
         }

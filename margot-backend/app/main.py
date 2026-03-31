@@ -12,16 +12,14 @@ from app.config import settings
 from app.routers import (
     health,
     chat,
-    search,
     auth,
     tts,
     conversations,
+    memory,
     admin,
     google_cloud_connections,
     uploads,
     images,
-    coding_practices,
-    coding_agent,
     specialized_research,
     light_research,
     deep_research_v2,
@@ -33,6 +31,7 @@ from app.routers import (
     recording,
     flows,
     scheduled_tasks,
+    models,
 )
 
 # Configure logging
@@ -46,11 +45,6 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifecycle manager for FastAPI application."""
-    # Force print to console (uvicorn sometimes suppresses logger.info)
-    print("\n" + "=" * 80)
-    print("MARGOT BACKEND STARTING")
-    print("=" * 80)
-
     logger.info("=" * 80)
     logger.info("MARGOT BACKEND STARTING")
     logger.info("=" * 80)
@@ -63,17 +57,10 @@ async def lifespan(app: FastAPI):
         masked_key = (
             f"{settings.openrouter_api_key[:10]}...{settings.openrouter_api_key[-10:]}"
         )
-        print(f"[OK] OpenRouter API key loaded: {masked_key}")
         logger.info(f"   [OK] OpenRouter API key loaded: {masked_key}")
     else:
-        print(f"[ERROR] OpenRouter API key is EMPTY!")
         logger.error(f"   [ERROR] OpenRouter API key is EMPTY!")
         logger.error(f"      Check .env file has OPENROUTER_API_KEY set")
-
-    print(f"[MODEL] Coordinator: {settings.coordinator_model}")
-    print(f"[MODEL] Writer: {settings.writer_model}")
-    print(f"[MODEL] Fast: {settings.fast_model}")
-    print("=" * 80 + "\n")
 
     logger.info(f"[MODEL] Coordinator: {settings.coordinator_model}")
     logger.info(f"[MODEL] Writer: {settings.writer_model}")
@@ -88,12 +75,10 @@ async def lifespan(app: FastAPI):
             else "***"
         )
         logger.info(f"   [OK] API key configured: {masked_key}")
-        print(f"[TTS] ElevenLabs API key configured: {masked_key}")
     else:
         logger.warning(
             "   [WARNING] ElevenLabs API key not set (TTS will use browser fallback)"
         )
-        print("[TTS] ElevenLabs API key not configured - browser TTS will be used")
 
     if settings.elevenlabs_voice_id:
         logger.info(f"   [OK] Voice ID: {settings.elevenlabs_voice_id}")
@@ -120,17 +105,12 @@ async def lifespan(app: FastAPI):
         logger.info(
             f"[MCP] Desktop Commander initialized ({len(dc_client.available_tools)} tools)"
         )
-        print(
-            f"[MCP] Desktop Commander initialized ({len(dc_client.available_tools)} tools)"
-        )
     except asyncio.TimeoutError:
         logger.warning(
             f"[MCP] Desktop Commander initialization timed out after {MCP_INIT_TIMEOUT}s - will initialize on first use"
         )
-        print(f"[MCP] Desktop Commander timed out - will initialize lazily")
     except Exception as e:
         logger.warning(f"[MCP] Desktop Commander failed: {e}")
-        print(f"[MCP] Desktop Commander failed: {e}")
 
     # Initialize GitHub MCP
     try:
@@ -142,68 +122,47 @@ async def lifespan(app: FastAPI):
         logger.info(
             f"[MCP] GitHub MCP initialized ({len(github_client.available_tools)} tools)"
         )
-        print(
-            f"[MCP] GitHub MCP initialized ({len(github_client.available_tools)} tools)"
-        )
     except asyncio.TimeoutError:
         logger.warning(
             f"[MCP] GitHub MCP initialization timed out after {MCP_INIT_TIMEOUT}s - will initialize on first use"
         )
-        print(f"[MCP] GitHub MCP timed out - will initialize lazily")
     except Exception as e:
         logger.warning(f"[MCP] GitHub MCP failed: {e}")
-        print(f"[MCP] GitHub MCP failed: {e}")
 
-    # Initialize Google Cloud MCP
+    # Initialize Google Tool Runtime
     try:
-        from app.mcp.google_cloud_client import get_google_cloud_client
-        from app.services.google_oauth import get_oauth_service
+        from app.services.google_cloud.runtime_selector import get_google_runtime
 
-        oauth_service = get_oauth_service()
-
-        if oauth_service.is_authenticated():
-            gcloud_client = await asyncio.wait_for(
-                get_google_cloud_client(), timeout=MCP_INIT_TIMEOUT
-            )
-            logger.info(
-                f"[MCP] Google Cloud initialized ({len(gcloud_client.available_tools)} tools)"
-            )
-            print(
-                f"[MCP] Google Cloud initialized ({len(gcloud_client.available_tools)} tools)"
-            )
-        else:
-            logger.info(
-                "[MCP] Google Cloud not authenticated - run POST /api/auth/google/start"
-            )
-            print(
-                "[MCP] Google Cloud not authenticated - run POST /api/auth/google/start"
-            )
+        runtime = get_google_runtime()
+        gcloud_tools = await asyncio.wait_for(
+            runtime.list_tools_for_llm(), timeout=MCP_INIT_TIMEOUT
+        )
+        logger.info(
+            "[RUNTIME] Google tools initialized: mode=%s, tools=%d",
+            settings.google_tool_runtime_mode,
+            len(gcloud_tools),
+        )
     except asyncio.TimeoutError:
         logger.warning(
-            f"[MCP] Google Cloud initialization timed out after {MCP_INIT_TIMEOUT}s - will initialize on first use"
+            f"[RUNTIME] Google tools init timed out after {MCP_INIT_TIMEOUT}s - will initialize on first use"
         )
-        print(f"[MCP] Google Cloud timed out - will initialize lazily")
     except Exception as e:
-        logger.warning(f"[MCP] Google Cloud initialization failed: {e}")
-        logger.info("[MCP] Google Cloud will be available after OAuth authentication")
-        print(f"[MCP] Google Cloud failed: {e}")
+        logger.warning(f"[RUNTIME] Google tools init failed: {e}")
+        logger.info(
+            "[RUNTIME] Google tools will be available after OAuth authentication"
+        )
 
     # Initialize tool schemas cache (PERFORMANCE OPTIMIZATION)
-    print("[CACHE] Initializing tool schemas cache...")
     logger.info("[CACHE] Initializing tool schemas cache...")
     try:
         from app.routers.chat import initialize_tools_cache
 
         await initialize_tools_cache()
     except Exception as e:
-        print(f"[CACHE] Failed to initialize tool cache: {e}")
         logger.error(f"[CACHE] Failed to initialize tool cache: {e}")
 
     # Log Skills V2 configuration at startup
     logger.info(
-        f"[SKILLS_V2] Enabled: {settings.enable_skills_v2} | Skills dir: {settings.skills_dir}"
-    )
-    print(
         f"[SKILLS_V2] Enabled: {settings.enable_skills_v2} | Skills dir: {settings.skills_dir}"
     )
 
@@ -214,7 +173,8 @@ async def lifespan(app: FastAPI):
         skills_manager = get_skills_manager()
         all_names = list(skills_manager.skills.keys())
         browser_skills = [
-            n for n, m in skills_manager.skills.items()
+            n
+            for n, m in skills_manager.skills.items()
             if m.agent_types and "browser" in m.agent_types
         ]
         msg = (
@@ -223,7 +183,6 @@ async def lifespan(app: FastAPI):
             f"browser_skill_count={len(browser_skills)}"
         )
         logger.info(msg)
-        print(msg)
     except Exception as e:
         logger.warning(f"[SKILLS][STARTUP] Failed to initialize: {e}")
 
@@ -231,14 +190,11 @@ async def lifespan(app: FastAPI):
     def _derive_lobster2_mode() -> str:
         unified = settings.enable_unified_skill_runtime
         healing = settings.enable_browser_self_healing
-        upwork = settings.enable_upwork_adapter
-        if not unified and not healing and not upwork:
+        if not unified and not healing:
             return "baseline"
-        if unified and not healing and not upwork:
+        if unified and not healing:
             return "staging"
-        if unified and healing and not upwork:
-            return "canary"
-        if unified and healing and upwork:
+        if unified and healing:
             return "full"
         return "custom"
 
@@ -246,11 +202,9 @@ async def lifespan(app: FastAPI):
         "event": "lobster2.rollout.flags",
         "enable_unified_skill_runtime": settings.enable_unified_skill_runtime,
         "enable_browser_self_healing": settings.enable_browser_self_healing,
-        "enable_upwork_adapter": settings.enable_upwork_adapter,
         "mode": _derive_lobster2_mode(),
     }
     logger.info("[LOBSTER2] %s", json.dumps(_lobster2_event))
-    print(f"[LOBSTER2] Rollout mode={_lobster2_event['mode']} unified={settings.enable_unified_skill_runtime} healing={settings.enable_browser_self_healing} upwork={settings.enable_upwork_adapter}")
 
     # Start reminder worker based on worker_mode config
     if settings.worker_mode == "colocated":
@@ -262,30 +216,34 @@ async def lifespan(app: FastAPI):
             await reminder_worker.start()
             app.state.reminder_worker = reminder_worker
             logger.info("[WORKER] Reminder worker started (co-located)")
-            print("[WORKER] Reminder worker started (co-located)")
         except Exception as e:
             logger.error(f"[WORKER] Failed to start reminder worker: {e}")
-            print(f"[WORKER] Failed to start reminder worker: {e}")
     elif settings.worker_mode == "dedicated":
-        logger.info("[WORKER] Worker mode=dedicated; use: python -m app.workers.reminder_worker")
-        print("[WORKER] Worker mode=dedicated; use: python -m app.workers.reminder_worker")
+        logger.info(
+            "[WORKER] Worker mode=dedicated; use: python -m app.workers.reminder_worker"
+        )
     elif settings.worker_mode != "off":
-        logger.warning(f"[WORKER] Unknown worker_mode={settings.worker_mode!r}, expected off|colocated|dedicated")
-        print(f"[WORKER] Unknown worker_mode={settings.worker_mode!r}")
+        logger.warning(
+            f"[WORKER] Unknown worker_mode={settings.worker_mode!r}, expected off|colocated|dedicated"
+        )
 
     # Start periodic maintenance if enabled (Ticket 06)
     maintenance_task = None
     if settings.enable_periodic_maintenance:
+
         async def _periodic_maintenance():
             """Run registry maintenance on a timer."""
             while True:
                 await asyncio.sleep(settings.periodic_maintenance_interval_seconds)
                 try:
-                    from app.services.deep_research_v2.main_orchestrator import get_main_orchestrator
+                    from app.services.deep_research_v2.main_orchestrator import (
+                        get_main_orchestrator,
+                    )
+
                     orchestrator = get_main_orchestrator()
-                    orchestrator._run_maintenance("periodic")
-                    light_research._run_registry_maintenance("periodic")
-                    specialized_research._run_registry_maintenance("periodic")
+                    await orchestrator._run_maintenance("periodic")
+                    await light_research._run_registry_maintenance("periodic")
+                    await specialized_research._run_registry_maintenance("periodic")
                     logger.info("[MAINTENANCE] Periodic cleanup completed")
                 except Exception as e:
                     logger.warning(f"[MAINTENANCE] Periodic cleanup error: {e}")
@@ -295,43 +253,26 @@ async def lifespan(app: FastAPI):
             "[MAINTENANCE] Periodic cleanup enabled (interval=%ds)",
             settings.periodic_maintenance_interval_seconds,
         )
-        print(f"[MAINTENANCE] Periodic cleanup enabled (interval={settings.periodic_maintenance_interval_seconds}s)")
 
     # LOBSTER3-001: Start trace emitter periodic flush
     try:
         from app.services.learning.trace_emitter import start_periodic_flush
+
         await start_periodic_flush()
         logger.info("[TRACE] Periodic flush task started")
-        print("[TRACE] Periodic flush task started")
     except Exception as e:
         logger.error(f"[TRACE] Failed to start periodic flush: {e}")
-        print(f"[TRACE] Failed to start periodic flush: {e}")
 
     # LOBSTER3-007: Start diagnosis worker and digest scheduler
     try:
         from app.services.learning.worker import diagnosis_worker
         from app.services.learning.digest import digest_scheduler
+
         await diagnosis_worker.start()
         await digest_scheduler.start()
         logger.info("[LEARNING] DiagnosisWorker and DigestScheduler started")
-        print("[LEARNING] DiagnosisWorker and DigestScheduler started")
     except Exception as e:
         logger.error(f"[LEARNING] Failed to start learning loop: {e}")
-        print(f"[LEARNING] Failed to start learning loop: {e}")
-
-    # Start heartbeat service if enabled
-    if settings.heartbeat_enabled:
-        try:
-            from app.services.heartbeat_service import get_heartbeat_service
-
-            heartbeat_svc = get_heartbeat_service()
-            await heartbeat_svc.start()
-            app.state.heartbeat_service = heartbeat_svc
-            logger.info("[HEARTBEAT] Heartbeat service started")
-            print("[HEARTBEAT] Heartbeat service started")
-        except Exception as e:
-            logger.error(f"[HEARTBEAT] Failed to start: {e}")
-            print(f"[HEARTBEAT] Failed to start: {e}")
 
     # Start task executor if enabled
     if settings.task_executor_enabled:
@@ -342,10 +283,8 @@ async def lifespan(app: FastAPI):
             await task_executor.start()
             app.state.task_executor = task_executor
             logger.info("[TASK_EXEC] Task executor started (co-located)")
-            print("[TASK_EXEC] Task executor started (co-located)")
         except Exception as e:
             logger.error(f"[TASK_EXEC] Failed to start task executor: {e}")
-            print(f"[TASK_EXEC] Failed to start task executor: {e}")
 
     yield
 
@@ -378,6 +317,7 @@ async def lifespan(app: FastAPI):
     # LOBSTER3-001: Stop trace emitter periodic flush and drain buffer
     try:
         from app.services.learning.trace_emitter import stop_periodic_flush
+
         await stop_periodic_flush()
         logger.info("[TRACE] Periodic flush stopped and buffer drained")
     except Exception as e:
@@ -387,14 +327,6 @@ async def lifespan(app: FastAPI):
     if maintenance_task:
         maintenance_task.cancel()
         logger.info("[MAINTENANCE] Periodic cleanup stopped")
-
-    # Stop heartbeat service
-    if hasattr(app.state, "heartbeat_service"):
-        try:
-            await app.state.heartbeat_service.stop()
-            logger.info("[HEARTBEAT] Heartbeat service stopped")
-        except Exception as e:
-            logger.warning(f"[HEARTBEAT] Cleanup error: {e}")
 
     # Stop reminder worker
     if hasattr(app.state, "reminder_worker"):
@@ -408,6 +340,7 @@ async def lifespan(app: FastAPI):
     if settings.apns_enabled:
         try:
             from app.services.apns_service import ApnsService
+
             await ApnsService.get_instance().close()
         except Exception as e:
             logger.warning(f"[APNS] Cleanup error: {e}")
@@ -508,22 +441,16 @@ app.add_middleware(RawLogMiddleware)
 # Include routers
 app.include_router(health.router, prefix="/api", tags=["health"])
 app.include_router(chat.router, prefix="/api", tags=["chat"])
-app.include_router(search.router, prefix="/api", tags=["search"])
 app.include_router(auth.router, tags=["auth"])
 app.include_router(
     google_cloud_connections.router, tags=["google-cloud"]
 )  # Multi-connection management
 app.include_router(tts.router, prefix="/api", tags=["tts"])
 app.include_router(conversations.router, prefix="/api", tags=["conversations"])
+app.include_router(memory.router, prefix="/api", tags=["memory"])
 app.include_router(admin.router, prefix="/api", tags=["admin"])
 app.include_router(uploads.router, prefix="/api", tags=["files"])
 app.include_router(images.router, tags=["images"])  # Nano Banana image generation
-app.include_router(
-    coding_practices.router, prefix="/api", tags=["coding-practices"]
-)  # Freya RAG system
-app.include_router(
-    coding_agent.router, prefix="/api", tags=["coding-agent"]
-)  # Freya coding subagent
 app.include_router(
     specialized_research.router, tags=["specialized-research"]
 )  # Legacy - backward compat
@@ -557,6 +484,9 @@ app.include_router(
 app.include_router(
     scheduled_tasks.router, prefix="/api", tags=["scheduled-tasks"]
 )  # Scheduled tasks management
+app.include_router(
+    models.router, prefix="/api", tags=["models"]
+)  # Coordinator model catalog (Phase 3)
 
 
 # Log all registered routes for debugging

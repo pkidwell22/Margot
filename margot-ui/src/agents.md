@@ -1,5 +1,11 @@
 # Frontend Application (`margot-ui/src/`)
 
+> Legacy note: this directory-local context file is retained for compatibility,
+> but it is no longer the canonical frontend architecture reference. Some route,
+> component, and dev-server details here may be stale. Use
+> `documentation/architecture/client-surfaces.md` and
+> `documentation/operations/local-dev-runbook.md` for current guidance.
+
 React + TypeScript frontend for Margot AI Assistant.
 
 ## Directory Structure

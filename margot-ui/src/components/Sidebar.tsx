@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { MargotLogo } from './MargotLogo';
 
-export type SidebarPage = 'chat' | 'tasks';
+export type SidebarPage = 'chat' | 'tasks' | 'code' | 'configuration';
 
 export interface SidebarProps {
   isOpen: boolean;
@@ -84,6 +84,7 @@ export function Sidebar({ isOpen, onToggle, fixedHeader, onContentElement, child
         {/* Company Name - Animated Logo */}
         <div className="sidebar-company-name">
           <MargotLogo />
+          <div className="sidebar-company-label">Mountain Meadow Systems</div>
         </div>
 
         {/* Fixed Header (search bar and filters) */}

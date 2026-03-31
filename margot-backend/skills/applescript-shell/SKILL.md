@@ -21,6 +21,9 @@ tags:
   - terminal
   - commands
 max_context_tokens: 1200
+slash_commands:
+  - applescript-shell
+
 ---
 
 # Shell Commands with AppleScript

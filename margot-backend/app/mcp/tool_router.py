@@ -20,6 +20,8 @@ TOOL_PREFIXES = {
     "gmail_": "google_cloud",
     "drive_": "google_cloud",
     "sheets_": "google_cloud",
+    "docs_": "google_cloud",
+    "slides_": "google_cloud",
     "gcal_": "google_cloud",
     "gsc_": "google_cloud",
     "gmc_": "google_cloud",
@@ -48,17 +50,14 @@ TOOL_PREFIXES = {
     "search_arxiv": "knowledge",
     "search_pubmed": "knowledge",
     "search_stackexchange": "knowledge",
-    "search_news": "knowledge",
     # Skill tools
     "load_skill": "skills",
     "list_skills": "skills",
     "refresh_skills": "skills",
     # Mac control tools
     "mac_control": "mac_control",
-    # Browser control (agentic - observe-act loop)
+    # Browser control (agentic - Browser Use agent)
     "browser_control": "browser_control",
-    # Browser tools (Playwright direct)
-    "browser_": "playwright",
 }
 
 
@@ -131,9 +130,6 @@ async def execute_tool(
     elif client_type == "browser_control":
         return await _execute_browser_control_tool(tool_name, arguments)
 
-    elif client_type == "playwright":
-        return await _execute_playwright_tool(tool_name, arguments)
-
     raise ValueError(f"Unhandled client type for tool: {tool_name}")
 
 
@@ -158,27 +154,21 @@ async def _execute_firecrawl_tool(tool_name: str, arguments: dict) -> Any:
 
 
 async def _execute_google_cloud_tool(
-    tool_name: str,
-    arguments: dict,
-    user_id: str,
-    connection_id: Optional[str]
+    tool_name: str, arguments: dict, user_id: str, connection_id: Optional[str]
 ) -> Any:
-    """Execute Google Cloud tools via MCP client"""
-    from app.mcp.google_cloud_client import get_google_cloud_client
+    """Execute Google Cloud tools via runtime abstraction."""
+    from app.services.google_cloud.runtime_selector import (
+        execute_with_fallback,
+        get_google_runtime,
+    )
 
-    # Get initialized client singleton
-    client = await get_google_cloud_client()
-
-    # Add user_id and connection_id to arguments for auto-connection selection
-    tool_args = {**arguments}
-    if user_id:
-        tool_args["user_id"] = user_id
-    if connection_id:
-        tool_args["connection_id"] = connection_id
-
-    return await client.call_tool(
+    runtime = get_google_runtime()
+    return await execute_with_fallback(
+        runtime,
         tool_name=tool_name,
-        arguments=tool_args,
+        arguments=arguments,
+        user_id=user_id or "",
+        connection_id=connection_id,
     )
 
 
@@ -210,11 +200,7 @@ async def _execute_desktop_commander_tool(tool_name: str, arguments: dict) -> An
     )
 
 
-async def _execute_memory_tool(
-    tool_name: str,
-    arguments: dict,
-    user_id: str
-) -> Any:
+async def _execute_memory_tool(tool_name: str, arguments: dict, user_id: str) -> Any:
     """Execute memory system tools"""
     from app.services.memory.manager import MemoryManager
 
@@ -242,7 +228,7 @@ async def _execute_memory_tool(
 
 async def _execute_knowledge_tool(tool_name: str, arguments: dict) -> Any:
     """
-    Execute knowledge source tools (Wikipedia, arXiv, PubMed, Stack Exchange, NewsAPI).
+    Execute knowledge source tools (Wikipedia, arXiv, PubMed, Stack Exchange).
 
     NO routing logic - agents choose which sources to use based on research context.
     """
@@ -252,12 +238,10 @@ async def _execute_knowledge_tool(tool_name: str, arguments: dict) -> Any:
         ArxivSource,
         PubMedSource,
         StackExchangeSource,
-        NewsAPISource,
     )
 
     # Get API keys from settings
     pubmed_key = settings.pubmed_api_key or None
-    newsapi_key = settings.newsapi_key or None
 
     if tool_name == "lookup_wikipedia":
         source = WikipediaSource()
@@ -293,18 +277,6 @@ async def _execute_knowledge_tool(tool_name: str, arguments: dict) -> Any:
         )
         return _format_knowledge_results(results)
 
-    elif tool_name == "search_news":
-        if not newsapi_key:
-            return {"error": "NewsAPI key not configured. Set NEWSAPI_KEY in .env"}
-
-        source = NewsAPISource(api_key=newsapi_key)
-        results = await source.search(
-            query=arguments.get("query", ""),
-            max_results=arguments.get("max_results", 5),
-            days_back=arguments.get("days_back", 7),
-        )
-        return _format_knowledge_results(results)
-
     raise ValueError(f"Unknown knowledge tool: {tool_name}")
 
 
@@ -315,15 +287,17 @@ def _format_knowledge_results(results: list) -> list[dict]:
 
     formatted = []
     for r in results:
-        formatted.append({
-            "title": r.title,
-            "content": r.content[:1000] + ("..." if len(r.content) > 1000 else ""),
-            "url": r.url,
-            "source": r.source,
-            "credibility_tier": r.credibility_tier,
-            "published_date": r.published_date,
-            "authors": r.authors,
-        })
+        formatted.append(
+            {
+                "title": r.title,
+                "content": r.content[:1000] + ("..." if len(r.content) > 1000 else ""),
+                "url": r.url,
+                "source": r.source,
+                "credibility_tier": r.credibility_tier,
+                "published_date": r.published_date,
+                "authors": r.authors,
+            }
+        )
     return formatted
 
 
@@ -338,7 +312,9 @@ async def _execute_skill_tool(tool_name: str, arguments: dict) -> Any:
         include_resources = arguments.get("include_resources", False)
 
         if name not in skills_manager.skills:
-            return {"error": f"Skill '{name}' not found. Use list_skills to see available."}
+            return {
+                "error": f"Skill '{name}' not found. Use list_skills to see available."
+            }
 
         loaded = skills_manager.load_skill(name, include_resources=include_resources)
         return {
@@ -349,10 +325,12 @@ async def _execute_skill_tool(tool_name: str, arguments: dict) -> Any:
         }
 
     elif tool_name == "list_skills":
-        return {"skills": [
-            {"name": s["name"], "description": s["description"]}
-            for s in skills_manager.list_skills()
-        ]}
+        return {
+            "skills": [
+                {"name": s["name"], "description": s["description"]}
+                for s in skills_manager.list_skills()
+            ]
+        }
 
     elif tool_name == "refresh_skills":
         skills_manager.discover_skills()
@@ -385,43 +363,6 @@ async def _execute_browser_control_tool(tool_name: str, arguments: dict) -> Any:
         )
 
     raise ValueError(f"Unknown browser control tool: {tool_name}")
-
-
-async def _execute_playwright_tool(
-    tool_name: str,
-    arguments: dict,
-    use_cdp: bool = True,
-) -> Any:
-    """
-    Execute Playwright browser automation tools.
-
-    Args:
-        tool_name: Name of the browser tool
-        arguments: Tool arguments
-        use_cdp: If True (default), connect to user's Chrome via CDP.
-                 If False, launch standalone Chromium.
-    """
-    from app.mcp.playwright_client import get_playwright_client
-
-    # If using CDP mode, check if Chrome is connected first
-    if use_cdp:
-        from app.services.browser_control.connection import check_chrome_connection
-
-        connection = await check_chrome_connection()
-        if not connection:
-            return {
-                "success": False,
-                "error": "Chrome not connected",
-                "message": "Launch Chrome with CDP enabled to use browser tools.",
-                "instructions": [
-                    "Run: margot-chrome (if you set up the alias)",
-                    "Or: /Applications/Google\\ Chrome.app/Contents/MacOS/Google\\ Chrome --remote-debugging-port=9222",
-                ],
-                "tip": "Add alias to ~/.zshrc for convenience: alias margot-chrome='/Applications/Google\\ Chrome.app/Contents/MacOS/Google\\ Chrome --remote-debugging-port=9222'"
-            }
-
-    client = await get_playwright_client(use_cdp=use_cdp)
-    return await client.call_tool(tool_name, arguments)
 
 
 def get_supported_tools() -> list[str]:

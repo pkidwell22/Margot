@@ -72,7 +72,7 @@ final class SSEParser: @unchecked Sendable {
 
         // Handle [DONE] marker
         if jsonString == "[DONE]" {
-            return .done(usage: nil)
+            return .done(usage: nil, reason: nil, model: nil)
         }
 
         // Parse JSON

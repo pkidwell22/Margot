@@ -19,6 +19,7 @@ struct ToolStatus: Equatable, Sendable {
     let timestamp: Date
 
     enum ToolStatusType: String, Sendable {
+        case starting
         case running
         case completed
         case failed
@@ -36,6 +37,8 @@ struct ToolStatus: Equatable, Sendable {
         }
 
         switch status {
+        case .starting:
+            return detail ?? "Starting..."
         case .running:
             return "Running \(humanizedToolName)..."
         case .completed:

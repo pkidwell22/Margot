@@ -37,6 +37,9 @@ allowed_tools:
   - browser_take_screenshot
 force_inject: false
 available_only: false
+slash_commands:
+  - accessibility-tree-navigation
+
 ---
 
 # Accessibility Tree Navigation

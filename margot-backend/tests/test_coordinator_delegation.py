@@ -1,10 +1,4 @@
-"""
-Tests for Coordinator Integration
-
-Originally covered execute_coding_task delegation (Ticket 004).
-That tool was removed in CLEANUP-01. Stale test classes deleted in CLEANUP-05.
-Remaining tests cover coordinator prompt content and status emission.
-"""
+"""Tests for coordinator integration prompt/status behavior."""
 
 import pytest
 from unittest.mock import AsyncMock, patch, MagicMock
@@ -12,11 +6,7 @@ import json
 
 
 class TestCoordinatorPrompt:
-    """Tests for coordinator prompt content.
-
-    NOTE: execute_coding_task assertions removed — that tool was deleted in
-    CLEANUP-01 and its prompt references are removed in CLEANUP-02.
-    """
+    """Tests for coordinator prompt content."""
 
     def test_coordinator_prompt_loads(self):
         """Test that coordinator prompt file exists and loads."""
@@ -67,7 +57,9 @@ class TestStatusEmission:
         """Test that 'completed' status can be emitted."""
         from app.routers.chat import emit_status
 
-        status_event = emit_status("completed", "Coding task completed - preparing summary...")
+        status_event = emit_status(
+            "completed", "Coding task completed - preparing summary..."
+        )
         assert "completed" in status_event
         assert "data:" in status_event
 

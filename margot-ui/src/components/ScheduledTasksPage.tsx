@@ -14,6 +14,7 @@ import {
   type TaskExecution,
   type CreateTaskRequest,
 } from '../services/scheduledTasksApi';
+import { logger } from '../utils/logger';
 
 const STATUS_COLORS: Record<string, string> = {
   active: 'var(--accent-green, #22c55e)',
@@ -31,19 +32,11 @@ const SCHEDULE_MODES = [
 ];
 
 const EXECUTION_PRESETS = [
-  { value: 'short', label: 'Short', duration: '~2 min', desc: 'Quick tasks, no continuation', recommended: false, color: '#6b7280' },
-  { value: 'standard', label: 'Standard', duration: '10–30 min', desc: 'Most tasks with auto-continuation', recommended: true, color: '#22c55e' },
-  { value: 'long', label: 'Long', duration: '30 min–2 hr', desc: 'Complex workflows and research', recommended: false, color: '#f59e0b' },
-  { value: 'extended', label: 'Extended', duration: '1–24 hr', desc: 'Maximum limits for long operations', recommended: false, color: '#a855f7' },
+  { value: 'short', label: 'Short', duration: '~2 min', desc: 'Quick tasks, no continuation', color: '#6b7280' },
+  { value: 'standard', label: 'Standard', duration: '10–30 min', desc: 'Most tasks with auto-continuation', color: '#22c55e' },
+  { value: 'long', label: 'Long', duration: '30 min–2 hr', desc: 'Complex workflows and research', color: '#f59e0b' },
+  { value: 'extended', label: 'Extended', duration: '1–24 hr', desc: 'Maximum limits for long operations', color: '#a855f7' },
 ];
-
-const PRESET_CHIP_COLORS: Record<string, string> = {
-  short: '#6b7280',
-  standard: '#22c55e',
-  long: '#f59e0b',
-  extended: '#a855f7',
-  custom: '#6b7280',
-};
 
 const DAYS_OF_WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -85,6 +78,22 @@ function formatDuration(ms: number | null): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
+function normalizeDiagnosticList(values: string[] | undefined): string[] {
+  if (!Array.isArray(values)) return [];
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const value of values) {
+    if (typeof value !== 'string') continue;
+    const normalized = value.trim();
+    if (!normalized) continue;
+    const key = normalized.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(normalized);
+  }
+  return result;
+}
+
 // ── CreateTaskModal ──
 
 function CreateTaskModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
@@ -97,6 +106,7 @@ function CreateTaskModal({ onClose, onCreated }: { onClose: () => void; onCreate
   const [intervalMinutes, setIntervalMinutes] = useState(60);
   const [dueAt, setDueAt] = useState('');
   const [prompt, setPrompt] = useState('');
+  const [tagsInput, setTagsInput] = useState('');
   const [executionPreset, setExecutionPreset] = useState('standard');
   const [notifyOnFailure, setNotifyOnFailure] = useState(true);
   const [notifyOnSuccess, setNotifyOnSuccess] = useState(false);
@@ -125,6 +135,18 @@ function CreateTaskModal({ onClose, onCreated }: { onClose: () => void; onCreate
       notify_on_success: notifyOnSuccess,
       execution_preset: executionPreset,
     };
+
+    const normalizedTags = Array.from(
+      new Set(
+        tagsInput
+          .split(',')
+          .map((tag) => tag.trim().toLowerCase())
+          .filter(Boolean)
+      )
+    );
+    if (normalizedTags.length > 0) {
+      req.tags = normalizedTags;
+    }
 
     if (executionPreset === 'custom') {
       req.timeout_seconds = customTimeout;
@@ -233,6 +255,16 @@ function CreateTaskModal({ onClose, onCreated }: { onClose: () => void; onCreate
             />
           </label>
 
+          <label className="st-form-label">
+            Tags (optional)
+            <input
+              type="text"
+              value={tagsInput}
+              onChange={(e) => setTagsInput(e.target.value)}
+              placeholder="newsletter, firecrawl"
+            />
+          </label>
+
           <div className="st-form-label">
             Execution Preset
             <div className="st-preset-cards">
@@ -243,7 +275,6 @@ function CreateTaskModal({ onClose, onCreated }: { onClose: () => void; onCreate
                   className={`st-preset-card${executionPreset === p.value ? ' st-preset-card-selected' : ''}`}
                   onClick={() => { setExecutionPreset(p.value); setShowAdvanced(false); }}
                 >
-                  {p.recommended && <span className="st-preset-badge">Recommended</span>}
                   <span className="st-preset-card-label">{p.label}</span>
                   <span className="st-preset-card-duration">{p.duration}</span>
                   <span className="st-preset-card-desc">{p.desc}</span>
@@ -316,6 +347,7 @@ function EditPromptModal({
   onSaved: (updated: ScheduledTask) => void;
 }) {
   const [prompt, setPrompt] = useState(task.prompt || '');
+  const [tagsInput, setTagsInput] = useState((task.tags || []).join(', '));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -328,7 +360,19 @@ function EditPromptModal({
     setError('');
     setSaving(true);
     try {
-      const updated = await updateScheduledTask(task.id, { prompt: prompt.trim() });
+      const normalizedTags = Array.from(
+        new Set(
+          tagsInput
+            .split(',')
+            .map((tag) => tag.trim().toLowerCase())
+            .filter(Boolean)
+        )
+      );
+
+      const updated = await updateScheduledTask(task.id, {
+        prompt: prompt.trim(),
+        tags: normalizedTags,
+      });
       onSaved(updated);
       onClose();
     } catch (e: any) {
@@ -361,6 +405,16 @@ function EditPromptModal({
               onChange={(e) => setPrompt(e.target.value)}
               rows={12}
               placeholder="What should Margot do?"
+            />
+          </label>
+
+          <label className="st-form-label">
+            Tags (comma-separated)
+            <input
+              type="text"
+              value={tagsInput}
+              onChange={(e) => setTagsInput(e.target.value)}
+              placeholder="newsletter, firecrawl"
             />
           </label>
         </div>
@@ -409,7 +463,7 @@ function TaskDetailPanel({ task, onClose }: { task: ScheduledTask; onClose: () =
       const refreshed = await getScheduledTask(task.id);
       setDetail(refreshed);
     } catch (e) {
-      console.error('Upgrade failed:', e);
+      logger.error('Upgrade failed:', e);
     } finally {
       setUpgrading(false);
     }
@@ -425,7 +479,7 @@ function TaskDetailPanel({ task, onClose }: { task: ScheduledTask; onClose: () =
       const refreshed = await getScheduledTask(task.id);
       setDetail(refreshed);
     } catch (e) {
-      console.error('Upgrade+resume failed:', e);
+      logger.error('Upgrade+resume failed:', e);
     } finally {
       setUpgrading(false);
     }
@@ -461,6 +515,12 @@ function TaskDetailPanel({ task, onClose }: { task: ScheduledTask; onClose: () =
           <span className="st-detail-label">Runs</span>
           <span>{task.run_count} ({task.error_count} errors)</span>
         </div>
+        {Array.isArray(task.tags) && task.tags.length > 0 && (
+          <div className="st-detail-row">
+            <span className="st-detail-label">Tags</span>
+            <span>{task.tags.join(', ')}</span>
+          </div>
+        )}
         {effective.last_error && (
           <div className="st-detail-row st-detail-error">
             <span className="st-detail-label">Last Error</span>
@@ -505,6 +565,21 @@ function TaskDetailPanel({ task, onClose }: { task: ScheduledTask; onClose: () =
           <div className="st-exec-list">
             {executions.map((exec: TaskExecution) => (
               <div key={exec.id} className="st-exec-item">
+                {(() => {
+                  const diagnostics = exec.run_diagnostics;
+                  const executionId = diagnostics?.execution_id || exec.id;
+                  const diagnosticStatus = diagnostics?.status || exec.status;
+                  const diagnosticDuration = diagnostics?.duration_ms ?? exec.duration_ms;
+                  const injectedSkills = normalizeDiagnosticList(diagnostics?.injected_skills);
+                  const autoTags = normalizeDiagnosticList(diagnostics?.auto_derived_tags);
+                  const hasDiagnostics = Boolean(
+                    diagnostics
+                    || injectedSkills.length > 0
+                    || autoTags.length > 0
+                  );
+
+                  return (
+                    <>
                 <div className="st-exec-header">
                   <span
                     className="st-exec-status"
@@ -525,6 +600,39 @@ function TaskDetailPanel({ task, onClose }: { task: ScheduledTask; onClose: () =
                   {exec.slice_count > 1 && <span>{exec.slice_count} slices</span>}
                   {exec.max_runtime_reached && <span style={{ color: '#f59e0b' }}>max runtime</span>}
                 </div>
+
+                {hasDiagnostics && (
+                  <div className="st-exec-diagnostics">
+                    <div className="st-exec-diagnostics-title">Run Diagnostics</div>
+                    <div className="st-exec-diagnostics-row">
+                      <span className="st-exec-diagnostics-label">Execution ID</span>
+                      <code className="st-exec-diagnostics-value" title={executionId}>{executionId}</code>
+                    </div>
+                    <div className="st-exec-diagnostics-row">
+                      <span className="st-exec-diagnostics-label">Status</span>
+                      <span className="st-exec-diagnostics-value">{diagnosticStatus.toUpperCase()}</span>
+                    </div>
+                    <div className="st-exec-diagnostics-row">
+                      <span className="st-exec-diagnostics-label">Duration</span>
+                      <span className="st-exec-diagnostics-value">{formatDuration(diagnosticDuration)}</span>
+                    </div>
+                    {autoTags.length > 0 && (
+                      <div className="st-exec-diagnostics-row">
+                        <span className="st-exec-diagnostics-label">Auto Tags</span>
+                        <span className="st-exec-diagnostics-value">{autoTags.join(', ')}</span>
+                      </div>
+                    )}
+                    {injectedSkills.length > 0 && (
+                      <div className="st-exec-diagnostics-row">
+                        <span className="st-exec-diagnostics-label">Injected Skills</span>
+                        <span className="st-exec-diagnostics-value">{injectedSkills.join(', ')}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+                    </>
+                  );
+                })()}
               </div>
             ))}
           </div>
@@ -554,7 +662,7 @@ export function ScheduledTasksPage() {
       setTasks(data.tasks);
       setCounts(data.counts);
     } catch (e) {
-      console.error('Failed to load tasks:', e);
+      logger.error('Failed to load tasks:', e);
     } finally {
       setLoading(false);
     }
@@ -567,9 +675,15 @@ export function ScheduledTasksPage() {
   }, [loadTasks]);
 
   const filtered = tasks.filter(
-    (t) =>
-      t.name.toLowerCase().includes(search.toLowerCase()) ||
-      (t.description || '').toLowerCase().includes(search.toLowerCase())
+    (t) => {
+      const query = search.toLowerCase();
+      const tagText = Array.isArray(t.tags) ? t.tags.join(' ').toLowerCase() : '';
+      return (
+        t.name.toLowerCase().includes(query) ||
+        (t.description || '').toLowerCase().includes(query) ||
+        tagText.includes(query)
+      );
+    }
   );
 
   const handlePauseResume = async (task: ScheduledTask) => {
@@ -585,7 +699,7 @@ export function ScheduledTasksPage() {
       }
       loadTasks();
     } catch (e) {
-      console.error('Pause/resume failed:', e);
+      logger.error('Pause/resume failed:', e);
     }
     setMenuOpenId(null);
   };
@@ -601,7 +715,7 @@ export function ScheduledTasksPage() {
       }
       loadTasks();
     } catch (e) {
-      console.error('Run now failed:', e);
+      logger.error('Run now failed:', e);
     }
     setMenuOpenId(null);
   };
@@ -615,7 +729,7 @@ export function ScheduledTasksPage() {
       setTimeout(() => setRunInfo(null), 4000);
       loadTasks();
     } catch (e) {
-      console.error('Stop run failed:', e);
+      logger.error('Stop run failed:', e);
     }
     setMenuOpenId(null);
   };
@@ -630,7 +744,7 @@ export function ScheduledTasksPage() {
       await loadTasks();
     } catch (e: any) {
       const detail = e?.message || 'Unknown error';
-      console.error('Delete failed:', e);
+      logger.error('Delete failed:', e);
       setRunInfo(`Delete failed: ${detail}`);
       setTimeout(() => setRunInfo(null), 5000);
     } finally {
@@ -741,7 +855,7 @@ export function ScheduledTasksPage() {
                     </span>
                     <span className="st-task-desc">{task.description || ''}</span>
                     <div className="st-row-chips">
-                      <span className="st-chip st-chip-preset" style={{ borderColor: PRESET_CHIP_COLORS[task.execution_preset] || '#6b7280', color: PRESET_CHIP_COLORS[task.execution_preset] || '#6b7280' }}>
+                      <span className="st-chip st-chip-preset">
                         {task.execution_preset}
                       </span>
                       {task.continuation_enabled && (
@@ -750,6 +864,9 @@ export function ScheduledTasksPage() {
                       {task.runtime_needs_upgrade && (
                         <span className="st-chip st-chip-risk">timeout risk</span>
                       )}
+                      {Array.isArray(task.tags) && task.tags.slice(0, 2).map((tag) => (
+                        <span key={`${task.id}-tag-${tag}`} className="st-chip">{tag}</span>
+                      ))}
                     </div>
                   </div>
                   <span className="st-col st-col-schedule">{task.schedule_display}</span>

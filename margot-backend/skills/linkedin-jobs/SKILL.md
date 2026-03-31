@@ -15,13 +15,6 @@ domains:
 url_patterns:
   - /jobs/*
   - /jobs/search/*
-allowed_tools:
-  - browser_click
-  - browser_type
-  - browser_scroll
-  - browser_navigate
-  - browser_snapshot
-  - visual_click
 max_context_tokens: 1200
 tags:
   - job-search
@@ -56,12 +49,12 @@ browser:
   guardrails:
     - "Stop if login wall appears"
     - "Avoid applying filters unless explicitly requested"
-  churn_strategy:
-    - "Press Enter in search box before clicking Search"
-    - "If button not found, try Tab then Enter"
   login_handling:
     required: true
     action: "Stop and request user login"
+slash_commands:
+  - linkedin-jobs
+
 ---
 
 # Skill: LinkedIn Job Search

@@ -5,7 +5,10 @@ Converts markdown content to professional HTML emails with proper styling.
 """
 
 import re
+from html import escape, unescape
 from typing import Optional, Tuple, List
+from urllib.parse import urljoin, urlparse
+from urllib.request import Request, urlopen
 import markdown
 
 from app.services.chart_service import ChartRenderingService
@@ -13,6 +16,17 @@ from app.services.chart_service import ChartRenderingService
 
 class EmailFormatter:
     """Converts markdown to professionally styled HTML emails."""
+
+    DIRECT_IMAGE_EXTENSIONS = (
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".webp",
+        ".gif",
+        ".bmp",
+        ".svg",
+        ".avif",
+    )
 
     EMAIL_CSS = """
     <style>
@@ -91,6 +105,13 @@ class EmailFormatter:
             padding: 0;
             color: inherit;
         }
+        img {
+            max-width: 100%;
+            height: auto;
+            display: block;
+            margin: 16px 0;
+            border-radius: 6px;
+        }
         blockquote {
             border-left: 4px solid #3b82f6;
             margin: 16px 0;
@@ -132,13 +153,14 @@ class EmailFormatter:
         """Initialize markdown converter with extensions."""
         self.md = markdown.Markdown(
             extensions=[
-                'tables',
-                'fenced_code',
-                'nl2br',
-                'sane_lists',
+                "tables",
+                "fenced_code",
+                "nl2br",
+                "sane_lists",
             ]
         )
         self.chart_service = ChartRenderingService()
+        self._image_resolution_cache: dict[str, Optional[str]] = {}
 
     def markdown_to_html(self, content: str) -> str:
         """
@@ -161,16 +183,14 @@ class EmailFormatter:
 
         # Post-process HTML for styling enhancements
         html_content = self._postprocess_html(html_content)
+        html_content = self._rewrite_external_image_tags(html_content)
 
         # Wrap in template
-        return self.HTML_TEMPLATE.format(
-            css=self.EMAIL_CSS,
-            content=html_content
-        )
+        return self.HTML_TEMPLATE.format(css=self.EMAIL_CSS, content=html_content)
 
     def _preprocess_markdown(self, content: str) -> str:
         """Pre-process markdown for better table conversion."""
-        lines = content.split('\n')
+        lines = content.split("\n")
         processed_lines = []
         i = 0
 
@@ -178,53 +198,47 @@ class EmailFormatter:
             line = lines[i]
 
             # Detect start of a table (line with pipes)
-            if '|' in line and line.strip().startswith('|'):
+            if "|" in line and line.strip().startswith("|"):
                 # Add blank line before table if needed
                 if processed_lines and processed_lines[-1].strip():
-                    processed_lines.append('')
+                    processed_lines.append("")
 
                 # Collect all table lines
                 table_lines = []
-                while i < len(lines) and '|' in lines[i]:
+                while i < len(lines) and "|" in lines[i]:
                     table_lines.append(lines[i])
                     i += 1
 
                 # Ensure table has a separator row
                 if len(table_lines) >= 1:
-                    has_separator = len(table_lines) >= 2 and re.match(r'^[\s|:-]+$', table_lines[1])
+                    has_separator = len(table_lines) >= 2 and re.match(
+                        r"^[\s|:-]+$", table_lines[1]
+                    )
 
                     if not has_separator:
                         # Count columns from first row
-                        cols = table_lines[0].count('|') - 1
+                        cols = table_lines[0].count("|") - 1
                         if cols > 0:
-                            separator = '|' + '---|' * cols
+                            separator = "|" + "---|" * cols
                             table_lines.insert(1, separator)
 
                     processed_lines.extend(table_lines)
 
                 # Add blank line after table
-                processed_lines.append('')
+                processed_lines.append("")
                 continue
 
             processed_lines.append(line)
             i += 1
 
-        return '\n'.join(processed_lines)
+        return "\n".join(processed_lines)
 
     def _postprocess_html(self, html: str) -> str:
         """Post-process HTML for styling enhancements."""
         # Add classes to positive percentages (e.g., +6%)
-        html = re.sub(
-            r'(\+\d+\.?\d*%)',
-            r'<span class="positive">\1</span>',
-            html
-        )
+        html = re.sub(r"(\+\d+\.?\d*%)", r'<span class="positive">\1</span>', html)
         # Add classes to negative percentages (e.g., -13%)
-        html = re.sub(
-            r'(-\d+\.?\d*%)',
-            r'<span class="negative">\1</span>',
-            html
-        )
+        html = re.sub(r"(-\d+\.?\d*%)", r'<span class="negative">\1</span>', html)
 
         return html
 
@@ -233,23 +247,22 @@ class EmailFormatter:
         text = content
 
         # Headers: ## Header -> HEADER
-        text = re.sub(r'^#+\s*(.+)$', r'\n\1\n' + '-' * 40, text, flags=re.MULTILINE)
+        text = re.sub(r"^#+\s*(.+)$", r"\n\1\n" + "-" * 40, text, flags=re.MULTILINE)
 
         # Bold: **text** -> text
-        text = re.sub(r'\*\*(.+?)\*\*', r'\1', text)
+        text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
 
         # Italic: *text* -> text
-        text = re.sub(r'\*(.+?)\*', r'\1', text)
+        text = re.sub(r"\*(.+?)\*", r"\1", text)
 
         # Tables: Convert pipes to spaces
-        text = re.sub(r'\|', '  ', text)
-        text = re.sub(r'-{3,}', '', text)
+        text = re.sub(r"\|", "  ", text)
+        text = re.sub(r"-{3,}", "", text)
 
         # Clean up extra whitespace
-        text = re.sub(r'\n{3,}', '\n\n', text)
+        text = re.sub(r"\n{3,}", "\n\n", text)
 
         return text.strip()
-
 
     def markdown_to_html_with_charts(self, content: str) -> Tuple[str, List[dict]]:
         """Convert markdown to HTML, rendering any embedded Vega-Lite charts.
@@ -266,16 +279,17 @@ class EmailFormatter:
             }
         """
         # First, extract and render charts
-        processed_content, charts = self.chart_service.extract_and_render_charts(content)
+        processed_content, charts = self.chart_service.extract_and_render_charts(
+            content
+        )
 
         # Replace chart placeholders with inline image references
         for i, chart in enumerate(charts):
             cid = f"chart_{i}"
-            chart['cid'] = cid
+            chart["cid"] = cid
             img_tag = f'<img src="cid:{cid}" alt="{chart["title"]}" style="max-width: 100%; height: auto; margin: 16px 0; display: block;">'
             processed_content = processed_content.replace(
-                f"[CHART: {chart['title']}]",
-                img_tag
+                f"[CHART: {chart['title']}]", img_tag
             )
 
         # Reset the markdown instance
@@ -285,14 +299,124 @@ class EmailFormatter:
         processed_content = self._preprocess_markdown(processed_content)
         html_content = self.md.convert(processed_content)
         html_content = self._postprocess_html(html_content)
+        html_content = self._rewrite_external_image_tags(html_content)
 
         # Wrap in template
-        full_html = self.HTML_TEMPLATE.format(
-            css=self.EMAIL_CSS,
-            content=html_content
-        )
+        full_html = self.HTML_TEMPLATE.format(css=self.EMAIL_CSS, content=html_content)
 
         return full_html, charts
+
+    def _looks_like_direct_image_url(self, url: str) -> bool:
+        """Return True when URL clearly points to an image asset."""
+        if not isinstance(url, str) or not url:
+            return False
+
+        parsed = urlparse(url)
+        if parsed.scheme not in {"http", "https"}:
+            return False
+
+        lowered_path = parsed.path.lower()
+        return lowered_path.endswith(self.DIRECT_IMAGE_EXTENSIONS)
+
+    def _extract_meta_image_url(self, page_url: str, html: str) -> Optional[str]:
+        """Extract social preview image URL from HTML metadata."""
+        meta_patterns = [
+            r'<meta[^>]+property=["\'](?:og:image|og:image:secure_url|twitter:image)["\'][^>]+content=["\']([^"\']+)["\']',
+            r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\'](?:og:image|og:image:secure_url|twitter:image)["\']',
+            r'<meta[^>]+name=["\'](?:og:image|og:image:secure_url|twitter:image)["\'][^>]+content=["\']([^"\']+)["\']',
+            r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+name=["\'](?:og:image|og:image:secure_url|twitter:image)["\']',
+        ]
+
+        for pattern in meta_patterns:
+            match = re.search(pattern, html, flags=re.IGNORECASE)
+            if not match:
+                continue
+            candidate = unescape(match.group(1).strip())
+            absolute = urljoin(page_url, candidate)
+            parsed = urlparse(absolute)
+            if parsed.scheme in {"http", "https"}:
+                return absolute
+
+        return None
+
+    def _resolve_image_source(self, src: str) -> Optional[str]:
+        """Resolve page URLs to usable image URLs when possible."""
+        if not isinstance(src, str):
+            return None
+
+        src = src.strip()
+        if not src:
+            return None
+
+        parsed = urlparse(src)
+        if parsed.scheme not in {"http", "https"}:
+            return None
+
+        if self._looks_like_direct_image_url(src):
+            return src
+
+        if src in self._image_resolution_cache:
+            return self._image_resolution_cache[src]
+
+        resolved: Optional[str] = None
+        try:
+            request = Request(
+                src,
+                headers={
+                    "User-Agent": "MargotEmailFormatter/1.0 (+https://mountainmeadowsystems.com)"
+                },
+            )
+            with urlopen(request, timeout=5) as response:
+                content_type = (response.headers.get("Content-Type") or "").lower()
+                if content_type.startswith("image/"):
+                    resolved = src
+                elif "text/html" in content_type:
+                    html_bytes = response.read(300_000)
+                    html = html_bytes.decode("utf-8", errors="ignore")
+                    resolved = self._extract_meta_image_url(src, html)
+        except Exception:
+            resolved = None
+
+        self._image_resolution_cache[src] = resolved
+        return resolved
+
+    def _rewrite_external_image_tags(self, html: str) -> str:
+        """Rewrite non-renderable external image tags to reliable sources or links."""
+        img_tag_pattern = re.compile(r"<img\b[^>]*>", flags=re.IGNORECASE)
+
+        def _replace_img_tag(match) -> str:
+            tag = match.group(0)
+            src_match = re.search(r'src=["\']([^"\']+)["\']', tag, flags=re.IGNORECASE)
+            if not src_match:
+                return tag
+
+            src = src_match.group(1).strip()
+            if src.startswith("cid:") or src.startswith("data:"):
+                return tag
+
+            resolved_src = self._resolve_image_source(src)
+            if resolved_src:
+                if resolved_src != src:
+                    tag = tag.replace(src, escape(resolved_src, quote=True), 1)
+
+                if "style=" not in tag.lower():
+                    style = (
+                        ' style="max-width: 100%; height: auto; margin: 16px 0; '
+                        'display: block; border-radius: 6px;"'
+                    )
+                    tag = tag[:-1] + style + ">"
+                return tag
+
+            alt_match = re.search(r'alt=["\']([^"\']*)["\']', tag, flags=re.IGNORECASE)
+            alt_text = alt_match.group(1).strip() if alt_match else "View image source"
+            label = escape(alt_text or "View image source")
+            href = escape(src, quote=True)
+            return (
+                f'<a href="{href}" target="_blank" rel="noopener noreferrer">'
+                f"{label}</a>"
+            )
+
+        return img_tag_pattern.sub(_replace_img_tag, html)
 
 
 def format_email_html(markdown_content: str) -> str:

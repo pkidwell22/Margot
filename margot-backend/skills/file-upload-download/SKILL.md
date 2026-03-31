@@ -36,6 +36,9 @@ allowed_tools:
   - browser_press_key
 force_inject: false
 available_only: false
+slash_commands:
+  - file-upload-download
+
 ---
 
 # File Upload & Download Handling

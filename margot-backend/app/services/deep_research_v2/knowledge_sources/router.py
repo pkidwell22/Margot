@@ -11,7 +11,6 @@ from .wikipedia import WikipediaSource
 from .arxiv import ArxivSource
 from .pubmed import PubMedSource
 from .stackexchange import StackExchangeSource
-from .newsapi import NewsAPISource
 
 logger = logging.getLogger(__name__)
 
@@ -27,12 +26,11 @@ class KnowledgeSourceRegistry:
     def __init__(
         self,
         pubmed_api_key: Optional[str] = None,
-        newsapi_key: Optional[str] = None,
         stackexchange_key: Optional[str] = None,
     ):
         """Initialize registry with API keys."""
         self.sources: Dict[str, KnowledgeSource] = {}
-        self._register_sources(pubmed_api_key, newsapi_key, stackexchange_key)
+        self._register_sources(pubmed_api_key, stackexchange_key)
 
         logger.info(
             f"[KNOWLEDGE_REGISTRY] Initialized with {len(self.sources)} sources: "
@@ -42,7 +40,6 @@ class KnowledgeSourceRegistry:
     def _register_sources(
         self,
         pubmed_api_key: Optional[str],
-        newsapi_key: Optional[str],
         stackexchange_key: Optional[str],
     ):
         """Register all available knowledge sources."""
@@ -53,12 +50,6 @@ class KnowledgeSourceRegistry:
 
         # PubMed (optional key increases rate limit)
         self.sources["pubmed"] = PubMedSource(api_key=pubmed_api_key)
-
-        # NewsAPI (requires key)
-        if newsapi_key:
-            self.sources["newsapi"] = NewsAPISource(api_key=newsapi_key)
-        else:
-            logger.warning("[KNOWLEDGE_REGISTRY] NewsAPI key not provided - news search unavailable")
 
     def get(self, name: str) -> Optional[KnowledgeSource]:
         """Get a specific source by name."""
@@ -76,10 +67,8 @@ class KnowledgeSourceRegistry:
 # Convenience function for one-off access
 def get_registry(
     pubmed_api_key: Optional[str] = None,
-    newsapi_key: Optional[str] = None,
 ) -> KnowledgeSourceRegistry:
     """Get a new registry instance."""
     return KnowledgeSourceRegistry(
         pubmed_api_key=pubmed_api_key,
-        newsapi_key=newsapi_key,
     )

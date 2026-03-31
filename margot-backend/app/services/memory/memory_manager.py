@@ -176,8 +176,29 @@ class MemoryManager:
         self.episodic = EpisodicMemoryService(user_id)
         self.procedural = ProceduralMemoryService(user_id)
 
-        # Initialize memory extractor
-        self.extractor = MemoryExtractor()
+        # Resolve extraction model through catalog (same chain as runtime_config)
+        extraction_model: str | None = None
+        try:
+            from app.services.models import get_model_catalog
+            from app.config import settings
+
+            catalog = get_model_catalog()
+            default_profile = catalog.get_default_profile()
+            extraction_model = (
+                settings.memory_extraction_model
+                if settings.memory_extraction_model
+                else default_profile.model_id
+            )
+        except (RuntimeError, Exception) as e:
+            logger.warning(
+                "[MEMORY] Could not resolve extraction model via catalog: %s. "
+                "Falling back to llm_service default.",
+                e,
+            )
+            extraction_model = None
+
+        # Initialize memory extractor with catalog-resolved model
+        self.extractor = MemoryExtractor(extraction_model=extraction_model)
 
         logger.info(f"MemoryManager initialized for user {user_id}")
 

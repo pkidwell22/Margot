@@ -2,7 +2,7 @@
 
 import pytest
 from unittest.mock import Mock, MagicMock, patch
-from app.mcp.tools.sheets_tools import SheetsTools
+from app.services.google_cloud.tools.sheets_tools import SheetsTools
 
 
 @pytest.fixture
@@ -16,7 +16,7 @@ def mock_credentials():
 @pytest.fixture
 def sheets_tools(mock_credentials):
     """Create SheetsTools instance with mocked credentials."""
-    with patch('app.mcp.tools.sheets_tools.build') as mock_build:
+    with patch('app.services.google_cloud.tools.sheets_tools.build') as mock_build:
         mock_service = MagicMock()
         mock_build.return_value = mock_service
         tools = SheetsTools(credentials=mock_credentials)
@@ -652,3 +652,397 @@ class TestSpreadsheetBatchUpdate:
 
         with pytest.raises(HttpError):
             sheets_tools.spreadsheet_batch_update('test_id', [{'invalidRequest': {}}])
+
+
+# ============================================================
+# Semantic Selectors
+# ============================================================
+
+
+class TestFindRows:
+    """Tests for header-aware row lookup."""
+
+    def _mock_get_values(self, sheets_tools, call_responses):
+        """Set up sequential return values for get().execute()."""
+        sheets_tools.service.spreadsheets().values().get().execute.side_effect = call_responses
+
+    def test_find_rows_single_match(self, sheets_tools):
+        """Single row matches the filter."""
+        self._mock_get_values(sheets_tools, [
+            # Header row read
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status", "Owner"]]},
+            # Data rows read
+            {"range": "'Sheet1'!2:10002", "values": [
+                ["Fix LCP", "Not Started", "Patrick"],
+                ["Add alt text", "Done", "Web Team"],
+                ["Audit images", "Not Started", "Web Team"],
+            ]},
+        ])
+
+        result = sheets_tools.find_rows(
+            "sheet_123", "Sheet1", 1, {"Task": "Fix LCP"}
+        )
+
+        assert result["match_count"] == 1
+        assert result["matched_rows"][0]["row_number"] == 2
+        assert result["matched_rows"][0]["data"]["Task"] == "Fix LCP"
+        assert result["matched_rows"][0]["data"]["Status"] == "Not Started"
+        assert result["total_rows"] == 3
+        assert result["headers"] == ["Task", "Status", "Owner"]
+
+    def test_find_rows_multiple_matches(self, sheets_tools):
+        """Multiple rows match the filter."""
+        self._mock_get_values(sheets_tools, [
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status", "Owner"]]},
+            {"range": "'Sheet1'!2:10002", "values": [
+                ["Fix LCP", "Not Started", "Patrick"],
+                ["Add alt text", "Not Started", "Web Team"],
+            ]},
+        ])
+
+        result = sheets_tools.find_rows(
+            "sheet_123", "Sheet1", 1, {"Status": "Not Started"}
+        )
+
+        assert result["match_count"] == 2
+
+    def test_find_rows_no_match(self, sheets_tools):
+        """No rows match the filter."""
+        self._mock_get_values(sheets_tools, [
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status"]]},
+            {"range": "'Sheet1'!2:10002", "values": [
+                ["Fix LCP", "Done"],
+            ]},
+        ])
+
+        result = sheets_tools.find_rows(
+            "sheet_123", "Sheet1", 1, {"Status": "In Progress"}
+        )
+
+        assert result["match_count"] == 0
+        assert result["matched_rows"] == []
+
+    def test_find_rows_no_filters(self, sheets_tools):
+        """No filters returns all rows."""
+        self._mock_get_values(sheets_tools, [
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status"]]},
+            {"range": "'Sheet1'!2:10002", "values": [
+                ["A", "Done"],
+                ["B", "Open"],
+            ]},
+        ])
+
+        result = sheets_tools.find_rows("sheet_123", "Sheet1", 1)
+
+        assert result["match_count"] == 2
+        assert result["total_rows"] == 2
+
+    def test_find_rows_invalid_filter_column(self, sheets_tools):
+        """Filter on a column that doesn't exist in headers."""
+        self._mock_get_values(sheets_tools, [
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status"]]},
+            {"range": "'Sheet1'!2:10002", "values": [
+                ["A", "Done"],
+            ]},
+        ])
+
+        with pytest.raises(ValueError, match="not found in headers"):
+            sheets_tools.find_rows(
+                "sheet_123", "Sheet1", 1, {"BadColumn": "value"}
+            )
+
+    def test_find_rows_multi_filter(self, sheets_tools):
+        """AND logic: both filter conditions must match."""
+        self._mock_get_values(sheets_tools, [
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status", "Owner"]]},
+            {"range": "'Sheet1'!2:10002", "values": [
+                ["Fix LCP", "Not Started", "Patrick"],
+                ["Add alt", "Not Started", "Web Team"],
+            ]},
+        ])
+
+        result = sheets_tools.find_rows(
+            "sheet_123", "Sheet1", 1,
+            {"Status": "Not Started", "Owner": "Patrick"}
+        )
+
+        assert result["match_count"] == 1
+        assert result["matched_rows"][0]["data"]["Task"] == "Fix LCP"
+
+
+class TestUpdateCellByLookup:
+    """Tests for single-cell update via semantic lookup."""
+
+    def _mock_get_values(self, sheets_tools, call_responses):
+        sheets_tools.service.spreadsheets().values().get().execute.side_effect = call_responses
+
+    def test_update_cell_happy_path(self, sheets_tools):
+        """Update a single cell by row match + column name."""
+        self._mock_get_values(sheets_tools, [
+            # _build_header_map call
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status", "Owner"]]},
+            # find_rows header read (called internally)
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status", "Owner"]]},
+            # find_rows data read
+            {"range": "'Sheet1'!2:10002", "values": [
+                ["Fix LCP", "Not Started", "Patrick"],
+                ["Add alt", "Done", "Web Team"],
+            ]},
+        ])
+        sheets_tools.service.spreadsheets().values().update().execute.return_value = {
+            "updatedRange": "'Sheet1'!B2",
+            "updatedRows": 1,
+            "updatedColumns": 1,
+            "updatedCells": 1,
+        }
+
+        result = sheets_tools.update_cell_by_lookup(
+            "sheet_123", "Sheet1", 1,
+            row_match={"Task": "Fix LCP"},
+            column_name="Status",
+            new_value="In Progress",
+        )
+
+        assert result["updated_cell"] == "'Sheet1'!B2"
+        assert result["old_value"] == "Not Started"
+        assert result["new_value"] == "In Progress"
+        assert result["row_number"] == 2
+
+    def test_update_cell_ambiguous_rows(self, sheets_tools):
+        """Fails when 2+ rows match the filter."""
+        self._mock_get_values(sheets_tools, [
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status"]]},
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status"]]},
+            {"range": "'Sheet1'!2:10002", "values": [
+                ["Fix LCP", "Not Started"],
+                ["Fix LCP", "Not Started"],
+            ]},
+        ])
+
+        with pytest.raises(ValueError, match="Ambiguous"):
+            sheets_tools.update_cell_by_lookup(
+                "sheet_123", "Sheet1", 1,
+                row_match={"Task": "Fix LCP"},
+                column_name="Status",
+                new_value="Done",
+            )
+
+    def test_update_cell_no_match(self, sheets_tools):
+        """Fails when no rows match the filter."""
+        self._mock_get_values(sheets_tools, [
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status"]]},
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status"]]},
+            {"range": "'Sheet1'!2:10002", "values": [
+                ["Fix LCP", "Done"],
+            ]},
+        ])
+
+        with pytest.raises(ValueError, match="No rows match"):
+            sheets_tools.update_cell_by_lookup(
+                "sheet_123", "Sheet1", 1,
+                row_match={"Task": "MISSING"},
+                column_name="Status",
+                new_value="Done",
+            )
+
+    def test_update_cell_invalid_column(self, sheets_tools):
+        """Fails when column_name doesn't exist in headers."""
+        self._mock_get_values(sheets_tools, [
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status"]]},
+        ])
+
+        with pytest.raises(ValueError, match="not found in headers"):
+            sheets_tools.update_cell_by_lookup(
+                "sheet_123", "Sheet1", 1,
+                row_match={"Task": "X"},
+                column_name="BadCol",
+                new_value="val",
+            )
+
+
+class TestUpdateRowByLookup:
+    """Tests for multi-cell row update via semantic lookup."""
+
+    def _mock_get_values(self, sheets_tools, call_responses):
+        sheets_tools.service.spreadsheets().values().get().execute.side_effect = call_responses
+
+    def test_update_row_happy_path(self, sheets_tools):
+        """Update multiple cells in a row via batch_update_values."""
+        self._mock_get_values(sheets_tools, [
+            # _build_header_map
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status", "Owner"]]},
+            # find_rows header
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status", "Owner"]]},
+            # find_rows data
+            {"range": "'Sheet1'!2:10002", "values": [
+                ["Fix LCP", "Not Started", "Web Team"],
+            ]},
+        ])
+        # batch_update_values uses values().batchUpdate()
+        sheets_tools.service.spreadsheets().values().batchUpdate().execute.return_value = {
+            "responses": [
+                {"updatedCells": 1, "updatedRows": 1, "updatedColumns": 1},
+                {"updatedCells": 1, "updatedRows": 1, "updatedColumns": 1},
+            ],
+        }
+
+        result = sheets_tools.update_row_by_lookup(
+            "sheet_123", "Sheet1", 1,
+            row_match={"Task": "Fix LCP"},
+            updates={"Status": "Done", "Owner": "Patrick"},
+        )
+
+        assert result["row_number"] == 2
+        assert len(result["updated_cells"]) == 2
+        assert len(result["changes"]) == 2
+        status_change = next(c for c in result["changes"] if c["column"] == "Status")
+        assert status_change["old"] == "Not Started"
+        assert status_change["new"] == "Done"
+
+    def test_update_row_ambiguous(self, sheets_tools):
+        """Fails when 2+ rows match."""
+        self._mock_get_values(sheets_tools, [
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status"]]},
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status"]]},
+            {"range": "'Sheet1'!2:10002", "values": [
+                ["X", "A"],
+                ["X", "B"],
+            ]},
+        ])
+
+        with pytest.raises(ValueError, match="Ambiguous"):
+            sheets_tools.update_row_by_lookup(
+                "sheet_123", "Sheet1", 1,
+                row_match={"Task": "X"},
+                updates={"Status": "Done"},
+            )
+
+    def test_update_row_no_match(self, sheets_tools):
+        """Fails when no rows match."""
+        self._mock_get_values(sheets_tools, [
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status"]]},
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status"]]},
+            {"range": "'Sheet1'!2:10002", "values": [
+                ["A", "Done"],
+            ]},
+        ])
+
+        with pytest.raises(ValueError, match="No rows match"):
+            sheets_tools.update_row_by_lookup(
+                "sheet_123", "Sheet1", 1,
+                row_match={"Task": "MISSING"},
+                updates={"Status": "Done"},
+            )
+
+    def test_update_row_invalid_column(self, sheets_tools):
+        """Fails when update column doesn't exist."""
+        self._mock_get_values(sheets_tools, [
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status"]]},
+        ])
+
+        with pytest.raises(ValueError, match="not found in headers"):
+            sheets_tools.update_row_by_lookup(
+                "sheet_123", "Sheet1", 1,
+                row_match={"Task": "A"},
+                updates={"BadCol": "val"},
+            )
+
+
+# ============================================================
+# Edge Cases — headers, quoting, case sensitivity
+# ============================================================
+
+
+class TestSemanticEdgeCases:
+
+    def _mock_get_values(self, sheets_tools, call_responses):
+        sheets_tools.service.spreadsheets().values().get().execute.side_effect = call_responses
+
+    def test_header_row_not_1(self, sheets_tools):
+        """Use header_row=3 to skip decorative rows."""
+        self._mock_get_values(sheets_tools, [
+            # Header read at row 3
+            {"range": "'Sheet1'!3:3", "values": [["Task", "Status"]]},
+            # Data rows starting at row 4
+            {"range": "'Sheet1'!4:10004", "values": [
+                ["Fix LCP", "Not Started"],
+            ]},
+        ])
+
+        result = sheets_tools.find_rows(
+            "sheet_123", "Sheet1", header_row=3, filters={"Task": "Fix LCP"}
+        )
+
+        assert result["match_count"] == 1
+        assert result["matched_rows"][0]["row_number"] == 4
+
+    def test_case_insensitive_filter(self, sheets_tools):
+        """Filter key 'status' matches header 'Status'."""
+        self._mock_get_values(sheets_tools, [
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status"]]},
+            {"range": "'Sheet1'!2:10002", "values": [
+                ["Fix LCP", "Not Started"],
+            ]},
+        ])
+
+        result = sheets_tools.find_rows(
+            "sheet_123", "Sheet1", 1, {"status": "Not Started"}
+        )
+
+        assert result["match_count"] == 1
+
+    def test_case_insensitive_column_name(self, sheets_tools):
+        """column_name='status' matches header 'Status'."""
+        self._mock_get_values(sheets_tools, [
+            # _build_header_map
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status"]]},
+            # find_rows header
+            {"range": "'Sheet1'!1:1", "values": [["Task", "Status"]]},
+            # find_rows data
+            {"range": "'Sheet1'!2:10002", "values": [
+                ["Fix LCP", "Not Started"],
+            ]},
+        ])
+        sheets_tools.service.spreadsheets().values().update().execute.return_value = {
+            "updatedCells": 1,
+        }
+
+        result = sheets_tools.update_cell_by_lookup(
+            "sheet_123", "Sheet1", 1,
+            row_match={"task": "Fix LCP"},
+            column_name="status",
+            new_value="Done",
+        )
+
+        assert result["row_number"] == 2
+
+    def test_duplicate_header_refused(self, sheets_tools):
+        """Duplicate headers after normalization raise ValueError."""
+        self._mock_get_values(sheets_tools, [
+            {"range": "'Sheet1'!1:1", "values": [["Status", "Task", "status"]]},
+        ])
+
+        with pytest.raises(ValueError, match="Duplicate header"):
+            sheets_tools.find_rows("sheet_123", "Sheet1", 1)
+
+    def test_sheet_name_with_apostrophe(self, sheets_tools):
+        """Sheet names containing apostrophes are properly escaped."""
+        self._mock_get_values(sheets_tools, [
+            {"range": "'Patrick''s Sheet'!1:1", "values": [["Task", "Status"]]},
+            {"range": "'Patrick''s Sheet'!2:10002", "values": [
+                ["Fix LCP", "Done"],
+            ]},
+        ])
+
+        result = sheets_tools.find_rows(
+            "sheet_123", "Patrick's Sheet", 1, {"Task": "Fix LCP"}
+        )
+
+        assert result["match_count"] == 1
+
+    def test_quote_sheet_name_static(self):
+        """Unit test for the _quote_sheet_name helper."""
+        from app.services.google_cloud.tools.sheets_tools import SheetsTools
+        assert SheetsTools._quote_sheet_name("Sheet1") == "'Sheet1'"
+        assert SheetsTools._quote_sheet_name("Patrick's Sheet") == "'Patrick''s Sheet'"
+        assert SheetsTools._quote_sheet_name("It's a 'test'") == "'It''s a ''test'''"

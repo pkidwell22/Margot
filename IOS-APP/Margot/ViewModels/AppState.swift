@@ -14,6 +14,25 @@ final class AppState {
     /// Connection monitor
     let connectionMonitor = ConnectionMonitor()
 
+    /// Last active conversation ID (persisted to UserDefaults)
+    var lastActiveConversationId: String? {
+        get { UserDefaults.standard.string(forKey: "lastActiveConversationId") }
+        set { UserDefaults.standard.set(newValue, forKey: "lastActiveConversationId") }
+    }
+
+    /// Set current conversation and persist to UserDefaults
+    func setCurrentConversation(_ id: String?) {
+        currentConversationId = id
+        lastActiveConversationId = id
+    }
+
+    /// Restore selection from storage on launch (just sets the ID, doesn't load messages)
+    func restoreSelectionFromStorage() {
+        if let storedId = lastActiveConversationId {
+            currentConversationId = storedId
+        }
+    }
+
     /// Toggle sidebar visibility
     func toggleSidebar() {
         withAnimation(Constants.Animation.standard) {

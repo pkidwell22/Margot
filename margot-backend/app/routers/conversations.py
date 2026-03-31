@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from typing import Optional, List
 import uuid
+from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,11 +24,31 @@ from app.models.conversation import (
 
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
+CANONICAL_USER_ID = "c1d707fd-3cee-4ad4-a20d-3ba4eda2258e"
 
 
 def get_conversation_service() -> ConversationService:
     """Dependency for ConversationService."""
     return ConversationService()
+
+
+@router.get("/resolve-user-id")
+async def resolve_user_id(
+    candidate_user_id: Optional[str] = Query(
+        None,
+        description="Preferred user_id from client; server enforces canonical user_id for cross-client sync",
+    ),
+):
+    """Return the canonical user_id used for cross-device conversation/task sync."""
+
+    candidate = (candidate_user_id or "").strip()
+    source = "candidate" if candidate == CANONICAL_USER_ID else "canonical_lock"
+
+    return {
+        "user_id": CANONICAL_USER_ID,
+        "source": source,
+        "has_activity": True,
+    }
 
 
 @router.post("/{conversation_id}/generate-title")
@@ -50,6 +71,33 @@ async def generate_title(
     try:
         title = await service.generate_title(db, conversation_id)
         return {"title": title}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/retitle-recent")
+async def retitle_recent_conversations(
+    user_id: str = Query(..., description="User ID for authorization"),
+    days: int = Query(30, ge=1, le=365, description="Lookback window in days"),
+    limit: int = Query(200, ge=1, le=500, description="Maximum conversations to scan"),
+    force: bool = Query(
+        False,
+        description="Retitle all recent non-manual conversations, not just generic titles",
+    ),
+    db: AsyncSession = Depends(get_db),
+    service: ConversationService = Depends(get_conversation_service),
+):
+    """Backfill better titles for recent conversations while preserving manual renames."""
+
+    try:
+        result = await service.retitle_recent_conversations(
+            db=db,
+            user_id=user_id,
+            days=days,
+            limit=limit,
+            force=force,
+        )
+        return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -216,13 +264,26 @@ async def get_conversation(
 async def get_conversation_messages(
     conversation_id: uuid.UUID,
     user_id: str = Query(..., description="User ID for authorization"),
+    limit: int = Query(50, ge=1, le=200, description="Messages per page"),
+    before: Optional[str] = Query(
+        None, description="Load messages before this ISO timestamp"
+    ),
     db: AsyncSession = Depends(get_db),
     service: ConversationService = Depends(get_conversation_service),
 ):
-    """Get all messages for a conversation."""
+    """Get paginated messages for a conversation."""
     try:
-        messages = await service.get_conversation_messages(db, conversation_id, user_id)
-        return {"conversation_id": str(conversation_id), "messages": messages}
+        before_dt = None
+        if before:
+            before_dt = datetime.fromisoformat(before.replace("Z", "+00:00"))
+
+        return await service.get_conversation_messages(
+            db,
+            conversation_id,
+            user_id,
+            limit=limit,
+            before=before_dt,
+        )
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
@@ -231,7 +292,9 @@ async def get_conversation_messages(
 async def export_conversation(
     conversation_id: uuid.UUID,
     user_id: str = Query(..., description="User ID for authorization"),
-    format: str = Query("json", pattern="^(json|markdown)$", description="Export format"),
+    format: str = Query(
+        "json", pattern="^(json|markdown)$", description="Export format"
+    ),
     db: AsyncSession = Depends(get_db),
     service: ConversationService = Depends(get_conversation_service),
 ):

@@ -62,13 +62,23 @@ export function BulkDeleteConfirmModal({
 
         <div className="modal-body">
           <div className="modal-warning">
-            <div className="modal-warning-icon">⚠</div>
+            <div className="modal-warning-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path
+                  d="M8 2.25L14 13H2L8 2.25Z"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  strokeLinejoin="round"
+                />
+                <path d="M8 6V9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                <circle cx="8" cy="11.4" r="0.8" fill="currentColor" />
+              </svg>
+            </div>
             <div className="modal-warning-text">
-              <p className="modal-warning-title">This action cannot be undone</p>
+              <p className="modal-warning-eyebrow">Permanent action</p>
+              <p className="modal-warning-title">These conversations will be removed from your library.</p>
               <p className="modal-warning-message">
-                Are you sure you want to delete {selectedCount} selected
-                {selectedCount === 1 ? ' conversation' : ' conversations'}?
-                All messages will be permanently removed.
+                Delete <span className="modal-inline-emphasis">{selectedCount} selected {selectedCount === 1 ? 'conversation' : 'conversations'}</span> and permanently remove every message in them.
               </p>
             </div>
           </div>

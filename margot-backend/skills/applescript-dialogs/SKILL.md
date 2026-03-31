@@ -22,6 +22,9 @@ tags:
   - ui
   - input
 max_context_tokens: 1200
+slash_commands:
+  - applescript-dialogs
+
 ---
 
 # Dialog Boxes with AppleScript

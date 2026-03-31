@@ -38,6 +38,9 @@ allowed_tools:
   - browser_tab_list
 force_inject: false
 available_only: false
+slash_commands:
+  - error-recovery
+
 ---
 
 # Error Recovery Strategies

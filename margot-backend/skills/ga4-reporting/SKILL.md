@@ -12,6 +12,10 @@ triggers:
   - traffic report
   - show traffic
   - website traffic
+  - product sales
+  - top products
+  - best selling products
+  - items purchased
   - page views
   - bounce rate
   - revenue
@@ -24,6 +28,9 @@ tags:
   - reporting
 max_context_tokens: 1200
 force_inject: true
+slash_commands:
+  - ga4-reporting
+
 ---
 
 # GA4 Reporting Guidelines
@@ -35,10 +42,18 @@ When the user asks about website traffic, analytics, or GA4 reports, use the Goo
 ## Property Selection
 
 - **Gate Depot**: Property ID `[CLIENT_PROPERTY_ID]` - Default for Gate Depot queries
-- **Light Exports**: Property ID `346108691` - For Light Exports queries
-- **Mountain Meadow**: Property ID `388485174` - For Mountain Meadow queries
+- **Light Exports**: Property ID `344682311` - For Light Exports queries
+- **Advanced Quality Plumbing**: Property ID `528927110` - For Advanced Quality Plumbing queries
+- **Rapid Baths**: Property ID `481473063` - For Rapid Baths queries
+- **Google Merch Shop Demo**: Property ID `213025502` - Use only when the user explicitly asks for demo analytics or Google Merch Shop data
 
 If the user doesn't specify which property, ask for clarification or use Gate Depot as the default.
+
+## Demo Properties
+
+- **Demo Account** -> **GA4 - Google Merch Shop** -> Property ID `213025502`
+- Treat this as a demo-only property, not a default business property.
+- Good for walkthroughs, screenshots, and example analytics queries when the user wants non-client demo data.
 
 ## Common Metrics
 
@@ -52,6 +67,8 @@ If the user doesn't specify which property, ask for clarification or use Gate De
 | `screenPageViews` | Total page views |
 | `engagementRate` | Engaged sessions percentage |
 | `conversions` | Total conversion events |
+| `itemRevenue` | Revenue attributed to individual products |
+| `itemsPurchased` | Quantity of products purchased |
 
 ## Common Dimensions
 
@@ -61,6 +78,10 @@ If the user doesn't specify which property, ask for clarification or use Gate De
 - `sessionDefaultChannelGroup` - Traffic source (Organic, Direct, Referral, etc.)
 - `pagePath` - Individual page performance
 - `landingPage` - Entry pages
+- `itemName` - Product-level sales detail
+- `itemId` - SKU/product ID detail
+- `itemCategory` - Product category performance
+- `yearMonth` - Monthly product/revenue rollups
 
 ## Date Ranges
 
@@ -76,3 +97,23 @@ If the user doesn't specify which property, ask for clarification or use Gate De
 3. **Show trends**: Compare to previous period when useful
 4. **Highlight key insights**: Call out notable changes or patterns
 5. **Keep it concise**: Summarize key metrics, don't overwhelm with data
+
+## Enhanced Conversions + Product-Level Reporting
+
+If the user asks about product sales, top sellers, or monthly product revenue,
+default to ecommerce-level GA4 analysis (not only sitewide traffic metrics).
+
+### Query Pattern for Monthly Product Sales
+
+- Use dimensions: `yearMonth`, `itemName`
+- Use metrics: `itemRevenue`, `itemsPurchased`
+- Use a monthly range by default (last 3-12 months based on user request)
+
+### Response Expectations
+
+1. Show product-level rows by month
+2. Include monthly totals (revenue + quantity)
+3. Call out top products and notable month-over-month movement
+4. If item-level metrics are empty, explicitly state ecommerce item events may
+   not be present for that period and recommend verifying GA4 purchase/item
+   tagging

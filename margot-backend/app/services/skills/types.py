@@ -15,27 +15,29 @@ from typing import List, Optional, Literal, Dict, Any
 # ─────────────────────────────────────────────────────────────────────────────
 
 SCORING_WEIGHTS: Dict[str, int] = {
-    "trigger_exact": 100,     # Full phrase match in task
-    "trigger_partial": 40,    # 60%+ words match
-    "domain_match": 80,       # URL domain matches skill domain
-    "url_pattern": 60,        # URL matches glob pattern
-    "tag_match": 20,          # Tag word appears in task
+    "trigger_exact": 100,  # Full phrase match in task
+    "trigger_partial": 40,  # 60%+ words match
+    "domain_match": 80,  # URL domain matches skill domain
+    "url_pattern": 60,  # URL matches glob pattern
+    "tag_match": 20,  # Tag word appears in task
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Token Budget Defaults
 # ─────────────────────────────────────────────────────────────────────────────
 
-DEFAULT_SKILL_TOKEN_BUDGET = 2000   # Total tokens for selected skills
-DEFAULT_SKILL_MAX_CONTEXT = 1500    # Max tokens per individual skill
+DEFAULT_SKILL_TOKEN_BUDGET = 2000  # Total tokens for selected skills
+DEFAULT_SKILL_MAX_CONTEXT = 1500  # Max tokens per individual skill
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Agent Types
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 class AgentType(str, Enum):
     """Types of agents that can use skills."""
+
     BROWSER = "browser"
     COORDINATOR = "coordinator"
     DESKTOP = "desktop"
@@ -60,6 +62,9 @@ ReasonKind = Literal[
     "domain_match",
     "url_pattern",
     "tag_match",
+    "force_phrase",
+    "slash_alias",
+    "manual_ui_injection",
     "agent_type_mismatch",
 ]
 
@@ -67,6 +72,7 @@ ReasonKind = Literal[
 @dataclass
 class SkillMatchReason:
     """A single reason contributing to a skill's match score."""
+
     kind: ReasonKind
     weight: int
     detail: str  # e.g., "Matched trigger: 'search for jobs'"
@@ -76,9 +82,11 @@ class SkillMatchReason:
 # Skill Match Result
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 @dataclass
 class SkillMatch:
     """Result of scoring a skill against a task/URL."""
+
     name: str
     score: int
     reasons: List[SkillMatchReason] = field(default_factory=list)
@@ -96,6 +104,7 @@ class SkillMatch:
 @dataclass
 class SelectedSkill(SkillMatch):
     """A skill that has been selected, including its content."""
+
     content: str = ""
     description: str = ""
     force_inject: bool = False
@@ -106,9 +115,11 @@ class SelectedSkill(SkillMatch):
 # Skill Selection Result
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 @dataclass
 class SkillSelectionResult:
     """Complete result of skill selection for a task."""
+
     task: str
     url: Optional[str]
     agent_type: AgentType
@@ -137,23 +148,27 @@ class SkillSelectionResult:
 # Skill Re-evaluation Policy
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 @dataclass
 class SkillReevalPolicy:
     """Policy for when to re-evaluate skill selection during execution."""
-    on_domain_change: bool = True      # Re-eval when URL domain changes
-    on_consecutive_failures: int = 3   # Re-eval after N consecutive failures (0 = never)
-    on_tool_not_found: bool = True     # Re-eval when a tool call isn't in allowed_tools
+
+    on_domain_change: bool = True  # Re-eval when URL domain changes
+    on_consecutive_failures: int = 3  # Re-eval after N consecutive failures (0 = never)
+    on_tool_not_found: bool = True  # Re-eval when a tool call isn't in allowed_tools
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Per-Agent Threshold Configuration
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 @dataclass
 class AgentThresholds:
     """Thresholds for skill partitioning by agent type."""
+
     high: int  # Score >= high → inject tier
-    low: int   # Score >= low (but < high) → available tier; < low → ignored
+    low: int  # Score >= low (but < high) → available tier; < low → ignored
 
 
 AGENT_THRESHOLDS: Dict[AgentType, AgentThresholds] = {
@@ -173,6 +188,7 @@ def get_thresholds(agent_type: AgentType) -> AgentThresholds:
 # Partitioned Skills Result
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 @dataclass
 class PartitionedSkills:
     """
@@ -182,6 +198,7 @@ class PartitionedSkills:
     - available: Medium-confidence skills (name + description only), loadable via read_skill
     - ignored: Low-confidence skills that are discarded
     """
+
     inject: List[SelectedSkill] = field(default_factory=list)
     available: List[SkillMatch] = field(default_factory=list)
     ignored: List[SkillMatch] = field(default_factory=list)

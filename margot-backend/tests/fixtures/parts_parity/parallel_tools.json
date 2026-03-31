@@ -1,0 +1,23 @@
+{
+  "name": "parallel_tools",
+  "description": "Two tools executed in parallel within a single step",
+  "events": [
+    {"type": "trace", "event": "step_start", "data": {"step": 1}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 1, "text": "Checking current evidence for: Compare these two topics", "is_partial": false}},
+    {"type": "trace", "event": "tool_start", "data": {"step": 1, "call_id": "tc_p1", "tool_name": "search_web", "display_name": "Web Search", "category": "search", "input_summary": "Searching: \"topic A\"", "parallel_group": "pg_abc"}},
+    {"type": "trace", "event": "tool_start", "data": {"step": 1, "call_id": "tc_p2", "tool_name": "search_web", "display_name": "Web Search", "category": "search", "input_summary": "Searching: \"topic B\"", "parallel_group": "pg_abc"}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 1, "text": "Using 2 Web Search to gather the missing evidence for this step.", "is_partial": true}},
+    {"type": "trace", "event": "tool_complete", "data": {"call_id": "tc_p1", "status": "success", "duration_ms": 900, "output_summary": "Found 4 results", "output_type": "json"}},
+    {"type": "trace", "event": "tool_complete", "data": {"call_id": "tc_p2", "status": "success", "duration_ms": 1100, "output_summary": "Found 6 results", "output_type": "json"}},
+    {"type": "trace", "event": "reasoning", "data": {"step": 1, "text": "Found: Web Search: 4 results; Web Search: 6 results. Ready to write the response.", "is_partial": true}},
+    {"type": "trace", "event": "step_complete", "data": {"step": 1, "has_more": false}},
+    {"type": "content", "content": "Here is the comparison between the two topics."}
+  ],
+  "expected_parts": [
+    {"type": "reasoning", "text": "Checking current evidence for: Compare these two topics", "source": "coordinator", "step": 1},
+    {"type": "tool", "callId": "tc_p1", "toolName": "search_web", "displayName": "Web Search", "category": "search", "status": "success", "inputSummary": "Searching: \"topic A\"", "outputSummary": "Found 4 results", "outputType": "json", "durationMs": 900, "step": 1},
+    {"type": "tool", "callId": "tc_p2", "toolName": "search_web", "displayName": "Web Search", "category": "search", "status": "success", "inputSummary": "Searching: \"topic B\"", "outputSummary": "Found 6 results", "outputType": "json", "durationMs": 1100, "step": 1},
+    {"type": "reasoning", "text": "Using 2 Web Search to gather the missing evidence for this step.\nFound: Web Search: 4 results; Web Search: 6 results. Ready to write the response.", "source": "coordinator", "step": 1},
+    {"type": "text", "content": "Here is the comparison between the two topics."}
+  ]
+}

@@ -55,6 +55,7 @@ class CreateTaskRequest(BaseModel):
     notify_on_failure: bool = True
     notify_on_success: bool = False
     metadata: Optional[dict] = None
+    tags: Optional[list[str]] = None
     # V2 fields
     execution_preset: str = "standard"
     continuation_enabled: Optional[bool] = None  # None = derive from preset
@@ -79,6 +80,7 @@ class UpdateTaskRequest(BaseModel):
     notify_on_failure: Optional[bool] = None
     notify_on_success: Optional[bool] = None
     metadata: Optional[dict] = None
+    tags: Optional[list[str]] = None
     # V2 fields
     execution_preset: Optional[str] = None
     continuation_enabled: Optional[bool] = None
@@ -277,6 +279,70 @@ def _serialize_json(val) -> str:
     return json.dumps(val)
 
 
+def _normalize_tags(tags: Optional[list[str] | str]) -> list[str]:
+    """Normalize task tags to unique lowercase strings."""
+    if tags is None:
+        return []
+
+    if isinstance(tags, str):
+        tags = [tags]
+    if not isinstance(tags, list):
+        return []
+
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for tag in tags:
+        if not isinstance(tag, str):
+            continue
+        clean = tag.strip().lower()
+        if not clean or clean in seen:
+            continue
+        normalized.append(clean)
+        seen.add(clean)
+
+    return normalized
+
+
+def _merge_metadata_tags(
+    metadata: Optional[dict],
+    tags: Optional[list[str] | str],
+    *,
+    tags_provided: bool,
+) -> dict:
+    """Merge normalized tags into metadata, removing tags when explicitly empty."""
+    merged = dict(metadata) if isinstance(metadata, dict) else {}
+    if not tags_provided:
+        return merged
+
+    normalized_tags = _normalize_tags(tags)
+    if normalized_tags:
+        merged["tags"] = normalized_tags
+    else:
+        merged.pop("tags", None)
+    return merged
+
+
+def _extract_tags_from_metadata(metadata: Optional[dict]) -> list[str]:
+    """Extract normalized tags from task metadata for API responses."""
+    if not isinstance(metadata, dict):
+        return []
+    return _normalize_tags(metadata.get("tags"))
+
+
+def _normalize_execution_run_diagnostics(value: object) -> dict:
+    """Normalize task execution diagnostics payload from DB row."""
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            return {}
+    return {}
+
+
 def _task_response(row: dict) -> dict:
     """Format a DB row into an API response dict."""
     current_eid = row.get("current_execution_id")
@@ -292,6 +358,7 @@ def _task_response(row: dict) -> dict:
         # stop indicators so UI does not get stuck in "Stopping...".
         cancellation_requested_at = None
 
+    metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
     return {
         "id": str(row["id"]),
         "name": row["name"],
@@ -325,7 +392,8 @@ def _task_response(row: dict) -> dict:
         "consecutive_errors": row.get("consecutive_errors", 0),
         "notify_on_failure": row.get("notify_on_failure", True),
         "notify_on_success": row.get("notify_on_success", False),
-        "metadata": row.get("metadata", {}),
+        "metadata": metadata,
+        "tags": _extract_tags_from_metadata(metadata),
         # V2 fields
         "execution_preset": row.get("execution_preset", "short"),
         "runtime_needs_upgrade": check_runtime_needs_upgrade(row),
@@ -346,6 +414,7 @@ def _task_response(row: dict) -> dict:
 
 
 def _execution_response(row: dict) -> dict:
+    run_diagnostics = _normalize_execution_run_diagnostics(row.get("run_diagnostics"))
     return {
         "id": str(row["id"]),
         "task_id": str(row["task_id"]),
@@ -361,6 +430,7 @@ def _execution_response(row: dict) -> dict:
         "slice_count": row.get("slice_count", 0),
         "continuation_count": row.get("continuation_count", 0),
         "max_runtime_reached": row.get("max_runtime_reached", False),
+        "run_diagnostics": run_diagnostics,
         "started_at": row.get("started_at").isoformat()
         if row.get("started_at")
         else None,
@@ -460,7 +530,9 @@ async def create_task(
             status_code=422, detail=f"Invalid execution_preset: {body.execution_preset}"
         )
 
-    # Resolve preset to get effective values
+    # Resolve preset to derive defaults for fields the client didn't send.
+    # This is a write-time convenience — the executor re-resolves at runtime
+    # (see execution_presets.py header for why both call sites exist).
     preset_task = {
         "execution_preset": body.execution_preset,
         "timeout_seconds": body.timeout_seconds,
@@ -504,8 +576,17 @@ async def create_task(
 
         task_id = uuid4()
         task_dict = body.model_dump()
+        merged_metadata = _merge_metadata_tags(
+            body.metadata,
+            body.tags,
+            tags_provided=body.tags is not None,
+        )
         task_dict["id"] = task_id
         task_dict["user_id"] = user_id
+        # run_count tracks completed executions (not individual slices).
+        # Incremented by task_executor._release_task only on terminal
+        # completion — continuation slices do not bump it.
+        # For "once" mode, compute_next_run returns None when run_count > 0.
         task_dict["run_count"] = 0
 
         # Parse due_at if provided
@@ -554,7 +635,7 @@ async def create_task(
                 "timeout_seconds": effective_timeout,
                 "notify_on_failure": body.notify_on_failure,
                 "notify_on_success": body.notify_on_success,
-                "metadata": _serialize_json(body.metadata),
+                "metadata": _serialize_json(merged_metadata),
                 "execution_preset": body.execution_preset,
                 "continuation_enabled": continuation_enabled,
                 "max_total_runtime_seconds": max_total_runtime,
@@ -649,6 +730,9 @@ async def update_task(
     if not updates:
         raise HTTPException(status_code=422, detail="No fields to update")
 
+    tags_provided = "tags" in updates
+    tags_update = updates.pop("tags", None) if tags_provided else None
+
     if (
         "schedule_mode" in updates
         and updates["schedule_mode"] not in VALID_SCHEDULE_MODES
@@ -668,6 +752,14 @@ async def update_task(
             raise HTTPException(status_code=404, detail="Task not found")
 
         task_dict = dict(row)
+
+        if tags_provided:
+            metadata_source = updates.get("metadata", task_dict.get("metadata"))
+            updates["metadata"] = _merge_metadata_tags(
+                metadata_source,
+                tags_update,
+                tags_provided=True,
+            )
 
         # Build SET clause dynamically
         set_parts = ["updated_at = NOW()"]
@@ -857,8 +949,19 @@ async def run_task(
 ):
     """Manually trigger a task execution with atomic dedupe.
 
-    Uses SELECT ... FOR UPDATE to prevent manual-vs-scheduler races.
-    Returns existing execution_id if task is already running with an active lease.
+    Manual run lifecycle (differs from scheduler path):
+    1. SELECT ... FOR UPDATE locks the task row to prevent race with the
+       scheduler's _claim_batch or a concurrent manual trigger.
+    2. If an active lease already exists, returns the existing execution_id
+       (dedupe — the caller sees "already_running").
+    3. Otherwise, pre-creates the task_executions row and sets the lease
+       atomically INSIDE the transaction.  The executor receives
+       pre_claimed_execution_id so it skips its own claim step.
+    4. Background task dispatches executor with manual=True.
+
+    The scheduler path differs: the executor itself creates the execution
+    row during _claim_batch.  Manual runs pre-create it here so the API
+    can return the execution_id synchronously.
     """
     async with get_db_session() as db:
         # Lock row to prevent manual-vs-scheduler race
@@ -972,9 +1075,13 @@ async def stop_task(
 ):
     """Set cancellation flag. Executor detects in heartbeat (~15s)."""
     async with get_db_session() as db:
-        # Use (is_running = TRUE OR current_execution_id IS NOT NULL)
-        # because continuation gaps set is_running=FALSE while keeping
-        # current_execution_id (task_executor.py _release_task continuation path)
+        # Continuation gap semantics:
+        # Between slices, _release_task sets is_running=FALSE but keeps
+        # current_execution_id (and next_run_at=NOW() for immediate
+        # re-queue).  During this brief window the task is not "running"
+        # in the lease sense, but it IS logically in-flight.  The OR
+        # clause below ensures stop_task still applies the cancellation
+        # flag during that gap, so the next slice sees it on pickup.
         result = await db.execute(
             text("""
                 UPDATE scheduled_tasks
