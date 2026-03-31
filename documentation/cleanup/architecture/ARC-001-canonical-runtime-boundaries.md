@@ -2,6 +2,11 @@
 
 ## Status: Complete (2026-03-28)
 
+> Historical note: this ticket predates BAR-005. Any references below to
+> `playwright_client.py` as an active transport are no longer current branch
+> truth; see `documentation/architecture/canonical-runtime-matrix.md` for the
+> updated runtime map.
+
 ## Goal
 
 Define and enforce one active runtime boundary per major subsystem so engineers are not guessing between canonical, compatibility, and legacy paths.
@@ -38,7 +43,11 @@ Covers: Google Workspace, Chat Coordinator, Research, MCP transports, Browser Co
 
 ### Non-Google MCP infrastructure assessed
 
-`desktop_commander_client`, `github_client`, `playwright_client` in `app/mcp/` are **active subprocess MCP transports**, not deprecated. They serve the same subprocess pattern as the Google client for different subsystems and do not need boundary cleanup.
+At ticket completion time, `desktop_commander_client`, `github_client`, and
+`playwright_client` in `app/mcp/` were treated as active subprocess MCP
+transports. Current branch state differs: `desktop_commander_client` and
+`github_client` remain active, while `playwright_client.py` was deleted in
+BAR-005.
 
 `app/mcp/tool_definitions.py` is a legitimate shared aggregator — it collects tool definitions from all subsystems for the coordinator and deep research subagents. Google-specific tool definitions were already separated to `app/services/google_cloud/tool_definitions.py`.
 

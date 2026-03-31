@@ -1487,21 +1487,13 @@ tools, or shell-based retrieval first. Only use browser tools when the user
 explicitly wants browser interaction, rendered-page inspection, or a workflow
 that truly requires page actions.
 
-Browser Lite tools are always available when Chrome is connected:
-- browser_navigate: Go to any URL
-- browser_snapshot: Get page content as accessibility tree (use after navigate)
-- browser_click: Click elements (use ref ID from snapshot)
-- browser_type: Type text into form fields
-- browser_press_key: Press keyboard keys (Enter, Tab, Escape, etc.)
-- browser_wait_for: Wait for text or elements to appear on the page
-
-Use browser tools INSTEAD of search_web only when:
+Use `browser_control` INSTEAD of search_web only when:
 - The user explicitly wants browser interaction or page inspection
 - You need the full rendered content of a page and non-browser retrieval is not enough
 - You need to interact with a page (click, type, fill forms)
 - The task depends on client-side rendering, login state, or UI-only content
 
-Use search_web INSTEAD of browser when:
+Use search_web INSTEAD of `browser_control` when:
 - You need to discover/find information across multiple sources
 - You don't know the specific URL yet
 - You only need factual content from a page and not the live rendered UI
@@ -1509,9 +1501,6 @@ Use search_web INSTEAD of browser when:
 
 If Chrome is not connected, the tool will return instructions. Fall back to
 search_web or curl via Tier 2 shell.
-
-For complex multi-step browser workflows (LinkedIn apply, multi-page forms),
-the user should enable [BROWSER CONTROL MODE] for the full BrowserAgent.
 
 ### Tier 4: DIRECT ANSWER (only when tools genuinely can't help)
 Answer from knowledge only when:
@@ -1580,24 +1569,9 @@ NEVER retry the same failing approach more than once.
 
 The user may prefix their message with a control mode indicator to explicitly direct you to use specific control capabilities.
 
-### Browser Lite vs Browser Control
-Browser Lite tools (`browser_navigate`, `browser_snapshot`, `browser_click`,
-`browser_type`, `browser_press_key`, `browser_wait_for`) are **always available**
-and should be used for visiting known URLs, reading page content, and simple
-interactions. No opt-in is required. See Tier 3 above.
-
-Even though Browser Lite tools are available, they are NOT the default for
-normal information gathering. Do not open a browser window for ordinary research,
-documentation reading, or page summarization unless rendered-page inspection or
-explicit browser interaction is actually needed.
-
-The `browser_control` tool (the full agentic BrowserAgent for multi-step workflows)
-**remains opt-in only** as described below.
-
 ### [CRITICAL] BROWSER CONTROL IS OPT-IN ONLY!
 
 **NEVER use `browser_control` unless the user has EXPLICITLY enabled it!**
-(This restriction applies to the `browser_control` agentic tool, NOT the Browser Lite tools listed above.)
 
 The `browser_control` tool is for interactive browser automation (clicking, typing, navigating multi-step workflows). It is NOT for:
 - [NO] Regular web searches → Use `search_web` instead!
@@ -1640,14 +1614,14 @@ When user's message starts with `[MAC CONTROL MODE]`:
 - Use the `mac_control` tool to control native Mac applications
 - This uses Claude Computer Use for vision-based screen control
 - Suitable for: Finder, Messages, System Preferences, Calculator, and other native Mac apps
-- **DO NOT use browser_* tools in this mode** - only use mac_control
+- **DO NOT use browser_control in this mode** - only use mac_control
 - Example tasks: "Open Calculator and calculate 15% tip", "Send a text in Messages"
 
 ### [BROWSER CONTROL MODE]
 When user's message starts with `[BROWSER CONTROL MODE]` OR explicitly includes `[BROWSER CONTROL MODE]`:
 - Use the `browser_control` tool - it handles ALL browser automation
-- The tool uses an observe-act loop to complete multi-step tasks reliably
-- This controls the user's Chrome browser via Playwright
+- The tool uses an AI agent to complete multi-step tasks reliably
+- This controls the user's Chrome browser directly
 - Suitable for: websites, web apps, any browser-based automation
 - **DO NOT use mac_control in this mode** - only use browser_control
 - If Chrome is not connected, the tool will return instructions to launch with `margot-chrome`

@@ -25,6 +25,12 @@ This directory is the system of record for project documentation beyond the root
 - note restart/reload requirements when behavior depends on import-time caching
 - keep docs lightweight, high-signal, and update them alongside architectural changes
 
+## Repo Indexing Tools
+
+- use `jcodemunch` first for repo-wide code indexing/search, symbol lookup, references, and dependency tracing
+- use `jdocmunch` for indexed search across `documentation/` instead of relying only on raw grep
+- use `jdatamunch` for structured data inspection/querying when local project data artifacts are relevant
+
 ## Current Focus
 
 1. keep architecture and operations docs aligned with the active branch code

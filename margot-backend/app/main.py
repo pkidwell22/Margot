@@ -190,14 +190,11 @@ async def lifespan(app: FastAPI):
     def _derive_lobster2_mode() -> str:
         unified = settings.enable_unified_skill_runtime
         healing = settings.enable_browser_self_healing
-        upwork = settings.enable_upwork_adapter
-        if not unified and not healing and not upwork:
+        if not unified and not healing:
             return "baseline"
-        if unified and not healing and not upwork:
+        if unified and not healing:
             return "staging"
-        if unified and healing and not upwork:
-            return "canary"
-        if unified and healing and upwork:
+        if unified and healing:
             return "full"
         return "custom"
 
@@ -205,7 +202,6 @@ async def lifespan(app: FastAPI):
         "event": "lobster2.rollout.flags",
         "enable_unified_skill_runtime": settings.enable_unified_skill_runtime,
         "enable_browser_self_healing": settings.enable_browser_self_healing,
-        "enable_upwork_adapter": settings.enable_upwork_adapter,
         "mode": _derive_lobster2_mode(),
     }
     logger.info("[LOBSTER2] %s", json.dumps(_lobster2_event))

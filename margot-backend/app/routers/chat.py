@@ -108,6 +108,15 @@ logger = logging.getLogger(__name__)
 import app.routers.chat_tools as _chat_tools_module
 
 
+def _strip_browser_control_mode_prefix(content: str) -> str:
+    """Remove the browser mode marker from user-visible/persisted text."""
+    if not isinstance(content, str):
+        return ""
+    return re.sub(
+        r"^\s*\[BROWSER CONTROL MODE\]\s*\n?", "", content, flags=re.IGNORECASE
+    ).strip()
+
+
 def __getattr__(name: str):
     if name == "_TOOLS_CACHE":
         return _chat_tools_module._TOOLS_CACHE
@@ -310,14 +319,11 @@ def _lobster2_mode() -> str:
     """Derive LOBSTER2 rollout mode from feature flags."""
     unified = getattr(settings, "enable_unified_skill_runtime", False)
     healing = getattr(settings, "enable_browser_self_healing", False)
-    upwork = getattr(settings, "enable_upwork_adapter", False)
-    if not unified and not healing and not upwork:
+    if not unified and not healing:
         return "baseline"
-    if unified and not healing and not upwork:
+    if unified and not healing:
         return "staging"
-    if unified and healing and not upwork:
-        return "canary"
-    if unified and healing and upwork:
+    if unified and healing:
         return "full"
     return "custom"
 
@@ -1861,16 +1867,6 @@ async def stream_with_tool_calling(
             parts_acc.ingest_text(fallback_message)
             yield emit_content_chunk(fallback_message)
 
-        if browser_control_executed and last_browser_evidence:
-            evidence_line = _build_browser_evidence_report(last_browser_evidence)
-            if evidence_line not in complete_assistant_response:
-                evidence_chunk = "\n\n" + evidence_line
-                complete_assistant_response = (
-                    complete_assistant_response.rstrip() + evidence_chunk
-                )
-                parts_acc.ingest_text(evidence_chunk)
-                yield emit_content_chunk(evidence_chunk)
-
         # Save assistant's response to database (if memory enabled)
         if complete_assistant_response:
             title_sse = await persist_assistant_response(complete_assistant_response)
@@ -3037,14 +3033,17 @@ Write the essay:"""
     user_message_content = (
         messages[-1]["content"] if messages and messages[-1]["role"] == "user" else ""
     )
+    visible_user_message_content = _strip_browser_control_mode_prefix(
+        user_message_content
+    )
 
     # Skills V2: Prepare skills context for this request
     skill_context = build_manual_skill_context(request.manual_skill_names)
     request_context = ChatRequestContext()
     t_start = time.time()
-    if settings.enable_skills_v2 and user_message_content:
+    if settings.enable_skills_v2 and visible_user_message_content:
         auto_skill_context, request_context = await prepare_skills_for_request(
-            task=user_message_content,
+            task=visible_user_message_content,
             user_id=request.user_id,
         )
         if skill_context and auto_skill_context:
@@ -3077,9 +3076,9 @@ Write the essay:"""
                         # Try to create with client-provided ID
                         conv_id = await memory_manager.create_conversation(
                             db,
-                            title=user_message_content[:50] + "..."
-                            if len(user_message_content) > 50
-                            else user_message_content,
+                            title=visible_user_message_content[:50] + "..."
+                            if len(visible_user_message_content) > 50
+                            else visible_user_message_content,
                             conversation_id=request.conversation_id,
                         )
                         logger.info(
@@ -3094,9 +3093,9 @@ Write the essay:"""
                 else:
                     conv_id = await memory_manager.create_conversation(
                         db,
-                        title=user_message_content[:50] + "..."
-                        if len(user_message_content) > 50
-                        else user_message_content,
+                        title=visible_user_message_content[:50] + "..."
+                        if len(visible_user_message_content) > 50
+                        else visible_user_message_content,
                     )
                     logger.info(f"[PERSISTENCE] Created new conversation {conv_id}")
                 logger.info(
@@ -3125,7 +3124,7 @@ Write the essay:"""
                 # Store user message (ALWAYS persist when user_id provided)
                 t_start = time.time()
                 user_msg_id = await memory_manager.add_message(
-                    db, conv_id, role="user", content=user_message_content
+                    db, conv_id, role="user", content=visible_user_message_content
                 )
                 logger.info(
                     f"[TIMING] user_message_store: {(time.time() - t_start) * 1000:.1f}ms"
@@ -3138,7 +3137,7 @@ Write the essay:"""
                 messages = await inject_memory_context(
                     memory_manager,
                     conv_id,
-                    user_message_content,
+                    visible_user_message_content,
                     messages,
                     skill_context=skill_context,
                     user_message_id=user_msg_id,
@@ -3489,14 +3488,6 @@ Write the essay:"""
                 "tool_calls": ns_final.tool_calls,
             }
 
-        if last_browser_evidence:
-            evidence_line = _build_browser_evidence_report(last_browser_evidence)
-            model_content = result.get("content", "") or ""
-            if evidence_line not in model_content:
-                result["content"] = (
-                    model_content.rstrip() + "\n\n" + evidence_line
-                ).strip()
-
         # Store assistant response (ALWAYS persist when user_id provided)
         if memory_manager and conv_id:
             try:
@@ -3561,4 +3552,3 @@ Write the essay:"""
             result["conversation_id"] = str(conv_id)
 
         return result
-

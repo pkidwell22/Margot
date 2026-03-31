@@ -233,7 +233,7 @@ class Settings(BaseSettings):
     # LOBSTER2 Configuration (locked defaults per implementation contract)
     enable_unified_skill_runtime: bool = False
     enable_browser_self_healing: bool = False
-    enable_upwork_adapter: bool = False
+
     skills_policy_mode: Literal["monitor", "enforce"] = "monitor"
     browser_trace_enabled: bool = False
     browser_trace_output_dir: str = "./browser_traces"
@@ -244,6 +244,13 @@ class Settings(BaseSettings):
         False  # TEACH-007: checkpoint gates in ralph_loop
     )
     lobster2_artifacts_dir: str = "test-artifacts/lobster2"
+
+    # Browser Use agent settings (BAR-002)
+    browser_use_connection_strategy: str = "cdp_url"  # "cdp_url" or "system_chrome"
+    browser_use_cdp_url: str = "http://localhost:9222"
+    browser_use_headless: bool = False
+    browser_use_use_vision: str = "auto"  # "auto", "true", "false"
+    browser_use_max_steps: int = 75
 
     @field_validator(
         "openrouter_api_key",

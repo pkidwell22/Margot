@@ -186,147 +186,9 @@ class ScenarioA3(Scenario):
         )
 
 
-# ── Pack B: New Domain (Upwork) ───────────────────────────────────────────
-
-
-class ScenarioB1(Scenario):
-    """Upwork job search + open detail — stops after open_job_detail."""
-
-    def __init__(self):
-        super().__init__(
-            id="B1",
-            name="Upwork job search + open detail",
-            pack="B",
-            expected_success=True,
-        )
-
-    async def execute(self, artifacts_dir: Path) -> ScenarioResult:
-        from tests.evals.lobster2.fixtures import build_upwork_mock_playwright
-        from app.services.browser_control.upwork_adapter import run_upwork_adapter
-
-        start = time.monotonic()
-        pw = build_upwork_mock_playwright()
-        result = await run_upwork_adapter(
-            playwright=pw,
-            task="Apply to developer jobs on upwork.com",
-            context={"cover_letter": "I'm interested", "hourly_rate": "50"},
-        )
-
-        # Check that at least open_job_detail was reached
-        has_detail = "open_job_detail" in result.completed_checkpoints
-
-        elapsed = int((time.monotonic() - start) * 1000)
-        return ScenarioResult(
-            scenario_id=self.id,
-            passed=has_detail,
-            task_success=result.success,
-            failure_code=(
-                result.failure_envelope.get("code")
-                if result.failure_envelope
-                else None
-            ),
-            graceful_failure=bool(result.failure_envelope) if not result.success else False,
-            checkpoint="open_job_detail",
-            duration_ms=elapsed,
-            expected_success=True,
-            details={
-                "completed": result.completed_checkpoints,
-                "total": result.total_checkpoints,
-            },
-        )
-
-
-class ScenarioB2(Scenario):
-    """Upwork proposal form open + required fields filled."""
-
-    def __init__(self):
-        super().__init__(
-            id="B2",
-            name="Upwork proposal form + fields",
-            pack="B",
-            expected_success=True,
-        )
-
-    async def execute(self, artifacts_dir: Path) -> ScenarioResult:
-        from tests.evals.lobster2.fixtures import build_upwork_mock_playwright
-        from app.services.browser_control.upwork_adapter import run_upwork_adapter
-
-        start = time.monotonic()
-        pw = build_upwork_mock_playwright()
-        result = await run_upwork_adapter(
-            playwright=pw,
-            task="Apply to developer jobs on upwork.com",
-            context={"cover_letter": "I'm interested", "hourly_rate": "50"},
-        )
-
-        has_fill = "fill_required_fields" in result.completed_checkpoints
-
-        elapsed = int((time.monotonic() - start) * 1000)
-        return ScenarioResult(
-            scenario_id=self.id,
-            passed=has_fill,
-            task_success=result.success,
-            failure_code=(
-                result.failure_envelope.get("code")
-                if result.failure_envelope
-                else None
-            ),
-            graceful_failure=bool(result.failure_envelope) if not result.success else False,
-            checkpoint="fill_required_fields",
-            duration_ms=elapsed,
-            expected_success=True,
-            details={
-                "completed": result.completed_checkpoints,
-                "total": result.total_checkpoints,
-            },
-        )
-
-
-class ScenarioB3(Scenario):
-    """Upwork submit — happy path all 6 checkpoints pass."""
-
-    def __init__(self):
-        super().__init__(
-            id="B3",
-            name="Upwork submit or pre-submit blocker",
-            pack="B",
-            expected_success=True,
-        )
-
-    async def execute(self, artifacts_dir: Path) -> ScenarioResult:
-        from tests.evals.lobster2.fixtures import build_upwork_mock_playwright
-        from app.services.browser_control.upwork_adapter import run_upwork_adapter
-
-        start = time.monotonic()
-        pw = build_upwork_mock_playwright()
-        result = await run_upwork_adapter(
-            playwright=pw,
-            task="Apply to developer jobs on upwork.com",
-            context={"cover_letter": "I'm interested", "hourly_rate": "50"},
-        )
-
-        all_passed = len(result.completed_checkpoints) == result.total_checkpoints
-        has_taxonomy = bool(result.failure_envelope) if not result.success else True
-
-        elapsed = int((time.monotonic() - start) * 1000)
-        return ScenarioResult(
-            scenario_id=self.id,
-            passed=result.success or (not result.success and has_taxonomy),
-            task_success=result.success,
-            failure_code=(
-                result.failure_envelope.get("code")
-                if result.failure_envelope
-                else None
-            ),
-            graceful_failure=bool(result.failure_envelope) if not result.success else False,
-            checkpoint="submit_or_block",
-            duration_ms=elapsed,
-            expected_success=True,
-            details={
-                "completed": result.completed_checkpoints,
-                "all_passed": all_passed,
-            },
-        )
+# ── Pack B: Removed (BAR-005) ─────────────────────────────────────────────
+# Upwork adapter scenarios (B1-B3) removed: adapter and Playwright MCP client
+# were deleted in BAR-005. Upwork tasks now route through BrowserUseAgent.
 
 
 # ── Pack C: Unknown Domain Graceful Behavior ──────────────────────────────
@@ -1170,7 +1032,7 @@ class ScenarioF3(Scenario):
 
 
 PACK_A: List[Scenario] = [ScenarioA1(), ScenarioA2(), ScenarioA3()]
-PACK_B: List[Scenario] = [ScenarioB1(), ScenarioB2(), ScenarioB3()]
+PACK_B: List[Scenario] = []  # Removed in BAR-005 (Upwork adapter deleted)
 PACK_C: List[Scenario] = [ScenarioC1(), ScenarioC2(), ScenarioC3()]
 PACK_D: List[Scenario] = [ScenarioD1(), ScenarioD2(), ScenarioD3(), ScenarioD4(), ScenarioD5()]
 PACK_E: List[Scenario] = [ScenarioE1(), ScenarioE2(), ScenarioE3()]

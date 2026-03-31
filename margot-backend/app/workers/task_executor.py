@@ -3210,7 +3210,7 @@ class TaskExecutor:
     ) -> dict:
         """Run deterministic PageSpeed->Sheets fallback after repeated AI failures."""
         try:
-            from app.mcp.tools.browser_control import (
+            from app.mcp.tools.pagespeed_sheets import (
                 run_pagespeed_sheets_backend_workflow,
             )
 

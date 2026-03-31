@@ -233,13 +233,6 @@ TOOL_DISPLAY_NAMES = {
     # Google Cloud - Merchant Center
     "gcloud_merchant_get_product": "Getting Product",
     "gcloud_merchant_list_products": "Listing Products",
-    # Browser Lite
-    "browser_navigate": "Navigating",
-    "browser_snapshot": "Reading Page",
-    "browser_click": "Clicking",
-    "browser_type": "Typing",
-    "browser_press_key": "Pressing Key",
-    "browser_wait_for": "Waiting",
 }
 
 
@@ -482,18 +475,6 @@ async def initialize_tools_cache():
         logger.info(f"   - Loaded: {len(browser_tools)} Browser tools (agentic only)")
     except Exception as e:
         logger.warning(f"Could not load Browser tools: {e}")
-
-    # Load Browser Lite tools (always available, Chrome checked at execution time)
-    try:
-        from app.mcp.tools.browser_lite import get_browser_lite_tools
-
-        browser_lite_tools = get_browser_lite_tools()
-        tools.extend(browser_lite_tools)
-        logger.info(
-            f"   - Loaded: {len(browser_lite_tools)} Browser Lite tools (always available)"
-        )
-    except Exception as e:
-        logger.warning(f"Could not load Browser Lite tools: {e}")
 
     # Load AppleScript tools
     try:
@@ -1656,51 +1637,17 @@ Found {len(results)} results from {function_name.replace("_", " ").replace("look
             return {
                 "success": bool(result.get("success")),
                 "content": json.dumps(envelope),
+                "llm_context_raw": {
+                    "tool": "browser_control",
+                    "success": bool(result.get("success")),
+                    "summary": str(summary),
+                    "failure_code": result.get("failure_code"),
+                },
             }
 
         except Exception as e:
             logger.error(f"Browser Agent error: {e}")
             return {"success": False, "content": f"Browser Agent error: {str(e)}"}
-
-    # Route to direct Browser tools (Playwright)
-    elif function_name.startswith("browser_"):
-        logger.info(f"Browser tool call: {function_name}({arguments})")
-
-        try:
-            from app.mcp.playwright_client import get_playwright_client
-            from app.services.browser_control.connection import check_chrome_connection
-
-            # Check if Chrome is connected via CDP
-            connection = await check_chrome_connection()
-            if not connection:
-                return {
-                    "success": False,
-                    "content": "Chrome not connected. Launch Chrome with CDP enabled:\n\n"
-                    "Run: margot-chrome\n\n"
-                    "Or: /Applications/Google\\ Chrome.app/Contents/MacOS/Google\\ Chrome "
-                    '--remote-debugging-port=9222 --user-data-dir="$HOME/.margot-chrome"',
-                }
-
-            # Get Playwright client in CDP mode
-            client = await get_playwright_client(use_cdp=True)
-
-            # Strip 'browser_' prefix for the actual Playwright tool name
-            playwright_tool_name = (
-                function_name  # Keep as-is, Playwright expects browser_ prefix
-            )
-            result = await client.call_tool(playwright_tool_name, arguments)
-
-            if result.get("success"):
-                return {"success": True, "content": result.get("content", "")}
-            else:
-                return {
-                    "success": False,
-                    "content": f"Browser error: {result.get('error', 'Unknown error')}",
-                }
-
-        except Exception as e:
-            logger.error(f"Browser execution error: {e}")
-            return {"success": False, "content": f"Browser error: {str(e)}"}
 
     # Route to AppleScript execution
     elif function_name == "run_applescript":

@@ -2,37 +2,37 @@
 
 ## 1. Rollout Sequence
 
-LOBSTER2 uses three feature flags in `app/config.py` (env vars):
+LOBSTER2 uses two feature flags in `app/config.py` (env vars):
 
 | Flag | Env Var | Default |
 |------|---------|---------|
 | `enable_unified_skill_runtime` | `ENABLE_UNIFIED_SKILL_RUNTIME` | `false` |
 | `enable_browser_self_healing` | `ENABLE_BROWSER_SELF_HEALING` | `false` |
-| `enable_upwork_adapter` | `ENABLE_UPWORK_ADAPTER` | `false` |
+
+> **Note (BAR-005):** `enable_upwork_adapter` was removed. The Upwork adapter
+> depended on the old Ralph/Playwright MCP infrastructure which was deleted in
+> BAR-005. Upwork tasks now route through BrowserUseAgent with skill injection.
 
 ### Stages
 
-| Stage | unified | healing | upwork | Mode String |
-|-------|---------|---------|--------|-------------|
-| **Baseline** | false | false | false | `baseline` |
-| **Staging** | true | false | false | `staging` |
-| **Canary** | true | true | false | `canary` |
-| **Full** | true | true | true | `full` |
+| Stage | unified | healing | Mode String |
+|-------|---------|---------|-------------|
+| **Baseline** | false | false | `baseline` |
+| **Staging** | true | false | `staging` |
+| **Full** | true | true | `full` |
 
 Any other combination produces `custom` (indicates misconfiguration).
 
 ### Promotion Path
 
 ```
-baseline -> staging -> canary -> full
+baseline -> staging -> full
 ```
 
 1. Enable `enable_unified_skill_runtime=true`, restart backend.
 2. Run eval + gate for `stage1`. Confirm gate passes.
 3. Enable `enable_browser_self_healing=true`, restart backend.
-4. Run eval + gate for `stage2`. Confirm gate passes.
-5. Enable `enable_upwork_adapter=true`, restart backend.
-6. Run eval + gate for `production` (requires 2 consecutive passes + enforce-mode evidence).
+4. Run eval + gate for `production` (requires 2 consecutive passes + enforce-mode evidence).
 
 Verify rollout mode at startup by checking for the structured log event:
 ```
@@ -46,17 +46,15 @@ Verify rollout mode at startup by checking for the structured log event:
 **Fixed rollback order** (reverse of promotion):
 
 1. Disable `enable_browser_self_healing=false` first
-2. Then disable `enable_upwork_adapter=false`
-3. Then disable `enable_unified_skill_runtime=false`
+2. Then disable `enable_unified_skill_runtime=false`
 
 Restart the backend after each flag change. This ensures dependent subsystems are torn down before their foundations.
 
 **Emergency full rollback:**
 ```bash
-# Set all three to false in .env, then restart
+# Set both to false in .env, then restart
 ENABLE_UNIFIED_SKILL_RUNTIME=false
 ENABLE_BROWSER_SELF_HEALING=false
-ENABLE_UPWORK_ADAPTER=false
 ```
 
 ---

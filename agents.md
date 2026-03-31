@@ -4,6 +4,16 @@ This document is the high-signal reference for the current Margot codebase on th
 
 It intentionally focuses on active runtime architecture and current product surfaces, not old implementation history.
 
+## Repo Search Tooling
+
+When exploring or auditing this codebase, prefer the indexed MCP tools when available:
+
+- `jcodemunch` for code indexing, symbol search, references, dependency graphs, and code-context lookup across the repo
+- `jdocmunch` for documentation indexing and section-level search inside `documentation/`
+- `jdatamunch` for structured data inspection and querying when working with local CSV/Excel/Parquet/JSONL-style artifacts
+
+These are the preferred search/orientation tools for repo-wide analysis because they surface higher-signal context than raw grep alone.
+
 ## System Overview
 
 ```text

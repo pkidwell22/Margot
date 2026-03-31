@@ -48,9 +48,11 @@ This document maps how conversations, messages, traces, and conversation lists p
 
 ## Trace Persistence Reality
 
+See `documentation/architecture/trace-and-reasoning.md` for the full trace architecture.
+
 - live sessions stream trace events during execution
-- persisted conversation reloads hydrate from assistant message metadata trace payloads
-- this means trace persistence is conversation-message-centered rather than a separate first-class persisted timeline system
+- persisted conversation reloads hydrate from assistant message `metadata.parts` (canonical) or `metadata.trace` (fallback)
+- trace persistence is conversation-message-centered rather than a separate first-class persisted timeline system
 
 ## Desktop / Web
 

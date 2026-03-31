@@ -11,6 +11,15 @@ Use this directory for current subsystem architecture only.
 - `browser-and-recording.md`
 - `conversations-and-persistence.md`
 - `scheduled-task-lifecycle.md`
+- `skills-and-generated-skills.md`
+- `research-runtimes.md`
+- `uploads-and-files.md`
+- `media-generation.md`
+- `model-catalog-and-settings.md`
+- `auth-connections-and-notifications.md`
+- `trace-and-reasoning.md`
+- `context-laundering.md`
+- `canonical-runtime-matrix.md`
 
 Each document should answer:
 

@@ -12,7 +12,19 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 from urllib.parse import urlparse
 
-from app.mcp.playwright_client import get_playwright_client
+# BAR-005: playwright_client.py was deleted. Recording is present but
+# intentionally non-functional. Import is deferred so the server starts
+# cleanly; recording endpoints will raise at call time.
+_playwright_client_available = False
+try:
+    from app.mcp.playwright_client import get_playwright_client
+    _playwright_client_available = True
+except ImportError:
+    async def get_playwright_client(**kwargs):  # type: ignore[misc]
+        raise RuntimeError(
+            "Recording is non-functional after BAR-005: playwright_client.py "
+            "was removed. See documentation/architecture/browser-and-recording.md"
+        )
 from app.services.browser_control.recording import (
     _get_tab_list,
     _select_tab_by_index,

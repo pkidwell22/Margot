@@ -534,17 +534,13 @@ TOOL_CATEGORIES: Dict[str, str] = {
     "gcloud_calendar_update_event": "calendar",
     "gcloud_calendar_delete_event": "calendar",
     # Browser automation
+    "browser_control": "browser",
     "browser_navigate": "browser",
     "browser_click": "browser",
     "browser_type": "browser",
-    "browser_screenshot": "browser",
     "browser_snapshot": "browser",
-    "browser_scroll": "browser",
-    "browser_extract": "browser",
-    "browser_wait": "browser",
     "browser_press_key": "browser",
     "browser_wait_for": "browser",
-    "browser_control": "browser",
     # Voice
     "text_to_speech": "voice",
     # Image generation

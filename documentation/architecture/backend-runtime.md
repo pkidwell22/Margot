@@ -35,28 +35,15 @@ This document maps the active backend runtime for Margot and distinguishes canon
 
 ## Context Laundering
 
-- canonical service: `margot-backend/app/services/context_launderer.py`
-- active integrations:
-  - `margot-backend/app/routers/chat.py`
-  - `margot-backend/app/workers/task_executor.py`
-  - `margot-backend/app/services/deep_research_v2/researcher_agent.py`
+See `documentation/architecture/context-laundering.md` for the standalone architecture doc.
 
-### Important Invariants
-
-- laundering reduces reinjected tool payload size but preserves raw outputs for verification/logging
-- Docs, Slides, and Sheets payloads stay exact for structure-aware follow-up work
-- Deep Research V2 may pre-compress payloads upstream and mark them as already processed
+Summary: canonical service at `margot-backend/app/services/context_launderer.py`, integrated into chat, task executor, and Deep Research V2. Google Workspace payloads are preserved exact; other large results are LLM-summarized or truncated.
 
 ## Trace Pipeline
 
-- UI/SSE trace shaping: `margot-backend/app/services/trace.py`
-- durable task/tool telemetry: `margot-backend/app/services/learning/trace_emitter.py`
-- buffered trace storage model: `margot-backend/app/models/task_trace.py`
+See `documentation/architecture/trace-and-reasoning.md` for the standalone architecture doc.
 
-### Notes
-
-- chat traces and learning traces are related but not identical concerns
-- in-memory buffering exists before flush; startup/shutdown handling in `margot-backend/app/main.py` matters
+Summary: SSE trace shaping at `margot-backend/app/services/trace.py`, parts timeline at `margot-backend/app/services/parts_accumulator.py`, learning telemetry at `margot-backend/app/services/learning/trace_emitter.py`. Chat traces (rendering) and learning traces (TaskTrace) are related but distinct pipelines.
 
 ## Research Runtimes
 
@@ -97,6 +84,26 @@ Do not treat those legacy paths as the default surface for new work.
 - scheduled tasks are pinned to allowed scheduled-task coordinator runtime policy
 - executor startup depends on config; it is not always running in every local session
 
+## Browser Runtime
+
+- tool entry: `margot-backend/app/mcp/tools/browser_control.py`
+- browser agent wrapper: `margot-backend/app/services/browser/agent.py`
+- browser config/builders: `margot-backend/app/services/browser/config.py`
+- CDP readiness helpers: `margot-backend/app/services/browser_control/connection.py`
+- failure taxonomy + browser traces: `margot-backend/app/services/browser_control/failure_taxonomy.py`, `trace_collector.py`
+
+### Active Behavior
+
+- browser tasks route through `BrowserUseAgent`, not the deleted Ralph/browser_v2/browser-lite paths
+- canonical connection mode is `cdp_url` against an already running Chrome with remote debugging enabled
+- `system_chrome` exists as a fallback connection strategy but is not the preferred operational path
+- browser tool output is reinjected into coordinator context using a compact structured summary rather than appending raw browser evidence into the final assistant message
+
+### Compatibility / Transitional
+
+- `/api/browser/*` remains a readiness/inspection surface, not the main automation path
+- `/api/recording/*` routes are still mounted but intentionally non-functional after BAR-005 pending a future replatform on Browser Use
+
 ## Skills System
 
 - router: `margot-backend/app/routers/skills.py`
@@ -135,9 +142,12 @@ Do not treat those legacy paths as the default surface for new work.
 - `margot-backend/app/services/trace.py`
 - `margot-backend/app/workers/task_executor.py`
 - `margot-backend/app/routers/skills.py`
+- `margot-backend/app/services/browser/`
+- `margot-backend/app/mcp/tools/browser_control.py`
 
 ### Compatibility / Legacy
 
 - `margot-backend/app/routers/specialized_research.py`
 - `margot-backend/app/services/deep_research/`
 - older chat-stream assumptions in stale docs that still refer to `/api/chat/stream` as the main path
+- browser recording routes (`app/routers/recording.py`, `app/services/browser_control/recording_service.py`) as active compatibility surfaces only

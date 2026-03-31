@@ -2,6 +2,10 @@
 
 ## Status: Complete
 
+> Historical note: this ticket predates BAR-005. The browser tool inventory
+> listed below reflects the branch state at GCLR-005 completion, not the current
+> browser runtime.
+
 ## Goal
 
 Move Google tool implementation modules from `app/mcp/tools/` to `app/services/google_cloud/tools/` so the canonical runtime layer owns the code it executes.
@@ -35,7 +39,9 @@ From `app/mcp/tools/` to `app/services/google_cloud/tools/`:
 
 ### Files Staying in `app/mcp/tools/`
 
-Non-Google tools remain: `browser_control.py`, `browser_lite.py`, `mac_control.py`, `applescript.py`, `__init__.py`
+At ticket completion time, the remaining non-Google tools included
+`browser_control.py`, `browser_lite.py`, `mac_control.py`, `applescript.py`,
+`__init__.py`. Current branch state differs: `browser_lite.py` has been removed.
 
 ## Test Results
 

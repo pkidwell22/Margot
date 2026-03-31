@@ -494,6 +494,7 @@ function App() {
         queuedSkills.map((skill) => skill.name),
         selectedThinkingLevel,
         selectedWebProvider,
+        inputValue,
       );
       clearDraft();
 
@@ -605,7 +606,7 @@ function App() {
       handleNewChat();
       setTeachPendingFlow(flowName);
       const message = `[BROWSER CONTROL MODE]\nstart recording ${flowName} --skill ${skillName}`;
-      await sendMessage(message);
+      await sendMessage(message, false, false, undefined, false, false, false, false, undefined, undefined, undefined, undefined, `start recording ${flowName} --skill ${skillName}`);
       return;
     }
 
@@ -640,7 +641,7 @@ function App() {
       handleNewChat();
       setTeachPendingFlow(flowName);
       const message = `[BROWSER CONTROL MODE]\nstart recording ${flowName} --skill ${skillName}`;
-      sendMessage(message);
+      sendMessage(message, false, false, undefined, false, false, false, false, undefined, undefined, undefined, undefined, `start recording ${flowName} --skill ${skillName}`);
     }
   }, [isStreaming, handleNewChat, sendMessage, showToast]);
 
@@ -655,7 +656,7 @@ function App() {
           setCurrentId(teachRecording.conversationId);
           await loadConversation(teachRecording.conversationId);
         }
-        await sendMessage('[BROWSER CONTROL MODE]\nstop recording');
+        await sendMessage('[BROWSER CONTROL MODE]\nstop recording', false, false, undefined, false, false, false, false, undefined, undefined, undefined, undefined, 'stop recording');
       } else {
         logger.warn('[TEACH] Stop requested without recording conversation in fallback mode');
       }
@@ -700,7 +701,7 @@ function App() {
           setCurrentId(teachRecording.conversationId);
           await loadConversation(teachRecording.conversationId);
         }
-        await sendMessage('[BROWSER CONTROL MODE]\nstop recording');
+        await sendMessage('[BROWSER CONTROL MODE]\nstop recording', false, false, undefined, false, false, false, false, undefined, undefined, undefined, undefined, 'stop recording');
         shouldDeactivate = true;
       }
     } finally {

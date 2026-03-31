@@ -66,6 +66,20 @@ Useful routes:
 - `GET /api/models/coordinator`
 - `POST /api/chat/completions`
 
+## Browser Automation Dev Notes
+
+- active browser automation routes through `BrowserUseAgent`
+- canonical browser connection strategy is `cdp_url`, so local browser-control work normally expects a Chrome instance launched with remote debugging on port `9222`
+- practical preferred launch shape:
+
+```bash
+/Applications/Google\ Chrome.app/Contents/MacOS/Google\ Chrome --remote-debugging-port=9222 --user-data-dir="$HOME/.margot-chrome"
+```
+
+- `system_chrome` exists as a config fallback, but it is not the preferred operational path
+- `/api/browser/*` is a readiness/status surface, not the main automation entrypoint
+- `/api/recording/*` remains mounted but is intentionally non-functional after BAR-005 pending a future replatform on Browser Use
+
 ## Test Entry Points
 
 ### Backend

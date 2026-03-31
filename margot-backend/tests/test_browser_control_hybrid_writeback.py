@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.mcp.tools.browser_control import (
+from app.mcp.tools.pagespeed_sheets import (
     _extract_urls,
     _expand_range_to_width,
     _infer_requested_sheet_tab,
@@ -14,8 +14,8 @@ from app.mcp.tools.browser_control import (
     _maybe_run_pagespeed_api_writeback,
     should_run_pagespeed_sheets_backend_workflow,
     run_pagespeed_sheets_backend_workflow,
-    handle_browser_control,
 )
+from app.mcp.tools.browser_control import handle_browser_control
 
 
 def test_extract_urls_dedupes_and_strips_punctuation():
@@ -57,7 +57,7 @@ def test_resolve_sheet_tab_name_rejects_non_exact_typo_match():
 
 def test_infer_requested_sheet_tab_uses_current_month_and_timezone(monkeypatch):
     monkeypatch.setattr(
-        "app.mcp.tools.browser_control._current_month_year_for_timezone",
+        "app.mcp.tools.pagespeed_sheets._current_month_year_for_timezone",
         lambda _tz: (2026, 3),
     )
 
@@ -81,7 +81,7 @@ async def test_run_pagespeed_workflow_failure_formats_fail_at_step(monkeypatch):
         }
 
     monkeypatch.setattr(
-        "app.mcp.tools.browser_control._maybe_run_pagespeed_api_writeback",
+        "app.mcp.tools.pagespeed_sheets._maybe_run_pagespeed_api_writeback",
         fake_backend_flow,
     )
 
@@ -318,7 +318,7 @@ async def test_hybrid_writeback_uses_current_month_tab_when_prompt_requests_it(
     }
 
     monkeypatch.setattr(
-        "app.mcp.tools.browser_control._current_month_year_for_timezone",
+        "app.mcp.tools.pagespeed_sheets._current_month_year_for_timezone",
         lambda _tz: (2026, 3),
     )
 
@@ -479,7 +479,7 @@ async def test_handle_browser_control_pagespeed_routes_to_browser_agent(monkeypa
     )
 
     monkeypatch.setattr(
-        "app.mcp.tools.browser_control.RalphBrowserAgent",
+        "app.mcp.tools.browser_control.BrowserUseAgent",
         lambda *args, **kwargs: fake_agent,
     )
 
@@ -511,7 +511,7 @@ async def test_handle_browser_control_pagespeed_without_marker_uses_browser_agen
     )
 
     monkeypatch.setattr(
-        "app.mcp.tools.browser_control.RalphBrowserAgent",
+        "app.mcp.tools.browser_control.BrowserUseAgent",
         lambda *args, **kwargs: fake_agent,
     )
 

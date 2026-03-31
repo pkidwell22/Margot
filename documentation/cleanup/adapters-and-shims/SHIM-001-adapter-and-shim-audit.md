@@ -2,6 +2,9 @@
 
 ## Status: Audit Complete (2026-03-27)
 
+> Historical note: this audit predates BAR-005. Browser-related KEEP decisions
+> below were accurate at audit time but not all remain current branch truth.
+
 This document is the authoritative decision record for all adapter/shim cleanup in the Margot codebase. Future cleanup tickets (SHIM-003, ARC-002, TRACE-001, CONV-001) should reference this audit rather than duplicate discovery.
 
 ## Classification Rules
@@ -39,11 +42,11 @@ This document is the authoritative decision record for all adapter/shim cleanup 
 | 1 | `app/services/models/adapters/base.py` | LLM provider ABC | KEEP |
 | 2 | `app/services/models/adapters/openrouter_chat.py` | LLM provider adapter | KEEP |
 | 3 | `app/services/models/adapters/__init__.py` | LLM singleton factory | KEEP |
-| 4 | `app/services/browser_v2/tools/adapter.py` | MCP boundary adapter | KEEP |
-| 5 | `app/services/browser_control/upwork_adapter.py` | Domain workflow adapter | KEEP |
+| 4 | `app/services/browser_v2/tools/adapter.py` | MCP boundary adapter | KEEP at audit time; removed in BAR-005 |
+| 5 | `app/services/browser_control/upwork_adapter.py` | Domain workflow adapter | KEEP at audit time; removed in BAR-005 |
 | 6 | `app/mcp/desktop_commander_client.py` | MCP transport client | KEEP |
 | 7 | `app/mcp/github_client.py` | MCP client | KEEP |
-| 8 | `app/mcp/playwright_client.py` | MCP client | KEEP |
+| 8 | `app/mcp/playwright_client.py` | MCP client | KEEP at audit time; removed in BAR-005 |
 
 ### Backend: Canonical Services (KEEP)
 

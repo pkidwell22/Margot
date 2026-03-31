@@ -380,6 +380,7 @@ export const useChat = (options?: UseChatOptions) => {
     manualSkillNames?: string[],
     reasoningLevel?: string,  // "default"|"none"|"low"|"medium"|"high"|"xhigh"
     internetProvider?: string,  // "firecrawl"|"brave"
+    displayContent?: string,
   ) => {
     logger.debug('[STREAM] ========== sendMessage called ==========');
     logger.debug('[STREAM] Content:', content);
@@ -398,6 +399,7 @@ export const useChat = (options?: UseChatOptions) => {
     }
 
     const trimmedContent = content.trim();
+    const trimmedDisplayContent = (displayContent ?? content).trim();
     const t_send_start = performance.now();
     logger.debug('[TIMING] sendMessage start', { t: t_send_start });
     logger.debug('[STREAM] Starting stream for message:', trimmedContent.substring(0, 50) + '...');
@@ -405,10 +407,11 @@ export const useChat = (options?: UseChatOptions) => {
     // Add user message
     const userMessage: Message = {
       role: 'user',
-      content: trimmedContent,
+      content: trimmedDisplayContent,
       timestamp: new Date()
     };
-    const messagesToSend = [...messagesRef.current, userMessage];
+    const priorMessages = messagesRef.current;
+    const messagesToSend = [...priorMessages, userMessage];
     updateMessages(messagesToSend);
 
     // Determine endpoint based on mode
@@ -458,7 +461,7 @@ export const useChat = (options?: UseChatOptions) => {
       logger.debug('[STREAM] Generated client conversation ID:', activeConversationId);
 
       // Immediately add to sidebar with temp title (first 40 chars of prompt)
-      const tempTitle = trimmedContent.slice(0, 40) + (trimmedContent.length > 40 ? '...' : '');
+      const tempTitle = trimmedDisplayContent.slice(0, 40) + (trimmedDisplayContent.length > 40 ? '...' : '');
       const now = new Date().toISOString();
       const tempConversationType = resolveConversationType({
         useNanoBanana, useVeo, useDeepResearchV2, useDeepResearch,
@@ -466,7 +469,7 @@ export const useChat = (options?: UseChatOptions) => {
       const tempConversation: Conversation = {
         id: activeConversationId,
         title: tempTitle,
-        preview_text: trimmedContent.slice(0, 100),
+        preview_text: trimmedDisplayContent.slice(0, 100),
         is_pinned: false,
         pin_order: null,
         last_message_at: now,
@@ -480,7 +483,7 @@ export const useChat = (options?: UseChatOptions) => {
 
     setStreamingConversationId(activeConversationId);
     updateConversationLocal(activeConversationId, {
-      preview_text: trimmedContent.slice(0, 100),
+      preview_text: trimmedDisplayContent.slice(0, 100),
       last_message_at: new Date().toISOString(),
       status: null,
     });
@@ -504,7 +507,7 @@ export const useChat = (options?: UseChatOptions) => {
       setDeepResearchV2Progress({
         ...initialDeepResearchV2Progress,
         isActive: true,
-        originalQuery: trimmedContent,
+        originalQuery: trimmedDisplayContent,
         triggerMessageIndex: triggerIndex,
         phase: 'qualifying',
         message: 'Analyzing your research query...',
@@ -519,7 +522,10 @@ export const useChat = (options?: UseChatOptions) => {
 
       // Build request body based on mode
       const requestBody = buildRequestBody({
-        messages: messagesToSend.map(m => ({ role: m.role, content: m.content })),
+        messages: [
+          ...priorMessages.map(m => ({ role: m.role, content: m.content })),
+          { role: 'user', content: trimmedContent },
+        ],
         userId: userIdRef.current!,
         conversationId: activeConversationId!,
         enableReasoning,

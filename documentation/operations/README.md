@@ -11,6 +11,7 @@ Use this directory for practical runbooks.
 - `conversations-runbook.md`
 - `google-workspace-runbook.md`
 - `scheduled-tasks-runbook.md`
+- `notifications-runbook.md`
 
 Examples:
 

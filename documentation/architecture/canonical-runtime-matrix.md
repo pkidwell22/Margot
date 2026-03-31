@@ -2,7 +2,7 @@
 
 System-of-record table mapping each backend subsystem to its canonical, compatibility, and legacy paths. Produced as the primary deliverable of ARC-001.
 
-Last verified: 2026-03-28
+Last verified: 2026-03-31
 
 ## How to read this table
 
@@ -57,19 +57,22 @@ GCLR-001 through GCLR-005 completed this separation. Subprocess infrastructure r
 |------|------|-------|
 | **Active** Desktop Commander | `app/mcp/desktop_commander_client.py` | File/terminal operations via subprocess |
 | **Active** GitHub | `app/mcp/github_client.py` | GitHub operations via subprocess (sequential due to stdio) |
-| **Active** Playwright | `app/mcp/playwright_client.py` | Browser automation via subprocess |
+| Removed | `app/mcp/playwright_client.py` | Deleted in BAR-005; browser automation no longer uses subprocess Playwright |
 
-These are active transports, not deprecated. They serve the same subprocess-MCP pattern as the Google client but for different subsystems.
+Desktop Commander and GitHub remain active subprocess transports. Playwright was removed in BAR-005 and should not be treated as an active MCP transport.
 
 ## Browser Control
 
 | Role | Path | Notes |
 |------|------|-------|
-| **Canonical** browser agent | `app/services/browser_control/agent.py` | Entry point for browser tasks |
-| **Canonical** orchestrator | `app/services/browser_control/orchestrator.py` | Multi-loop plans |
-| **Canonical** iteration loop | `app/services/browser_control/ralph_loop.py` | Single iteration execution |
-| **Active** browser-lite | `app/mcp/tools/browser_lite.py` | Lightweight browser tools |
-| **Active** browser control tools | `app/mcp/tools/browser_control.py` | Full browser control handler |
+| **Canonical** browser tool entry | `app/mcp/tools/browser_control.py` | Coordinator-facing browser tool |
+| **Canonical** browser agent | `app/services/browser/agent.py` | Browser Use wrapper for browser tasks |
+| **Canonical** browser config | `app/services/browser/config.py` | Builds Browser Use browser + LLM objects |
+| **Canonical** CDP readiness helper | `app/services/browser_control/connection.py` | Chrome status/tab inspection and CDP checks |
+| Compatibility / transitional | `app/routers/browser.py` | Readiness/status endpoints, not the main automation path |
+| Compatibility / transitional | `app/routers/recording.py`, `app/services/browser_control/recording_service.py` | Present but intentionally non-functional after BAR-005 |
+| Removed | `app/services/browser_control/agent.py`, `orchestrator.py`, `ralph_loop.py` | Deleted in BAR-005 |
+| Removed | `app/mcp/tools/browser_lite.py` | Deleted in BAR-005 |
 
 ## Conversation Persistence
 

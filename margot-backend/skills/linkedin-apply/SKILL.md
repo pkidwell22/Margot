@@ -18,13 +18,6 @@ url_patterns:
   - /jobs/view/*
   - /jobs/search/*
 allowed_tools:
-  - browser_click
-  - browser_type
-  - browser_scroll
-  - browser_navigate
-  - browser_snapshot
-  - browser_press_key
-  - visual_click
   - generate_cover_letter
 max_context_tokens: 1500
 tags:
@@ -73,10 +66,6 @@ browser:
     - "Do not click Easy Apply badges in job cards"
     - "Stop if login wall or 2FA prompt appears"
     - "Skip external Apply-only roles"
-  churn_strategy:
-    - "Prefer role+name selectors when ref is unstable"
-    - "Use visual_click if button not found after 2 attempts"
-    - "If selectors fail, re-open job card and retry"
   login_handling:
     required: true
     action: "Stop and request user login"
