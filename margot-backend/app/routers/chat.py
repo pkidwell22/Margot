@@ -117,6 +117,26 @@ def _strip_browser_control_mode_prefix(content: str) -> str:
     ).strip()
 
 
+def _summarize_browser_result_for_user(evidence: Dict[str, Any]) -> str:
+    """Build concise user-facing browser completion text."""
+    outcome = (
+        evidence.get("result")
+        or evidence.get("message")
+        or evidence.get("failure_reason")
+        or evidence.get("error")
+        or "Browser task completed."
+    )
+    outcome_text = str(outcome).strip() or "Browser task completed."
+
+    if evidence.get("success", True):
+        return outcome_text
+
+    failure_code = evidence.get("failure_code")
+    if failure_code:
+        return f"Browser task failed ({failure_code}): {outcome_text}"
+    return f"Browser task failed: {outcome_text}"
+
+
 def __getattr__(name: str):
     if name == "_TOOLS_CACHE":
         return _chat_tools_module._TOOLS_CACHE
@@ -1773,7 +1793,9 @@ async def stream_with_tool_calling(
             )
             if parsed_browser_evidence:
                 last_browser_evidence = parsed_browser_evidence
-                forced_content = _build_browser_evidence_report(parsed_browser_evidence)
+                forced_content = _summarize_browser_result_for_user(
+                    parsed_browser_evidence
+                )
             else:
                 forced_content = forced_content_raw
 
@@ -1852,10 +1874,15 @@ async def stream_with_tool_calling(
 
         # Ensure the user always gets a textual outcome, even if the model only
         # emitted tool calls and never produced a final narrative response.
-        if not complete_assistant_response:
-            fallback_message = (
-                "I completed tool execution but did not receive a final model summary."
-            )
+        if not complete_assistant_response.strip():
+            fallback_message = None
+            if last_browser_evidence:
+                fallback_message = _summarize_browser_result_for_user(
+                    last_browser_evidence
+                )
+
+            if not fallback_message:
+                fallback_message = "I completed tool execution but did not receive a final model summary."
             if iteration + 1 >= MAX_TOOL_ITERATIONS:
                 fallback_message += (
                     f" Reached max tool iterations ({MAX_TOOL_ITERATIONS})."

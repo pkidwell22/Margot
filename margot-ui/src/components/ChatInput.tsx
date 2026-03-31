@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FileAttachment } from '../types';
 import { formatFileSize } from '../services/fileUploadApi';
-import { Brain, Play, Plus, Paperclip, Link, Search, Microscope, Video, Monitor, Globe, CheckCircle2 } from 'lucide-react';
+import { Brain, Play, Plus, Paperclip, Link, Search, Microscope, Video, Monitor, CheckCircle2 } from 'lucide-react';
 import { Contact } from '../hooks/useContacts';
 import { SkillSummary } from '../services/skillsApi';
 
@@ -20,6 +20,7 @@ interface ChatInputProps {
   modelPicker?: ReactNode;
   thinkingLevelPicker?: ReactNode;
   webProviderPicker?: ReactNode;
+  browserToggle?: ReactNode;
   reasoningEnabled?: boolean;
   onReasoningToggle?: () => void;
   nanoBananaEnabled?: boolean;
@@ -39,7 +40,6 @@ interface ChatInputProps {
   // Control modes for computer/browser automation
   controlMode?: ControlMode;
   onControlModeChange?: (mode: ControlMode) => void;
-  browserConnected?: boolean;
   queuedSkills?: SkillSummary[];
   onQueueSkill?: (skill: SkillSummary) => void;
   onRemoveQueuedSkill?: (skillName: string) => void;
@@ -149,6 +149,7 @@ export const ChatInput = ({
   modelPicker,
   thinkingLevelPicker,
   webProviderPicker,
+  browserToggle,
   reasoningEnabled = false,
   onReasoningToggle,
   nanoBananaEnabled = false,
@@ -167,7 +168,6 @@ export const ChatInput = ({
   contacts = [],
   controlMode = 'none',
   onControlModeChange,
-  browserConnected = false,
   queuedSkills = [],
   onQueueSkill,
   onRemoveQueuedSkill,
@@ -540,8 +540,7 @@ export const ChatInput = ({
     veoEnabled ||
     sora2Enabled ||
     deepResearchEnabled ||
-    deepResearchV2Active ||
-    controlMode !== 'none';
+    deepResearchV2Active;
 
   const showStatusRow = hasStatusIndicators;
 
@@ -693,41 +692,6 @@ export const ChatInput = ({
               <Monitor size={14} />
               <span>Computer</span>
               {controlMode === 'mac' && (
-                <svg
-                  className="chat-input-menu-check"
-                  width="14"
-                  height="14"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  <path
-                    d="M13 4L6 11L3 8"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              )}
-            </button>
-          )}
-          {onControlModeChange && (
-            <button
-              type="button"
-              onClick={() => {
-                onControlModeChange(controlMode === 'browser' ? 'none' : 'browser');
-                setMenuOpen(false);
-              }}
-              className={`chat-input-menu-item ${controlMode === 'browser' ? 'active' : ''}`}
-              title={browserConnected ? 'Chrome connected' : 'Chrome not connected - Launch with CDP'}
-            >
-              <Globe size={14} />
-              <span>Browser</span>
-              {!browserConnected && controlMode !== 'browser' && (
-                <span style={{ fontSize: '10px', opacity: 0.6, marginLeft: '4px' }}>(offline)</span>
-              )}
-              {controlMode === 'browser' && (
                 <svg
                   className="chat-input-menu-check"
                   width="14"
@@ -1023,7 +987,7 @@ export const ChatInput = ({
               ref={buttonRef}
               type="button"
               onClick={() => setMenuOpen(!menuOpen)}
-              className={`chat-input-plus-button ${nanoBananaEnabled || veoEnabled || sora2Enabled || attachments.length > 0 || controlMode !== 'none' ? 'has-active' : ''}`}
+              className={`chat-input-plus-button ${nanoBananaEnabled || veoEnabled || sora2Enabled || attachments.length > 0 || controlMode === 'mac' ? 'has-active' : ''}`}
               title="Options"
             >
               <Plus size={14} />
@@ -1100,22 +1064,9 @@ export const ChatInput = ({
                 Computer
               </span>
             )}
-            {controlMode === 'browser' && (
-              <span
-                className="chat-input-active-indicator chat-input-control-indicator"
-                style={{ display: 'flex', alignItems: 'center', gap: '4px' }}
-                title={browserConnected ? 'Chrome connected' : 'Chrome not connected'}
-              >
-                <Globe size={12} />
-                Browser
-                {!browserConnected && (
-                  <span style={{ fontSize: '10px', opacity: 0.7, color: '#ff9500' }}>(offline)</span>
-                )}
-              </span>
-            )}
           </div>
         )}
-        {(modelPicker || thinkingLevelPicker || webProviderPicker) && (
+        {(modelPicker || thinkingLevelPicker || webProviderPicker || browserToggle) && (
           <div className="chat-input-bottom-bar">
             {modelPicker && (
               <div className="chat-input-model-slot">
@@ -1130,6 +1081,11 @@ export const ChatInput = ({
             {webProviderPicker && (
               <div className="chat-input-model-slot">
                 {webProviderPicker}
+              </div>
+            )}
+            {browserToggle && (
+              <div className="chat-input-model-slot">
+                {browserToggle}
               </div>
             )}
           </div>

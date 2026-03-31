@@ -1220,6 +1220,19 @@ body {
   font-weight: 500;
 }
 
+.chat-input-bottom-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 6px 12px 10px;
+}
+
+.chat-input-model-slot {
+  display: inline-flex;
+  align-items: center;
+}
+
 .chat-input-file-indicator {
   display: inline-flex;
   align-items: center;
@@ -6991,6 +7004,26 @@ textarea {
   background: rgba(255, 255, 255, 0.06);
   border-color: rgba(255, 255, 255, 0.1);
   color: rgba(255, 255, 255, 0.7);
+}
+
+.browser-toggle-button {
+  gap: 6px;
+}
+
+.browser-toggle-button--active {
+  background: transparent;
+  border-color: transparent;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.browser-toggle-button--active:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.browser-toggle-button--offline {
+  color: rgba(255, 255, 255, 0.58);
 }
 
 .model-picker-chevron {

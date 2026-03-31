@@ -4,13 +4,37 @@
 > All architecture, runtime, and operational documentation now lives in the
 > locations listed below.
 
-## Code Retrieval
+## MANDATORY: Reindex Before Work
 
-Use jcodemunch-mcp for all code lookups. Never read full files when MCP is available.
-1. Call `list_repos` first — if the project is not indexed, call `index_folder` with the current directory.
-2. Use `search_symbols` / `get_symbol` to find and retrieve code by symbol name.
-3. Use `get_repo_outline` or `get_file_outline` to explore structure.
-4. Fall back to direct file reads only when editing or when MCP is unavailable.
+**ALWAYS run these commands before doing ANY code planning, exploration, or editing.** Do not skip this step. Do not proceed without reindexing first.
+
+```
+invalidate_cache: { "repo": "local-margot" }
+index_folder: { "path": "/Users/user/Projects/Margot/margot" }
+```
+
+Also index documentation for jDocMunch:
+```
+index_local: { "path": "/Users/user/Projects/Margot/margot/documentation" }
+```
+
+## Code Retrieval (jCodeMunch)
+
+Use jcodemunch-mcp for ALL code lookups. Do NOT read full files when jcodemunch tools are available. This is not optional.
+
+- Use `search_symbols` / `get_symbol` to find and retrieve code by symbol name.
+- Use `get_repo_outline` or `get_file_outline` to explore structure before diving in.
+- Use `get_symbols` for batch retrieval of related symbols.
+- Use `search_text` for non-symbol content (TODOs, comments, config values).
+- Only fall back to direct file reads when you need to edit a file or jcodemunch is unavailable.
+
+## Documentation Retrieval (jDocMunch)
+
+Use jdocmunch-mcp for documentation lookups instead of reading entire doc files.
+
+- Use `search_sections` to find relevant doc sections by topic.
+- Use `get_section` to retrieve a specific section by ID.
+- Use `get_toc_tree` to understand documentation structure without loading content.
 
 ## Current Documentation
 

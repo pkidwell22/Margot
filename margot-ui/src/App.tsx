@@ -1116,6 +1116,16 @@ function App() {
             }}
           />
         }
+        browserToggle={
+          <button
+            type="button"
+            className={`model-picker-button browser-toggle-button ${controlMode === 'browser' ? 'browser-toggle-button--active' : ''} ${!browserStatus.connected ? 'browser-toggle-button--offline' : ''}`}
+            onClick={() => setControlMode(controlMode === 'browser' ? 'none' : 'browser')}
+            title={browserStatus.connected ? 'Toggle browser mode' : 'Chrome not connected. Launch margot-chrome to use browser mode reliably.'}
+          >
+            <span>{controlMode === 'browser' ? 'Browser On' : 'Browser Off'}</span>
+          </button>
+        }
         value={inputValue}
         onChange={setInputValue}
         onSubmit={handleSubmit}
@@ -1156,7 +1166,6 @@ function App() {
         contacts={contacts}
         controlMode={controlMode}
         onControlModeChange={setControlMode}
-        browserConnected={browserStatus.connected}
         queuedSkills={queuedSkills}
         onQueueSkill={queueSkillForChat}
         onRemoveQueuedSkill={removeQueuedSkill}
