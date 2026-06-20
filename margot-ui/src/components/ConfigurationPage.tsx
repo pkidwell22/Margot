@@ -260,7 +260,7 @@ const FRONTEND_ENV_GROUPS: EnvGroup[] = [
     entries: [
       { key: 'DIGEST_USER_ID', placeholder: 'your-user-uuid-here' },
       { key: 'DIGEST_RECIPIENT_EMAIL', placeholder: '(empty)' },
-      { key: 'DIGEST_GMAIL_CONNECTION_NAME', placeholder: 'Mountain Meadow Gmail' },
+      { key: 'DIGEST_GMAIL_CONNECTION_NAME', placeholder: 'Productivity Gmail' },
     ],
   },
   {

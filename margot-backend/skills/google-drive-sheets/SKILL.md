@@ -55,7 +55,7 @@ For PageSpeed workflows, run a hybrid sequence:
 2. Run PageSpeed MCP analysis on those URLs.
 3. Update the target spreadsheet via Drive + Sheets APIs.
 
-For the Gate Depot Reports layout, write one optimization task per row using columns:
+For the Store A Reports layout, write one optimization task per row using columns:
 `Approval`, `Status`, `Priority`, `Est. Hours`, `Task name`, `Owner`, `Comment`.
 
 ## Workflow
@@ -113,7 +113,7 @@ For the Gate Depot Reports layout, write one optimization task per row using col
 - Ensure all write payloads are 2D arrays (list of rows), including single-row updates.
 - For append-style updates, verify the returned updated range (placement), not just row count.
 
-### 4.5 Gate Depot Reports Column Mapping
+### 4.5 Store A Reports Column Mapping
 - Row 1 is headers; start writing at row 2 or first row where `Task name` is empty.
 - Write fields to columns:
   - `A` = `Approval`

@@ -49,8 +49,8 @@ async def main():
     # Verify config has required data
     config = result["content"]
     checks = [
-        ("GA4 Property ID ([CLIENT_PROPERTY_ID])", "[CLIENT_PROPERTY_ID]" in config),
-        ("Base URL (gatedepot.com)", "gatedepot.com" in config),
+        ("GA4 Property ID (123456789)", "123456789" in config),
+        ("Base URL (store-a.com)", "store-a.com" in config),
         ("Spreadsheet ID", "1QY1jpRyD0UypdjgHLM4ubwVVIk7s8OD0" in config),
     ]
 
@@ -92,7 +92,7 @@ async def main():
         ga4_result = await execute_tool(
             "run_report",
             {
-                "property_id": "[CLIENT_PROPERTY_ID]",
+                "property_id": "123456789",
                 "date_ranges": [{"startDate": "7daysAgo", "endDate": "today"}],
                 "dimensions": ["pagePath"],
                 "metrics": ["screenPageViews"],

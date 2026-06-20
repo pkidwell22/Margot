@@ -32,7 +32,7 @@ def resolve_client_secret_path(
     connection_type: str, use_secondary_client: bool = False
 ) -> str:
     """Resolve OAuth client secret path for a given connection type."""
-    # productivity -> Mountain Meadow Systems client
+    # productivity -> primary client
     # marketing/custom -> default client unless secondary explicitly requested
     if connection_type == "productivity" and settings.google_client_secret_path_2:
         return settings.google_client_secret_path_2

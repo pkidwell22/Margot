@@ -23,7 +23,7 @@ TOOLS = [
             "properties": {
                 "property_id": {
                     "type": "string",
-                    "description": "GA4 property ID (e.g., '[CLIENT_PROPERTY_ID]')",
+                    "description": "GA4 property ID (e.g., '123456789')",
                 }
             },
             "required": ["property_id"],
@@ -37,7 +37,7 @@ TOOLS = [
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "Search term (e.g., 'gatedepot', 'gate depot', '[CLIENT_PROPERTY_ID]')",
+                    "description": "Search term (e.g., 'store-a', 'gate depot', '123456789')",
                 }
             },
             "required": ["query"],

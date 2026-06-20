@@ -159,7 +159,7 @@ class TestResponseShape:
         mock_docs = MagicMock()
         mock_docs.create_document.return_value = {
             "document_id": "doc_123",
-            "title": "Gate Depot Report",
+            "title": "Store A Report",
             "web_view_link": "https://docs.google.com/document/d/doc_123/edit",
         }
 
@@ -174,7 +174,7 @@ class TestResponseShape:
             result = asyncio.get_event_loop().run_until_complete(
                 docs_create_document(
                     {
-                        "title": "Gate Depot Report",
+                        "title": "Store A Report",
                         "content": "Monthly results",
                     },
                     "user1",

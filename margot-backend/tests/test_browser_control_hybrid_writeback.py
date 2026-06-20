@@ -34,7 +34,7 @@ def test_expand_range_to_width_for_template_columns():
 def test_pagespeed_sheet_task_detection_does_not_require_browser_mode_marker():
     task = """
 Run PageSpeed via Google API for https://example.com
-Open sheet: Gate Depot Reports
+Open sheet: Store A Reports
 Select tab: February 2026
 Write A2:G6
 """
@@ -121,11 +121,11 @@ async def test_hybrid_writeback_completes_backend_only(monkeypatch):
     }
 
     expected_urls = [
-        "https://www.gatedepot.com/",
-        "https://www.gatedepot.com/roll-up-doors",
-        "https://www.gatedepot.com/slide-gates",
-        "https://www.gatedepot.com/swing-gates",
-        "https://www.gatedepot.com/gate-openers",
+        "https://www.store-a.com/",
+        "https://www.store-a.com/roll-up-doors",
+        "https://www.store-a.com/slide-gates",
+        "https://www.store-a.com/swing-gates",
+        "https://www.store-a.com/gate-openers",
     ]
     captured_update_values = []
 
@@ -137,7 +137,7 @@ async def test_hybrid_writeback_completes_backend_only(monkeypatch):
             return {
                 "success": True,
                 "content": json.dumps(
-                    {"files": [{"id": "sheet123", "name": "Gate Depot Reports"}]}
+                    {"files": [{"id": "sheet123", "name": "Store A Reports"}]}
                 ),
             }
         if tool_name == "gcloud_sheets_get_metadata":
@@ -249,14 +249,14 @@ async def test_hybrid_writeback_completes_backend_only(monkeypatch):
 
     task = """[BROWSER CONTROL MODE]
 Run PageSpeed via Google API for:
-https://www.gatedepot.com/
-https://www.gatedepot.com/roll-up-doors
-https://www.gatedepot.com/slide-gates
-https://www.gatedepot.com/swing-gates
-https://www.gatedepot.com/gate-openers
+https://www.store-a.com/
+https://www.store-a.com/roll-up-doors
+https://www.store-a.com/slide-gates
+https://www.store-a.com/swing-gates
+https://www.store-a.com/gate-openers
 Normalize results into one JSON payload and write it to: /tmp/margot_hybrid_writeback_test.json
-choose account: [REDACTED_EMAIL]
-open sheet: Gate Depot Reports
+choose account: test@example.com
+open sheet: Store A Reports
 select tab: February 2026
 write A2:G6
 """
@@ -335,7 +335,7 @@ async def test_hybrid_writeback_uses_current_month_tab_when_prompt_requests_it(
             return {
                 "success": True,
                 "content": json.dumps(
-                    {"files": [{"id": "sheet123", "name": "Gate Depot Reports"}]}
+                    {"files": [{"id": "sheet123", "name": "Store A Reports"}]}
                 ),
             }
         if tool_name == "gcloud_sheets_get_metadata":
@@ -443,12 +443,12 @@ async def test_hybrid_writeback_uses_current_month_tab_when_prompt_requests_it(
 
     task = """[BROWSER CONTROL MODE]
 Run PageSpeed via Google API for:
-https://www.gatedepot.com/
-https://www.gatedepot.com/roll-up-doors
-https://www.gatedepot.com/slide-gates
-https://www.gatedepot.com/swing-gates
-https://www.gatedepot.com/gate-openers
-open sheet: Gate Depot Reports
+https://www.store-a.com/
+https://www.store-a.com/roll-up-doors
+https://www.store-a.com/slide-gates
+https://www.store-a.com/swing-gates
+https://www.store-a.com/gate-openers
+open sheet: Store A Reports
 select tab: current month in America/New_York timezone
 write A2:G6
 """
@@ -484,7 +484,7 @@ async def test_handle_browser_control_pagespeed_routes_to_browser_agent(monkeypa
     )
 
     result = await handle_browser_control(
-        task="Run PageSpeed via Google API and write A2:G6 to spreadsheet Gate Depot Reports",
+        task="Run PageSpeed via Google API and write A2:G6 to spreadsheet Store A Reports",
         user_id="c1d707fd-3cee-4ad4-a20d-3ba4eda2258e",
         connection_id="1d4d4c3d-d301-401d-b50a-81f6d132f575",
     )
@@ -517,8 +517,8 @@ async def test_handle_browser_control_pagespeed_without_marker_uses_browser_agen
 
     result = await handle_browser_control(
         task=(
-            "Run PageSpeed via Google API for https://www.gatedepot.com/ and "
-            "write A2:G6 to spreadsheet Gate Depot Reports"
+            "Run PageSpeed via Google API for https://www.store-a.com/ and "
+            "write A2:G6 to spreadsheet Store A Reports"
         ),
         user_id="c1d707fd-3cee-4ad4-a20d-3ba4eda2258e",
         connection_id="1d4d4c3d-d301-401d-b50a-81f6d132f575",

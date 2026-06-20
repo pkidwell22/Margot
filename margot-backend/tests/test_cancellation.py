@@ -800,14 +800,14 @@ class TestSpreadsheetWriteVerification:
             id="tc-ps-a",
             function=SimpleNamespace(
                 name="gcloud_pagespeed_compare_mobile_desktop",
-                arguments='{"url": "https://www.gatedepot.com/"}',
+                arguments='{"url": "https://www.store-a.com/"}',
             ),
         )
         ps_call_b = SimpleNamespace(
             id="tc-ps-b",
             function=SimpleNamespace(
                 name="gcloud_pagespeed_compare_mobile_desktop",
-                arguments='{"url": "https://www.gatedepot.com/roll-up-doors"}',
+                arguments='{"url": "https://www.store-a.com/roll-up-doors"}',
             ),
         )
 
@@ -861,8 +861,8 @@ class TestSpreadsheetWriteVerification:
         verification = result["sheet_write_verification"]
         assert verification["analyzed_url_count"] == 2
         assert set(verification["analyzed_pagespeed_urls"]) == {
-            "https://www.gatedepot.com/",
-            "https://www.gatedepot.com/roll-up-doors",
+            "https://www.store-a.com/",
+            "https://www.store-a.com/roll-up-doors",
         }
         assert execute_mock.await_count == 2
 
@@ -1154,8 +1154,8 @@ class TestSpreadsheetWriteVerification:
             notify_on_success=False,
             prompt=(
                 "Run PageSpeed compare once per URL:\n"
-                "https://www.gatedepot.com/\n"
-                "https://www.gatedepot.com/roll-up-doors\n"
+                "https://www.store-a.com/\n"
+                "https://www.store-a.com/roll-up-doors\n"
             ),
         )
         execution_id = uuid.uuid4()
@@ -1178,8 +1178,8 @@ class TestSpreadsheetWriteVerification:
                     "rows_written": 1,
                     "analyzed_url_count": 2,
                     "analyzed_pagespeed_urls": [
-                        "https://www.gatedepot.com/",
-                        "https://www.gatedepot.com/roll-up-doors",
+                        "https://www.store-a.com/",
+                        "https://www.store-a.com/roll-up-doors",
                     ],
                 },
             }
@@ -1882,7 +1882,7 @@ class TestSpreadsheetWriteVerification:
             notify_on_failure=False,
             notify_on_success=False,
             prompt=(
-                "Run PageSpeed via Google APIs only and write to spreadsheet Gate Depot Reports. "
+                "Run PageSpeed via Google APIs only and write to spreadsheet Store A Reports. "
                 "Upsert logic: update metrics and append a new row when needed."
             ),
         )

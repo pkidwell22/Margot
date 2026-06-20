@@ -35,9 +35,9 @@ _RESULTS: dict[str, Any] = {
             {
                 "id": "msg_001",
                 "subject": "Weekly Analytics Summary",
-                "from": "analytics@gatedepot.com",
+                "from": "analytics@store-a.com",
                 "date": "2026-03-15",
-                "snippet": "Gate Depot weekly summary: 12,450 sessions, $34,200 revenue.",
+                "snippet": "Store A weekly summary: 12,450 sessions, $34,200 revenue.",
             }
         ],
         "total": 1,
@@ -65,7 +65,7 @@ _RESULTS: dict[str, Any] = {
                 "metrics": {"sessions": 880, "totalRevenue": 2900.00, "conversions": 25},
             },
         ],
-        "property_id": "[CLIENT_PROPERTY_ID]",
+        "property_id": "123456789",
         "date_range": "2026-03-11 to 2026-03-17",
         "totals": {"sessions": 12450, "totalRevenue": 34200.00, "conversions": 285},
     },
@@ -95,7 +95,7 @@ _GMC_RESULT = {
                 "metrics": {"sessions": 1850, "totalRevenue": 5200.00, "conversions": 42},
             },
         ],
-        "property_id": "[CLIENT_PROPERTY_ID]",
+        "property_id": "123456789",
         "date_range": "2026-03-11 to 2026-03-17",
         "totals": {"sessions": 12450, "totalRevenue": 34200.00, "conversions": 285},
         "merchant_center": {

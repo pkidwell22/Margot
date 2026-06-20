@@ -8,7 +8,7 @@ curl -s -X POST http://127.0.0.1:8000/api/chat/completions \
     "messages": [
       {
         "role": "user",
-        "content": "Use Google Analytics to show me Gate Depot property [CLIENT_PROPERTY_ID] total revenue for November 1-7, 2025"
+        "content": "Use Google Analytics to show me Store A property 123456789 total revenue for November 1-7, 2025"
       }
     ],
     "stream": false

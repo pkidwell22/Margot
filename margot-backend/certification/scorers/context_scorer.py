@@ -36,7 +36,7 @@ def score_skill_injection(test_case: CertTestCase, sim: SimulationResult) -> Cer
 
     # Check if skill-specified parameters were used
     if ga4_args:
-        details["property_id_match"] = ga4_args.get("property_id") == "[CLIENT_PROPERTY_ID]"
+        details["property_id_match"] = ga4_args.get("property_id") == "123456789"
         details["has_dimensions"] = "dimensions" in ga4_args
         details["has_metrics"] = "metrics" in ga4_args
 

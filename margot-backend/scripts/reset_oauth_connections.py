@@ -4,8 +4,8 @@ Reset OAuth Connections - Delete existing and re-authorize fresh.
 
 This script will:
 1. Delete all existing OAuth connections
-2. Re-authorize Mountain Meadow (productivity) connection
-3. Re-authorize Gate Depot (marketing) connection
+2. Re-authorize Productivity connection
+3. Re-authorize Store A (marketing) connection
 """
 
 import asyncio
@@ -120,8 +120,8 @@ async def reset_oauth_connections():
     print()
     print("This script will:")
     print("  1. Delete all existing OAuth connections")
-    print("  2. Re-authorize Mountain Meadow (productivity)")
-    print("  3. Re-authorize Gate Depot (marketing)")
+    print("  2. Re-authorize Productivity")
+    print("  3. Re-authorize Store A (marketing)")
     print()
 
     user_id = "c1d707fd-3cee-4ad4-a20d-3ba4eda2258e"
@@ -131,44 +131,44 @@ async def reset_oauth_connections():
             # Step 1: Delete existing connections
             await delete_all_connections(db, user_id)
 
-            # Step 2: Authorize Mountain Meadow (productivity)
-            print("\n[Step 2/3] Mountain Meadow - Productivity Account")
+            # Step 2: Authorize Productivity
+            print("\n[Step 2/3] Productivity Account")
             print("=" * 80)
             print("  Services: Gmail, Drive, Sheets, Calendar, GSC")
             print("  GA4 Property: 388485174")
             print()
-            input("  Press ENTER when ready to authorize Mountain Meadow... ")
+            input("  Press ENTER when ready to authorize Productivity... ")
 
             success1 = await authorize_connection(
                 db=db,
                 user_id=user_id,
-                connection_name="Mountain Meadow",
+                connection_name="Productivity",
                 connection_type="productivity",
                 description="Primary productivity account - Gmail, Drive, Sheets, Calendar, GSC, GA4: 388485174"
             )
 
             if not success1:
-                print("\n✗ Failed to authorize Mountain Meadow. Exiting.")
+                print("\n✗ Failed to authorize Productivity. Exiting.")
                 return False
 
-            # Step 3: Authorize Gate Depot (marketing)
-            print("\n[Step 3/3] Gate Depot - Marketing Account")
+            # Step 3: Authorize Store A (marketing)
+            print("\n[Step 3/3] Store A - Marketing Account")
             print("=" * 80)
             print("  Services: GA4, GMC")
-            print("  GA4 Properties: [CLIENT_PROPERTY_ID] (Gate Depot), 346108691 (Light Exports)")
+            print("  GA4 Properties: 123456789 (Store A), 987654321 (Store B)")
             print()
-            input("  Press ENTER when ready to authorize Gate Depot... ")
+            input("  Press ENTER when ready to authorize Store A... ")
 
             success2 = await authorize_connection(
                 db=db,
                 user_id=user_id,
-                connection_name="Gate Depot",
+                connection_name="Store A",
                 connection_type="marketing",
-                description="Marketing analytics account - GA4: [CLIENT_PROPERTY_ID] + 346108691, GMC"
+                description="Marketing analytics account - GA4: 123456789 + 987654321, GMC"
             )
 
             if not success2:
-                print("\n✗ Failed to authorize Gate Depot. Exiting.")
+                print("\n✗ Failed to authorize Store A. Exiting.")
                 return False
 
             # Summary

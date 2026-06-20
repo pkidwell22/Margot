@@ -8,6 +8,7 @@ or Playwright.
 """
 
 import logging
+import os
 import re
 import json
 from datetime import date, datetime
@@ -1016,7 +1017,7 @@ async def _maybe_run_pagespeed_api_writeback(
         }
 
     account = _extract_task_field(task, r"choose\s+account") or ""
-    sheet_name = _extract_task_field(task, r"open\s+sheet") or "Gate Depot Reports"
+    sheet_name = _extract_task_field(task, r"open\s+sheet") or "Reports"
     sheet_tab = _infer_requested_sheet_tab(task)
     cell_range = _extract_write_range(task)
     output_path = (
@@ -1267,13 +1268,13 @@ async def _maybe_run_pagespeed_api_writeback(
             "applied": True,
             "backend_only_completed": True,
             "result_summary": result_summary,
-            "google_account_email": account or "[REDACTED_EMAIL]",
+            "google_account_email": account or os.environ.get("GOOGLE_ACCOUNT_EMAIL", ""),
             "sheet_name": sheet_name,
             "sheet_tab": resolved_tab,
             "output_path": output_path,
             "spreadsheet_id": spreadsheet_id,
             "details": [
-                f"account={account or '[REDACTED_EMAIL]'}",
+                f"account={account or os.environ.get('GOOGLE_ACCOUNT_EMAIL', '')}",
                 f"sheet={sheet_name}",
                 f"tab={resolved_tab}",
                 f"range={sheet_range}",

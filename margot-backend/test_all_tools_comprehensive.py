@@ -32,7 +32,7 @@ async def test_google_cloud_tools():
         result = await client.call_tool(
             "gcloud_run_ga4_report",
             {
-                "property_id": "[CLIENT_PROPERTY_ID]",  # Gate Depot
+                "property_id": "123456789",  # Store A
                 "start_date": "2025-10-25",
                 "end_date": "2025-11-13",
                 "dimensions": [],

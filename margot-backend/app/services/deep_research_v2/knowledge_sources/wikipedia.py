@@ -21,7 +21,7 @@ class WikipediaSource(KnowledgeSource):
 
     SEARCH_URL = "https://en.wikipedia.org/w/rest.php/v1/search/page"
     SUMMARY_URL = "https://en.wikipedia.org/api/rest_v1/page/summary"
-    USER_AGENT = "Margot/1.0 ([REDACTED_EMAIL])"
+    USER_AGENT = "Margot/1.0 (https://github.com/pkidwell22/margot)"
 
     async def search(self, query: str, max_results: int = 5) -> List[KnowledgeResult]:
         """Search Wikipedia for articles"""

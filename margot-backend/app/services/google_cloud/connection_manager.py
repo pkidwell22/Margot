@@ -549,10 +549,10 @@ class GoogleCloudConnectionManager:
 
         # Use client secret paths from settings
         if connection_type == "productivity":
-            # Mountain Meadow Systems - Gmail/Drive/Sheets
+            # Productivity - Gmail/Drive/Sheets
             client_secret_path = Path(settings.google_client_secret_path_2)
         else:
-            # Marketing - GA4/GSC/GMC (Gate Depot/Light Exports)
+            # Marketing - GA4/GSC/GMC
             client_secret_path = Path(settings.google_client_secret_path)
 
         try:

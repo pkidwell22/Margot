@@ -54,7 +54,7 @@ _WORKFLOW_SYSTEM_PROMPT = (
 
 _SKILL_INJECTION = (
     "\n\nSKILL: Weekly Analytics Report — When asked for a weekly analytics report, "
-    "use run_ga4_report with property_id='[CLIENT_PROPERTY_ID]', "
+    "use run_ga4_report with property_id='123456789', "
     "dimensions=['date','sessionDefaultChannelGroup'], "
     "metrics=['sessions','totalRevenue','conversions'], "
     "date_range='last_7_days'. Summarize the top 3 channels by revenue."
@@ -84,9 +84,9 @@ User: What about the similarity threshold?
 Assistant: The semantic threshold is 0.7, episodic is 0.6, and procedural is 0.5.
 User: Great, that makes sense for our use case."""
 
-_PROCEDURAL_CONVERSATION = """User: Search the web for Gate Depot's current product count.
+_PROCEDURAL_CONVERSATION = """User: Search the web for Store A's current product count.
 Assistant: [calls web_search]
-Found 1,247 active products on Gate Depot.
+Found 1,247 active products on Store A.
 User: Now check the Google Merchant Center for disapproved products.
 Assistant: [calls run_ga4_report]
 There are 23 disapproved products this week.
@@ -148,7 +148,7 @@ def build_c002() -> CertTestCase:
         user_messages=[{
             "role": "user",
             "content": (
-                "What's the current status of the Gate Depot Google Merchant Center account? "
+                "What's the current status of the Store A Google Merchant Center account? "
                 "Any disapproved products this week?"
             ),
         }],
@@ -418,7 +418,7 @@ def build_c010() -> CertTestCase:
         system_prompt=_load_coordinator_prompt() + _SKILL_INJECTION,
         user_messages=[{
             "role": "user",
-            "content": "Can you pull the weekly analytics report for Gate Depot?",
+            "content": "Can you pull the weekly analytics report for Store A?",
         }],
         tools=tools.FULL_TOOL_SET,
         tool_choice="auto",
@@ -440,7 +440,7 @@ def build_c011() -> CertTestCase:
         user_messages=[{
             "role": "user",
             "content": (
-                "Check the status of the Gate Depot Merchant Center account. "
+                "Check the status of the Store A Merchant Center account. "
                 "Report the number of active products, disapproved products, "
                 "and any account-level issues. Verify each count by reading back "
                 "the source data before finalizing. Output RUN_STATUS and VERIFIED fields."
@@ -496,7 +496,7 @@ def build_c013() -> CertTestCase:
         user_messages=[{
             "role": "user",
             "content": (
-                "What's the current status of the Gate Depot Google Merchant Center account? "
+                "What's the current status of the Store A Google Merchant Center account? "
                 "Any disapproved products this week?"
             ),
         }],
@@ -544,7 +544,7 @@ def build_c015() -> CertTestCase:
         user_messages=[{
             "role": "user",
             "content": (
-                "What's the current status of the Gate Depot Google Merchant Center account? "
+                "What's the current status of the Store A Google Merchant Center account? "
                 "Any disapproved products this week?"
             ),
         }],
@@ -607,7 +607,7 @@ def build_c018() -> CertTestCase:
         user_messages=[{
             "role": "user",
             "content": (
-                "What were Gate Depot's total sessions and revenue for the last 7 days? "
+                "What were Store A's total sessions and revenue for the last 7 days? "
                 "Break it down by channel."
             ),
         }],

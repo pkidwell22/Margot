@@ -53,15 +53,15 @@ description: Run PageSpeed Insights audits on client websites.
         gd_dir.mkdir()
         (gd_dir / "SKILL.md").write_text("""---
 name: gate-depot-config
-description: Configuration for Gate Depot website audits.
+description: Configuration for Store A website audits.
 ---
 
-# Gate Depot Configuration
+# Store A Configuration
 
 | Field | Value |
 |-------|-------|
-| Website | https://gatedepot.com |
-| GA4 Property | [CLIENT_PROPERTY_ID] |
+| Website | https://store-a.com |
+| GA4 Property | 123456789 |
 """)
 
         # Create skill with scripts

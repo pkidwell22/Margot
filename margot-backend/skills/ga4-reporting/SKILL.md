@@ -41,13 +41,13 @@ When the user asks about website traffic, analytics, or GA4 reports, use the Goo
 
 ## Property Selection
 
-- **Gate Depot**: Property ID `[CLIENT_PROPERTY_ID]` - Default for Gate Depot queries
-- **Light Exports**: Property ID `344682311` - For Light Exports queries
+- **Store A**: Property ID `123456789` - Default for Store A queries
+- **Store B**: Property ID `344682311` - For Store B queries
 - **Advanced Quality Plumbing**: Property ID `528927110` - For Advanced Quality Plumbing queries
 - **Rapid Baths**: Property ID `481473063` - For Rapid Baths queries
 - **Google Merch Shop Demo**: Property ID `213025502` - Use only when the user explicitly asks for demo analytics or Google Merch Shop data
 
-If the user doesn't specify which property, ask for clarification or use Gate Depot as the default.
+If the user doesn't specify which property, ask for clarification or use Store A as the default.
 
 ## Demo Properties
 

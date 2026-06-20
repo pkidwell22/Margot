@@ -362,7 +362,7 @@ def test_select_best_flow_mixed_resolved_and_literal_anchors():
     """3 anchors (2 literal + 1 placeholder), all match → score=3."""
     flows = {
         "sheet_flow": {
-            "anchors": ["Google Sheets", "Gate Depot", "{{sheet_tab}}"],
+            "anchors": ["Google Sheets", "Store A", "{{sheet_tab}}"],
             "scope": "page",
             "steps": [],
         }
@@ -373,7 +373,7 @@ def test_select_best_flow_mixed_resolved_and_literal_anchors():
             return "February 2026"
         return text
 
-    page = "Google Sheets - Gate Depot Reports\nFebruary 2026"
+    page = "Google Sheets - Store A Reports\nFebruary 2026"
     result, info = select_best_flow(
         flows, page, modal_open=False, resolve_placeholder=resolver
     )

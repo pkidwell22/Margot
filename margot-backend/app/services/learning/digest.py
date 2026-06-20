@@ -2,7 +2,7 @@
 LOBSTER3-007: Daily learning digest — stats gathering, formatting, and email delivery.
 
 Cadence: daily at midnight local time.
-Delivery: Gmail API via stored OAuth credentials (Mountain Meadow productivity connection).
+Delivery: Gmail API via stored OAuth credentials (productivity connection).
 Fallback: logs the digest body if email delivery fails.
 """
 
@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 DIGEST_RECIPIENT_EMAIL = os.getenv("DIGEST_RECIPIENT_EMAIL", "")
 DIGEST_GMAIL_CONNECTION_NAME = os.getenv(
-    "DIGEST_GMAIL_CONNECTION_NAME", "Mountain Meadow Gmail"
+    "DIGEST_GMAIL_CONNECTION_NAME", "Productivity Gmail"
 )
 DIGEST_USER_ID = os.getenv("DIGEST_USER_ID", "system")
 if DIGEST_USER_ID == "system":

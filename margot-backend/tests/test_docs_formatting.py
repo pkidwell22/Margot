@@ -856,7 +856,7 @@ class TestDocsWriteTools:
 # ---------------------------------------------------------------------------
 
 MARKDOWN_REPORT_DOC = {
-    "title": "Light Exports Performance Report",
+    "title": "Store B Performance Report",
     "revisionId": "rev_md",
     "body": {
         "content": [
@@ -870,7 +870,7 @@ MARKDOWN_REPORT_DOC = {
                             "startIndex": 1,
                             "endIndex": 50,
                             "textRun": {
-                                "content": "# Light Exports Performance Report: 2024 vs 2025\n",
+                                "content": "# Store B Performance Report: 2024 vs 2025\n",
                                 "textStyle": {},
                             },
                         }

@@ -110,7 +110,7 @@ Good examples:
 - Resume Review for AI Roles
 - Codex App News Summary
 - Desktop Folder Permission Sync
-- Gate Depot Revenue Analysis
+- Revenue Analysis
 - LinkedIn Easy Apply Debugging"""
 
         user_prompt = f"Conversation:\n{conversation_context}\n\nTitle:"

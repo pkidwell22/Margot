@@ -97,3 +97,12 @@ claude_tickets/IOS-BROWSER/crash-reports/
 .local/
 References/
 Ide-of-March-sprint/
+
+# Internal development artifacts (removed from public repo)
+terminal_logs/
+archive/
+margots-docs/
+claude_tickets/
+
+# Binaries
+*.zip

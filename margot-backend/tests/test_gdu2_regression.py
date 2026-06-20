@@ -357,8 +357,8 @@ class TestPromptGuidance:
         assert "Google Account Architecture" in content
         assert "marketing account" in content.lower()
         assert "productivity account" in content.lower()
-        assert "[REDACTED_EMAIL]" in content
-        assert "[REDACTED_EMAIL]" in content
+        assert "test@example.com" in content
+        assert "test@example.com" in content
 
     def test_coordinator_prompt_no_positive_default_connection_guidance(self):
         with open("prompts/coordinator.txt", "r") as f:

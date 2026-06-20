@@ -105,31 +105,31 @@ class TestCreateDocument:
         }
         docs_tools.drive_service.files().get().execute.return_value = {
             "id": "doc_123",
-            "name": "Gate Depot Report",
+            "name": "Store A Report",
             "parents": ["root_parent"],
             "webViewLink": "https://docs.google.com/document/d/doc_123/edit",
             "mimeType": "application/vnd.google-apps.document",
         }
         docs_tools.drive_service.files().update().execute.return_value = {
             "id": "doc_123",
-            "name": "Gate Depot Report",
+            "name": "Store A Report",
             "parents": ["folder_456"],
             "webViewLink": "https://docs.google.com/document/d/doc_123/edit",
             "mimeType": "application/vnd.google-apps.document",
         }
         docs_tools.service.documents().get().execute.return_value = {
-            "title": "Gate Depot Report",
+            "title": "Store A Report",
             "revisionId": "rev_1",
         }
 
         result = docs_tools.create_document(
-            "Gate Depot Report",
+            "Store A Report",
             "Monthly findings go here.",
             parent_folder_id="folder_456",
         )
 
         assert result["document_id"] == "doc_123"
-        assert result["title"] == "Gate Depot Report"
+        assert result["title"] == "Store A Report"
         assert result["parent_folder_id"] == "folder_456"
         assert result["mime_type"] == "application/vnd.google-apps.document"
         docs_tools.service.documents().batchUpdate.assert_called_once()

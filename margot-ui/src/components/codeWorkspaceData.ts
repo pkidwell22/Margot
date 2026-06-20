@@ -131,7 +131,7 @@ export const CODE_PROJECTS: CodeProject[] = [
   },
   {
     id: 'gate-depot',
-    name: 'Gate Depot Storefront',
+    name: 'Store A Storefront',
     rootPath: '/Projects/GateDepot/storefront',
     accent: '#38bdf8',
     sessions: [

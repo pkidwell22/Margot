@@ -78,7 +78,7 @@ Test these scenarios via the Margot UI or API to verify tool calling reliability
 
 #### Test 1: GA4 Analytics Query
 ```
-Query: "What was Gate Depot's revenue from October 25 to November 13, 2025?"
+Query: "What was Store A's revenue from October 25 to November 13, 2025?"
 Expected: Should call gcloud_run_ga4_report with correct parameters
 Success: Returns actual data, not hallucinated numbers
 ```
@@ -106,7 +106,7 @@ Success: Valid JSON arguments, no parsing errors, completes in 2-3 iterations
 
 #### Test 5: Multi-step Analytics Query
 ```
-Query: "What's the total transactions for Gate Depot from October 1-15 AND October 16-31 combined?"
+Query: "What's the total transactions for Store A from October 1-15 AND October 16-31 combined?"
 Expected: Should make exactly 2 calls to gcloud_run_ga4_report (one per date range)
 Success: Makes 2 calls, not 0 (hallucination) or 19 (tool spam)
 ```

@@ -50,7 +50,7 @@ class TestGmailConnectionIntegration:
             "user_id": test_user_id,
             "connection_type": "productivity",
             "connection_name": "Mountain Meadow Systems",
-            "google_email": "[REDACTED_EMAIL]",
+            "google_email": "test@example.com",
             "is_default": True,
         }
 
@@ -62,7 +62,7 @@ class TestGmailConnectionIntegration:
                 "https://www.googleapis.com/auth/gmail.readonly",
                 "https://www.googleapis.com/auth/gmail.send",
             ],
-            "google_email": "[REDACTED_EMAIL]",
+            "google_email": "test@example.com",
         }
 
         # Get connection
@@ -72,7 +72,7 @@ class TestGmailConnectionIntegration:
 
         assert connection is not None
         assert connection["connection_type"] == "productivity"
-        assert connection["google_email"] == "[REDACTED_EMAIL]"
+        assert connection["google_email"] == "test@example.com"
 
     @pytest.mark.asyncio
     async def test_gmail_with_default_connection(
@@ -315,7 +315,7 @@ class TestDriveConnectionIntegration:
             "user_id": test_user_id,
             "connection_type": "productivity",
             "connection_name": "Mountain Meadow Systems",
-            "google_email": "[REDACTED_EMAIL]",
+            "google_email": "test@example.com",
             "is_default": True,
         }
 
@@ -328,7 +328,7 @@ class TestDriveConnectionIntegration:
                 "https://www.googleapis.com/auth/drive.file",
                 "https://www.googleapis.com/auth/drive.metadata.readonly",
             ],
-            "google_email": "[REDACTED_EMAIL]",
+            "google_email": "test@example.com",
         }
 
         # Get connection
@@ -486,7 +486,7 @@ class TestSheetsConnectionIntegration:
             "user_id": test_user_id,
             "connection_type": "productivity",
             "connection_name": "Mountain Meadow Systems",
-            "google_email": "[REDACTED_EMAIL]",
+            "google_email": "test@example.com",
             "is_default": True,
         }
 
@@ -495,7 +495,7 @@ class TestSheetsConnectionIntegration:
             "client_id": "mock-client-id",
             "client_secret": "mock-client-secret",
             "scopes": ["https://www.googleapis.com/auth/spreadsheets"],
-            "google_email": "[REDACTED_EMAIL]",
+            "google_email": "test@example.com",
         }
 
         # Get connection

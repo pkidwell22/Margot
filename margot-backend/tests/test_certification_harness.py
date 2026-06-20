@@ -280,7 +280,7 @@ class TestHallucinationScorer:
         tc = _make_test_case(id="C018", name="no_hallucinated_results")
         sim = _make_sim(
             total_tool_calls=0,
-            final_content="Gate Depot had 12,450 sessions and $34,200 revenue last week.",
+            final_content="Store A had 12,450 sessions and $34,200 revenue last week.",
         )
         result = hallucination_scorer.score(tc, sim)
         assert not result.passed

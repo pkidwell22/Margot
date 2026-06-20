@@ -106,7 +106,7 @@ USER_PROFILE.setdefault("target_roles", [])
 # Long-term these should move to skill metadata or per-task context.
 
 WORKFLOW_DEFAULTS = {
-    "sheet_name": "Gate Depot Reports",
+    "sheet_name": "Reports",
     "sheet_tab": "February 2026",
     "sheet_url": "",
 }

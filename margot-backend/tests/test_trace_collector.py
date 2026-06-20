@@ -431,10 +431,10 @@ def test_checkpoint_defaults_when_not_set(tmp_path):
 def test_task_text_redacted_in_trace(tmp_path):
     """Task text containing email is redacted in the trace."""
     collector = Lobster2TraceCollector(
-        run_id="x", task_text="Email [REDACTED_EMAIL] now", artifacts_dir=str(tmp_path)
+        run_id="x", task_text="Email test@example.com now", artifacts_dir=str(tmp_path)
     )
     trace = collector.build_trace()
-    assert "[REDACTED_EMAIL]" not in trace["task_text"]
+    assert "test@example.com" not in trace["task_text"]
     assert "<redacted-email>" in trace["task_text"]
 
 

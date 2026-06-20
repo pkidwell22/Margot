@@ -627,7 +627,7 @@ case UNNotificationDefaultActionIdentifier:
     "name": "Follow up with client",
     "schedule_mode": "once",
     "due_at": "2026-02-27T18:00:00Z",
-    "prompt": "Send me a notification reminding me to follow up with the Gate Depot client about the proposal.",
+    "prompt": "Send me a notification reminding me to follow up with the Store A client about the proposal.",
     "notify_on_failure": true
 }
 ```
@@ -638,7 +638,7 @@ case UNNotificationDefaultActionIdentifier:
     "name": "Daily Analytics Report",
     "schedule_mode": "daily",
     "time_of_day": "09:00",
-    "prompt": "Pull yesterday's GA4 metrics for Gate Depot (sessions, revenue, top pages). Compare to the prior day. Send me a notification with a 2-sentence summary. If revenue dropped more than 20%, mark it as high priority.",
+    "prompt": "Pull yesterday's GA4 metrics for Store A (sessions, revenue, top pages). Compare to the prior day. Send me a notification with a 2-sentence summary. If revenue dropped more than 20%, mark it as high priority.",
     "notify_on_success": true,
     "notify_on_failure": true
 }
@@ -651,7 +651,7 @@ case UNNotificationDefaultActionIdentifier:
     "schedule_mode": "weekly",
     "day_of_week": 0,
     "time_of_day": "09:00",
-    "prompt": "Run a Search Console audit for gatedepot.com: check for ranking drops >10% in the last 7 days, identify new crawl errors, and summarize top 5 gaining and losing queries. Send me the results as a notification.",
+    "prompt": "Run a Search Console audit for store-a.com: check for ranking drops >10% in the last 7 days, identify new crawl errors, and summarize top 5 gaining and losing queries. Send me the results as a notification.",
     "tool_allowlist": ["gcloud_search_console_query", "gcloud_top_queries", "gcloud_top_pages", "send_notification"],
     "notify_on_failure": true,
     "notify_on_success": true

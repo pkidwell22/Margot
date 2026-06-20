@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     postgres_port: int = 5432
     postgres_db: str = "margot"
     postgres_user: str = "margot"
-    postgres_password: str = "margot_dev_password"
+    postgres_password: str = ""
 
     # OpenAI Configuration (for embeddings)
     openai_api_key: str = ""
