@@ -212,4 +212,4 @@ Notable feature flags/config toggles:
 
 ## License
 
-Private project. All rights reserved.
+MIT + NO CLAUDE License (MITNC-1.0) — see `LICENSE`.
