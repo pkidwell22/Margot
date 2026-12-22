@@ -212,4 +212,4 @@ Notable feature flags/config toggles:
 
 ## License
 
-MIT + NO CLAUDE License (MITNC-1.0) — see `LICENSE`.
+MIT + NO CLAUDE License (MITNC-1.0) — see `LICENSE.md`.
